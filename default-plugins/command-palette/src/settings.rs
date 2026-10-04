@@ -1,0 +1,440 @@
+use std::collections::BTreeMap;
+
+use kdl::{KdlDocument, KdlValue};
+use zellij_tile::prelude::*;
+use zellij_utils::input::options::Options;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Detect {
+    Shells,
+    Editors,
+}
+
+#[derive(Debug)]
+pub enum SettingKind {
+    Bool,
+    Number,
+    Choice(&'static [&'static str]),
+    Text(Option<Detect>),
+}
+
+#[derive(Debug)]
+pub struct Setting {
+    pub key: &'static str,
+    pub label: &'static str,
+    pub kind: SettingKind,
+}
+
+const THEMES: &[&str] = &[
+    "default",
+    "ansi",
+    "ao",
+    "atelier-sulphurpool",
+    "ayu-dark",
+    "ayu-light",
+    "ayu-mirage",
+    "blade-runner",
+    "catppuccin-frappe",
+    "catppuccin-latte",
+    "catppuccin-macchiato",
+    "catppuccin-mocha",
+    "cyber-noir",
+    "dayfox",
+    "dracula",
+    "everforest-dark",
+    "everforest-light",
+    "flexoki-dark",
+    "gruber-darker",
+    "gruvbox-dark",
+    "gruvbox-light",
+    "iceberg-dark",
+    "iceberg-light",
+    "kanagawa",
+    "lucario",
+    "menace",
+    "molokai-dark",
+    "night-owl",
+    "nightfox",
+    "nord",
+    "one-half-dark",
+    "onedark",
+    "pencil-light",
+    "retro-wave",
+    "solarized-dark",
+    "solarized-light",
+    "terafox",
+    "tokyo-night",
+    "tokyo-night-dark",
+    "tokyo-night-light",
+    "tokyo-night-storm",
+    "vesper",
+];
+
+pub const SETTINGS: &[Setting] = &[
+    Setting {
+        key: "default_shell",
+        label: "Set default shell",
+        kind: SettingKind::Text(Some(Detect::Shells)),
+    },
+    Setting {
+        key: "default_cwd",
+        label: "Set default working directory",
+        kind: SettingKind::Text(None),
+    },
+    Setting {
+        key: "scrollback_editor",
+        label: "Set scrollback editor",
+        kind: SettingKind::Text(Some(Detect::Editors)),
+    },
+    Setting {
+        key: "theme",
+        label: "Set theme",
+        kind: SettingKind::Choice(THEMES),
+    },
+    Setting {
+        key: "theme_dark",
+        label: "Set theme for dark terminals",
+        kind: SettingKind::Choice(THEMES),
+    },
+    Setting {
+        key: "theme_light",
+        label: "Set theme for light terminals",
+        kind: SettingKind::Choice(THEMES),
+    },
+    Setting {
+        key: "default_mode",
+        label: "Set default mode",
+        kind: SettingKind::Choice(&["normal", "locked"]),
+    },
+    Setting {
+        key: "default_layout",
+        label: "Set default layout",
+        kind: SettingKind::Choice(&["default", "compact", "classic", "strider"]),
+    },
+    Setting {
+        key: "pane_frames",
+        label: "Set pane frames",
+        kind: SettingKind::Bool,
+    },
+    Setting {
+        key: "pane_frame_style",
+        label: "Set pane frame style",
+        kind: SettingKind::Choice(&["titles", "full", "none"]),
+    },
+    Setting {
+        key: "simplified_ui",
+        label: "Set simplified UI (no arrow fonts)",
+        kind: SettingKind::Bool,
+    },
+    Setting {
+        key: "mouse_mode",
+        label: "Set mouse mode",
+        kind: SettingKind::Bool,
+    },
+    Setting {
+        key: "copy_on_select",
+        label: "Set copy on select",
+        kind: SettingKind::Bool,
+    },
+    Setting {
+        key: "copy_command",
+        label: "Set copy command",
+        kind: SettingKind::Text(None),
+    },
+    Setting {
+        key: "copy_clipboard",
+        label: "Set clipboard",
+        kind: SettingKind::Choice(&["system", "primary"]),
+    },
+    Setting {
+        key: "scroll_buffer_size",
+        label: "Set scroll buffer size",
+        kind: SettingKind::Number,
+    },
+    Setting {
+        key: "on_force_close",
+        label: "Set action on force close",
+        kind: SettingKind::Choice(&["detach", "quit"]),
+    },
+    Setting {
+        key: "session_serialization",
+        label: "Set session serialization (resurrection)",
+        kind: SettingKind::Bool,
+    },
+    Setting {
+        key: "auto_layout",
+        label: "Set auto layout",
+        kind: SettingKind::Bool,
+    },
+    Setting {
+        key: "styled_underlines",
+        label: "Set styled underlines",
+        kind: SettingKind::Bool,
+    },
+    Setting {
+        key: "focus_follows_mouse",
+        label: "Set focus follows mouse",
+        kind: SettingKind::Bool,
+    },
+    Setting {
+        key: "visual_bell",
+        label: "Set visual bell",
+        kind: SettingKind::Bool,
+    },
+    Setting {
+        key: "show_startup_tips",
+        label: "Set show startup tips",
+        kind: SettingKind::Bool,
+    },
+    Setting {
+        key: "show_release_notes",
+        label: "Set show release notes",
+        kind: SettingKind::Bool,
+    },
+];
+
+/// A value offered for a setting, eg. a detected shell. `value` is what gets written to the
+/// config, `detail` is extra context shown next to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Suggestion {
+    pub value: String,
+    pub detail: String,
+}
+
+impl Setting {
+    pub fn suggestions(&self, detected: &BTreeMap<Detect, Vec<Suggestion>>) -> Vec<Suggestion> {
+        let plain = |values: &[&str]| {
+            values
+                .iter()
+                .map(|v| Suggestion {
+                    value: v.to_string(),
+                    detail: String::new(),
+                })
+                .collect()
+        };
+        match &self.kind {
+            SettingKind::Bool => plain(&["true", "false"]),
+            SettingKind::Choice(choices) => plain(choices),
+            SettingKind::Text(Some(detect)) => detected.get(detect).cloned().unwrap_or_default(),
+            SettingKind::Text(None) | SettingKind::Number => vec![],
+        }
+    }
+    /// Whether values that are not one of the suggestions are allowed.
+    pub fn accepts_free_text(&self) -> bool {
+        matches!(self.kind, SettingKind::Text(_) | SettingKind::Number)
+    }
+    /// Renders `key value` as a config snippet, verifying that Zellij will accept it.
+    pub fn to_config(&self, value: &str) -> Result<String, String> {
+        let value = value.trim();
+        if value.is_empty() {
+            return Err("value cannot be empty".to_owned());
+        }
+        let kdl_value = match self.kind {
+            SettingKind::Bool => match value {
+                "true" => KdlValue::Bool(true),
+                "false" => KdlValue::Bool(false),
+                _ => return Err(format!("'{}' must be true or false", self.key)),
+            },
+            SettingKind::Number => value
+                .parse::<i64>()
+                .map(KdlValue::Base10)
+                .map_err(|_| format!("'{}' must be a number", self.key))?,
+            SettingKind::Choice(_) | SettingKind::Text(_) => KdlValue::String(value.to_owned()),
+        };
+        let config = format!("{} {}", self.key, kdl_value);
+        let document: KdlDocument = config.parse().map_err(|e| format!("{}", e))?;
+        Options::from_kdl(&document).map_err(|e| format!("{}", e))?;
+        Ok(config)
+    }
+}
+
+const SHELLS_WINDOWS: &[&str] = &["pwsh", "powershell", "cmd", "nu", "bash", "wsl"];
+const SHELLS_UNIX: &[&str] = &[
+    "bash", "zsh", "fish", "nu", "pwsh", "sh", "dash", "ksh", "tcsh", "xonsh", "elvish",
+];
+const EDITORS_WINDOWS: &[&str] = &["code", "nvim", "vim", "hx", "micro", "nano", "notepad"];
+const EDITORS_UNIX: &[&str] = &["nvim", "vim", "vi", "hx", "micro", "nano", "emacs", "code"];
+// common install locations that are usually not on the PATH
+const EXTRA_WINDOWS_LOCATIONS: &[(&str, &str)] = &[("C:\\Program Files\\Git\\bin", "bash")];
+
+const DETECT_CONTEXT_KEY: &str = "command_palette_detect";
+const PLATFORM_CONTEXT_KEY: &str = "command_palette_platform";
+
+/// Looks for installed executables. Results arrive as `RunCommandResult` events that should be
+/// passed to `handle_detection_result`. We try the Windows lookup first, and fall back to a POSIX
+/// shell if `where.exe` is not available.
+pub fn start_detection() {
+    for detect in [Detect::Shells, Detect::Editors] {
+        let candidates = match detect {
+            Detect::Shells => SHELLS_WINDOWS,
+            Detect::Editors => EDITORS_WINDOWS,
+        };
+        let mut cmd: Vec<String> = vec!["where.exe".to_owned()];
+        cmd.extend(candidates.iter().map(|c| c.to_string()));
+        if detect == Detect::Shells {
+            cmd.extend(
+                EXTRA_WINDOWS_LOCATIONS
+                    .iter()
+                    .map(|(dir, name)| format!("{}:{}", dir, name)),
+            );
+        }
+        run_detection_command(cmd, detect, "windows");
+    }
+}
+
+fn run_detection_command(cmd: Vec<String>, detect: Detect, platform: &str) {
+    let mut context = BTreeMap::new();
+    context.insert(
+        DETECT_CONTEXT_KEY.to_owned(),
+        detect_name(detect).to_owned(),
+    );
+    context.insert(PLATFORM_CONTEXT_KEY.to_owned(), platform.to_owned());
+    let cmd: Vec<&str> = cmd.iter().map(|s| s.as_str()).collect();
+    run_command(&cmd, context);
+}
+
+fn detect_name(detect: Detect) -> &'static str {
+    match detect {
+        Detect::Shells => "shells",
+        Detect::Editors => "editors",
+    }
+}
+
+/// Returns the detected executables if this result belongs to a detection command.
+pub fn handle_detection_result(
+    stdout: &[u8],
+    context: &BTreeMap<String, String>,
+) -> Option<(Detect, Vec<Suggestion>)> {
+    let detect = match context.get(DETECT_CONTEXT_KEY)?.as_str() {
+        "shells" => Detect::Shells,
+        "editors" => Detect::Editors,
+        _ => return None,
+    };
+    let platform = context.get(PLATFORM_CONTEXT_KEY)?;
+    let stdout = String::from_utf8_lossy(stdout);
+    let found = if platform == "windows" {
+        parse_windows_paths(&stdout)
+    } else {
+        parse_unix_paths(&stdout)
+    };
+    if found.is_empty() && platform == "windows" {
+        // where.exe is missing (or nothing was found) - try a POSIX shell instead
+        let candidates = match detect {
+            Detect::Shells => SHELLS_UNIX,
+            Detect::Editors => EDITORS_UNIX,
+        };
+        let script = format!(
+            "for c in {}; do command -v \"$c\"; done",
+            candidates.join(" ")
+        );
+        run_detection_command(
+            vec!["sh".to_owned(), "-c".to_owned(), script],
+            detect,
+            "unix",
+        );
+        return None;
+    }
+    Some((detect, found))
+}
+
+fn parse_windows_paths(stdout: &str) -> Vec<Suggestion> {
+    const RUNNABLE: &[&str] = &["exe", "cmd", "bat", "com"];
+    let mut suggestions: Vec<Suggestion> = vec![];
+    for line in stdout.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        // plugins run in wasm, where std::path does not understand Windows separators
+        let name = line.rsplit(['\\', '/']).next().unwrap_or(line);
+        let extension = name
+            .rsplit_once('.')
+            .map(|(_, e)| e.to_ascii_lowercase())
+            .unwrap_or_default();
+        // skip extension-less scripts that sit next to eg. code.cmd
+        if !RUNNABLE.contains(&extension.as_str()) {
+            continue;
+        }
+        // these locations are usually not on the PATH, so the bare name would not resolve
+        let lowercase_line = line.to_ascii_lowercase();
+        let outside_path = EXTRA_WINDOWS_LOCATIONS
+            .iter()
+            .any(|(dir, _)| lowercase_line.starts_with(&format!("{}\\", dir.to_ascii_lowercase())));
+        add_suggestion(&mut suggestions, name, line, outside_path);
+    }
+    suggestions
+}
+
+fn parse_unix_paths(stdout: &str) -> Vec<Suggestion> {
+    let mut suggestions: Vec<Suggestion> = vec![];
+    for line in stdout.lines().map(str::trim).filter(|l| l.starts_with('/')) {
+        let name = line.rsplit('/').next().unwrap_or(line);
+        add_suggestion(&mut suggestions, name, line, false);
+    }
+    suggestions
+}
+
+/// Suggests the executable name when it's the first one found on the PATH (so it resolves the
+/// same way a shell would), and the full path for any other copies.
+fn add_suggestion(suggestions: &mut Vec<Suggestion>, name: &str, path: &str, outside_path: bool) {
+    let already_suggested = suggestions
+        .iter()
+        .any(|s| s.value.eq_ignore_ascii_case(path) || s.detail.eq_ignore_ascii_case(path));
+    if already_suggested {
+        return;
+    }
+    let name_taken = suggestions
+        .iter()
+        .any(|s| s.value.eq_ignore_ascii_case(name));
+    if name_taken || outside_path {
+        suggestions.push(Suggestion {
+            value: path.to_owned(),
+            detail: String::new(),
+        });
+    } else {
+        suggestions.push(Suggestion {
+            value: name.to_owned(),
+            detail: path.to_owned(),
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_paths_prefer_names_and_skip_scripts() {
+        let stdout = "C:\\Program Files\\PowerShell\\7\\pwsh.exe\r\n\
+                      C:\\Windows\\System32\\cmd.exe\r\n\
+                      C:\\Users\\me\\AppData\\Local\\Programs\\Microsoft VS Code\\bin\\code\r\n\
+                      C:\\Users\\me\\AppData\\Local\\Programs\\Microsoft VS Code\\bin\\code.cmd\r\n\
+                      C:\\Windows\\System32\\bash.exe\r\n\
+                      C:\\Program Files\\Git\\bin\\bash.exe\r\n\
+                      C:\\Program Files\\PowerShell\\7\\pwsh.exe\r\n";
+        let values: Vec<String> = parse_windows_paths(stdout)
+            .into_iter()
+            .map(|s| s.value)
+            .collect();
+        assert_eq!(
+            values,
+            vec![
+                "pwsh.exe",
+                "cmd.exe",
+                "code.cmd",
+                "bash.exe",
+                "C:\\Program Files\\Git\\bin\\bash.exe",
+            ]
+        );
+    }
+
+    #[test]
+    fn config_values_are_validated_and_escaped() {
+        let shell = &SETTINGS[0];
+        assert_eq!(
+            shell.to_config("C:\\Program Files\\Git\\bin\\bash.exe"),
+            Ok("default_shell \"C:\\\\Program Files\\\\Git\\\\bin\\\\bash.exe\"".to_owned())
+        );
+        let frames = SETTINGS.iter().find(|s| s.key == "pane_frames").unwrap();
+        assert_eq!(frames.to_config("true"), Ok("pane_frames true".to_owned()));
+        assert!(frames.to_config("yes").is_err());
+        let mode = SETTINGS.iter().find(|s| s.key == "default_mode").unwrap();
+        assert!(mode.to_config("bogus").is_err());
+    }
+}

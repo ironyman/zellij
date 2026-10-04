@@ -232,6 +232,12 @@ keybinds {
     shared_except "locked" {
         bind "{primary} g" { SwitchToMode "Locked"; }
         bind "{primary} q" { Quit; }
+        bind "{primary} l" {
+            LaunchOrFocusPlugin "command-palette" {
+                floating true
+                move_to_focused_tab true
+            };
+        }
         bind "{secondary} f" { ToggleFloatingPanes; }
         bind "{secondary} n" { NewPane; }
         bind "{secondary} i" { MoveTab "Left"; }

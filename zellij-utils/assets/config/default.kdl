@@ -43,6 +43,7 @@ plugins {
     devtools location="zellij:devtools"
     context-menu location="zellij:context-menu"
     prompt location="zellij:prompt"
+    command-palette location="zellij:command-palette"
 }
 
 // Plugins to load in the background when a new session starts
@@ -51,6 +52,8 @@ load_plugins {
     "zellij:bars" {
         role "link"
     }
+    // keeps the command palette loaded so that it opens instantly
+    "zellij:command-palette"
     // "file:/path/to/my-plugin.wasm"
     // "https://example.com/my-plugin.wasm"
 }
