@@ -13,12 +13,34 @@ pub enum CommandKind {
     ChangePaletteHotkey,
 }
 
-/// What the keybinding that opens the palette runs (see the default config).
-const OPEN_PALETTE: &str =
-    r#"LaunchOrFocusPlugin "command-palette" { floating true; move_to_focused_tab true; }"#;
+pub const PALETTE_URL: &str = "zellij:command-palette";
+/// The name of the message that opens the palette.
+pub const OPEN_MESSAGE: &str = "open";
+
+/// What the keybinding that opens the palette runs (see the default config): it asks the instance
+/// that is already running in the background to open its pane, so that the pane can be created at
+/// its final size rather than resized after it appears.
+const OPEN_PALETTE: &str = r#"MessagePlugin "zellij:command-palette" { name "open"; }"#;
 
 pub fn open_palette_actions() -> Vec<Action> {
     parse_actions(OPEN_PALETTE).unwrap_or_default()
+}
+
+/// Whether `action` opens the palette, including the way earlier versions of the default config
+/// did it (`LaunchOrFocusPlugin "command-palette"`).
+pub fn opens_palette(action: &Action) -> bool {
+    let is_palette = |location: &str| {
+        let name = location.strip_prefix("zellij:").unwrap_or(location);
+        name == "command-palette"
+    };
+    match action {
+        Action::KeybindPipe { plugin, name, .. } => {
+            plugin.as_deref().map(is_palette).unwrap_or(false)
+                && name.as_deref() == Some(OPEN_MESSAGE)
+        },
+        Action::LaunchOrFocusPlugin { plugin, .. } => is_palette(&plugin.location_string()),
+        _ => false,
+    }
 }
 
 #[derive(Debug)]

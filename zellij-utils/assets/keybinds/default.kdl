@@ -233,9 +233,8 @@ keybinds {
         bind "{primary} g" { SwitchToMode "Locked"; }
         bind "{primary} q" { Quit; }
         bind "{primary} l" {
-            LaunchOrFocusPlugin "command-palette" {
-                floating true
-                move_to_focused_tab true
+            MessagePlugin "zellij:command-palette" {
+                name "open"
             };
         }
         bind "{secondary} f" { ToggleFloatingPanes; }

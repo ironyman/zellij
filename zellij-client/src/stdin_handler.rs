@@ -5,6 +5,9 @@ use crate::os_input_output_windows::use_vt_path;
 use crate::stdin_ansi_parser::{HostReply, PendingPartial, StdinAnsiParser};
 #[cfg(windows)]
 use crate::stdin_handler_windows::enable_vt_input;
+#[cfg(windows)]
+use crate::win32_input::ENABLE_WIN32_INPUT_MODE;
+use crate::win32_input::{KeyboardInput, Win32InputDecoder};
 use crate::InputInstruction;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -30,6 +33,12 @@ pub(crate) fn stdin_loop(
     // startup ANSI query below. See `use_vt_path()` for the trigger conditions.
     #[cfg(windows)]
     let use_vt_reader = use_vt_path() && enable_vt_input();
+    #[cfg(windows)]
+    if use_vt_reader {
+        let mut stdout = os_input.get_stdout_writer();
+        let _ = stdout.write_all(ENABLE_WIN32_INPUT_MODE.as_bytes());
+        let _ = stdout.flush();
+    }
 
     // Send the startup host query string so the host terminal replies
     // with its live pixel dimensions, fg/bg, sync-output support, and
@@ -119,6 +128,12 @@ pub(crate) fn stdin_loop(
                 }
             }
         });
+    // Windows Terminal (and conhost) report keys with their full modifier state in
+    // win32-input-mode, which we enable on the VT path - see `win32_input`.
+    #[cfg(windows)]
+    let mut win32_decoder = use_vt_reader.then(Win32InputDecoder::default);
+    #[cfg(not(windows))]
+    let mut win32_decoder: Option<Win32InputDecoder> = None;
     let mut needs_finalization = false;
     let mut reply_in_progress_since: Option<Instant> = None;
     'stdin: loop {
@@ -181,84 +196,45 @@ pub(crate) fn stdin_loop(
                             let _ = send_input_instructions
                                 .send(InputInstruction::HostTerminalFocusChanged(focused));
                         }
-                        if residue.is_empty() {
-                            schedule_finalization(
-                                &stdin_ansi_parser,
-                                false,
-                                &mut needs_finalization,
-                                &mut reply_in_progress_since,
-                            );
-                            continue;
-                        }
-                        current_buffer.append(&mut residue.clone());
-
-                        if !explicitly_disable_kitty_keyboard_protocol {
-                            // first we try to parse with the KittyKeyboardParser
-                            // if we fail, we try to parse normally.
-                            // Incomplete and NoMatch both fall through to the
-                            // termwiz parser below; on Incomplete the Kitty
-                            // parser keeps its state so the next chunk's
-                            // continuation completes the sequence.
-                            match kitty_parser.feed(&residue) {
-                                KittyParseOutcome::Complete(key_with_modifier) => {
-                                    if send_input_instructions
+                        let keyboard_inputs = match win32_decoder.as_mut() {
+                            Some(decoder) => decoder.feed(&residue),
+                            None if residue.is_empty() => vec![],
+                            None => vec![KeyboardInput::Bytes(residue)],
+                        };
+                        let mut fed_termwiz = false;
+                        for keyboard_input in keyboard_inputs {
+                            let sent = match keyboard_input {
+                                KeyboardInput::Bytes(bytes) => feed_keyboard_parsers(
+                                    bytes,
+                                    &mut current_buffer,
+                                    &mut kitty_parser,
+                                    &mut input_parser,
+                                    explicitly_disable_kitty_keyboard_protocol,
+                                    &send_input_instructions,
+                                    &mut fed_termwiz,
+                                ),
+                                // keys the legacy encoding cannot express (see `win32_input`)
+                                KeyboardInput::Key(key_with_modifier, raw_bytes) => {
+                                    send_input_instructions
                                         .send(InputInstruction::KeyWithModifierEvent(
                                             key_with_modifier,
-                                            current_buffer.drain(..).collect(),
-                                            true,
+                                            raw_bytes,
+                                            false,
                                         ))
-                                        .is_err()
-                                    {
-                                        break 'stdin;
-                                    }
-                                    schedule_finalization(
-                                        &stdin_ansi_parser,
-                                        false,
-                                        &mut needs_finalization,
-                                        &mut reply_in_progress_since,
-                                    );
-                                    continue;
+                                        .is_ok()
                                 },
-                                KittyParseOutcome::Incomplete | KittyParseOutcome::NoMatch => {},
-                            }
-                        }
-
-                        // Parse with maybe_more = true - complete events sent immediately
-                        //
-                        // Ambiguous events (if any) will be finalized later only if 50ms
-                        // passes with no new input
-                        let maybe_more = true;
-                        let mut events: Vec<(InputEvent, usize)> = vec![];
-                        input_parser.parse_with_consumed(
-                            &residue,
-                            |input_event: InputEvent, consumed: usize| {
-                                events.push((input_event, consumed));
-                            },
-                            maybe_more,
-                        );
-
-                        // Residue contains no OSC or whitelisted CSI
-                        // reports — `StdinAnsiParser::feed` strips both
-                        // before the keyboard parser sees the bytes.
-                        // Every termwiz event is a key/mouse/paste/etc.
-                        // Each event is forwarded with exactly the bytes
-                        // that produced it, never bytes belonging to other
-                        // events decoded from the same read.
-                        for (input_event, consumed) in events.into_iter() {
-                            let take = consumed.min(current_buffer.len());
-                            let raw_bytes: Vec<u8> = current_buffer.drain(..take).collect();
-                            if send_input_instructions
-                                .send(InputInstruction::KeyEvent(input_event, raw_bytes))
-                                .is_err()
-                            {
+                            };
+                            if !sent {
                                 break 'stdin;
                             }
                         }
-                        realign_current_buffer(&mut current_buffer, &input_parser);
-
+                        let decoder_has_pending = win32_decoder
+                            .as_ref()
+                            .map(|decoder| decoder.has_pending())
+                            .unwrap_or(false);
                         schedule_finalization(
                             &stdin_ansi_parser,
-                            true,
+                            fed_termwiz || decoder_has_pending,
                             &mut needs_finalization,
                             &mut reply_in_progress_since,
                         );
@@ -284,6 +260,19 @@ pub(crate) fn stdin_loop(
                     needs_finalization = false;
                     reply_in_progress_since = None;
                     continue;
+                }
+                // a win32-input-mode sequence that never completed - hand its bytes over as they are
+                if let Some(flushed) = win32_decoder
+                    .as_mut()
+                    .map(|decoder| decoder.flush())
+                    .filter(|flushed| !flushed.is_empty())
+                {
+                    drain_partial_to_keyboard(
+                        &mut input_parser,
+                        &mut current_buffer,
+                        send_input_instructions.clone(),
+                        flushed,
+                    );
                 }
                 let pending = stdin_ansi_parser.lock().unwrap().pending_partial();
                 if pending.uses_reply_flush_guard() {
@@ -322,6 +311,76 @@ pub(crate) fn stdin_loop(
             },
         }
     }
+}
+
+/// Runs keyboard bytes through the Kitty and termwiz parsers and sends the resulting events.
+/// Returns false if the receiving end is gone.
+fn feed_keyboard_parsers(
+    residue: Vec<u8>,
+    current_buffer: &mut Vec<u8>,
+    kitty_parser: &mut KittyKeyboardParser,
+    input_parser: &mut InputParser,
+    explicitly_disable_kitty_keyboard_protocol: bool,
+    send_input_instructions: &SenderWithContext<InputInstruction>,
+    fed_termwiz: &mut bool,
+) -> bool {
+    current_buffer.append(&mut residue.clone());
+
+    if !explicitly_disable_kitty_keyboard_protocol {
+        // first we try to parse with the KittyKeyboardParser
+        // if we fail, we try to parse normally.
+        // Incomplete and NoMatch both fall through to the
+        // termwiz parser below; on Incomplete the Kitty
+        // parser keeps its state so the next chunk's
+        // continuation completes the sequence.
+        match kitty_parser.feed(&residue) {
+            KittyParseOutcome::Complete(key_with_modifier) => {
+                return send_input_instructions
+                    .send(InputInstruction::KeyWithModifierEvent(
+                        key_with_modifier,
+                        current_buffer.drain(..).collect(),
+                        true,
+                    ))
+                    .is_ok();
+            },
+            KittyParseOutcome::Incomplete | KittyParseOutcome::NoMatch => {},
+        }
+    }
+
+    // Parse with maybe_more = true - complete events sent immediately
+    //
+    // Ambiguous events (if any) will be finalized later only if 50ms
+    // passes with no new input
+    let maybe_more = true;
+    let mut events: Vec<(InputEvent, usize)> = vec![];
+    input_parser.parse_with_consumed(
+        &residue,
+        |input_event: InputEvent, consumed: usize| {
+            events.push((input_event, consumed));
+        },
+        maybe_more,
+    );
+    *fed_termwiz = true;
+
+    // Residue contains no OSC or whitelisted CSI
+    // reports — `StdinAnsiParser::feed` strips both
+    // before the keyboard parser sees the bytes.
+    // Every termwiz event is a key/mouse/paste/etc.
+    // Each event is forwarded with exactly the bytes
+    // that produced it, never bytes belonging to other
+    // events decoded from the same read.
+    for (input_event, consumed) in events.into_iter() {
+        let take = consumed.min(current_buffer.len());
+        let raw_bytes: Vec<u8> = current_buffer.drain(..take).collect();
+        if send_input_instructions
+            .send(InputInstruction::KeyEvent(input_event, raw_bytes))
+            .is_err()
+        {
+            return false;
+        }
+    }
+    realign_current_buffer(current_buffer, input_parser);
+    true
 }
 
 fn schedule_finalization(

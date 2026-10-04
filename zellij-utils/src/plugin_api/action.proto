@@ -340,6 +340,8 @@ message NewPluginPanePayload {
   string plugin_url = 1;
   optional string pane_name = 2;
   bool skip_plugin_cache = 3;
+  // only used for floating plugin panes
+  optional FloatingPaneCoordinates coordinates = 4;
 }
 
 enum SearchDirection {

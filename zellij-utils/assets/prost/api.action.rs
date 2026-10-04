@@ -576,6 +576,9 @@ pub struct NewPluginPanePayload {
     pub pane_name: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(bool, tag="3")]
     pub skip_plugin_cache: bool,
+    /// only used for floating plugin panes
+    #[prost(message, optional, tag="4")]
+    pub coordinates: ::core::option::Option<FloatingPaneCoordinates>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

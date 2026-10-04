@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use zellij_tile::prelude::actions::Action;
 use zellij_tile::prelude::*;
+use zellij_utils::input::layout::RunPluginOrAlias;
 
 use commands::{Command, CommandKind};
 use settings::{Detect, Suggestion, SETTINGS};
@@ -161,6 +162,12 @@ impl ZellijSharedPlugin for State {
             self.stop_capturing();
         }
     }
+    fn pipe(&mut self, pipe_message: PipeMessage, _context: EventContext) -> RenderResponse {
+        if pipe_message.name == commands::OPEN_MESSAGE {
+            self.open();
+        }
+        RenderResponse::Nothing
+    }
     fn update(&mut self, event: Event, context: EventContext) -> RenderResponse {
         match event {
             Event::Key(key) => match context.slot_id {
@@ -268,6 +275,66 @@ impl State {
         } else {
             RenderResponse::Nothing
         }
+    }
+    /// Shows the palette: focuses its pane if it is already open, otherwise opens one at its final
+    /// size and with its final title, so that nothing changes after it appears.
+    fn open(&self) {
+        if let Some(slot_id) = self.panels.keys().next() {
+            let should_float_if_hidden = true;
+            let should_be_in_place_if_hidden = false;
+            focus_plugin_pane(
+                *slot_id,
+                should_float_if_hidden,
+                should_be_in_place_if_hidden,
+            );
+            return;
+        }
+        let plugin = match RunPluginOrAlias::from_url(commands::PALETTE_URL, &None, None, None) {
+            Ok(plugin) => plugin,
+            Err(e) => {
+                eprintln!("Failed to open the command palette: {}", e);
+                return;
+            },
+        };
+        let action = Action::NewFloatingPluginPane {
+            plugin,
+            pane_name: Some(title_of(&View::Palette).to_owned()),
+            skip_cache: false,
+            cwd: None,
+            coordinates: self.palette_coordinates(),
+            no_focus: false,
+            tab_id: None,
+        };
+        run_action(action, BTreeMap::new());
+    }
+    /// Centered at half the size of the tab (like other floating panes), but no smaller than
+    /// what the palette needs.
+    fn palette_coordinates(&self) -> Option<FloatingPaneCoordinates> {
+        // the background instance may not have received a TabUpdate yet (eg. right after the
+        // session started), in which case we ask
+        let (tab_columns, tab_rows) = self.tab_size.or_else(|| {
+            let (tab, _pane) = get_focused_pane_info().ok()?;
+            let tab = get_tab_info(tab)?;
+            Some((tab.display_area_columns, tab.display_area_rows))
+        })?;
+        let width = (tab_columns / 2)
+            .max(MIN_COLUMNS)
+            .min(tab_columns.saturating_sub(2))
+            .max(10);
+        let height = (tab_rows / 2)
+            .max(MIN_ROWS)
+            .min(tab_rows.saturating_sub(2))
+            .max(6);
+        let x = tab_columns.saturating_sub(width) / 2;
+        let y = tab_rows.saturating_sub(height) / 2;
+        FloatingPaneCoordinates::new(
+            Some(x.to_string()),
+            Some(y.to_string()),
+            Some(width.to_string()),
+            Some(height.to_string()),
+            None,
+            Some(false),
+        )
     }
     fn render_panels(&self) -> RenderResponse {
         if self.panels.is_empty() {
@@ -1028,6 +1095,9 @@ fn strip_mode_reset(actions: &[Action], base_mode: InputMode) -> Vec<Action> {
 }
 
 fn action_matches(a: &Action, b: &Action) -> bool {
+    if commands::opens_palette(a) && commands::opens_palette(b) {
+        return true;
+    }
     match (a, b) {
         (
             Action::LaunchOrFocusPlugin { plugin: a, .. },

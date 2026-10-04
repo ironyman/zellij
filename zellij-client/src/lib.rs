@@ -23,6 +23,7 @@ mod stdin_handler;
 mod stdin_handler_windows;
 #[cfg(feature = "web_server_capability")]
 pub mod web_client;
+mod win32_input;
 
 use log::info;
 use std::io::{self, Write};

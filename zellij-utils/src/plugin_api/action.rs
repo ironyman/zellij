@@ -1142,12 +1142,15 @@ impl TryFrom<ProtobufAction> for Action {
                         });
                         let pane_name = payload.pane_name;
                         let skip_plugin_cache = payload.skip_plugin_cache;
+                        let coordinates = payload
+                            .coordinates
+                            .and_then(|coordinates| coordinates.try_into().ok());
                         Ok(Action::NewFloatingPluginPane {
                             plugin: run_plugin,
                             pane_name,
                             skip_cache: skip_plugin_cache,
                             cwd: None,
-                            coordinates: None,
+                            coordinates,
                             no_focus: false,
                             tab_id: None,
                         })
@@ -2415,6 +2418,7 @@ impl TryFrom<Action> for ProtobufAction {
                         plugin_url: run_plugin.location_string(),
                         pane_name,
                         skip_plugin_cache,
+                        coordinates: None,
                     },
                 )),
             }),
@@ -2423,7 +2427,7 @@ impl TryFrom<Action> for ProtobufAction {
                 pane_name,
                 skip_cache: skip_plugin_cache,
                 cwd: _cwd,
-                coordinates: _coordinates,
+                coordinates,
                 ..
             } => Ok(ProtobufAction {
                 name: ProtobufActionName::NewFloatingPluginPane as i32,
@@ -2432,6 +2436,8 @@ impl TryFrom<Action> for ProtobufAction {
                         plugin_url: run_plugin.location_string(),
                         pane_name,
                         skip_plugin_cache,
+                        coordinates: coordinates
+                            .and_then(|coordinates| coordinates.try_into().ok()),
                     },
                 )),
             }),
@@ -4163,6 +4169,40 @@ mod tests {
         let protobuf: ProtobufAction = original.clone().try_into().expect("encode");
         let decoded: Action = protobuf.try_into().expect("decode");
         assert_eq!(original, decoded);
+    }
+
+    #[test]
+    fn new_floating_plugin_pane_action_carries_its_coordinates_over_protobuf() {
+        let coordinates = FloatingPaneCoordinates::new(
+            Some("20".to_owned()),
+            Some("7".to_owned()),
+            Some("60".to_owned()),
+            Some("15".to_owned()),
+            None,
+            Some(false),
+        );
+        let original = Action::NewFloatingPluginPane {
+            plugin: RunPluginOrAlias::from_url("zellij:about", &None, None, None).unwrap(),
+            pane_name: Some("About".to_owned()),
+            skip_cache: false,
+            cwd: None,
+            coordinates: coordinates.clone(),
+            no_focus: false,
+            tab_id: None,
+        };
+        let protobuf: ProtobufAction = original.try_into().expect("encode");
+        let decoded: Action = protobuf.try_into().expect("decode");
+        match decoded {
+            Action::NewFloatingPluginPane {
+                coordinates: decoded_coordinates,
+                pane_name,
+                ..
+            } => {
+                assert_eq!(decoded_coordinates, coordinates);
+                assert_eq!(pane_name.as_deref(), Some("About"));
+            },
+            other => panic!("decoded to {:?}", other),
+        }
     }
 
     #[test]
