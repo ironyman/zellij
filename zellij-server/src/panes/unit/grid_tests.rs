@@ -11753,3 +11753,43 @@ pub fn diagnostics_count_lines_discarded_at_the_scrollback_limit() {
     assert_eq!(diagnostics.scrollback_lines, 10_000);
     assert_eq!(diagnostics.lines_discarded, 6);
 }
+
+#[test]
+fn shorten_exe_path_title_reduces_absolute_exe_paths() {
+    use crate::panes::grid::shorten_exe_path_title;
+    assert_eq!(
+        shorten_exe_path_title(r"C:\WINDOWS\system32\cmd.exe").as_deref(),
+        Some("cmd.exe")
+    );
+    assert_eq!(
+        shorten_exe_path_title(r"C:\Program Files\PowerShell\7\pwsh.EXE").as_deref(),
+        Some("pwsh.EXE")
+    );
+    assert_eq!(
+        shorten_exe_path_title(r"Administrator: C:\WINDOWS\system32\cmd.exe").as_deref(),
+        Some("Administrator: cmd.exe")
+    );
+    assert_eq!(
+        shorten_exe_path_title(r"\\server\share\tool.exe").as_deref(),
+        Some("tool.exe")
+    );
+    assert_eq!(shorten_exe_path_title("cmd.exe"), None);
+    assert_eq!(shorten_exe_path_title(r"C:\Users\tests"), None);
+    assert_eq!(shorten_exe_path_title("vim foo.txt"), None);
+}
+
+#[cfg(windows)]
+#[test]
+fn exe_path_titles_are_shortened_and_other_titles_kept() {
+    let mut grid = new_grid_for_forwarding_test();
+    let mut vte_parser = vte::Parser::new();
+    vte_parser.advance(&mut grid, b"\x1b]0;Windows PowerShell\x07");
+    assert_eq!(grid.title.as_deref(), Some("Windows PowerShell"));
+    vte_parser.advance(
+        &mut grid,
+        b"\x1b]0;Administrator: C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\x07",
+    );
+    assert_eq!(grid.title.as_deref(), Some("Administrator: powershell.exe"));
+    vte_parser.advance(&mut grid, b"\x1b]0;vim foo.txt\x07");
+    assert_eq!(grid.title.as_deref(), Some("vim foo.txt"));
+}

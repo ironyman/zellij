@@ -1341,6 +1341,9 @@ impl SessionMetaData {
                 );
             }
             let pane_frame_style = PaneFrameStyle::from_options(&new_config.options);
+            crate::panes::grid::set_shorten_exe_path_titles(
+                new_config.options.shorten_exe_path_titles.unwrap_or(true),
+            );
             let shared_keybinds = match converted_keybinds
                 .iter()
                 .find(|(keybinds, _)| Arc::ptr_eq(keybinds, &new_config.keybinds))

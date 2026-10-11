@@ -1395,6 +1395,7 @@ message Options {
   optional string system_meters_position = 201;
   optional string system_meters_style = 202;
   optional string system_meters_labels = 203;
+  optional bool shorten_exe_path_titles = 204;
 }
 
 enum OnForceClose {

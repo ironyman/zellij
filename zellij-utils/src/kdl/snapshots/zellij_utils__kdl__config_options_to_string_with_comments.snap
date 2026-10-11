@@ -362,6 +362,11 @@ web_sharing "disabled"
 // default is true
 // visual_bell true
  
+// Whether to shorten pane titles that are a full path to an executable (the default
+// console title on Windows, e.g. C:\WINDOWS\system32\cmd.exe) to the executable name
+// default is true
+// shorten_exe_path_titles true
+ 
 // Whether to focus panes on mouse hover
 // default is false
 // focus_follows_mouse false

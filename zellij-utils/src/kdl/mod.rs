@@ -3564,6 +3564,9 @@ impl Options {
             };
         let visual_bell =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "visual_bell").map(|(v, _)| v);
+        let shorten_exe_path_titles =
+            kdl_property_first_arg_as_bool_or_error!(kdl_options, "shorten_exe_path_titles")
+                .map(|(v, _)| v);
         let focus_follows_mouse =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "focus_follows_mouse")
                 .map(|(v, _)| v);
@@ -3704,6 +3707,7 @@ impl Options {
             mouse_hover_effects,
             mouse_hover_tips,
             visual_bell,
+            shorten_exe_path_titles,
             focus_follows_mouse,
             mouse_click_through,
             context_menu_enabled,
@@ -5350,6 +5354,34 @@ impl Options {
             None
         }
     }
+    fn shorten_exe_path_titles_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}\n{}\n{}\n{}",
+            " ",
+            "// Whether to shorten pane titles that are a full path to an executable (the default",
+            "// console title on Windows, e.g. C:\\WINDOWS\\system32\\cmd.exe) to the executable name",
+            "// default is true",
+        );
+
+        let create_node = |node_value: bool| -> KdlNode {
+            let mut node = KdlNode::new("shorten_exe_path_titles");
+            node.push(KdlValue::Bool(node_value));
+            node
+        };
+        if let Some(shorten_exe_path_titles) = self.shorten_exe_path_titles {
+            let mut node = create_node(shorten_exe_path_titles);
+            if add_comments {
+                node.set_leading(format!("{}\n", comment_text));
+            }
+            Some(node)
+        } else if add_comments {
+            let mut node = create_node(true);
+            node.set_leading(format!("{}\n// ", comment_text));
+            Some(node)
+        } else {
+            None
+        }
+    }
     fn visual_bell_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
         let comment_text = format!(
             "{}\n{}\n{}",
@@ -6129,6 +6161,9 @@ impl Options {
         }
         if let Some(visual_bell) = self.visual_bell_to_kdl(add_comments) {
             nodes.push(visual_bell);
+        }
+        if let Some(shorten_exe_path_titles) = self.shorten_exe_path_titles_to_kdl(add_comments) {
+            nodes.push(shorten_exe_path_titles);
         }
         if let Some(focus_follows_mouse) = self.focus_follows_mouse_to_kdl(add_comments) {
             nodes.push(focus_follows_mouse);

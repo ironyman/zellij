@@ -202,6 +202,11 @@ pub const SETTINGS: &[Setting] = &[
         kind: SettingKind::Bool,
     },
     Setting {
+        key: "shorten_exe_path_titles",
+        label: "Set shorten exe path titles",
+        kind: SettingKind::Bool,
+    },
+    Setting {
         key: "show_startup_tips",
         label: "Set show startup tips",
         kind: SettingKind::Bool,

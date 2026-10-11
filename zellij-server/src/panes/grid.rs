@@ -12,6 +12,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 use zellij_utils::data::{
     HighlightLayer, HighlightStyle, HostTerminalThemeMode, RegexHighlight, Style,
 };
@@ -661,6 +662,36 @@ pub fn create_horizontal_tabstops(columns: usize) -> BTreeSet<usize> {
         i += TABSTOP_WIDTH;
     }
     horizontal_tabstops
+}
+
+/// Mirrors the `shorten_exe_path_titles` option; set from the screen and server threads
+/// whenever the config is loaded or reloaded.
+static SHORTEN_EXE_PATH_TITLES: AtomicBool = AtomicBool::new(true);
+
+pub fn set_shorten_exe_path_titles(enabled: bool) {
+    SHORTEN_EXE_PATH_TITLES.store(enabled, AtomicOrdering::Relaxed);
+}
+
+/// If `title` is an absolute path to an `.exe` (optionally preceded by a prefix like
+/// "Administrator: "), returns it with the path replaced by the bare executable name,
+/// e.g. `C:\WINDOWS\system32\cmd.exe` -> `cmd.exe`.
+pub fn shorten_exe_path_title(title: &str) -> Option<String> {
+    // ": " can't appear inside a Windows path, so anything up to it is a prefix
+    let (prefix, path) = match title.rfind(": ") {
+        Some(i) => title.split_at(i + 2),
+        None => ("", title),
+    };
+    let bytes = path.as_bytes();
+    let is_absolute = path.starts_with("\\\\")
+        || (bytes.len() > 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && (bytes[2] == b'\\' || bytes[2] == b'/'));
+    if !is_absolute || !path.to_ascii_lowercase().ends_with(".exe") {
+        return None;
+    }
+    let exe_name = path.rsplit(|c| c == '\\' || c == '/').next()?;
+    Some(format!("{}{}", prefix, exe_name))
 }
 
 pub fn parse_osc7_path(raw: &[u8]) -> Option<std::path::PathBuf> {
@@ -5611,6 +5642,15 @@ impl Handler for Grid {
                         .join(";")
                         .trim()
                         .to_owned();
+                    // On Windows, ConPTY reports the console's default title - the full
+                    // path to the shell executable - and re-sends it on redraws. Shorten
+                    // it to the executable name; any other title is kept as-is.
+                    #[cfg(windows)]
+                    let title = if SHORTEN_EXE_PATH_TITLES.load(AtomicOrdering::Relaxed) {
+                        shorten_exe_path_title(&title).unwrap_or(title)
+                    } else {
+                        title
+                    };
                     self.set_title(title);
                 }
             },

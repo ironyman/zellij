@@ -542,6 +542,13 @@ pub struct Options {
     #[serde(default)]
     pub visual_bell: Option<bool>,
 
+    /// Whether to shorten pane titles that are a full path to an executable (the default
+    /// console title on Windows, e.g. `C:\WINDOWS\system32\cmd.exe`) to the executable name
+    /// default is true
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub shorten_exe_path_titles: Option<bool>,
+
     /// Whether to focus panes on mouse hover (true or false)
     /// default is false
     #[clap(long, value_parser)]
@@ -850,6 +857,9 @@ impl Options {
         let mouse_hover_effects = other.mouse_hover_effects.or(self.mouse_hover_effects);
         let mouse_hover_tips = other.mouse_hover_tips.or(self.mouse_hover_tips);
         let visual_bell = other.visual_bell.or(self.visual_bell);
+        let shorten_exe_path_titles = other
+            .shorten_exe_path_titles
+            .or(self.shorten_exe_path_titles);
         let focus_follows_mouse = other.focus_follows_mouse.or(self.focus_follows_mouse);
         let mouse_click_through = other.mouse_click_through.or(self.mouse_click_through);
         let context_menu_enabled = other.context_menu_enabled.or(self.context_menu_enabled);
@@ -968,6 +978,7 @@ impl Options {
             mouse_hover_effects,
             mouse_hover_tips,
             visual_bell,
+            shorten_exe_path_titles,
             focus_follows_mouse,
             mouse_click_through,
             context_menu_enabled,
@@ -1097,6 +1108,9 @@ impl Options {
         let mouse_hover_effects = other.mouse_hover_effects.or(self.mouse_hover_effects);
         let mouse_hover_tips = other.mouse_hover_tips.or(self.mouse_hover_tips);
         let visual_bell = other.visual_bell.or(self.visual_bell);
+        let shorten_exe_path_titles = other
+            .shorten_exe_path_titles
+            .or(self.shorten_exe_path_titles);
         let focus_follows_mouse = merge_bool(other.focus_follows_mouse, self.focus_follows_mouse);
         let mouse_click_through = merge_bool(other.mouse_click_through, self.mouse_click_through);
         let context_menu_enabled = other.context_menu_enabled.or(self.context_menu_enabled);
@@ -1218,6 +1232,7 @@ impl Options {
             mouse_hover_effects,
             mouse_hover_tips,
             visual_bell,
+            shorten_exe_path_titles,
             focus_follows_mouse,
             mouse_click_through,
             context_menu_enabled,

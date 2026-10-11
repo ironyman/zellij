@@ -176,6 +176,7 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         system_meters_position,
         system_meters_style,
         system_meters_labels,
+        shorten_exe_path_titles,
         client_async_worker_tasks,
         nested_session_handling,
         dangerously_enable_paste_buffer_read,
@@ -354,6 +355,10 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         (SettingKey::SystemMetersPosition, system_meters_position.clone()),
         (SettingKey::SystemMetersStyle, system_meters_style.clone()),
         (SettingKey::SystemMetersLabels, system_meters_labels.clone()),
+        (
+            SettingKey::ShortenExePathTitles,
+            display_text(shorten_exe_path_titles),
+        ),
         (
             SettingKey::ClientAsyncWorkerTasks,
             display_text(client_async_worker_tasks),
@@ -1035,6 +1040,9 @@ pub fn copy_setting(target: &mut Config, source: &Config, key: SettingKey) {
         SettingKey::SystemMetersPosition => options.system_meters_position = from.system_meters_position.clone(),
         SettingKey::SystemMetersStyle => options.system_meters_style = from.system_meters_style.clone(),
         SettingKey::SystemMetersLabels => options.system_meters_labels = from.system_meters_labels.clone(),
+        SettingKey::ShortenExePathTitles => {
+            options.shorten_exe_path_titles = from.shorten_exe_path_titles
+        },
         SettingKey::ClientAsyncWorkerTasks => {
             options.client_async_worker_tasks = from.client_async_worker_tasks
         },

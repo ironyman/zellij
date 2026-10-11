@@ -11072,6 +11072,9 @@ pub(crate) fn screen_thread_main(
     let mouse_hover_effects = config_options.mouse_hover_effects.unwrap_or(true);
     let mouse_hover_tips = config_options.mouse_hover_tips.unwrap_or(true);
     let visual_bell = config_options.visual_bell.unwrap_or(true);
+    crate::panes::grid::set_shorten_exe_path_titles(
+        config_options.shorten_exe_path_titles.unwrap_or(true),
+    );
     let focus_follows_mouse = config_options.focus_follows_mouse.unwrap_or(false);
     let mouse_click_through = config_options.mouse_click_through.unwrap_or(false);
     let nested_session_handling = config_options.nested_session_handling.unwrap_or_default();

@@ -6043,6 +6043,7 @@ setting_keys! {
     SystemMetersPosition => (TopLevel, "system_meters_position", false, Text),
     SystemMetersStyle => (TopLevel, "system_meters_style", false, Text),
     SystemMetersLabels => (TopLevel, "system_meters_labels", false, Text),
+    ShortenExePathTitles => (TopLevel, "shorten_exe_path_titles", false, Flag),
     ClientAsyncWorkerTasks => (TopLevel, "client_async_worker_tasks", true, Number),
     NestedSessionHandling => (TopLevel, "nested_session_handling", false, Text),
     DangerouslyEnablePasteBufferRead => (TopLevel, "dangerously_enable_paste_buffer_read", false, Flag),
