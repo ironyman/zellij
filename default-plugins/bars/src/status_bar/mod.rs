@@ -21,6 +21,7 @@ use second_line::{
 
 use crate::click_actions::{region_at, ActionRunner, ClickRegion};
 use crate::keybinds::KeybindStore;
+use crate::meters::SystemMeters;
 use crate::ClientSeed;
 use hover::with_hovered;
 
@@ -544,9 +545,10 @@ impl StatusBar {
         slot_id: SlotId,
         client_id: ClientId,
         keybinds: &mut KeybindStore,
+        meters: &SystemMeters,
     ) {
         let lent = self.swap_keybinds(client_id, keybinds);
-        self.render_client(rows, cols, slot_id, client_id);
+        self.render_client(rows, cols, slot_id, client_id, meters);
         if lent {
             self.swap_keybinds(client_id, keybinds);
         }
@@ -638,7 +640,13 @@ impl StatusBar {
         slot_client.cols = cols;
 
         let active_tab = client.tabs.iter().find(|t| t.active);
-        let first_line = first_line(&client.mode_info, active_tab, cols, separator);
+        let first_line = first_line(
+            &client.mode_info,
+            active_tab,
+            cols_without_meters,
+            separator,
+        );
+        let first_line = with_meters(&first_line);
         let second_line = second_line(client, &slot.tip_name, cols);
         let show_nested_session_hint = client.mode_info.session_dimmed.unwrap_or(false)
             || client.mode_info.session_ascended.unwrap_or(false);

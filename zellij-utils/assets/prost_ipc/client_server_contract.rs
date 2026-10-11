@@ -2364,6 +2364,14 @@ pub struct Options {
     pub show_setup_screen: ::core::option::Option<bool>,
     #[prost(bool, optional, tag="90")]
     pub redact_diagnostics: ::core::option::Option<bool>,
+    #[prost(string, optional, tag="200")]
+    pub system_meters: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag="201")]
+    pub system_meters_position: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag="202")]
+    pub system_meters_style: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag="203")]
+    pub system_meters_labels: ::core::option::Option<::prost::alloc::string::String>,
 }
 /// Pane-targeting action messages
 #[allow(clippy::derive_partial_eq_without_eq)]

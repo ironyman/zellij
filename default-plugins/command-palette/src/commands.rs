@@ -1,5 +1,6 @@
 use kdl::KdlDocument;
 use zellij_tile::prelude::actions::Action;
+use zellij_tile::prelude::SystemMeter;
 use zellij_utils::input::options::Options;
 
 use crate::settings::SETTINGS;
@@ -11,6 +12,8 @@ pub enum CommandKind {
     // index into `settings::SETTINGS`
     EditSetting(usize),
     ChangePaletteHotkey,
+    ToggleMeter(SystemMeter),
+    ConfigureMeters,
 }
 
 pub const PALETTE_URL: &str = "zellij:command-palette";
@@ -161,10 +164,32 @@ pub fn all() -> Vec<Command> {
             },
         })
         .collect();
-    commands.extend(SETTINGS.iter().enumerate().map(|(index, setting)| Command {
-        name: setting.label,
-        category: "setting",
-        kind: CommandKind::EditSetting(index),
+    commands.extend(
+        SETTINGS
+            .iter()
+            .enumerate()
+            // these are set on the "Configure system meters" screen
+            .filter(|(_, setting)| !setting.key.starts_with("system_meters"))
+            .map(|(index, setting)| Command {
+                name: setting.label,
+                category: "setting",
+                kind: CommandKind::EditSetting(index),
+            }),
+    );
+    commands.push(Command {
+        name: "Configure system meters",
+        category: "meters",
+        kind: CommandKind::ConfigureMeters,
+    });
+    commands.extend(SystemMeter::ALL.iter().map(|meter| Command {
+        name: match meter {
+            SystemMeter::Cpu => "Toggle CPU meter",
+            SystemMeter::Ram => "Toggle RAM meter",
+            SystemMeter::Disk => "Toggle disk meter",
+            SystemMeter::Net => "Toggle network meter",
+        },
+        category: "meters",
+        kind: CommandKind::ToggleMeter(*meter),
     }));
     commands.push(Command {
         name: "Change command palette hotkey",

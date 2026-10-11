@@ -164,6 +164,7 @@ impl TabBar {
             EventType::ModeUpdate,
             EventType::Mouse,
             EventType::InitialKeybinds,
+            EventType::SystemStats,
             EventType::ActivePaneScroll,
             EventType::HintText,
             EventType::Timer,
@@ -515,9 +516,10 @@ impl TabBar {
         slot_id: SlotId,
         client_id: ClientId,
         keybinds: &mut KeybindStore,
+        meters: &SystemMeters,
     ) {
         let lent = self.swap_keybinds(client_id, keybinds);
-        self.render_client(rows, cols, slot_id, client_id);
+        self.render_client(rows, cols, slot_id, client_id, meters);
         if lent {
             self.swap_keybinds(client_id, keybinds);
         }
@@ -645,6 +647,7 @@ impl TabBar {
             },
             dimmed,
             &breadcrumb_ancestry,
+            meters,
         );
         let (regions, segments) = line_regions(
             &line,

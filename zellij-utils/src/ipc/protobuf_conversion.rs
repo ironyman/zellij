@@ -1253,6 +1253,10 @@ impl From<crate::input::options::Options>
             dangerously_allow_web_serving_without_a_certificate: options
                 .dangerously_allow_web_serving_without_a_certificate,
             post_command_discovery_hook: options.post_command_discovery_hook,
+            system_meters: options.system_meters,
+            system_meters_position: options.system_meters_position,
+            system_meters_style: options.system_meters_style,
+            system_meters_labels: options.system_meters_labels,
             client_async_worker_tasks: options.client_async_worker_tasks.map(|v| v as u64),
             visual_bell: options.visual_bell,
             focus_follows_mouse: options.focus_follows_mouse,
@@ -1437,6 +1441,10 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Options>
             dangerously_allow_web_serving_without_a_certificate: options
                 .dangerously_allow_web_serving_without_a_certificate,
             post_command_discovery_hook: options.post_command_discovery_hook,
+            system_meters: options.system_meters,
+            system_meters_position: options.system_meters_position,
+            system_meters_style: options.system_meters_style,
+            system_meters_labels: options.system_meters_labels,
             client_async_worker_tasks: options.client_async_worker_tasks.map(|v| v as usize),
             visual_bell: options.visual_bell,
             focus_follows_mouse: options.focus_follows_mouse,

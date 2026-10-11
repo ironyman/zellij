@@ -1,0 +1,203 @@
+//! The system resource meters (the `system_meters` option), drawn in place of the right side of
+//! the tab bar or the status/compact bar.
+
+use zellij_tile::prelude::*;
+use zellij_tile_utils::style;
+
+// disk throughput (where the server cannot tell how busy the disk is) is shown relative to a
+// recent peak, which decays so that a single burst does not flatten the meter for the rest of
+// the session
+const DISK_PEAK_DECAY: f64 = 0.95;
+
+const WARN_PERCENT: f64 = 70.0;
+const CRITICAL_PERCENT: f64 = 90.0;
+
+#[derive(Debug, Default)]
+pub struct SystemMeters {
+    stats: Option<SystemStats>,
+    // how loaded each meter was in the sample before (the braille style shows both)
+    previous: Vec<(SystemMeter, f64)>,
+    disk_peak: f64,
+}
+
+impl SystemMeters {
+    /// Returns whether anything visible changed.
+    pub fn update(&mut self, stats: SystemStats) -> bool {
+        if let Some(old) = &self.stats {
+            self.previous = old
+                .meters
+                .iter()
+                .map(|meter| (*meter, old.meter_percent(*meter, self.disk_peak)))
+                .collect();
+        }
+        self.disk_peak =
+            (self.disk_peak * DISK_PEAK_DECAY).max(stats.disk_bytes_per_second() as f64);
+        let was_shown = self.stats.as_ref().map(|s| !s.meters.is_empty());
+        let is_shown = !stats.meters.is_empty();
+        let changed = is_shown || was_shown != Some(is_shown);
+        self.stats = Some(stats);
+        changed
+    }
+    /// The meters for the bar at `position`, if they are shown there, and how many columns they
+    /// take.
+    pub fn render(
+        &self,
+        position: SystemMetersPosition,
+        palette: &Styling,
+    ) -> Option<(String, usize)> {
+        let stats = self.stats.as_ref()?;
+        if stats.meters.is_empty() || stats.position != position {
+            return None;
+        }
+        let painter = Painter { palette };
+        let mut output = painter.label(" ");
+        let mut len = 1;
+        for part in stats.system_meters_parts(&self.previous, self.disk_peak) {
+            output.push_str(&match part.percent {
+                Some(percent) => painter.level(&part.text, percent),
+                None => painter.label(&part.text),
+            });
+            len += part.text.chars().count();
+        }
+        output.push_str(&painter.label(" "));
+        len += 1;
+        Some((output, len))
+    }
+}
+
+struct Painter<'a> {
+    palette: &'a Styling,
+}
+
+impl<'a> Painter<'a> {
+    fn label(&self, text: &str) -> String {
+        let colors = self.palette.text_unselected;
+        style!(colors.base, colors.background)
+            .dimmed()
+            .paint(text)
+            .to_string()
+    }
+    fn level(&self, text: &str, percent: f64) -> String {
+        let colors = self.palette.text_unselected;
+        let foreground = if percent >= CRITICAL_PERCENT {
+            self.palette.exit_code_error.base
+        } else if percent >= WARN_PERCENT {
+            colors.emphasis_0
+        } else {
+            self.palette.exit_code_success.base
+        };
+        style!(foreground, colors.background)
+            .bold()
+            .paint(text)
+            .to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MIB: u64 = 1024 * 1024;
+
+    fn stats(meters: Vec<SystemMeter>, style: SystemMetersStyle) -> SystemStats {
+        SystemStats {
+            meters,
+            position: SystemMetersPosition::Bottom,
+            style,
+            labels: SystemMetersLabels::Letters,
+            cpu_percent: 95.0,
+            memory_used_bytes: 1,
+            memory_total_bytes: 4,
+            disk_read_bytes_per_second: 2 * MIB,
+            disk_write_bytes_per_second: 0,
+            disk_busy_percent: Some(40.0),
+            network_received_bytes_per_second: 3 * MIB,
+            network_transmitted_bytes_per_second: MIB,
+            network_peak_bytes_per_second: 8 * MIB,
+        }
+    }
+
+    fn strip_ansi(s: &str) -> String {
+        let mut out = String::new();
+        let mut in_escape = false;
+        for c in s.chars() {
+            match (in_escape, c) {
+                (false, '\u{1b}') => in_escape = true,
+                (true, 'm') => in_escape = false,
+                (true, _) => {},
+                (false, c) => out.push(c),
+            }
+        }
+        out
+    }
+
+    fn rendered(meters: &SystemMeters) -> String {
+        let (output, len) = meters
+            .render(SystemMetersPosition::Bottom, &Styling::default())
+            .unwrap();
+        let output = strip_ansi(&output);
+        assert_eq!(len, output.chars().count());
+        output
+    }
+
+    #[test]
+    fn renders_each_style_and_labels_only_at_its_position() {
+        let mut meters = SystemMeters::default();
+        let all = SystemMeter::ALL.to_vec();
+        meters.update(stats(all.clone(), SystemMetersStyle::Bars));
+        assert!(meters
+            .render(SystemMetersPosition::Top, &Styling::default())
+            .is_none());
+        // network: (3M + 1M) of an 8M peak
+        assert_eq!(rendered(&meters), " c █ m ▂ d ▄ n ▄ ");
+
+        let mut ascii = stats(all.clone(), SystemMetersStyle::Text);
+        ascii.labels = SystemMetersLabels::Ascii;
+        meters.update(ascii);
+        assert_eq!(rendered(&meters), " CPU  95% RAM  25% DSK  40% NET   4M ");
+
+        let mut emoji = stats(all.clone(), SystemMetersStyle::Braille);
+        emoji.labels = SystemMetersLabels::Emoji;
+        emoji.cpu_percent = 10.0;
+        meters.update(emoji);
+        // the sample before on the left, this one on the right
+        assert_eq!(rendered(&meters), " ▣ ⣇ ▤ ⣀ ▮ ⣤ ⇅ ⣤ ");
+
+        let mut bare = stats(all, SystemMetersStyle::Bars);
+        bare.labels = SystemMetersLabels::None;
+        meters.update(bare);
+        assert_eq!(rendered(&meters), " █▂▄▄ ");
+
+        meters.update(stats(vec![], SystemMetersStyle::Bars));
+        assert!(meters
+            .render(SystemMetersPosition::Bottom, &Styling::default())
+            .is_none());
+    }
+
+    #[test]
+    fn text_keeps_its_width_as_values_change() {
+        let mut meters = SystemMeters::default();
+        let mut widths = vec![];
+        for (cpu, network) in [(0.0, 0), (5.0, 900), (100.0, 1_500_000), (42.0, 30_000)] {
+            let mut sample = stats(SystemMeter::ALL.to_vec(), SystemMetersStyle::Text);
+            sample.cpu_percent = cpu;
+            sample.network_received_bytes_per_second = network;
+            sample.network_transmitted_bytes_per_second = 0;
+            meters.update(sample);
+            widths.push(rendered(&meters).chars().count());
+        }
+        assert!(widths.iter().all(|w| *w == widths[0]), "{:?}", widths);
+    }
+
+    #[test]
+    fn disk_throughput_is_relative_to_a_recent_peak_without_the_busy_time() {
+        let mut meters = SystemMeters::default();
+        let mut sample = stats(vec![SystemMeter::Disk], SystemMetersStyle::Text);
+        sample.disk_busy_percent = None;
+        meters.update(sample.clone());
+        assert_eq!(rendered(&meters), " d   2M ");
+        sample.style = SystemMetersStyle::Bars;
+        meters.update(sample);
+        assert_eq!(rendered(&meters), " d █ ");
+    }
+}

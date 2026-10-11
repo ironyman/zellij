@@ -10,7 +10,7 @@ pub struct EventNameList {
 pub struct Event {
     #[prost(enumeration="EventType", tag="1")]
     pub name: i32,
-    #[prost(oneof="event::Payload", tags="2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 63, 64, 65, 66, 67")]
+    #[prost(oneof="event::Payload", tags="2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 63, 64, 65, 66, 67, 166")]
     pub payload: ::core::option::Option<event::Payload>,
 }
 /// Nested message and enum types in `Event`.
@@ -146,6 +146,8 @@ pub mod event {
         DiagnosticsPayload(super::super::diagnostics::DiagnosticsReport),
         #[prost(message, tag="67")]
         PluginApiTracePayload(super::super::diagnostics::ApiTraceBatch),
+        #[prost(message, tag="166")]
+        SystemStatsPayload(super::SystemStatsPayload),
     }
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
@@ -666,6 +668,40 @@ pub struct ActivePaneScrollPayload {
     pub position: ::core::option::Option<u32>,
     #[prost(uint32, optional, tag="2")]
     pub length: ::core::option::Option<u32>,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SystemStatsPayload {
+    /// names of the meters to show, in order: cpu, ram, disk, net
+    #[prost(string, repeated, tag="1")]
+    pub meters: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// top or bottom
+    #[prost(string, tag="2")]
+    pub position: ::prost::alloc::string::String,
+    /// bars, braille or text
+    #[prost(string, tag="3")]
+    pub style: ::prost::alloc::string::String,
+    /// none, letters, ascii or emoji
+    #[prost(string, tag="12")]
+    pub labels: ::prost::alloc::string::String,
+    #[prost(float, tag="4")]
+    pub cpu_percent: f32,
+    #[prost(uint64, tag="5")]
+    pub memory_used_bytes: u64,
+    #[prost(uint64, tag="6")]
+    pub memory_total_bytes: u64,
+    #[prost(uint64, tag="7")]
+    pub disk_read_bytes_per_second: u64,
+    #[prost(uint64, tag="8")]
+    pub disk_write_bytes_per_second: u64,
+    #[prost(uint64, tag="9")]
+    pub network_received_bytes_per_second: u64,
+    #[prost(uint64, tag="10")]
+    pub network_transmitted_bytes_per_second: u64,
+    #[prost(float, optional, tag="11")]
+    pub disk_busy_percent: ::core::option::Option<f32>,
+    #[prost(uint64, tag="13")]
+    pub network_peak_bytes_per_second: u64,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -1702,6 +1738,7 @@ pub enum EventType {
     RemoteConnectionsUpdate = 73,
     Diagnostics = 74,
     PluginApiTrace = 75,
+    SystemStats = 172,
 }
 impl EventType {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -1783,6 +1820,7 @@ impl EventType {
             EventType::RemoteConnectionsUpdate => "RemoteConnectionsUpdate",
             EventType::Diagnostics => "Diagnostics",
             EventType::PluginApiTrace => "PluginApiTrace",
+            EventType::SystemStats => "SystemStats",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -1861,6 +1899,7 @@ impl EventType {
             "RemoteConnectionsUpdate" => Some(Self::RemoteConnectionsUpdate),
             "Diagnostics" => Some(Self::Diagnostics),
             "PluginApiTrace" => Some(Self::PluginApiTrace),
+            "SystemStats" => Some(Self::SystemStats),
             _ => None,
         }
     }

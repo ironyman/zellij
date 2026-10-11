@@ -52,7 +52,7 @@ pub use super::generated_api::api::{
         ResurrectableSession as ProtobufResurrectableSession, SelectedText as ProtobufSelectedText,
         SessionManifest as ProtobufSessionManifest,
         SoftKeyboardVisibilityChangedPayload as ProtobufSoftKeyboardVisibilityChangedPayload,
-        SyntaxError as ProtobufSyntaxError, TabInfo as ProtobufTabInfo,
+        SyntaxError as ProtobufSyntaxError, SystemStatsPayload as ProtobufSystemStatsPayload, TabInfo as ProtobufTabInfo,
         TabMetadata as ProtobufTabMetadata, UserActionPayload as ProtobufUserActionPayload,
         WebServerStatusPayload as ProtobufWebServerStatusPayload, WebSharing as ProtobufWebSharing,
         *,
@@ -73,7 +73,7 @@ use crate::data::{
     LayoutInfo, LayoutMetadata, ModeInfo, Mouse, NestedSessionEndReason, NestedSessionKeybinds,
     NestedSessionKeybindsError, NestedSessionKeybindsResponse, PaneContents, PaneId, PaneInfo,
     PaneManifest, PaneMetadata, PaneScrollbackResponse, PermissionStatus, PluginCapabilities,
-    PluginInfo, PluginSettingsEntry, SelectedText, SessionInfo, SettingKey, Style, StyledText,
+    PluginInfo, PluginSettingsEntry, SelectedText, SessionInfo, SettingKey, Style, StyledText, SystemMeter, SystemStats,
     TabInfo, TabMetadata, WebServerStatus, WebSharing,
 };
 #[allow(hidden_glob_reexports)]
@@ -1088,6 +1088,29 @@ impl TryFrom<ProtobufEvent> for Event {
                 },
                 _ => Err("Malformed payload for ActivePaneScroll Event"),
             },
+            Some(ProtobufEventType::SystemStats) => match protobuf_event.payload {
+                Some(ProtobufEventPayload::SystemStatsPayload(p)) => {
+                    let meters = SystemMeter::parse_list(&p.meters.join(" "))
+                        .map_err(|_| "Unknown meter in SystemStats Event")?;
+                    Ok(Event::SystemStats(SystemStats {
+                        meters,
+                        position: p.position.parse().unwrap_or_default(),
+                        style: p.style.parse().unwrap_or_default(),
+                        labels: p.labels.parse().unwrap_or_default(),
+                        cpu_percent: p.cpu_percent,
+                        memory_used_bytes: p.memory_used_bytes,
+                        memory_total_bytes: p.memory_total_bytes,
+                        disk_read_bytes_per_second: p.disk_read_bytes_per_second,
+                        disk_write_bytes_per_second: p.disk_write_bytes_per_second,
+                        disk_busy_percent: p.disk_busy_percent,
+                        network_received_bytes_per_second: p.network_received_bytes_per_second,
+                        network_transmitted_bytes_per_second: p
+                            .network_transmitted_bytes_per_second,
+                        network_peak_bytes_per_second: p.network_peak_bytes_per_second,
+                    }))
+                },
+                _ => Err("Malformed payload for SystemStats Event"),
+            },
             None => Err("Unknown Protobuf Event"),
         }
     }
@@ -1829,6 +1852,27 @@ impl TryFrom<Event> for ProtobufEvent {
                     payload: Some(event::Payload::ActivePaneScrollPayload(payload)),
                 })
             },
+            Event::SystemStats(stats) => Ok(ProtobufEvent {
+                name: ProtobufEventType::SystemStats as i32,
+                payload: Some(event::Payload::SystemStatsPayload(
+                    ProtobufSystemStatsPayload {
+                        meters: stats.meters.iter().map(|m| m.name().to_owned()).collect(),
+                        position: stats.position.name().to_owned(),
+                        style: stats.style.name().to_owned(),
+                        labels: stats.labels.name().to_owned(),
+                        cpu_percent: stats.cpu_percent,
+                        memory_used_bytes: stats.memory_used_bytes,
+                        memory_total_bytes: stats.memory_total_bytes,
+                        disk_read_bytes_per_second: stats.disk_read_bytes_per_second,
+                        disk_write_bytes_per_second: stats.disk_write_bytes_per_second,
+                        disk_busy_percent: stats.disk_busy_percent,
+                        network_received_bytes_per_second: stats.network_received_bytes_per_second,
+                        network_transmitted_bytes_per_second: stats
+                            .network_transmitted_bytes_per_second,
+                        network_peak_bytes_per_second: stats.network_peak_bytes_per_second,
+                    },
+                )),
+            }),
             Event::NestedSessionModeUpdate {
                 pane_id,
                 session_path,
@@ -3023,6 +3067,7 @@ impl TryFrom<ProtobufEventType> for EventType {
             ProtobufEventType::TerminalCommandSubmitted => EventType::TerminalCommandSubmitted,
             ProtobufEventType::SessionPreview => EventType::SessionPreview,
             ProtobufEventType::SavedSessionPreview => EventType::SavedSessionPreview,
+            ProtobufEventType::SystemStats => EventType::SystemStats,
         })
     }
 }
@@ -3106,6 +3151,7 @@ impl TryFrom<EventType> for ProtobufEventType {
             EventType::TerminalCommandSubmitted => ProtobufEventType::TerminalCommandSubmitted,
             EventType::SessionPreview => ProtobufEventType::SessionPreview,
             EventType::SavedSessionPreview => ProtobufEventType::SavedSessionPreview,
+            EventType::SystemStats => ProtobufEventType::SystemStats,
         })
     }
 }
@@ -3461,6 +3507,33 @@ fn serialize_hint_text_event() {
         hint_text_event, deserialized_event,
         "Event properly serialized/deserialized without change"
     );
+}
+
+#[test]
+fn serialize_system_stats_event() {
+    use crate::data::{SystemMetersLabels, SystemMetersPosition, SystemMetersStyle};
+    use prost::Message;
+    let system_stats_event = Event::SystemStats(SystemStats {
+        meters: vec![SystemMeter::Net, SystemMeter::Cpu],
+        position: SystemMetersPosition::Top,
+        style: SystemMetersStyle::Braille,
+        labels: SystemMetersLabels::Emoji,
+        cpu_percent: 42.5,
+        memory_used_bytes: 8 << 30,
+        memory_total_bytes: 32 << 30,
+        disk_read_bytes_per_second: 1_000,
+        disk_write_bytes_per_second: 2_000,
+        disk_busy_percent: Some(37.5),
+        network_received_bytes_per_second: 3_000,
+        network_transmitted_bytes_per_second: 4_000,
+        network_peak_bytes_per_second: 50_000,
+    });
+    let protobuf_event: ProtobufEvent = system_stats_event.clone().try_into().unwrap();
+    let serialized_protobuf_event = protobuf_event.encode_to_vec();
+    let deserialized_protobuf_event: ProtobufEvent =
+        Message::decode(serialized_protobuf_event.as_slice()).unwrap();
+    let deserialized_event: Event = deserialized_protobuf_event.try_into().unwrap();
+    assert_eq!(system_stats_event, deserialized_event);
 }
 
 #[test]

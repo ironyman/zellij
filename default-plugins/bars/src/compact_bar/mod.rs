@@ -37,7 +37,7 @@ const MSG_TOGGLE_PERSISTED_TOOLTIP: &str = "toggle_persisted_tooltip";
 const MSG_LAUNCH_TOOLTIP: &str = "launch_tooltip_if_not_launched";
 const RUNNER_OWNER: &str = "compact-bar";
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct LinePart {
     part: String,
     len: usize,
@@ -1066,15 +1066,23 @@ impl CompactBar {
         slot_id: SlotId,
         client_id: ClientId,
         keybinds: &mut KeybindStore,
+        meters: &SystemMeters,
     ) {
         let lent = self.swap_keybinds(client_id, keybinds);
-        self.render_client(rows, cols, slot_id, client_id);
+        self.render_client(rows, cols, slot_id, client_id, meters);
         if lent {
             self.swap_keybinds(client_id, keybinds);
         }
     }
 
-    fn render_client(&mut self, rows: usize, cols: usize, slot_id: SlotId, client_id: ClientId) {
+    fn render_client(
+        &mut self,
+        rows: usize,
+        cols: usize,
+        slot_id: SlotId,
+        client_id: ClientId,
+        meters: &SystemMeters,
+    ) {
         let Some(slot) = self.slots.get(&slot_id) else {
             return;
         };

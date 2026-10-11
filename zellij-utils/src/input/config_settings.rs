@@ -172,6 +172,10 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         enforce_https_for_localhost,
         dangerously_allow_web_serving_without_a_certificate,
         post_command_discovery_hook,
+        system_meters,
+        system_meters_position,
+        system_meters_style,
+        system_meters_labels,
         client_async_worker_tasks,
         nested_session_handling,
         dangerously_enable_paste_buffer_read,
@@ -346,6 +350,10 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
             SettingKey::PostCommandDiscoveryHook,
             post_command_discovery_hook.clone(),
         ),
+        (SettingKey::SystemMeters, system_meters.clone()),
+        (SettingKey::SystemMetersPosition, system_meters_position.clone()),
+        (SettingKey::SystemMetersStyle, system_meters_style.clone()),
+        (SettingKey::SystemMetersLabels, system_meters_labels.clone()),
         (
             SettingKey::ClientAsyncWorkerTasks,
             display_text(client_async_worker_tasks),
@@ -1023,6 +1031,10 @@ pub fn copy_setting(target: &mut Config, source: &Config, key: SettingKey) {
         SettingKey::PostCommandDiscoveryHook => {
             options.post_command_discovery_hook = from.post_command_discovery_hook.clone()
         },
+        SettingKey::SystemMeters => options.system_meters = from.system_meters.clone(),
+        SettingKey::SystemMetersPosition => options.system_meters_position = from.system_meters_position.clone(),
+        SettingKey::SystemMetersStyle => options.system_meters_style = from.system_meters_style.clone(),
+        SettingKey::SystemMetersLabels => options.system_meters_labels = from.system_meters_labels.clone(),
         SettingKey::ClientAsyncWorkerTasks => {
             options.client_async_worker_tasks = from.client_async_worker_tasks
         },

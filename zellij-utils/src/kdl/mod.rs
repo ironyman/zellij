@@ -10,6 +10,7 @@ use crate::data::{
     ClickedPaneAction, ClickedTabAction, ContextMenuAction, ContextMenuEntry, HiddenBars,
     TAB_POSITION_END,
 };
+use crate::data::{SystemMeter, SystemMetersLabels, SystemMetersPosition, SystemMetersStyle};
 use crate::envs::EnvironmentVariables;
 use crate::home::{find_default_config_dir, get_layout_dir};
 use crate::input::config::{Config, ConfigError, KdlError};
@@ -3489,6 +3490,63 @@ impl Options {
         let post_command_discovery_hook =
             kdl_property_first_arg_as_string_or_error!(kdl_options, "post_command_discovery_hook")
                 .map(|(hook, _entry)| hook.to_string());
+        let system_meters =
+            match kdl_property_first_arg_as_string_or_error!(kdl_options, "system_meters") {
+                Some((string, entry)) => match SystemMeter::parse_list(string) {
+                    Ok(_) => Some(string.to_owned()),
+                    Err(e) => {
+                        return Err(ConfigError::new_kdl_error(
+                            e,
+                            entry.span().offset(),
+                            entry.span().len(),
+                        ))
+                    },
+                },
+                None => None,
+            };
+        let system_meters_position =
+            match kdl_property_first_arg_as_string_or_error!(kdl_options, "system_meters_position")
+            {
+                Some((string, entry)) => match SystemMetersPosition::from_str(string) {
+                    Ok(_) => Some(string.to_owned()),
+                    Err(e) => {
+                        return Err(ConfigError::new_kdl_error(
+                            e,
+                            entry.span().offset(),
+                            entry.span().len(),
+                        ))
+                    },
+                },
+                None => None,
+            };
+        let system_meters_labels =
+            match kdl_property_first_arg_as_string_or_error!(kdl_options, "system_meters_labels") {
+                Some((string, entry)) => match SystemMetersLabels::from_str(string) {
+                    Ok(_) => Some(string.to_owned()),
+                    Err(e) => {
+                        return Err(ConfigError::new_kdl_error(
+                            e,
+                            entry.span().offset(),
+                            entry.span().len(),
+                        ))
+                    },
+                },
+                None => None,
+            };
+        let system_meters_style =
+            match kdl_property_first_arg_as_string_or_error!(kdl_options, "system_meters_style") {
+                Some((string, entry)) => match SystemMetersStyle::from_str(string) {
+                    Ok(_) => Some(string.to_owned()),
+                    Err(e) => {
+                        return Err(ConfigError::new_kdl_error(
+                            e,
+                            entry.span().offset(),
+                            entry.span().len(),
+                        ))
+                    },
+                },
+                None => None,
+            };
         let client_async_worker_tasks =
             match kdl_property_first_arg_as_i64_or_error!(kdl_options, "client_async_worker_tasks")
             {
@@ -3659,6 +3717,10 @@ impl Options {
             enforce_https_for_localhost,
             dangerously_allow_web_serving_without_a_certificate,
             post_command_discovery_hook,
+            system_meters,
+            system_meters_position,
+            system_meters_style,
+            system_meters_labels,
             client_async_worker_tasks,
             nested_session_handling,
             dangerously_enable_paste_buffer_read,
@@ -5507,6 +5569,76 @@ impl Options {
             None
         }
     }
+    fn system_meters_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}\n{}\n{}\n{}",
+            " ",
+            "// System resource meters to show in the tab or status bar, in order, separated by spaces",
+            "// Options: cpu, ram, disk, net",
+            "// Default: \"\" (no meters)",
+        );
+        string_option_to_kdl(
+            "system_meters",
+            &self.system_meters,
+            "cpu ram disk net",
+            comment_text,
+            add_comments,
+        )
+    }
+    fn system_meters_position_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}\n{}\n{}\n{}\n{}",
+            " ",
+            "// Which bar the system meters replace the right side of",
+            "// Options:",
+            "//   - top (the tab bar)",
+            "//   - bottom (default - the status bar or the compact bar)",
+        );
+        string_option_to_kdl(
+            "system_meters_position",
+            &self.system_meters_position,
+            "top",
+            comment_text,
+            add_comments,
+        )
+    }
+    fn system_meters_style_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}\n{}\n{}\n{}\n{}\n{}",
+            " ",
+            "// How the system meters are drawn",
+            "// Options:",
+            "//   - bars (default - a one column bar per meter, eg. c ▅)",
+            "//   - braille (the last two samples of a meter in one column, eg. c ⣰)",
+            "//   - text (percentages and rates, eg. c  42%)",
+        );
+        string_option_to_kdl(
+            "system_meters_style",
+            &self.system_meters_style,
+            "braille",
+            comment_text,
+            add_comments,
+        )
+    }
+    fn system_meters_labels_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}\n{}\n{}\n{}\n{}\n{}\n{}",
+            " ",
+            "// What the system meters are labelled with",
+            "// Options:",
+            "//   - letters (default - c m d n)",
+            "//   - ascii (CPU RAM DSK NET)",
+            "//   - emoji (▣ ▤ ▮ ⇅)",
+            "//   - none",
+        );
+        string_option_to_kdl(
+            "system_meters_labels",
+            &self.system_meters_labels,
+            "ascii",
+            comment_text,
+            add_comments,
+        )
+    }
     fn post_command_discovery_hook_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
         let comment_text = format!(
             "{}\n{}\n{}\n{}\n{}\n{}",
@@ -6023,6 +6155,18 @@ impl Options {
             self.post_command_discovery_hook_to_kdl(add_comments)
         {
             nodes.push(post_command_discovery_hook);
+        }
+        if let Some(system_meters) = self.system_meters_to_kdl(add_comments) {
+            nodes.push(system_meters);
+        }
+        if let Some(system_meters_position) = self.system_meters_position_to_kdl(add_comments) {
+            nodes.push(system_meters_position);
+        }
+        if let Some(system_meters_style) = self.system_meters_style_to_kdl(add_comments) {
+            nodes.push(system_meters_style);
+        }
+        if let Some(system_meters_labels) = self.system_meters_labels_to_kdl(add_comments) {
+            nodes.push(system_meters_labels);
         }
         if let Some(client_async_worker_tasks) = self.client_async_worker_tasks_to_kdl(add_comments)
         {
@@ -7736,6 +7880,34 @@ pub fn load_plugins_from_kdl(
         }
     }
     Ok(load_plugins)
+}
+
+/// Serializes a string option, or (with comments) shows it commented out with an example value.
+fn string_option_to_kdl(
+    name: &str,
+    value: &Option<String>,
+    example: &str,
+    comment_text: String,
+    add_comments: bool,
+) -> Option<KdlNode> {
+    let create_node = |node_value: &str| -> KdlNode {
+        let mut node = KdlNode::new(name);
+        node.push(node_value.to_owned());
+        node
+    };
+    if let Some(value) = value {
+        let mut node = create_node(value);
+        if add_comments {
+            node.set_leading(format!("{}\n", comment_text));
+        }
+        Some(node)
+    } else if add_comments {
+        let mut node = create_node(example);
+        node.set_leading(format!("{}\n// ", comment_text));
+        Some(node)
+    } else {
+        None
+    }
 }
 
 pub fn line_style_from_kdl(

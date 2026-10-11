@@ -593,6 +593,28 @@ pub struct Options {
     #[clap(long, value_parser)]
     pub post_command_discovery_hook: Option<String>,
 
+    /// System resource meters to show in the tab or status bar, in order, separated by spaces:
+    /// any of cpu, ram, disk and net (empty to hide them)
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub system_meters: Option<String>,
+
+    /// Which bar the system meters are shown in: top (the tab bar) or bottom (the status bar)
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub system_meters_position: Option<String>,
+
+    /// How the system meters are drawn: bars, braille or text
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub system_meters_style: Option<String>,
+
+    /// What the system meters are labelled with: none, letters (c m d n), ascii (CPU RAM DSK
+    /// NET) or emoji (▣ ▤ ▮ ⇅)
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub system_meters_labels: Option<String>,
+
     /// Number of background threads used by `zellij attach <url>` when it connects to a session
     /// on another machine. One set is made for that program, not one per client; the web server,
     /// browser clients and local sessions are not affected.
@@ -855,6 +877,16 @@ impl Options {
         let post_command_discovery_hook = other
             .post_command_discovery_hook
             .or(self.post_command_discovery_hook.clone());
+        let system_meters = other.system_meters.or(self.system_meters.clone());
+        let system_meters_position = other
+            .system_meters_position
+            .or(self.system_meters_position.clone());
+        let system_meters_style = other
+            .system_meters_style
+            .or(self.system_meters_style.clone());
+        let system_meters_labels = other
+            .system_meters_labels
+            .or(self.system_meters_labels.clone());
         let client_async_worker_tasks = other
             .client_async_worker_tasks
             .or(self.client_async_worker_tasks);
@@ -949,6 +981,10 @@ impl Options {
             enforce_https_for_localhost,
             dangerously_allow_web_serving_without_a_certificate,
             post_command_discovery_hook,
+            system_meters,
+            system_meters_position,
+            system_meters_style,
+            system_meters_labels,
             client_async_worker_tasks,
             nested_session_handling,
             dangerously_enable_paste_buffer_read,
@@ -1088,6 +1124,16 @@ impl Options {
         let post_command_discovery_hook = other
             .post_command_discovery_hook
             .or_else(|| self.post_command_discovery_hook.clone());
+        let system_meters = other.system_meters.or_else(|| self.system_meters.clone());
+        let system_meters_position = other
+            .system_meters_position
+            .or_else(|| self.system_meters_position.clone());
+        let system_meters_style = other
+            .system_meters_style
+            .or_else(|| self.system_meters_style.clone());
+        let system_meters_labels = other
+            .system_meters_labels
+            .or_else(|| self.system_meters_labels.clone());
         let client_async_worker_tasks = other
             .client_async_worker_tasks
             .or(self.client_async_worker_tasks);
@@ -1185,6 +1231,10 @@ impl Options {
             enforce_https_for_localhost,
             dangerously_allow_web_serving_without_a_certificate,
             post_command_discovery_hook,
+            system_meters,
+            system_meters_position,
+            system_meters_style,
+            system_meters_labels,
             client_async_worker_tasks,
             nested_session_handling,
             dangerously_enable_paste_buffer_read,

@@ -271,6 +271,7 @@ pub fn tab_line(
     hover: TabLineHover,
     dimmed: bool,
     breadcrumb_ancestry: &[String],
+    right_side_override: Option<LinePart>,
 ) -> (
     Vec<LinePart>,
     Option<(usize, usize)>,
@@ -336,6 +337,9 @@ pub fn tab_line(
         swap_layout_indicator = Some(hint_part);
         session_indicator_text = None;
         scroll_part = None;
+    }
+    if let Some(right_side_override) = right_side_override {
+        swap_layout_indicator = Some(right_side_override);
     }
     let indicator_len = swap_layout_indicator.as_ref().map(|s| s.len).unwrap_or(0);
     if indicator_len > 0 && prefix_len + active_tab.len + indicator_len > cols {

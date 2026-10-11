@@ -77,6 +77,26 @@ pub const SETTINGS: &[Setting] = &[
         kind: SettingKind::Text(Some(Detect::Shells)),
     },
     Setting {
+        key: "system_meters",
+        label: "Set system meters list",
+        kind: SettingKind::Text(None),
+    },
+    Setting {
+        key: "system_meters_position",
+        label: "Set system meters position",
+        kind: SettingKind::Choice(&["bottom", "top"]),
+    },
+    Setting {
+        key: "system_meters_style",
+        label: "Set system meters style",
+        kind: SettingKind::Choice(&["bars", "braille", "text"]),
+    },
+    Setting {
+        key: "system_meters_labels",
+        label: "Set system meters labels",
+        kind: SettingKind::Choice(&["letters", "ascii", "emoji", "none"]),
+    },
+    Setting {
         key: "default_cwd",
         label: "Set default working directory",
         kind: SettingKind::Text(None),
@@ -226,7 +246,8 @@ impl Setting {
     /// Renders `key value` as a config snippet, verifying that Zellij will accept it.
     pub fn to_config(&self, value: &str) -> Result<String, String> {
         let value = value.trim();
-        if value.is_empty() {
+        // an empty list of meters turns them off
+        if value.is_empty() && self.key != "system_meters" {
             return Err("value cannot be empty".to_owned());
         }
         let kdl_value = match self.kind {

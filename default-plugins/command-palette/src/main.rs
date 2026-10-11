@@ -8,7 +8,7 @@ use zellij_tile::prelude::*;
 use zellij_utils::input::layout::RunPluginOrAlias;
 
 use commands::{Command, CommandKind};
-use settings::{Detect, Suggestion, SETTINGS};
+use settings::{Detect, SettingKind, Suggestion, SETTINGS};
 
 type Keybinds = [(InputMode, Vec<(KeyWithModifier, Vec<Action>)>)];
 
@@ -41,6 +41,8 @@ enum View {
     SettingValue(usize),
     // waiting for the key to bind to a command
     CaptureKey(RebindTarget),
+    // the "Configure system meters" screen
+    Meters,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,7 +100,10 @@ struct State {
     commands: Vec<Command>,
     // the key sequence that triggers each command, parallel to `commands`
     command_keys: Vec<Option<String>>,
+    // built when the keybindings view is opened, since describing every keybinding is slow
+    // (seconds in the plugin interpreter)
     help_rows: Vec<HelpRow>,
+    help_rows_are_stale: bool,
     keybinds: Vec<(InputMode, Vec<(KeyWithModifier, Vec<Action>)>)>,
     base_mode: InputMode,
     // the panel that currently receives all key presses to capture a new keybinding
@@ -106,6 +111,16 @@ struct State {
     tab_size: Option<(usize, usize)>,
     detected: BTreeMap<Detect, Vec<Suggestion>>,
     current_shell: Option<String>,
+    // the meter settings, as last reported by the server
+    meters: Option<SystemStats>,
+    // values saved from the palette in this session, by setting key (they cannot be read back
+    // from the server)
+    saved_values: BTreeMap<String, String>,
+    // the setting being saved, recorded in `saved_values` once that succeeds
+    saving: Option<(String, String)>,
+    // meter settings changed here that the server has not reported back yet, and how many
+    // reports with other settings were ignored since (they were sampled before the change)
+    pending_meter_settings: Option<(MeterSettings, usize)>,
     status: Option<Status>,
 }
 
@@ -118,12 +133,17 @@ impl Default for State {
             commands,
             command_keys,
             help_rows: vec![],
+            help_rows_are_stale: true,
             keybinds: vec![],
             base_mode: InputMode::Normal,
             capturing_slot: None,
             tab_size: None,
             detected: BTreeMap::new(),
             current_shell: None,
+            meters: None,
+            saved_values: BTreeMap::new(),
+            saving: None,
+            pending_meter_settings: None,
             status: None,
         }
     }
@@ -146,6 +166,7 @@ impl ZellijSharedPlugin for State {
             EventType::RunCommandResult,
             EventType::ConfigWasWrittenToDisk,
             EventType::FailedToWriteConfigToDisk,
+            EventType::SystemStats,
         ]);
         settings::start_detection();
     }
@@ -182,7 +203,14 @@ impl ZellijSharedPlugin for State {
                 }),
                 None => RenderResponse::Nothing,
             },
-            Event::InitialKeybinds(keybinds) => {
+            Event::InitialKeybinds(mut keybinds) => {
+                // these are sent again whenever the configuration changes (eg. every time a
+                // setting is saved), mostly without any change to the keybindings (but in a
+                // different order)
+                normalize_keybinds(&mut keybinds);
+                if keybinds == self.keybinds {
+                    return RenderResponse::Nothing;
+                }
                 self.keybinds = keybinds;
                 self.update_keybind_descriptions();
                 self.render_panels()
@@ -207,8 +235,37 @@ impl ZellijSharedPlugin for State {
                     None => RenderResponse::Nothing,
                 }
             },
+            Event::SystemStats(stats) => {
+                let reported = meter_settings_of(&stats);
+                if let Some((pending, ignored)) = self.pending_meter_settings.as_mut() {
+                    if *pending == reported {
+                        self.pending_meter_settings = None;
+                    } else if *ignored < MAX_STALE_METER_REPORTS {
+                        // sampled before our change reached the server - showing it would
+                        // briefly undo the change on screen
+                        *ignored += 1;
+                        return RenderResponse::Nothing;
+                    } else {
+                        // the change did not take (eg. it was rejected), show what is in effect
+                        self.pending_meter_settings = None;
+                    }
+                }
+                let settings_changed = self
+                    .meters
+                    .as_ref()
+                    .map_or(true, |known| meter_settings_of(known) != reported);
+                self.meters = Some(stats);
+                if settings_changed {
+                    self.render_panels()
+                } else {
+                    RenderResponse::Nothing
+                }
+            },
             Event::ConfigWasWrittenToDisk => match self.status.take() {
                 Some(Status::Saving(config)) => {
+                    if let Some((key, value)) = self.saving.take() {
+                        self.saved_values.insert(key, value);
+                    }
                     self.status = Some(Status::Saved(config));
                     self.render_panels()
                 },
@@ -348,6 +405,11 @@ impl State {
         if !matches!(self.status, Some(Status::Saving(_))) {
             self.status = None;
         }
+        if panel.view == View::Meters {
+            if let Some(should_render) = self.handle_meters_key(panel, &key) {
+                return should_render;
+            }
+        }
         match key.bare_key {
             // any modifiers: eg. Esc pressed while Alt is still held arrives as Alt Esc
             BareKey::Esc => match panel.view {
@@ -357,7 +419,10 @@ impl State {
             BareKey::Char('c') if ctrl => close(slot_id),
             BareKey::Enter if key.has_no_modifiers() => self.run_selected(slot_id, panel),
             BareKey::Tab if key.has_no_modifiers() => match panel.view {
-                View::Palette => set_view(slot_id, panel, View::Help),
+                View::Palette => {
+                    self.ensure_help_rows();
+                    set_view(slot_id, panel, View::Help)
+                },
                 View::Help => set_view(slot_id, panel, View::Palette),
                 _ => {},
             },
@@ -399,6 +464,7 @@ impl State {
             View::Help => self.help_matches(&panel.input).len(),
             View::SettingValue(index) => self.setting_value_matches(*index, &panel.input).len(),
             View::CaptureKey(_) => 0,
+            View::Meters => MeterRow::ALL.len(),
         };
         if len == 0 {
             panel.selected = 0;
@@ -416,12 +482,39 @@ impl State {
                 let command = &self.commands[index];
                 match &command.kind {
                     CommandKind::ShowKeybindings => {
+                        self.ensure_help_rows();
                         set_view(slot_id, panel, View::Help);
                         return;
                     },
                     CommandKind::EditSetting(setting_index) => {
-                        let view = View::SettingValue(*setting_index);
-                        set_view(slot_id, panel, view);
+                        let setting_index = *setting_index;
+                        let setting = &SETTINGS[setting_index];
+                        let current = self.current_value(setting.key);
+                        if let (SettingKind::Bool, Some(current)) = (&setting.kind, &current) {
+                            let flipped = if current == "true" { "false" } else { "true" };
+                            self.save_setting_in_place(setting_index, flipped);
+                            return;
+                        }
+                        set_view(slot_id, panel, View::SettingValue(setting_index));
+                        // start on the current value
+                        if let Some(current) = current {
+                            if let Some(position) = self
+                                .setting_value_matches(setting_index, "")
+                                .iter()
+                                .position(|s| s.value == current)
+                            {
+                                panel.selected = position;
+                            }
+                        }
+                        return;
+                    },
+                    CommandKind::ToggleMeter(meter) => {
+                        let meter = *meter;
+                        self.toggle_meter(meter);
+                        return;
+                    },
+                    CommandKind::ConfigureMeters => {
+                        set_view(slot_id, panel, View::Meters);
                         return;
                     },
                     CommandKind::ChangePaletteHotkey => {
@@ -452,7 +545,7 @@ impl State {
                 }
                 return;
             },
-            View::CaptureKey(_) => return,
+            View::CaptureKey(_) | View::Meters => return,
         };
         // close first so that actions apply to the pane that was focused before we opened
         close(slot_id);
@@ -536,16 +629,124 @@ impl State {
         self.status = Some(Status::Saving(format!("{} = {}", target.name, new_key)));
     }
     fn save_setting(&mut self, slot_id: SlotId, panel: &mut Panel, index: usize, value: &str) {
-        match SETTINGS[index].to_config(value) {
+        if self.save_setting_in_place(index, value) {
+            set_view(slot_id, panel, View::Palette);
+        }
+    }
+    /// Applies the setting to the session and writes it into the config file (only that line,
+    /// the rest of the file stays as it is). Returns whether the value was valid.
+    fn save_setting_in_place(&mut self, index: usize, value: &str) -> bool {
+        let setting = &SETTINGS[index];
+        match setting.to_config(value) {
             Ok(config) => {
-                // applies to the running session and rewrites the config file (the server keeps
-                // a backup of the previous file)
                 let save_configuration_file = true;
                 reconfigure(config.clone(), save_configuration_file);
-                set_view(slot_id, panel, View::Palette);
+                self.saving = Some((setting.key.to_owned(), value.trim().to_owned()));
                 self.status = Some(Status::Saving(config));
+                true
             },
-            Err(e) => self.status = Some(Status::Error(e)),
+            Err(e) => {
+                self.status = Some(Status::Error(e));
+                false
+            },
+        }
+    }
+    fn toggle_meter(&mut self, meter: SystemMeter) {
+        let mut meters = self
+            .meters
+            .as_ref()
+            .map(|stats| stats.meters.clone())
+            .unwrap_or_default();
+        match meters.iter().position(|m| *m == meter) {
+            Some(position) => {
+                meters.remove(position);
+            },
+            None => meters.push(meter),
+        }
+        meters.sort();
+        let value = meters
+            .iter()
+            .map(|m| m.name())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if let Some(index) = SETTINGS.iter().position(|s| s.key == "system_meters") {
+            if self.save_setting_in_place(index, &value) {
+                // show the new state right away rather than when the server reports it
+                if let Some(stats) = self.meters.as_mut() {
+                    stats.meters = meters;
+                } else {
+                    self.meters = Some(SystemStats {
+                        meters,
+                        ..Default::default()
+                    });
+                }
+                self.expect_meter_settings();
+            }
+        }
+    }
+    /// The current value of a setting, when the palette can know it.
+    fn current_value(&self, key: &str) -> Option<String> {
+        let from_session = match key {
+            "default_shell" => self.current_shell.clone(),
+            "system_meters" => self.meters.as_ref().map(|stats| {
+                stats
+                    .meters
+                    .iter()
+                    .map(|m| m.name())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            }),
+            "system_meters_position" => self
+                .meters
+                .as_ref()
+                .map(|stats| stats.position.name().to_owned()),
+            "system_meters_style" => self
+                .meters
+                .as_ref()
+                .map(|stats| stats.style.name().to_owned()),
+            "system_meters_labels" => self
+                .meters
+                .as_ref()
+                .map(|stats| stats.labels.name().to_owned()),
+            _ => None,
+        };
+        from_session.or_else(|| self.saved_values.get(key).cloned())
+    }
+    /// What the palette shows on the right of a command that has no keybinding: the value of a
+    /// setting, or whether a meter is on.
+    fn command_value(&self, command: &Command) -> Option<String> {
+        match &command.kind {
+            CommandKind::ConfigureMeters => {
+                let meters = self.current_value("system_meters").unwrap_or_default();
+                Some(if meters.is_empty() {
+                    "off".to_owned()
+                } else {
+                    meters
+                })
+            },
+            CommandKind::EditSetting(index) => {
+                let setting = &SETTINGS[*index];
+                self.current_value(setting.key)
+                    .map(|value| match setting.kind {
+                        SettingKind::Bool if value == "true" => "on".to_owned(),
+                        SettingKind::Bool if value == "false" => "off".to_owned(),
+                        _ if value.is_empty() => "off".to_owned(),
+                        _ => value,
+                    })
+            },
+            CommandKind::ToggleMeter(meter) => Some(
+                if self
+                    .meters
+                    .as_ref()
+                    .map_or(false, |stats| stats.meters.contains(meter))
+                {
+                    "on"
+                } else {
+                    "off"
+                }
+                .to_owned(),
+            ),
+            _ => None,
         }
     }
     /// The values offered for a setting, filtered by what was typed. When the setting takes free
@@ -586,10 +787,22 @@ impl State {
                 CommandKind::ChangePaletteHotkey => {
                     find_key_sequence(keybinds, base_mode, &commands::open_palette_actions())
                 },
-                CommandKind::ShowKeybindings | CommandKind::EditSetting(_) => None,
+                CommandKind::ShowKeybindings
+                | CommandKind::EditSetting(_)
+                | CommandKind::ToggleMeter(_)
+                | CommandKind::ConfigureMeters => None,
             })
             .collect();
-        self.help_rows = self.build_help_rows();
+        self.help_rows_are_stale = true;
+        if self.panels.values().any(|panel| panel.view == View::Help) {
+            self.ensure_help_rows();
+        }
+    }
+    fn ensure_help_rows(&mut self) {
+        if self.help_rows_are_stale {
+            self.help_rows = self.build_help_rows();
+            self.help_rows_are_stale = false;
+        }
     }
     fn build_help_rows(&self) -> Vec<HelpRow> {
         let base_mode = self.base_mode;
@@ -661,7 +874,8 @@ impl State {
     }
     fn palette_matches(&self, input: &str) -> Vec<usize> {
         let words = query_words(input);
-        self.commands
+        let mut matches: Vec<usize> = self
+            .commands
             .iter()
             .enumerate()
             .filter(|(i, command)| {
@@ -675,7 +889,10 @@ impl State {
                 words.iter().all(|w| haystack.contains(w.as_str()))
             })
             .map(|(i, _)| i)
-            .collect()
+            .collect();
+        // best matches first, keeping the listed order otherwise (the sort is stable)
+        matches.sort_by_key(|i| std::cmp::Reverse(match_score(self.commands[*i].name, input)));
+        matches
     }
     fn help_matches(&self, input: &str) -> Vec<usize> {
         let words = query_words(input);
@@ -695,6 +912,11 @@ impl State {
             self.render_capture(panel, target, rows, cols);
             return;
         }
+        if panel.view == View::Meters {
+            self.render_meters(panel, cols);
+            self.render_footer(panel, rows, cols);
+            return;
+        }
         self.render_header(panel, cols);
         render_input(panel, cols);
         let list_height = rows.saturating_sub(4);
@@ -704,7 +926,7 @@ impl State {
             View::SettingValue(index) => {
                 self.render_setting_values(panel, index, list_height, cols)
             },
-            View::CaptureKey(_) => {},
+            View::CaptureKey(_) | View::Meters => {},
         }
         self.render_footer(panel, rows, cols);
     }
@@ -744,6 +966,183 @@ impl State {
             .color_range(2, 0..title.len())
             .dim_range(title.len()..);
         print_text_with_coordinates(text, 0, 0, Some(cols), None);
+    }
+    /// The current meter settings, as last reported by the server (or changed here).
+    fn meter_settings(&self) -> MeterSettings {
+        match &self.meters {
+            Some(stats) => meter_settings_of(stats),
+            None => Default::default(),
+        }
+    }
+    /// Keys on the meters screen; `None` for the ones handled like anywhere else (eg. Esc).
+    fn handle_meters_key(&mut self, panel: &mut Panel, key: &KeyWithModifier) -> Option<bool> {
+        let row = MeterRow::ALL[panel.selected.min(MeterRow::ALL.len() - 1)];
+        match key.bare_key {
+            BareKey::Up | BareKey::Char('k') => self.move_selection(panel, -1),
+            BareKey::Down | BareKey::Char('j') => self.move_selection(panel, 1),
+            BareKey::Char(' ') | BareKey::Enter => self.change_meter_row(row, 1),
+            BareKey::Right | BareKey::Char('l') => self.change_meter_row(row, 1),
+            BareKey::Left | BareKey::Char('h') => self.change_meter_row(row, -1),
+            BareKey::Esc => return None,
+            BareKey::Char('c') if key.has_modifiers(&[KeyModifier::Ctrl]) => return None,
+            // nothing to type here
+            _ => return Some(false),
+        }
+        Some(true)
+    }
+    /// Toggles a meter or steps an option, applying (and saving) it right away.
+    fn change_meter_row(&mut self, row: MeterRow, step: isize) {
+        let (_, position, style, labels) = self.meter_settings();
+        match row {
+            MeterRow::Meter(meter) => self.toggle_meter(meter),
+            MeterRow::Position => {
+                let positions = [SystemMetersPosition::Bottom, SystemMetersPosition::Top];
+                let next = cycle(&positions, position, step);
+                if self.save_meter_setting("system_meters_position", next.name()) {
+                    if let Some(stats) = self.meters.as_mut() {
+                        stats.position = next;
+                    }
+                    self.expect_meter_settings();
+                }
+            },
+            MeterRow::Style => {
+                let styles = [
+                    SystemMetersStyle::Bars,
+                    SystemMetersStyle::Braille,
+                    SystemMetersStyle::Text,
+                ];
+                let next = cycle(&styles, style, step);
+                if self.save_meter_setting("system_meters_style", next.name()) {
+                    if let Some(stats) = self.meters.as_mut() {
+                        stats.style = next;
+                    }
+                    self.expect_meter_settings();
+                }
+            },
+            MeterRow::Labels => {
+                let all_labels = [
+                    SystemMetersLabels::Letters,
+                    SystemMetersLabels::Ascii,
+                    SystemMetersLabels::Emoji,
+                    SystemMetersLabels::None,
+                ];
+                let next = cycle(&all_labels, labels, step);
+                if self.save_meter_setting("system_meters_labels", next.name()) {
+                    if let Some(stats) = self.meters.as_mut() {
+                        stats.labels = next;
+                    }
+                    self.expect_meter_settings();
+                }
+            },
+        }
+    }
+    /// Waits for the server to report the meter settings as they are now (see
+    /// `pending_meter_settings`).
+    fn expect_meter_settings(&mut self) {
+        if let Some(stats) = &self.meters {
+            self.pending_meter_settings = Some((meter_settings_of(stats), 0));
+        }
+    }
+    fn save_meter_setting(&mut self, key: &str, value: &str) -> bool {
+        match SETTINGS.iter().position(|s| s.key == key) {
+            Some(index) => {
+                let saved = self.save_setting_in_place(index, value);
+                if saved && self.meters.is_none() {
+                    self.meters = Some(SystemStats::default());
+                }
+                saved
+            },
+            None => false,
+        }
+    }
+    fn render_meters(&self, panel: &Panel, cols: usize) {
+        let settings = self.meter_settings();
+        let (meters, position, style, labels) = settings.clone();
+        let title = " System meters";
+        let note = "changes apply and are saved right away";
+        let header = if title.len() + note.len() + 3 <= cols {
+            format!(
+                "{}{}{} ",
+                title,
+                " ".repeat(cols - title.len() - note.len() - 1),
+                note
+            )
+        } else {
+            title.to_owned()
+        };
+        let text = Text::from(truncate(&header, cols))
+            .color_range(2, 0..title.len())
+            .dim_range(title.len()..);
+        print_text_with_coordinates(text, 0, 0, Some(cols), None);
+        for (index, row) in MeterRow::ALL.iter().enumerate() {
+            let line = match row {
+                MeterRow::Meter(meter) => {
+                    let checkbox = if meters.contains(meter) { "[x]" } else { "[ ]" };
+                    format!(" {} {}", checkbox, meter_title(*meter))
+                },
+                MeterRow::Position => format!(
+                    "     Position  ◂ {} ▸  {}",
+                    match position {
+                        SystemMetersPosition::Top => "top   ",
+                        SystemMetersPosition::Bottom => "bottom",
+                    },
+                    match position {
+                        SystemMetersPosition::Top => "replaces the right side of the tab bar",
+                        SystemMetersPosition::Bottom => "replaces the right side of the status bar",
+                    }
+                ),
+                MeterRow::Style => format!(
+                    "     Style     ◂ {:<7} ▸  {}",
+                    style.name(),
+                    match style {
+                        SystemMetersStyle::Bars => "a bar per meter",
+                        SystemMetersStyle::Braille => "the last two samples per meter",
+                        SystemMetersStyle::Text => "percentages and rates",
+                    }
+                ),
+                MeterRow::Labels => format!(
+                    "     Labels    ◂ {:<7} ▸  {}",
+                    labels.name(),
+                    match labels {
+                        SystemMetersLabels::None => "the most compact".to_owned(),
+                        _ => SystemMeter::ALL
+                            .iter()
+                            .map(|meter| labels.label(*meter))
+                            .collect::<Vec<_>>()
+                            .join(" "),
+                    }
+                ),
+            };
+            let mut text = Text::from(truncate(&line, cols));
+            match row {
+                MeterRow::Meter(meter) if meters.contains(meter) => {
+                    text = text.color_range(2, 1..4);
+                },
+                MeterRow::Meter(_) => {},
+                _ => {
+                    let value_start = line.find('◂').map(|i| line[..i].chars().count());
+                    if let Some(start) = value_start {
+                        text = text
+                            .color_range(2, start..start + 11)
+                            .dim_range(start + 12..);
+                    }
+                },
+            }
+            if index == panel.selected {
+                text = text.selected();
+            }
+            print_text_with_coordinates(text, 0, 2 + index, Some(cols), None);
+        }
+        let preview = if meters.is_empty() {
+            "(no meters - the bar is left as it is)".to_owned()
+        } else {
+            meter_preview(&settings)
+        };
+        let line = format!(" Preview  {}", preview);
+        let text = Text::from(truncate(&line, cols))
+            .dim_range(0..9)
+            .color_range(0, 10..);
+        print_text_with_coordinates(text, 0, 3 + MeterRow::ALL.len(), Some(cols), None);
     }
     fn render_capture(&self, panel: &Panel, target: &RebindTarget, rows: usize, cols: usize) {
         let title = format!(" Bind a key to: {} ", target.name);
@@ -803,11 +1202,14 @@ impl State {
             None => {
                 let line = match panel.view {
                     View::SettingValue(_) => "<↑↓> select  <Enter> save to config  <Esc> back",
+                    View::Meters => "<↑↓> move  <Space> toggle  <←→> change  <Esc> back",
                     View::Help => "<↑↓> select  <Enter> run  <Tab> commands  <Esc> close",
                     _ => "<↑↓> select  <Enter> run  <Ctrl k> rebind  <Tab> keys  <Esc> close",
                 };
                 Text::from(truncate(line, cols))
                     .color_substring(3, "<↑↓>")
+                    .color_substring(3, "<Space>")
+                    .color_substring(3, "<←→>")
                     .color_substring(3, "<Enter>")
                     .color_substring(3, "<Ctrl k>")
                     .color_substring(3, "<Tab>")
@@ -875,7 +1277,14 @@ impl State {
             .take(height)
         {
             let command = &self.commands[index];
-            let key = self.command_keys[index].as_deref().unwrap_or("");
+            let value = match self.command_keys[index].as_deref() {
+                Some(_) => None,
+                None => self.command_value(command).map(|v| truncate(&v, cols / 3)),
+            };
+            let key = self.command_keys[index]
+                .as_deref()
+                .or(value.as_deref())
+                .unwrap_or("");
             let left = format!(" {:<name_width$}  {}", command.name, command.category);
             let left_len = left.chars().count();
             let key_len = key.chars().count();
@@ -894,7 +1303,9 @@ impl State {
                 .dim_range(category_start..category_start + command.category.len());
             if key_len > 0 && line.chars().count() > key_len {
                 let key_start = line.chars().count() - key_len - 1;
-                text = text.color_range(2, key_start..key_start + key_len);
+                // values are told apart from keybindings by their color
+                let color = if value.is_some() { 1 } else { 2 };
+                text = text.color_range(color, key_start..key_start + key_len);
             }
             if row == panel.selected {
                 text = text.selected();
@@ -1005,6 +1416,94 @@ fn set_view(slot_id: SlotId, panel: &mut Panel, view: View) {
     }
 }
 
+// reports are about one a second, so this gives a change a few seconds to reach the server
+const MAX_STALE_METER_REPORTS: usize = 5;
+
+type MeterSettings = (
+    Vec<SystemMeter>,
+    SystemMetersPosition,
+    SystemMetersStyle,
+    SystemMetersLabels,
+);
+
+fn meter_settings_of(stats: &SystemStats) -> MeterSettings {
+    (
+        stats.meters.clone(),
+        stats.position,
+        stats.style,
+        stats.labels,
+    )
+}
+
+/// A row of the "Configure system meters" screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MeterRow {
+    Meter(SystemMeter),
+    Position,
+    Style,
+    Labels,
+}
+
+impl MeterRow {
+    const ALL: [MeterRow; 7] = [
+        MeterRow::Meter(SystemMeter::Cpu),
+        MeterRow::Meter(SystemMeter::Ram),
+        MeterRow::Meter(SystemMeter::Disk),
+        MeterRow::Meter(SystemMeter::Net),
+        MeterRow::Position,
+        MeterRow::Style,
+        MeterRow::Labels,
+    ];
+}
+
+fn meter_title(meter: SystemMeter) -> &'static str {
+    match meter {
+        SystemMeter::Cpu => "CPU",
+        SystemMeter::Ram => "RAM",
+        SystemMeter::Disk => "Disk (how busy the system drive is)",
+        SystemMeter::Net => "Network (download + upload, of the fastest seen)",
+    }
+}
+
+/// The next (or previous) of `options` after `current`, wrapping around.
+fn cycle<T: Copy + PartialEq>(options: &[T], current: T, step: isize) -> T {
+    let index = options.iter().position(|o| *o == current).unwrap_or(0) as isize;
+    let len = options.len() as isize;
+    options[((index + step) % len + len) as usize % options.len()]
+}
+
+/// What the meters look like in the bar, with made up values (drawn by the same code as the
+/// bars plugin).
+fn meter_preview(settings: &MeterSettings) -> String {
+    const MIB: u64 = 1024 * 1024;
+    let (meters, position, style, labels) = settings.clone();
+    let stats = SystemStats {
+        meters,
+        position,
+        style,
+        labels,
+        cpu_percent: 45.0,
+        memory_used_bytes: 7,
+        memory_total_bytes: 10,
+        disk_busy_percent: Some(20.0),
+        network_received_bytes_per_second: 2 * MIB,
+        network_transmitted_bytes_per_second: MIB,
+        network_peak_bytes_per_second: 10 * MIB,
+        ..Default::default()
+    };
+    let previous = [
+        (SystemMeter::Cpu, 80.0),
+        (SystemMeter::Ram, 70.0),
+        (SystemMeter::Disk, 5.0),
+        (SystemMeter::Net, 50.0),
+    ];
+    stats
+        .system_meters_parts(&previous, 0.0)
+        .into_iter()
+        .map(|part| part.text)
+        .collect()
+}
+
 fn title_of(view: &View) -> &'static str {
     match view {
         View::Help => "Keybindings",
@@ -1053,6 +1552,37 @@ fn clamp_scroll(panel: &mut Panel, len: usize, height: usize) {
         panel.scroll_offset = panel.selected + 1 - height;
     }
     panel.scroll_offset = panel.scroll_offset.min(len.saturating_sub(height));
+}
+
+/// How well a command name matches what was typed: the whole phrase in the name beats the
+/// name starting with the first word, which beats the words merely appearing somewhere.
+fn match_score(name: &str, input: &str) -> u8 {
+    let name = name.to_lowercase();
+    let input = input.trim().to_lowercase();
+    if input.is_empty() {
+        return 0;
+    }
+    let first_word = input.split_whitespace().next().unwrap_or("");
+    if name.contains(&input) {
+        3
+    } else if name
+        .split_whitespace()
+        .any(|word| word.starts_with(first_word))
+    {
+        2
+    } else if input.split_whitespace().all(|word| name.contains(word)) {
+        1
+    } else {
+        0
+    }
+}
+
+/// Sorts keybindings (by mode, then key) so that the same keybindings always compare equal.
+fn normalize_keybinds(keybinds: &mut [(InputMode, Vec<(KeyWithModifier, Vec<Action>)>)]) {
+    keybinds.sort_by_cached_key(|(mode, _)| format!("{:?}", mode));
+    for (_, binds) in keybinds.iter_mut() {
+        binds.sort_by_cached_key(|(key, _)| key.to_string());
+    }
 }
 
 fn query_words(input: &str) -> Vec<String> {
@@ -1219,6 +1749,52 @@ mod tests {
                 (InputMode::Pane, key("Alt m"), move_mode.clone()),
             ]
         );
+    }
+
+    #[test]
+    fn the_meters_preview_matches_the_bar() {
+        let all = SystemMeter::ALL.to_vec();
+        let settings = |style, labels| (all.clone(), SystemMetersPosition::Bottom, style, labels);
+        assert_eq!(
+            meter_preview(&settings(
+                SystemMetersStyle::Bars,
+                SystemMetersLabels::Letters
+            )),
+            "c ▄ m ▆ d ▂ n ▃"
+        );
+        assert_eq!(
+            meter_preview(&settings(
+                SystemMetersStyle::Braille,
+                SystemMetersLabels::Emoji
+            )),
+            "▣ ⣧ ▤ ⣶ ▮ ⣀ ⇅ ⣤"
+        );
+        assert_eq!(
+            meter_preview(&settings(
+                SystemMetersStyle::Text,
+                SystemMetersLabels::Ascii
+            )),
+            "CPU  45% RAM  70% DSK  20% NET   3M"
+        );
+        assert_eq!(
+            meter_preview(&settings(SystemMetersStyle::Bars, SystemMetersLabels::None)),
+            "▄▆▂▃"
+        );
+        assert_eq!(
+            cycle(&[1, 2, 3], 1, -1),
+            3,
+            "stepping back from the first option wraps around"
+        );
+    }
+
+    #[test]
+    fn whole_phrase_matches_rank_first() {
+        let input = "cpu meter";
+        let toggle = match_score("Toggle CPU meter", input);
+        let setting = match_score("Set system meters list (cpu)", input);
+        assert!(toggle > setting);
+        assert!(match_score("New pane", "new") > match_score("Rename pane", "new"));
+        assert_eq!(match_score("anything", ""), 0);
     }
 
     #[test]

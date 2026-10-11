@@ -521,6 +521,10 @@ impl RightSideElementsBuilder {
             return (Vec::new(), None);
         }
 
+        if let Some(right_side_override) = &config.right_side_override {
+            return vec![right_side_override.clone()];
+        }
+
         let mut elements = Vec::new();
 
         if let Some(ref tooltip_key) = config.toggle_tooltip_key {

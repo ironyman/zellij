@@ -226,6 +226,37 @@ context_menu {
 //
 // pane_frame_style "titles"
 
+// System resource meters to show in place of the right side of a bar, in order, separated by
+// spaces (they can also be toggled from the command palette)
+// Options: cpu, ram, disk, net
+// Default: "" (no meters)
+//
+// system_meters "cpu ram disk net"
+
+// Which bar the system meters are shown in
+// Options:
+//   - bottom (default - the status bar or the compact bar)
+//   - top (the tab bar)
+//
+// system_meters_position "bottom"
+
+// How the system meters are drawn
+// Options:
+//   - bars (default - a one column bar per meter, eg. c ▅)
+//   - braille (the last two samples of a meter in one column, eg. c ⣰)
+//   - text (percentages and rates, eg. c  42%)
+//
+// system_meters_style "bars"
+
+// What the system meters are labelled with
+// Options:
+//   - letters (default - c m d n)
+//   - ascii (CPU RAM DSK NET)
+//   - emoji (▣ ▤ ▮ ⇅)
+//   - none
+//
+// system_meters_labels "letters"
+
 // Configure the look of the pane frame borders
 //
 // ui {

@@ -44,6 +44,7 @@ pub fn one_line_ui(
         line_part_to_render.append(&left);
         max_len = max_len.saturating_sub(left.len);
         match help.mode {
+            InputMode::Normal | InputMode::Locked if hide_secondary_info => {},
             InputMode::Normal | InputMode::Locked => {
                 if let Some(hint) = render_session_hint(help, max_len) {
                     line_part_to_render.append(&hint);

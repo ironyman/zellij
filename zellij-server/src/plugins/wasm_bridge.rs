@@ -4092,6 +4092,7 @@ pub fn check_event_permission(
         | Event::SoftKeyboardVisibilityChanged(..)
         | Event::HintText(..)
         | Event::ActivePaneScroll(..)
+        | Event::SystemStats(..)
         | Event::NestedSessionModeUpdate { .. }
         | Event::NestedSessionEnded { .. }
         | Event::ContextMenu(..)

@@ -441,6 +441,32 @@ web_client {
 // can be useful for removing wrappers around commands
 // Note: be sure to escape backslashes and similar characters properly
 // post_command_discovery_hook "echo $RESURRECT_COMMAND | sed <your_regex_here>"
+ 
+// System resource meters to show in the tab or status bar, in order, separated by spaces
+// Options: cpu, ram, disk, net
+// Default: "" (no meters)
+// system_meters "cpu ram disk net"
+ 
+// Which bar the system meters replace the right side of
+// Options:
+//   - top (the tab bar)
+//   - bottom (default - the status bar or the compact bar)
+// system_meters_position "top"
+ 
+// How the system meters are drawn
+// Options:
+//   - bars (default - a one column bar per meter, eg. c ▅)
+//   - braille (the last two samples of a meter in one column, eg. c ⣰)
+//   - text (percentages and rates, eg. c  42%)
+// system_meters_style "braille"
+ 
+// What the system meters are labelled with
+// Options:
+//   - letters (default - c m d n)
+//   - ascii (CPU RAM DSK NET)
+//   - emoji (▣ ▤ ▮ ⇅)
+//   - none
+// system_meters_labels "ascii"
 
 // Number of background threads used by `zellij attach <url>` when it connects
 // from a terminal to a session on another machine. One set of threads is made

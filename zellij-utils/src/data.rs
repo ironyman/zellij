@@ -1274,6 +1274,360 @@ impl From<String> for StyledText {
     }
 }
 
+/// A system resource that can be shown in the tab or status bar (the `system_meters` option).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum SystemMeter {
+    Cpu,
+    Ram,
+    Disk,
+    Net,
+}
+
+impl SystemMeter {
+    pub const ALL: [SystemMeter; 4] = [
+        SystemMeter::Cpu,
+        SystemMeter::Ram,
+        SystemMeter::Disk,
+        SystemMeter::Net,
+    ];
+    pub fn name(&self) -> &'static str {
+        match self {
+            SystemMeter::Cpu => "cpu",
+            SystemMeter::Ram => "ram",
+            SystemMeter::Disk => "disk",
+            SystemMeter::Net => "net",
+        }
+    }
+    /// Parses the `system_meters` option: names separated by spaces or commas, in the order they
+    /// should be shown. An empty list (or "none") turns the meters off.
+    pub fn parse_list(list: &str) -> Result<Vec<SystemMeter>, String> {
+        let mut meters = vec![];
+        for name in list
+            .split(|c: char| c == ',' || c.is_whitespace())
+            .filter(|n| !n.is_empty())
+        {
+            let meter = match name.to_ascii_lowercase().as_str() {
+                "none" | "off" => continue,
+                "cpu" => SystemMeter::Cpu,
+                "ram" | "mem" | "memory" => SystemMeter::Ram,
+                "disk" => SystemMeter::Disk,
+                "net" | "network" => SystemMeter::Net,
+                other => {
+                    return Err(format!(
+                        "unknown system meter '{}' (expected cpu, ram, disk or net)",
+                        other
+                    ))
+                },
+            };
+            if !meters.contains(&meter) {
+                meters.push(meter);
+            }
+        }
+        Ok(meters)
+    }
+}
+
+/// Which bar the system meters are shown in (the `system_meters_position` option).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SystemMetersPosition {
+    Top,
+    #[default]
+    Bottom,
+}
+
+impl FromStr for SystemMetersPosition {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_ascii_lowercase().as_str() {
+            "top" => Ok(SystemMetersPosition::Top),
+            "bottom" => Ok(SystemMetersPosition::Bottom),
+            other => Err(format!(
+                "unknown system meters position '{}' (expected top or bottom)",
+                other
+            )),
+        }
+    }
+}
+
+impl SystemMetersPosition {
+    pub fn name(&self) -> &'static str {
+        match self {
+            SystemMetersPosition::Top => "top",
+            SystemMetersPosition::Bottom => "bottom",
+        }
+    }
+}
+
+/// How the system meters are drawn (the `system_meters_style` option).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SystemMetersStyle {
+    /// A one column bar per meter (eg. `c ▅`), 8 levels.
+    #[default]
+    Bars,
+    /// A braille cell per meter with the last two samples side by side (eg. `c ⣰`), 4 levels.
+    Braille,
+    /// Percentages and rates as text (eg. `c  42%`).
+    Text,
+}
+
+impl SystemMetersStyle {
+    pub fn name(&self) -> &'static str {
+        match self {
+            SystemMetersStyle::Bars => "bars",
+            SystemMetersStyle::Braille => "braille",
+            SystemMetersStyle::Text => "text",
+        }
+    }
+}
+
+/// What the system meters are labelled with (the `system_meters_labels` option).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SystemMetersLabels {
+    None,
+    /// `c m d n`
+    #[default]
+    Letters,
+    /// `CPU RAM DSK NET`
+    Ascii,
+    /// `▣ ▤ ▮ ⇅`
+    Emoji,
+}
+
+impl SystemMetersLabels {
+    pub fn name(&self) -> &'static str {
+        match self {
+            SystemMetersLabels::None => "none",
+            SystemMetersLabels::Letters => "letters",
+            SystemMetersLabels::Ascii => "ascii",
+            SystemMetersLabels::Emoji => "emoji",
+        }
+    }
+    pub fn label(&self, meter: SystemMeter) -> &'static str {
+        match (self, meter) {
+            (SystemMetersLabels::None, _) => "",
+            (SystemMetersLabels::Letters, SystemMeter::Cpu) => "c",
+            (SystemMetersLabels::Letters, SystemMeter::Ram) => "m",
+            (SystemMetersLabels::Letters, SystemMeter::Disk) => "d",
+            (SystemMetersLabels::Letters, SystemMeter::Net) => "n",
+            (SystemMetersLabels::Ascii, SystemMeter::Cpu) => "CPU",
+            (SystemMetersLabels::Ascii, SystemMeter::Ram) => "RAM",
+            (SystemMetersLabels::Ascii, SystemMeter::Disk) => "DSK",
+            (SystemMetersLabels::Ascii, SystemMeter::Net) => "NET",
+            (SystemMetersLabels::Emoji, SystemMeter::Cpu) => "▣",
+            (SystemMetersLabels::Emoji, SystemMeter::Ram) => "▤",
+            (SystemMetersLabels::Emoji, SystemMeter::Disk) => "▮",
+            (SystemMetersLabels::Emoji, SystemMeter::Net) => "⇅",
+        }
+    }
+}
+
+impl FromStr for SystemMetersLabels {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_ascii_lowercase().as_str() {
+            "none" => Ok(SystemMetersLabels::None),
+            "letters" => Ok(SystemMetersLabels::Letters),
+            "ascii" => Ok(SystemMetersLabels::Ascii),
+            "emoji" => Ok(SystemMetersLabels::Emoji),
+            other => Err(format!(
+                "unknown system meters labels '{}' (expected none, letters, ascii or emoji)",
+                other
+            )),
+        }
+    }
+}
+
+impl FromStr for SystemMetersStyle {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_ascii_lowercase().as_str() {
+            "bars" => Ok(SystemMetersStyle::Bars),
+            "braille" => Ok(SystemMetersStyle::Braille),
+            "text" => Ok(SystemMetersStyle::Text),
+            other => Err(format!(
+                "unknown system meters style '{}' (expected bars, braille or text)",
+                other
+            )),
+        }
+    }
+}
+
+/// A sample of the system's resource usage, sent to plugins subscribed to
+/// `EventType::SystemStats` about once a second while `system_meters` is not empty, along with
+/// the current meter settings (so that plugins can react to them changing).
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SystemStats {
+    pub meters: Vec<SystemMeter>,
+    pub position: SystemMetersPosition,
+    pub style: SystemMetersStyle,
+    pub labels: SystemMetersLabels,
+    pub cpu_percent: f32,
+    pub memory_used_bytes: u64,
+    pub memory_total_bytes: u64,
+    pub disk_read_bytes_per_second: u64,
+    pub disk_write_bytes_per_second: u64,
+    /// How busy the system drive is (eg. "% Disk Time" on Windows), where that is available -
+    /// otherwise the disk meter shows the read and write rates
+    pub disk_busy_percent: Option<f32>,
+    pub network_received_bytes_per_second: u64,
+    pub network_transmitted_bytes_per_second: u64,
+    /// The highest network throughput (received and transmitted together) seen on this machine,
+    /// which the network meter is relative to
+    pub network_peak_bytes_per_second: u64,
+}
+
+// below this, network and disk throughput is not shown as relative to a peak (so that idle
+// noise does not look like full load)
+const SYSTEM_METERS_MINIMUM_PEAK: f64 = 1024.0 * 1024.0;
+
+/// A piece of the system meters as drawn in a bar, with the load it shows (to color it by) if it
+/// is a value rather than a label or a space.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SystemMetersPart {
+    pub text: String,
+    pub percent: Option<f64>,
+}
+
+impl SystemStats {
+    /// How loaded `meter` is, in percent. Disk throughput (where the server cannot tell how busy
+    /// the disk is) is relative to `disk_peak` (a recent peak, in bytes per second).
+    pub fn meter_percent(&self, meter: SystemMeter, disk_peak: f64) -> f64 {
+        let relative =
+            |value: u64, peak: f64| value as f64 / peak.max(SYSTEM_METERS_MINIMUM_PEAK) * 100.0;
+        let percent = match meter {
+            SystemMeter::Cpu => self.cpu_percent as f64,
+            SystemMeter::Ram if self.memory_total_bytes == 0 => 0.0,
+            SystemMeter::Ram => {
+                self.memory_used_bytes as f64 / self.memory_total_bytes as f64 * 100.0
+            },
+            SystemMeter::Disk => match self.disk_busy_percent {
+                Some(busy) => busy as f64,
+                None => relative(self.disk_bytes_per_second(), disk_peak),
+            },
+            SystemMeter::Net => relative(
+                self.network_bytes_per_second(),
+                self.network_peak_bytes_per_second as f64,
+            ),
+        };
+        percent.clamp(0.0, 100.0)
+    }
+    pub fn disk_bytes_per_second(&self) -> u64 {
+        self.disk_read_bytes_per_second + self.disk_write_bytes_per_second
+    }
+    pub fn network_bytes_per_second(&self) -> u64 {
+        self.network_received_bytes_per_second + self.network_transmitted_bytes_per_second
+    }
+    /// The meters in their configured style and labels, every value taking the same width
+    /// whatever it is (so that the bar does not shift as they change). `previous` is the percent
+    /// of each meter in the sample before (shown next to the current one in the braille style).
+    pub fn system_meters_parts(
+        &self,
+        previous: &[(SystemMeter, f64)],
+        disk_peak: f64,
+    ) -> Vec<SystemMetersPart> {
+        let mut parts = vec![];
+        let space = || SystemMetersPart {
+            text: " ".to_owned(),
+            percent: None,
+        };
+        // single glyphs need no space between them when there are no labels to tell them apart
+        let separate =
+            self.labels != SystemMetersLabels::None || self.style == SystemMetersStyle::Text;
+        for (index, meter) in self.meters.iter().enumerate() {
+            if index > 0 && separate {
+                parts.push(space());
+            }
+            let label = self.labels.label(*meter);
+            if !label.is_empty() {
+                parts.push(SystemMetersPart {
+                    text: label.to_owned(),
+                    percent: None,
+                });
+                parts.push(space());
+            }
+            let percent = self.meter_percent(*meter, disk_peak);
+            let text = match self.style {
+                SystemMetersStyle::Bars => system_meter_bar(percent).to_string(),
+                SystemMetersStyle::Braille => {
+                    let before = previous
+                        .iter()
+                        .find(|(m, _)| m == meter)
+                        .map_or(percent, |(_, p)| *p);
+                    system_meter_braille(before, percent).to_string()
+                },
+                SystemMetersStyle::Text => match meter {
+                    SystemMeter::Net => system_meter_rate(self.network_bytes_per_second()),
+                    SystemMeter::Disk if self.disk_busy_percent.is_none() => {
+                        system_meter_rate(self.disk_bytes_per_second())
+                    },
+                    _ => format!("{:>3.0}%", percent),
+                },
+            };
+            parts.push(SystemMetersPart {
+                text,
+                percent: Some(percent),
+            });
+        }
+        parts
+    }
+}
+
+const SYSTEM_METER_BARS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+
+/// How many of `levels` steps `percent` fills, rounding up so that any activity shows.
+fn system_meter_level(percent: f64, levels: usize) -> usize {
+    let percent = percent.clamp(0.0, 100.0);
+    ((percent / 100.0 * levels as f64).ceil() as usize).min(levels)
+}
+
+/// A one column bar with 8 levels; anything above zero shows at least the lowest one.
+pub fn system_meter_bar(percent: f64) -> char {
+    SYSTEM_METER_BARS[system_meter_level(percent, SYSTEM_METER_BARS.len()).saturating_sub(1)]
+}
+
+/// Two bars of 4 levels side by side in one braille cell, filled from the bottom.
+pub fn system_meter_braille(left: f64, right: f64) -> char {
+    // dots from the bottom row up: 7, 3, 2, 1 on the left and 8, 6, 5, 4 on the right
+    const LEFT: [u32; 4] = [0x40, 0x04, 0x02, 0x01];
+    const RIGHT: [u32; 4] = [0x80, 0x20, 0x10, 0x08];
+    let mut cell = 0;
+    for dot in LEFT.iter().take(system_meter_level(left, 4)) {
+        cell |= dot;
+    }
+    for dot in RIGHT.iter().take(system_meter_level(right, 4)) {
+        cell |= dot;
+    }
+    char::from_u32(0x2800 + cell).unwrap_or(' ')
+}
+
+/// A byte rate to one significant figure, always 4 columns wide (eg. `  0B`, ` 30K`, `500K`,
+/// `  1M`).
+pub fn system_meter_rate(bytes_per_second: u64) -> String {
+    let units = ["B", "K", "M", "G", "T"];
+    let mut value = bytes_per_second as f64;
+    let mut unit = 0;
+    let mut rounded = round_to_one_significant_figure(value);
+    while rounded >= 1000.0 && unit < units.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+        rounded = round_to_one_significant_figure(value);
+    }
+    let number = if rounded > 0.0 && rounded < 1.0 {
+        format!("{:.1}", rounded)
+    } else {
+        format!("{:.0}", rounded)
+    };
+    format!("{:>4}", format!("{}{}", number, units[unit]))
+}
+
+fn round_to_one_significant_figure(value: f64) -> f64 {
+    if value <= 0.0 {
+        return 0.0;
+    }
+    let magnitude = 10f64.powf(value.log10().floor());
+    (value / magnitude).round() * magnitude
+}
+
 /// These events can be subscribed to with subscribe method exported by `zellij-tile`.
 /// Once subscribed to, they will trigger the `update` method of the `ZellijPlugin` trait.
 #[derive(Debug, Clone, PartialEq, EnumDiscriminants, Display, Serialize, Deserialize)]
@@ -1415,6 +1769,8 @@ pub enum Event {
     Diagnostics(crate::diagnostics::DiagnosticsReport),
     /// A batch of the plugin API trace. Subscribing turns the trace on.
     PluginApiTrace(crate::diagnostics::ApiTraceBatch),
+    /// Resource usage of the system, see `SystemStats`.
+    SystemStats(SystemStats),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -5683,6 +6039,10 @@ setting_keys! {
     EnforceHttpsForLocalhost => (TopLevel, "enforce_https_for_localhost", true, Flag),
     DangerouslyAllowWebServingWithoutACertificate => (TopLevel, "dangerously_allow_web_serving_without_a_certificate", true, Flag),
     PostCommandDiscoveryHook => (TopLevel, "post_command_discovery_hook", false, Text),
+    SystemMeters => (TopLevel, "system_meters", false, Text),
+    SystemMetersPosition => (TopLevel, "system_meters_position", false, Text),
+    SystemMetersStyle => (TopLevel, "system_meters_style", false, Text),
+    SystemMetersLabels => (TopLevel, "system_meters_labels", false, Text),
     ClientAsyncWorkerTasks => (TopLevel, "client_async_worker_tasks", true, Number),
     NestedSessionHandling => (TopLevel, "nested_session_handling", false, Text),
     DangerouslyEnablePasteBufferRead => (TopLevel, "dangerously_enable_paste_buffer_read", false, Flag),

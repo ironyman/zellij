@@ -242,6 +242,9 @@ fn decode_key(
             KeyWithModifier::new_with_modifiers(BareKey::Backspace, modifiers()),
             alt_prefix(vec![0x08]),
         )),
+        // win32 reports Backspace with the character 0x08 (which would read as Ctrl+H), while
+        // terminals send DEL for it
+        VK_BACK => Some(KeyboardInput::Bytes(alt_prefix(vec![0x7f]))),
         // a lone ESC byte is ambiguous with the start of an Alt+<key> sequence
         VK_ESCAPE => Some(KeyboardInput::Key(
             KeyWithModifier::new_with_modifiers(BareKey::Esc, modifiers()),
@@ -357,14 +360,19 @@ mod tests {
     fn plain_keys_become_legacy_bytes_and_key_ups_are_dropped() {
         let mut decoder = Win32InputDecoder::default();
         let input = format!(
-            "{}{}{}{}{}",
+            "{}{}{}{}{}{}",
             key_down(0x41, 'a' as u32, 0),
             key_up(0x41, 'a' as u32, 0),
             key_down(0x4C, 0x0c, LEFT_CTRL_PRESSED),
             key_down(0x4B, 'k' as u32, LEFT_ALT_PRESSED),
             key_down(0x08, 0x08, 0),
+            key_down(0x08, 0x08, LEFT_ALT_PRESSED),
         );
-        assert_eq!(feed(&mut decoder, &input), vec![bytes(b"a\x0c\x1bk\x08")]);
+        // Backspace is sent as DEL, not as its win32 character (0x08 - which is Ctrl+H)
+        assert_eq!(
+            feed(&mut decoder, &input),
+            vec![bytes(b"a\x0c\x1bk\x7f\x1b\x7f")]
+        );
     }
 
     #[test]

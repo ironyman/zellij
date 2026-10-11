@@ -36,6 +36,7 @@ mod session_previews;
 pub mod session_suggestions;
 mod socket_folder_watcher;
 pub mod styled_snapshot;
+mod system_stats;
 mod terminal_bytes;
 mod thread_bus;
 mod ui;
@@ -62,6 +63,7 @@ use zellij_utils::input::terminal::TerminalSettings;
 
 use wasmi::Engine;
 
+use crate::system_stats::{MeterSettings, SystemStatsSampler};
 use crate::{
     os_input_output::{env_value, PaneEnv, ServerOsApi},
     output::RenderPayload,
@@ -1153,6 +1155,7 @@ pub(crate) struct SessionMetaData {
     sent_terminal_settings: HashMap<ClientId, TerminalSettings>,
     font_families: HashMap<ClientId, Vec<String>>,
     pub live_sessions: crate::attention::peers::LiveSessions,
+    system_stats: Option<SystemStatsSampler>,
 }
 
 impl SessionMetaData {
@@ -1308,6 +1311,9 @@ impl SessionMetaData {
                 client_id,
                 new_config.options.redact_diagnostics.unwrap_or(true),
             );
+            if let Some(system_stats) = self.system_stats.as_mut() {
+                system_stats.update_settings(MeterSettings::from_options(&new_config.options));
+            }
             if new_plugin_config.is_none() {
                 new_plugin_config = Some(new_config.plugins.clone());
             }
@@ -5713,6 +5719,7 @@ fn init_session(
     client_id: ClientId,
     session_id: String,
 ) -> SessionMetaData {
+    let meter_settings = MeterSettings::from_options(&config_options);
     config.options = config.options.merge(*config_options.clone());
     if config.has_command_line_keybinds() {
         config.resolve_keybinds();
@@ -5994,17 +6001,20 @@ fn init_session(
         keybind_preset_errors,
     ));
 
+    let senders = ThreadSenders {
+        to_screen: Some(to_screen),
+        to_screen_priority: Some(to_screen_priority),
+        to_pty: Some(to_pty),
+        to_plugin: Some(to_plugin),
+        to_pty_writer: Some(to_pty_writer),
+        to_background_jobs: Some(to_background_jobs),
+        to_server: Some(to_server),
+        should_silently_fail: false,
+    };
+    let system_stats = SystemStatsSampler::start(senders.clone(), meter_settings);
+
     SessionMetaData {
-        senders: ThreadSenders {
-            to_screen: Some(to_screen),
-            to_screen_priority: Some(to_screen_priority),
-            to_pty: Some(to_pty),
-            to_plugin: Some(to_plugin),
-            to_pty_writer: Some(to_pty_writer),
-            to_background_jobs: Some(to_background_jobs),
-            to_server: Some(to_server),
-            should_silently_fail: false,
-        },
+        senders,
         default_shell,
         session_configuration: Default::default(),
         current_input_modes: HashMap::new(),
@@ -6035,6 +6045,7 @@ fn init_session(
             keybinds_dir_watcher,
         },
         config_file_path: cli_assets.config_file_path,
+        system_stats: Some(system_stats),
     }
 }
 

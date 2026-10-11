@@ -305,6 +305,13 @@ impl ZellijSharedPlugin for State {
     }
 
     fn update(&mut self, mut event: Event, context: EventContext) -> RenderResponse {
+        if let Event::SystemStats(stats) = event {
+            return if self.system_meters.update(stats) {
+                RenderResponse::All
+            } else {
+                RenderResponse::Nothing
+            };
+        }
         self.compact_bar.ensure_toggle_keybinds(context.client_id);
         self.store_keybinds(&mut event, context.client_id);
         let render = self.update_bars(&event, context);
