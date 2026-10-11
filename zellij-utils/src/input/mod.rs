@@ -74,6 +74,8 @@ mod not_wasm {
             remote_client: None,
             hidden_bars: Default::default(),
             top_bar_style: None,
+            compact_tabs: None,
+            bottom_bar_style: None,
         }
     }
 

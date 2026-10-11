@@ -236,6 +236,41 @@ impl FromStr for TopBarStyle {
     }
 }
 
+#[derive(ValueEnum, Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BottomBarStyle {
+    /// always shown
+    #[default]
+    Default,
+    /// hidden in the base modes (normal and locked), shown while another mode is active to list
+    /// its keys
+    Hidden,
+}
+
+impl BottomBarStyle {
+    pub fn name(&self) -> &'static str {
+        match self {
+            BottomBarStyle::Default => "default",
+            BottomBarStyle::Hidden => "hidden",
+        }
+    }
+}
+
+impl FromStr for BottomBarStyle {
+    type Err = Box<dyn std::error::Error>;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_lowercase().as_str() {
+            "default" => Ok(BottomBarStyle::Default),
+            "hidden" => Ok(BottomBarStyle::Hidden),
+            e => Err(format!(
+                "Unknown bottom bar style: '{}' (expected 'default' or 'hidden')",
+                e
+            )
+            .into()),
+        }
+    }
+}
+
 #[derive(Clone, Default, Debug, PartialEq, Deserialize, Serialize, Args)]
 /// Options that can be set either through the config file,
 /// or cli flags - cli flags should take precedence over the config file
@@ -338,6 +373,15 @@ pub struct Options {
     #[clap(long, value_enum, hide_possible_values = true, value_parser)]
     #[serde(default)]
     pub top_bar_style: Option<TopBarStyle>,
+    /// Show only the number of the tabs that are not active in the tab bar (true or false)
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub compact_tabs: Option<bool>,
+    /// Set the style of the bottom bar: "default" always shows it, "hidden" shows it only while
+    /// a mode other than normal or locked is active
+    #[clap(long, value_enum, hide_possible_values = true, value_parser)]
+    #[serde(default)]
+    pub bottom_bar_style: Option<BottomBarStyle>,
     #[clap(long, value_parser)]
     #[serde(default)]
     /// Mirror session when multiple users are connected (true or false)
@@ -816,6 +860,8 @@ impl Options {
         let pane_frames = other.pane_frames.or(self.pane_frames);
         let pane_frame_style = other.pane_frame_style.or(self.pane_frame_style);
         let top_bar_style = other.top_bar_style.or(self.top_bar_style);
+        let compact_tabs = other.compact_tabs.or(self.compact_tabs);
+        let bottom_bar_style = other.bottom_bar_style.or(self.bottom_bar_style);
         let auto_layout = other.auto_layout.or(self.auto_layout);
         let mirror_session = other.mirror_session.or(self.mirror_session);
         let simplified_ui = other.simplified_ui.or(self.simplified_ui);
@@ -983,6 +1029,8 @@ impl Options {
             pane_frames,
             pane_frame_style,
             top_bar_style,
+            compact_tabs,
+            bottom_bar_style,
             mirror_session,
             on_force_close,
             scroll_buffer_size,
@@ -1069,6 +1117,8 @@ impl Options {
         let pane_frames = merge_bool(other.pane_frames, self.pane_frames);
         let pane_frame_style = other.pane_frame_style.or(self.pane_frame_style);
         let top_bar_style = other.top_bar_style.or(self.top_bar_style);
+        let compact_tabs = merge_bool(other.compact_tabs, self.compact_tabs);
+        let bottom_bar_style = other.bottom_bar_style.or(self.bottom_bar_style);
         let auto_layout = merge_bool(other.auto_layout, self.auto_layout);
         let mirror_session = merge_bool(other.mirror_session, self.mirror_session);
         let session_serialization =
@@ -1239,6 +1289,8 @@ impl Options {
             pane_frames,
             pane_frame_style,
             top_bar_style,
+            compact_tabs,
+            bottom_bar_style,
             mirror_session,
             on_force_close,
             scroll_buffer_size,

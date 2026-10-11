@@ -2376,6 +2376,10 @@ pub struct Options {
     pub shorten_exe_path_titles: ::core::option::Option<bool>,
     #[prost(string, optional, tag="205")]
     pub top_bar_style: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(bool, optional, tag="206")]
+    pub compact_tabs: ::core::option::Option<bool>,
+    #[prost(string, optional, tag="207")]
+    pub bottom_bar_style: ::core::option::Option<::prost::alloc::string::String>,
 }
 /// Pane-targeting action messages
 #[allow(clippy::derive_partial_eq_without_eq)]

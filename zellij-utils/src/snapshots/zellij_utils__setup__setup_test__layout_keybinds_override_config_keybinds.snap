@@ -111,6 +111,8 @@ Config {
         pane_frames: None,
         pane_frame_style: None,
         top_bar_style: None,
+        compact_tabs: None,
+        bottom_bar_style: None,
         mirror_session: None,
         on_force_close: None,
         scroll_buffer_size: None,

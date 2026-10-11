@@ -1317,6 +1317,10 @@ pub struct ModeUpdatePayload {
     pub hidden_bars: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     #[prost(string, optional, tag="143")]
     pub top_bar_style: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(bool, optional, tag="144")]
+    pub compact_tabs: ::core::option::Option<bool>,
+    #[prost(string, optional, tag="145")]
+    pub bottom_bar_style: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

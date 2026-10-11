@@ -926,6 +926,8 @@ message ModeUpdatePayload {
   optional string remote_client = 23;
   repeated string hidden_bars = 24;
   optional string top_bar_style = 143;
+  optional bool compact_tabs = 144;
+  optional string bottom_bar_style = 145;
 }
 
 enum WebSharing {

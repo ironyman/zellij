@@ -147,6 +147,16 @@ pub const SETTINGS: &[Setting] = &[
         kind: SettingKind::Choice(&["default", "simplified"]),
     },
     Setting {
+        key: "compact_tabs",
+        label: "Set compact tabs (only the active tab shows its name)",
+        kind: SettingKind::Bool,
+    },
+    Setting {
+        key: "bottom_bar_style",
+        label: "Set bottom bar style",
+        kind: SettingKind::Choice(&["default", "hidden"]),
+    },
+    Setting {
         key: "simplified_ui",
         label: "Set simplified UI (no arrow fonts)",
         kind: SettingKind::Bool,
@@ -473,5 +483,18 @@ mod tests {
             Ok("top_bar_style \"simplified\"".to_owned())
         );
         assert!(top_bar.to_config("bogus").is_err());
+        let bottom_bar = SETTINGS
+            .iter()
+            .find(|s| s.key == "bottom_bar_style")
+            .unwrap();
+        assert_eq!(
+            bottom_bar.to_config("hidden"),
+            Ok("bottom_bar_style \"hidden\"".to_owned())
+        );
+        let compact_tabs = SETTINGS.iter().find(|s| s.key == "compact_tabs").unwrap();
+        assert_eq!(
+            compact_tabs.to_config("true"),
+            Ok("compact_tabs true".to_owned())
+        );
     }
 }

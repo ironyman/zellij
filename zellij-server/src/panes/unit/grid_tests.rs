@@ -11782,14 +11782,14 @@ fn shorten_exe_path_title_reduces_absolute_exe_paths() {
 #[test]
 fn exe_path_titles_are_shortened_and_other_titles_kept() {
     let mut grid = new_grid_for_forwarding_test();
-    let mut vte_parser = vte::Parser::new();
-    vte_parser.advance(&mut grid, b"\x1b]0;Windows PowerShell\x07");
+    let mut vte_parser = vt_parser::Parser::new();
+    vte_parser.feed(&mut grid, b"\x1b]0;Windows PowerShell\x07");
     assert_eq!(grid.title.as_deref(), Some("Windows PowerShell"));
-    vte_parser.advance(
+    vte_parser.feed(
         &mut grid,
         b"\x1b]0;Administrator: C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\x07",
     );
     assert_eq!(grid.title.as_deref(), Some("Administrator: powershell.exe"));
-    vte_parser.advance(&mut grid, b"\x1b]0;vim foo.txt\x07");
+    vte_parser.feed(&mut grid, b"\x1b]0;vim foo.txt\x07");
     assert_eq!(grid.title.as_deref(), Some("vim foo.txt"));
 }

@@ -38,6 +38,11 @@ impl SystemMeters {
         self.stats = Some(stats);
         changed
     }
+    pub fn are_shown_at(&self, position: SystemMetersPosition) -> bool {
+        self.stats.as_ref().map_or(false, |stats| {
+            !stats.meters.is_empty() && stats.position == position
+        })
+    }
     /// The meters for the bar at `position`, if they are shown there, and how many columns they
     /// take.
     pub fn render(
@@ -217,7 +222,12 @@ mod tests {
             (MIB * 250, "250M"),
             (MIB * 1024 * 3, "3.0G"),
         ] {
-            assert_eq!(system_meter_rate(bytes), format!("{:>4}", text), "{}", bytes);
+            assert_eq!(
+                system_meter_rate(bytes),
+                format!("{:>4}", text),
+                "{}",
+                bytes
+            );
         }
     }
 }

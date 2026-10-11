@@ -96,6 +96,14 @@ fn every_option_set() -> Options {
         bars_hidden_on_start: Some(crate::data::HiddenBars::from_names(&["tab-bar"])),
         hidden_bars_notification: Some(false),
         mode_hints_when_bars_hidden: Some(false),
+        system_meters: Some("cpu ram".to_owned()),
+        system_meters_position: Some("top".to_owned()),
+        system_meters_style: Some("text".to_owned()),
+        system_meters_labels: Some("ascii".to_owned()),
+        shorten_exe_path_titles: Some(false),
+        top_bar_style: Some(crate::input::options::TopBarStyle::Simplified),
+        compact_tabs: Some(true),
+        bottom_bar_style: Some(crate::input::options::BottomBarStyle::Hidden),
     }
 }
 

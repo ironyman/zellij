@@ -27,7 +27,7 @@ use crate::input::layout::{
 };
 use crate::input::mousebinds::{MouseBehaviour, MouseBinding, MouseBindingKind};
 use crate::input::options::{
-    Clipboard, OnForceClose, Options, PaneFrameStyle, StackListOrientation, TopBarStyle, DEFAULT_WORD_SEPARATORS,
+    Clipboard, OnForceClose, Options, PaneFrameStyle, StackListOrientation, TopBarStyle, BottomBarStyle, DEFAULT_WORD_SEPARATORS,
 };
 use crate::input::permission::{GrantedPermission, PermissionCache};
 use crate::input::plugins::PluginAliases;
@@ -3305,6 +3305,18 @@ impl Options {
                 })?),
                 None => None,
             };
+        let compact_tabs =
+            kdl_property_first_arg_as_bool_or_error!(kdl_options, "compact_tabs").map(|(v, _)| v);
+        let bottom_bar_style =
+            match kdl_property_first_arg_as_string_or_error!(kdl_options, "bottom_bar_style") {
+                Some((string, entry)) => Some(BottomBarStyle::from_str(string).map_err(|_| {
+                    kdl_parsing_error!(
+                        format!("Invalid value for bottom_bar_style: '{}'", string),
+                        entry
+                    )
+                })?),
+                None => None,
+            };
         let auto_layout =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "auto_layout").map(|(v, _)| v);
         let theme = kdl_property_first_arg_as_string_or_error!(kdl_options, "theme")
@@ -3681,6 +3693,8 @@ impl Options {
             pane_frames,
             pane_frame_style,
             top_bar_style,
+            compact_tabs,
+            bottom_bar_style,
             mirror_session,
             on_force_close,
             scroll_buffer_size,
@@ -4251,6 +4265,64 @@ impl Options {
 // ",
                 comment_text
             ));
+            Some(node)
+        } else {
+            None
+        }
+    }
+    fn compact_tabs_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}\n{}\n{}",
+            " ",
+            "// Show only the number of the tabs that are not active in the tab bar",
+            "// default is false",
+        );
+
+        let create_node = |node_value: bool| -> KdlNode {
+            let mut node = KdlNode::new("compact_tabs");
+            node.push(KdlValue::Bool(node_value));
+            node
+        };
+        if let Some(compact_tabs) = self.compact_tabs {
+            let mut node = create_node(compact_tabs);
+            if add_comments {
+                node.set_leading(format!("{}\n", comment_text));
+            }
+            Some(node)
+        } else if add_comments {
+            let mut node = create_node(true);
+            node.set_leading(format!("{}\n// ", comment_text));
+            Some(node)
+        } else {
+            None
+        }
+    }
+    fn bottom_bar_style_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}\n{}\n{}\n{}\n{}\n{}\n{}",
+            " ",
+            "// Set the style of the bottom bar",
+            "// Options:",
+            "//   - default (always shown)",
+            "//   - hidden (shown only while a mode other than normal or locked is active, unless",
+            "//     the system meters are shown in it)",
+            "// ",
+        );
+
+        let create_node = |node_value: &str| -> KdlNode {
+            let mut node = KdlNode::new("bottom_bar_style");
+            node.push(node_value.to_owned());
+            node
+        };
+        if let Some(bottom_bar_style) = &self.bottom_bar_style {
+            let mut node = create_node(bottom_bar_style.name());
+            if add_comments {
+                node.set_leading(format!("{}\n", comment_text));
+            }
+            Some(node)
+        } else if add_comments {
+            let mut node = create_node("hidden");
+            node.set_leading(format!("{}\n// ", comment_text));
             Some(node)
         } else {
             None
@@ -6084,6 +6156,12 @@ impl Options {
         }
         if let Some(top_bar_style) = self.top_bar_style_to_kdl(add_comments) {
             nodes.push(top_bar_style);
+        }
+        if let Some(compact_tabs) = self.compact_tabs_to_kdl(add_comments) {
+            nodes.push(compact_tabs);
+        }
+        if let Some(bottom_bar_style) = self.bottom_bar_style_to_kdl(add_comments) {
+            nodes.push(bottom_bar_style);
         }
         if let Some(mirror_session) = self.mirror_session_to_kdl(add_comments) {
             nodes.push(mirror_session);

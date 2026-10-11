@@ -115,6 +115,8 @@ struct State {
     current_shell: Option<String>,
     session_name: Option<String>,
     top_bar_style: Option<TopBarStyle>,
+    compact_tabs: Option<bool>,
+    bottom_bar_style: Option<BottomBarStyle>,
     // the meter settings, as last reported by the server
     meters: Option<SystemStats>,
     // values saved from the palette in this session, by setting key (they cannot be read back
@@ -146,6 +148,8 @@ impl Default for State {
             current_shell: None,
             session_name: None,
             top_bar_style: None,
+            compact_tabs: None,
+            bottom_bar_style: None,
             meters: None,
             saved_values: BTreeMap::new(),
             saving: None,
@@ -232,6 +236,8 @@ impl ZellijSharedPlugin for State {
                 self.current_shell = mode_info.shell.map(|s| s.display().to_string());
                 self.session_name = mode_info.session_name;
                 self.top_bar_style = mode_info.top_bar_style;
+                self.compact_tabs = mode_info.compact_tabs;
+                self.bottom_bar_style = mode_info.bottom_bar_style;
                 self.render_panels()
             },
             Event::RunCommandResult(_exit_code, stdout, _stderr, context) => {
@@ -742,6 +748,8 @@ impl State {
                 .as_ref()
                 .map(|stats| stats.labels.name().to_owned()),
             "top_bar_style" => self.top_bar_style.map(|style| style.name().to_owned()),
+            "compact_tabs" => self.compact_tabs.map(|compact| compact.to_string()),
+            "bottom_bar_style" => self.bottom_bar_style.map(|style| style.name().to_owned()),
             _ => None,
         };
         from_session.or_else(|| self.saved_values.get(key).cloned())

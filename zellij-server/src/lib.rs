@@ -1395,6 +1395,8 @@ impl SessionMetaData {
                     rounded_corners: new_config.ui.pane_frames.rounded_corners,
                     hide_session_name: new_config.ui.pane_frames.hide_session_name,
                     top_bar_style: new_config.options.top_bar_style.unwrap_or_default(),
+                    compact_tabs: new_config.options.compact_tabs.unwrap_or(false),
+                    bottom_bar_style: new_config.options.bottom_bar_style.unwrap_or_default(),
                     border_style: new_config.ui.pane_frames.resolved_border_style(),
                     floating_border_style: new_config
                         .ui
@@ -2824,6 +2826,7 @@ mod session_state_tests {
             sent_terminal_settings: HashMap::new(),
             font_families: HashMap::new(),
             live_sessions: Default::default(),
+            system_stats: None,
         };
         (
             Arc::new(RwLock::new(Some(session))),

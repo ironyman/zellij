@@ -2863,6 +2863,11 @@ impl TryFrom<ProtobufModeUpdatePayload> for ModeInfo {
             .top_bar_style
             .as_deref()
             .and_then(|s| crate::input::options::TopBarStyle::from_str(s).ok());
+        let compact_tabs = protobuf_mode_update_payload.compact_tabs;
+        let bottom_bar_style = protobuf_mode_update_payload
+            .bottom_bar_style
+            .as_deref()
+            .and_then(|s| crate::input::options::BottomBarStyle::from_str(s).ok());
 
         let mode_info = ModeInfo {
             mode: current_mode,
@@ -2890,6 +2895,8 @@ impl TryFrom<ProtobufModeUpdatePayload> for ModeInfo {
             remote_client: protobuf_mode_update_payload.remote_client,
             hidden_bars: HiddenBars::from_names(&protobuf_mode_update_payload.hidden_bars),
             top_bar_style,
+            compact_tabs,
+            bottom_bar_style,
         };
         Ok(mode_info)
     }
@@ -2935,6 +2942,8 @@ impl TryFrom<ModeInfo> for ProtobufModeUpdatePayload {
         let remote_client = mode_info.remote_client;
         let hidden_bars = mode_info.hidden_bars.names();
         let top_bar_style = mode_info.top_bar_style.map(|s| s.name().to_owned());
+        let compact_tabs = mode_info.compact_tabs;
+        let bottom_bar_style = mode_info.bottom_bar_style.map(|s| s.name().to_owned());
         let protobuf_input_mode_keybinds = keybinds_to_protobuf(mode_info.keybinds);
         Ok(ProtobufModeUpdatePayload {
             current_mode: current_mode as i32,
@@ -2962,6 +2971,8 @@ impl TryFrom<ModeInfo> for ProtobufModeUpdatePayload {
             remote_client,
             hidden_bars,
             top_bar_style,
+            compact_tabs,
+            bottom_bar_style,
         })
     }
 }
@@ -3369,6 +3380,8 @@ fn serialize_mode_update_event_with_non_default_values() {
         web_server_capability: Some(true),
         pane_frame_style: Some(crate::input::options::PaneFrameStyle::Titles),
         top_bar_style: Some(crate::input::options::TopBarStyle::Simplified),
+        compact_tabs: Some(true),
+        bottom_bar_style: Some(crate::input::options::BottomBarStyle::Hidden),
         session_dimmed: Some(true),
         session_ancestry: vec!["work".to_owned(), "prod".to_owned()],
         host_fullscreen: Some(true),

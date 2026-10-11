@@ -178,6 +178,8 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         system_meters_labels,
         shorten_exe_path_titles,
         top_bar_style,
+        compact_tabs,
+        bottom_bar_style,
         client_async_worker_tasks,
         nested_session_handling,
         dangerously_enable_paste_buffer_read,
@@ -363,6 +365,11 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         (
             SettingKey::TopBarStyle,
             top_bar_style.map(|style| style.name().to_owned()),
+        ),
+        (SettingKey::CompactTabs, display_text(compact_tabs)),
+        (
+            SettingKey::BottomBarStyle,
+            bottom_bar_style.map(|style| style.name().to_owned()),
         ),
         (
             SettingKey::ClientAsyncWorkerTasks,
@@ -1049,6 +1056,8 @@ pub fn copy_setting(target: &mut Config, source: &Config, key: SettingKey) {
             options.shorten_exe_path_titles = from.shorten_exe_path_titles
         },
         SettingKey::TopBarStyle => options.top_bar_style = from.top_bar_style,
+        SettingKey::CompactTabs => options.compact_tabs = from.compact_tabs,
+        SettingKey::BottomBarStyle => options.bottom_bar_style = from.bottom_bar_style,
         SettingKey::ClientAsyncWorkerTasks => {
             options.client_async_worker_tasks = from.client_async_worker_tasks
         },
