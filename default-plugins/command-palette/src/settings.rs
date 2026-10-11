@@ -142,6 +142,11 @@ pub const SETTINGS: &[Setting] = &[
         kind: SettingKind::Choice(&["titles", "full", "none"]),
     },
     Setting {
+        key: "top_bar_style",
+        label: "Set top bar style",
+        kind: SettingKind::Choice(&["default", "simplified"]),
+    },
+    Setting {
         key: "simplified_ui",
         label: "Set simplified UI (no arrow fonts)",
         kind: SettingKind::Bool,
@@ -462,5 +467,11 @@ mod tests {
         assert!(frames.to_config("yes").is_err());
         let mode = SETTINGS.iter().find(|s| s.key == "default_mode").unwrap();
         assert!(mode.to_config("bogus").is_err());
+        let top_bar = SETTINGS.iter().find(|s| s.key == "top_bar_style").unwrap();
+        assert_eq!(
+            top_bar.to_config("simplified"),
+            Ok("top_bar_style \"simplified\"".to_owned())
+        );
+        assert!(top_bar.to_config("bogus").is_err());
     }
 }

@@ -14,6 +14,7 @@ pub enum CommandKind {
     ChangePaletteHotkey,
     ToggleMeter(SystemMeter),
     ConfigureMeters,
+    RenameSession,
 }
 
 pub const PALETTE_URL: &str = "zellij:command-palette";
@@ -164,6 +165,11 @@ pub fn all() -> Vec<Command> {
             },
         })
         .collect();
+    commands.push(Command {
+        name: "Rename session",
+        category: "session",
+        kind: CommandKind::RenameSession,
+    });
     commands.extend(
         SETTINGS
             .iter()

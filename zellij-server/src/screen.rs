@@ -70,7 +70,7 @@ use zellij_utils::input::mouse::{MouseEvent, MouseEventType};
 use zellij_utils::input::mousebinds::Mousebinds;
 use zellij_utils::input::options::{
     Clipboard, HostNotificationProtocol, NestedSessionHandling, PaneFrameStyle,
-    StackListOrientation, DEFAULT_WORD_SEPARATORS,
+    StackListOrientation, TopBarStyle, DEFAULT_WORD_SEPARATORS,
 };
 use zellij_utils::ipc::{
     ExitReason, MobileActivePanePayload, MobilePanePayload, MobileSessionPayload,
@@ -884,6 +884,7 @@ pub enum ScreenInstruction {
         auto_layout: bool,
         rounded_corners: bool,
         hide_session_name: bool,
+        top_bar_style: TopBarStyle,
         border_style: BorderStyle,
         floating_border_style: BorderStyle,
         stacked_resize: bool,
@@ -9605,6 +9606,7 @@ impl Screen {
         auto_layout: bool,
         rounded_corners: bool,
         hide_session_name: bool,
+        top_bar_style: TopBarStyle,
         border_style: BorderStyle,
         floating_border_style: BorderStyle,
         stacked_resize: bool,
@@ -9667,6 +9669,7 @@ impl Screen {
             .update_arrow_fonts(should_support_arrow_fonts);
         self.default_mode_info
             .update_hide_session_name(hide_session_name);
+        self.default_mode_info.update_top_bar_style(top_bar_style);
         {
             *self.stacked_resize.borrow_mut() = stacked_resize;
         }
@@ -9713,6 +9716,7 @@ impl Screen {
             mode_info.update_theme(theme);
             mode_info.update_arrow_fonts(should_support_arrow_fonts);
             mode_info.update_hide_session_name(hide_session_name);
+            mode_info.update_top_bar_style(top_bar_style);
             for tab in self.tabs.values_mut() {
                 tab.change_mode_info(mode_info.clone(), client_id);
                 tab.mark_active_pane_for_rerender(client_id);
@@ -11006,6 +11010,7 @@ pub(crate) fn screen_thread_main(
         .unwrap_or_default();
     let arrow_fonts = !config_options.simplified_ui.unwrap_or_default();
     let pane_frame_style = PaneFrameStyle::from_options(&config_options);
+    let top_bar_style = config_options.top_bar_style.unwrap_or_default();
     let auto_layout = config_options.auto_layout.unwrap_or(true);
     let session_serialization = config_options.session_serialization.unwrap_or(true);
     let serialize_pane_viewport = config_options.serialize_pane_viewport.unwrap_or(false);
@@ -11141,6 +11146,7 @@ pub(crate) fn screen_thread_main(
     screen.default_mousebinds = config.mousebinds.clone();
     screen.configured_default_shell = configured_default_shell;
     screen.update_context_menu_enabled(config_options.context_menu_enabled.unwrap_or(true));
+    screen.default_mode_info.update_top_bar_style(top_bar_style);
     screen.host_theme_dark_styling = host_theme_dark_styling;
     screen.host_theme_light_styling = host_theme_light_styling;
     screen.paste_buffer_read_enabled = dangerously_enable_paste_buffer_read;
@@ -14976,6 +14982,7 @@ pub(crate) fn screen_thread_main(
                 auto_layout,
                 rounded_corners,
                 hide_session_name,
+                top_bar_style,
                 border_style,
                 floating_border_style,
                 stacked_resize,
@@ -15013,6 +15020,7 @@ pub(crate) fn screen_thread_main(
                         auto_layout,
                         rounded_corners,
                         hide_session_name,
+                        top_bar_style,
                         border_style,
                         floating_border_style,
                         stacked_resize,

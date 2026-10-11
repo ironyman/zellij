@@ -95,6 +95,13 @@ pane_frames false
 // 
 // pane_frame_style "titles"
  
+// Set the style of the top bar
+// Options:
+//   - default (shows "Zellij (session-name)" before the tabs)
+//   - simplified (shows only the tabs)
+// 
+// top_bar_style "default"
+ 
 // When attaching to an existing session with other users,
 // should the session be mirrored (true)
 // or should each user have their own cursor (false)

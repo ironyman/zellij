@@ -43,6 +43,8 @@ enum View {
     CaptureKey(RebindTarget),
     // the "Configure system meters" screen
     Meters,
+    // entering a new name for the session
+    RenameSession,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,6 +113,8 @@ struct State {
     tab_size: Option<(usize, usize)>,
     detected: BTreeMap<Detect, Vec<Suggestion>>,
     current_shell: Option<String>,
+    session_name: Option<String>,
+    top_bar_style: Option<TopBarStyle>,
     // the meter settings, as last reported by the server
     meters: Option<SystemStats>,
     // values saved from the palette in this session, by setting key (they cannot be read back
@@ -140,6 +144,8 @@ impl Default for State {
             tab_size: None,
             detected: BTreeMap::new(),
             current_shell: None,
+            session_name: None,
+            top_bar_style: None,
             meters: None,
             saved_values: BTreeMap::new(),
             saving: None,
@@ -224,6 +230,8 @@ impl ZellijSharedPlugin for State {
                     self.update_keybind_descriptions();
                 }
                 self.current_shell = mode_info.shell.map(|s| s.display().to_string());
+                self.session_name = mode_info.session_name;
+                self.top_bar_style = mode_info.top_bar_style;
                 self.render_panels()
             },
             Event::RunCommandResult(_exit_code, stdout, _stderr, context) => {
@@ -463,7 +471,7 @@ impl State {
             View::Palette => self.palette_matches(&panel.input).len(),
             View::Help => self.help_matches(&panel.input).len(),
             View::SettingValue(index) => self.setting_value_matches(*index, &panel.input).len(),
-            View::CaptureKey(_) => 0,
+            View::CaptureKey(_) | View::RenameSession => 0,
             View::Meters => MeterRow::ALL.len(),
         };
         if len == 0 {
@@ -517,6 +525,12 @@ impl State {
                         set_view(slot_id, panel, View::Meters);
                         return;
                     },
+                    CommandKind::RenameSession => {
+                        set_view(slot_id, panel, View::RenameSession);
+                        // start on the current name, like renaming a tab starts on its name
+                        panel.input = self.session_name.clone().unwrap_or_default();
+                        return;
+                    },
                     CommandKind::ChangePaletteHotkey => {
                         let target = RebindTarget {
                             name: "Open command palette".to_owned(),
@@ -543,6 +557,10 @@ impl State {
                     let value = suggestion.value.clone();
                     self.save_setting(slot_id, panel, index, &value);
                 }
+                return;
+            },
+            View::RenameSession => {
+                self.rename_session(slot_id, panel);
                 return;
             },
             View::CaptureKey(_) | View::Meters => return,
@@ -620,6 +638,21 @@ impl State {
             _ => panel.captured_key = Some(key),
         }
         true
+    }
+    fn rename_session(&mut self, slot_id: SlotId, panel: &mut Panel) {
+        let new_name = panel.input.trim();
+        if new_name.is_empty() {
+            self.status = Some(Status::Error("session name cannot be empty".to_owned()));
+            return;
+        }
+        if new_name.contains('/') {
+            self.status = Some(Status::Error("session name cannot contain '/'".to_owned()));
+            return;
+        }
+        if self.session_name.as_deref() != Some(new_name) {
+            rename_session(new_name);
+        }
+        close(slot_id);
     }
     fn save_keybinding(&mut self, target: &RebindTarget, new_key: KeyWithModifier) {
         let (keys_to_unbind, keys_to_bind) =
@@ -708,6 +741,7 @@ impl State {
                 .meters
                 .as_ref()
                 .map(|stats| stats.labels.name().to_owned()),
+            "top_bar_style" => self.top_bar_style.map(|style| style.name().to_owned()),
             _ => None,
         };
         from_session.or_else(|| self.saved_values.get(key).cloned())
@@ -734,6 +768,7 @@ impl State {
                         _ => value,
                     })
             },
+            CommandKind::RenameSession => self.session_name.clone(),
             CommandKind::ToggleMeter(meter) => Some(
                 if self
                     .meters
@@ -790,7 +825,8 @@ impl State {
                 CommandKind::ShowKeybindings
                 | CommandKind::EditSetting(_)
                 | CommandKind::ToggleMeter(_)
-                | CommandKind::ConfigureMeters => None,
+                | CommandKind::ConfigureMeters
+                | CommandKind::RenameSession => None,
             })
             .collect();
         self.help_rows_are_stale = true;
@@ -926,6 +962,14 @@ impl State {
             View::SettingValue(index) => {
                 self.render_setting_values(panel, index, list_height, cols)
             },
+            View::RenameSession => {
+                let text = Text::from(truncate(
+                    " <Enter> renames the session (shown in the top bar and session list)",
+                    cols,
+                ))
+                .dim_all();
+                print_text_with_coordinates(text, 0, 2, Some(cols), None);
+            },
             View::CaptureKey(_) | View::Meters => {},
         }
         self.render_footer(panel, rows, cols);
@@ -933,6 +977,18 @@ impl State {
     fn render_header(&self, panel: &Panel, cols: usize) {
         if let View::SettingValue(index) = panel.view {
             self.render_setting_header(index, cols);
+            return;
+        }
+        if panel.view == View::RenameSession {
+            let title = " Rename session ";
+            let line = match &self.session_name {
+                Some(name) => format!("{} current: {}", title, name),
+                None => title.to_owned(),
+            };
+            let text = Text::from(truncate(&line, cols))
+                .color_range(2, 0..title.len())
+                .dim_range(title.len()..);
+            print_text_with_coordinates(text, 0, 0, Some(cols), None);
             return;
         }
         let commands = " Commands ";
@@ -1202,6 +1258,7 @@ impl State {
             None => {
                 let line = match panel.view {
                     View::SettingValue(_) => "<↑↓> select  <Enter> save to config  <Esc> back",
+                    View::RenameSession => "<Enter> rename  <Ctrl u> clear  <Esc> back",
                     View::Meters => "<↑↓> move  <Space> toggle  <←→> change  <Esc> back",
                     View::Help => "<↑↓> select  <Enter> run  <Tab> commands  <Esc> close",
                     _ => "<↑↓> select  <Enter> run  <Ctrl k> rebind  <Tab> keys  <Esc> close",
@@ -1212,6 +1269,7 @@ impl State {
                     .color_substring(3, "<←→>")
                     .color_substring(3, "<Enter>")
                     .color_substring(3, "<Ctrl k>")
+                    .color_substring(3, "<Ctrl u>")
                     .color_substring(3, "<Tab>")
                     .color_substring(3, "<Esc>")
             },
@@ -1523,6 +1581,7 @@ fn render_input(panel: &Panel, cols: usize) {
             "type a value or pick a suggestion"
         },
         View::SettingValue(_) => "pick a value",
+        View::RenameSession => "type the new session name",
         _ => "type to search commands",
     };
     let text = if panel.input.is_empty() {

@@ -925,6 +925,7 @@ message ModeUpdatePayload {
   repeated string nested_descend_keys = 22;
   optional string remote_client = 23;
   repeated string hidden_bars = 24;
+  optional string top_bar_style = 143;
 }
 
 enum WebSharing {

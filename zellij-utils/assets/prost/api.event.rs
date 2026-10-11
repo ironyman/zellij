@@ -1315,6 +1315,8 @@ pub struct ModeUpdatePayload {
     pub remote_client: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(string, repeated, tag="24")]
     pub hidden_bars: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, optional, tag="143")]
+    pub top_bar_style: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

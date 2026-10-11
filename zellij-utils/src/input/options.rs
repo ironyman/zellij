@@ -202,6 +202,40 @@ impl FromStr for StackListOrientation {
     }
 }
 
+#[derive(ValueEnum, Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TopBarStyle {
+    /// "Zellij (session-name)" followed by the tabs
+    #[default]
+    Default,
+    /// only the tabs
+    Simplified,
+}
+
+impl TopBarStyle {
+    pub fn name(&self) -> &'static str {
+        match self {
+            TopBarStyle::Default => "default",
+            TopBarStyle::Simplified => "simplified",
+        }
+    }
+}
+
+impl FromStr for TopBarStyle {
+    type Err = Box<dyn std::error::Error>;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_lowercase().as_str() {
+            "default" => Ok(TopBarStyle::Default),
+            "simplified" => Ok(TopBarStyle::Simplified),
+            e => Err(format!(
+                "Unknown top bar style: '{}' (expected 'default' or 'simplified')",
+                e
+            )
+            .into()),
+        }
+    }
+}
+
 #[derive(Clone, Default, Debug, PartialEq, Deserialize, Serialize, Args)]
 /// Options that can be set either through the config file,
 /// or cli flags - cli flags should take precedence over the config file
@@ -299,6 +333,11 @@ pub struct Options {
     #[clap(long, value_enum, hide_possible_values = true, value_parser)]
     #[serde(default)]
     pub pane_frame_style: Option<PaneFrameStyle>,
+    /// Set the style of the top bar: "default" shows "Zellij (session-name)" before the tabs,
+    /// "simplified" shows only the tabs
+    #[clap(long, value_enum, hide_possible_values = true, value_parser)]
+    #[serde(default)]
+    pub top_bar_style: Option<TopBarStyle>,
     #[clap(long, value_parser)]
     #[serde(default)]
     /// Mirror session when multiple users are connected (true or false)
@@ -776,6 +815,7 @@ impl Options {
         let mouse_mode = other.mouse_mode.or(self.mouse_mode);
         let pane_frames = other.pane_frames.or(self.pane_frames);
         let pane_frame_style = other.pane_frame_style.or(self.pane_frame_style);
+        let top_bar_style = other.top_bar_style.or(self.top_bar_style);
         let auto_layout = other.auto_layout.or(self.auto_layout);
         let mirror_session = other.mirror_session.or(self.mirror_session);
         let simplified_ui = other.simplified_ui.or(self.simplified_ui);
@@ -942,6 +982,7 @@ impl Options {
             mouse_mode,
             pane_frames,
             pane_frame_style,
+            top_bar_style,
             mirror_session,
             on_force_close,
             scroll_buffer_size,
@@ -1027,6 +1068,7 @@ impl Options {
         let mouse_mode = merge_bool(other.mouse_mode, self.mouse_mode);
         let pane_frames = merge_bool(other.pane_frames, self.pane_frames);
         let pane_frame_style = other.pane_frame_style.or(self.pane_frame_style);
+        let top_bar_style = other.top_bar_style.or(self.top_bar_style);
         let auto_layout = merge_bool(other.auto_layout, self.auto_layout);
         let mirror_session = merge_bool(other.mirror_session, self.mirror_session);
         let session_serialization =
@@ -1196,6 +1238,7 @@ impl Options {
             mouse_mode,
             pane_frames,
             pane_frame_style,
+            top_bar_style,
             mirror_session,
             on_force_close,
             scroll_buffer_size,

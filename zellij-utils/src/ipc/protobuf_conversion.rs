@@ -1260,6 +1260,7 @@ impl From<crate::input::options::Options>
             client_async_worker_tasks: options.client_async_worker_tasks.map(|v| v as u64),
             visual_bell: options.visual_bell,
             shorten_exe_path_titles: options.shorten_exe_path_titles,
+            top_bar_style: options.top_bar_style.map(|s| s.name().to_owned()),
             focus_follows_mouse: options.focus_follows_mouse,
             mouse_click_through: options.mouse_click_through,
             context_menu_enabled: options.context_menu_enabled,
@@ -1449,6 +1450,10 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Options>
             client_async_worker_tasks: options.client_async_worker_tasks.map(|v| v as usize),
             visual_bell: options.visual_bell,
             shorten_exe_path_titles: options.shorten_exe_path_titles,
+            top_bar_style: options
+                .top_bar_style
+                .as_deref()
+                .and_then(|s| crate::input::options::TopBarStyle::from_str(s).ok()),
             focus_follows_mouse: options.focus_follows_mouse,
             mouse_click_through: options.mouse_click_through,
             context_menu_enabled: options.context_menu_enabled,

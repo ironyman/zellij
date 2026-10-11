@@ -1394,6 +1394,7 @@ impl SessionMetaData {
                     auto_layout: new_config.options.auto_layout.unwrap_or(true),
                     rounded_corners: new_config.ui.pane_frames.rounded_corners,
                     hide_session_name: new_config.ui.pane_frames.hide_session_name,
+                    top_bar_style: new_config.options.top_bar_style.unwrap_or_default(),
                     border_style: new_config.ui.pane_frames.resolved_border_style(),
                     floating_border_style: new_config
                         .ui

@@ -27,7 +27,7 @@ use crate::input::layout::{
 };
 use crate::input::mousebinds::{MouseBehaviour, MouseBinding, MouseBindingKind};
 use crate::input::options::{
-    Clipboard, OnForceClose, Options, PaneFrameStyle, StackListOrientation, DEFAULT_WORD_SEPARATORS,
+    Clipboard, OnForceClose, Options, PaneFrameStyle, StackListOrientation, TopBarStyle, DEFAULT_WORD_SEPARATORS,
 };
 use crate::input::permission::{GrantedPermission, PermissionCache};
 use crate::input::plugins::PluginAliases;
@@ -3295,6 +3295,16 @@ impl Options {
                 })?),
                 None => None,
             };
+        let top_bar_style =
+            match kdl_property_first_arg_as_string_or_error!(kdl_options, "top_bar_style") {
+                Some((string, entry)) => Some(TopBarStyle::from_str(string).map_err(|_| {
+                    kdl_parsing_error!(
+                        format!("Invalid value for top_bar_style: '{}'", string),
+                        entry
+                    )
+                })?),
+                None => None,
+            };
         let auto_layout =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "auto_layout").map(|(v, _)| v);
         let theme = kdl_property_first_arg_as_string_or_error!(kdl_options, "theme")
@@ -3670,6 +3680,7 @@ impl Options {
             mouse_mode,
             pane_frames,
             pane_frame_style,
+            top_bar_style,
             mirror_session,
             on_force_close,
             scroll_buffer_size,
@@ -4197,6 +4208,49 @@ impl Options {
         } else if add_comments {
             let mut node = create_node("titles");
             node.set_leading(format!("{}\n// ", comment_text));
+            Some(node)
+        } else {
+            None
+        }
+    }
+    fn top_bar_style_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}
+{}
+{}
+{}
+{}
+{}",
+            " ",
+            "// Set the style of the top bar",
+            "// Options:",
+            "//   - default (shows \"Zellij (session-name)\" before the tabs)",
+            "//   - simplified (shows only the tabs)",
+            "// ",
+        );
+
+        let create_node = |node_value: &str| -> KdlNode {
+            let mut node = KdlNode::new("top_bar_style");
+            node.push(node_value.to_owned());
+            node
+        };
+        if let Some(top_bar_style) = &self.top_bar_style {
+            let mut node = create_node(top_bar_style.name());
+            if add_comments {
+                node.set_leading(format!(
+                    "{}
+",
+                    comment_text
+                ));
+            }
+            Some(node)
+        } else if add_comments {
+            let mut node = create_node("default");
+            node.set_leading(format!(
+                "{}
+// ",
+                comment_text
+            ));
             Some(node)
         } else {
             None
@@ -6027,6 +6081,9 @@ impl Options {
         }
         if let Some(pane_frame_style) = self.pane_frame_style_to_kdl(add_comments) {
             nodes.push(pane_frame_style);
+        }
+        if let Some(top_bar_style) = self.top_bar_style_to_kdl(add_comments) {
+            nodes.push(top_bar_style);
         }
         if let Some(mirror_session) = self.mirror_session_to_kdl(add_comments) {
             nodes.push(mirror_session);

@@ -5,7 +5,7 @@ use crate::input::keybinds::Keybinds;
 use crate::input::layout::{
     Layout, PercentOrFixed, Run, RunPlugin, RunPluginLocation, RunPluginOrAlias,
 };
-pub use crate::input::options::PaneFrameStyle;
+pub use crate::input::options::{PaneFrameStyle, TopBarStyle};
 use crate::pane_size::PaneGeom;
 use crate::position::Position;
 use crate::shared::{
@@ -3218,6 +3218,7 @@ pub struct ModeInfo {
     pub remote_client: Option<String>,
     #[serde(default)]
     pub hidden_bars: HiddenBars,
+    pub top_bar_style: Option<TopBarStyle>,
 }
 
 pub const ALL_BARS: &str = "all";
@@ -3353,6 +3354,9 @@ impl ModeInfo {
         // it is honestly quite baffling to me how "arrow_fonts: false" can mean "I support arrow
         // fonts", but since this is a public API... ¯\_(ツ)_/¯
         self.capabilities.arrow_fonts = !should_support_arrow_fonts;
+    }
+    pub fn update_top_bar_style(&mut self, top_bar_style: TopBarStyle) {
+        self.top_bar_style = Some(top_bar_style);
     }
     pub fn update_hide_session_name(&mut self, hide_session_name: bool) {
         self.style.hide_session_name = hide_session_name;
@@ -6035,6 +6039,7 @@ setting_keys! {
     SystemMetersStyle => (TopLevel, "system_meters_style", false, Text),
     SystemMetersLabels => (TopLevel, "system_meters_labels", false, Text),
     ShortenExePathTitles => (TopLevel, "shorten_exe_path_titles", false, Flag),
+    TopBarStyle => (TopLevel, "top_bar_style", false, Text),
     ClientAsyncWorkerTasks => (TopLevel, "client_async_worker_tasks", true, Number),
     NestedSessionHandling => (TopLevel, "nested_session_handling", false, Text),
     DangerouslyEnablePasteBufferRead => (TopLevel, "dangerously_enable_paste_buffer_read", false, Flag),
