@@ -1600,32 +1600,23 @@ pub fn system_meter_braille(left: f64, right: f64) -> char {
     char::from_u32(0x2800 + cell).unwrap_or(' ')
 }
 
-/// A byte rate to one significant figure, always 4 columns wide (eg. `  0B`, ` 30K`, `500K`,
-/// `  1M`).
+/// A byte rate (in bytes, with binary prefixes) as precisely as fits in 4 columns: a decimal
+/// below 10, whole numbers above (eg. `  0B`, `512B`, `1.5K`, ` 30K`, `500K`, `9.8M`).
 pub fn system_meter_rate(bytes_per_second: u64) -> String {
     let units = ["B", "K", "M", "G", "T"];
     let mut value = bytes_per_second as f64;
     let mut unit = 0;
-    let mut rounded = round_to_one_significant_figure(value);
-    while rounded >= 1000.0 && unit < units.len() - 1 {
+    // at most 3 columns of number, so anything that would round to 1000 or more moves up a unit
+    while value.round() >= 1000.0 && unit < units.len() - 1 {
         value /= 1024.0;
         unit += 1;
-        rounded = round_to_one_significant_figure(value);
     }
-    let number = if rounded > 0.0 && rounded < 1.0 {
-        format!("{:.1}", rounded)
+    let number = if unit > 0 && (value * 10.0).round() < 100.0 {
+        format!("{:.1}", value)
     } else {
-        format!("{:.0}", rounded)
+        format!("{:.0}", value)
     };
     format!("{:>4}", format!("{}{}", number, units[unit]))
-}
-
-fn round_to_one_significant_figure(value: f64) -> f64 {
-    if value <= 0.0 {
-        return 0.0;
-    }
-    let magnitude = 10f64.powf(value.log10().floor());
-    (value / magnitude).round() * magnitude
 }
 
 /// These events can be subscribed to with subscribe method exported by `zellij-tile`.

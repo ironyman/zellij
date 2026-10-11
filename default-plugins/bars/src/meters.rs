@@ -154,7 +154,7 @@ mod tests {
         let mut ascii = stats(all.clone(), SystemMetersStyle::Text);
         ascii.labels = SystemMetersLabels::Ascii;
         meters.update(ascii);
-        assert_eq!(rendered(&meters), " CPU  95% RAM  25% DSK  40% NET   4M ");
+        assert_eq!(rendered(&meters), " CPU  95% RAM  25% DSK  40% NET 4.0M ");
 
         let mut emoji = stats(all.clone(), SystemMetersStyle::Braille);
         emoji.labels = SystemMetersLabels::Emoji;
@@ -195,9 +195,29 @@ mod tests {
         let mut sample = stats(vec![SystemMeter::Disk], SystemMetersStyle::Text);
         sample.disk_busy_percent = None;
         meters.update(sample.clone());
-        assert_eq!(rendered(&meters), " d   2M ");
+        assert_eq!(rendered(&meters), " d 2.0M ");
         sample.style = SystemMetersStyle::Bars;
         meters.update(sample);
         assert_eq!(rendered(&meters), " d █ ");
+    }
+
+    #[test]
+    fn rates_show_as_many_digits_as_fit_in_four_columns() {
+        for (bytes, text) in [
+            (0, "  0B"),
+            (7, "  7B"),
+            (999, "999B"),
+            (1000, "1.0K"),
+            (1536, "1.5K"),
+            (10 * 1024 - 1, "10K"),
+            (30_000, " 29K"),
+            (523 * 1024, "523K"),
+            (1000 * 1024, "1.0M"),
+            (MIB * 98 / 10, "9.8M"),
+            (MIB * 250, "250M"),
+            (MIB * 1024 * 3, "3.0G"),
+        ] {
+            assert_eq!(system_meter_rate(bytes), format!("{:>4}", text), "{}", bytes);
+        }
     }
 }
