@@ -54,7 +54,7 @@ use self::clipboard::ClipboardProvider;
 use crate::route::NotificationEnd;
 use crate::{
     os_input_output::ServerOsApi,
-    output::{CharacterChunk, KittyImageChunk, Output, SixelImageChunk},
+    output::{CharacterChunk, FloatingPanesStack, KittyImageChunk, Output, SixelImageChunk},
     panes::floating_panes::floating_pane_grid::half_size_middle_geom,
     panes::grid::PendingNotification,
     panes::kitty_graphics::{KittyHostSupport, KittyImageStore},
@@ -484,6 +484,9 @@ pub(crate) struct Tab {
     cursor_positions_and_shape: HashMap<ClientId, (usize, usize, String)>, // (x_position,
     // y_position,
     // cursor_shape_csi)
+    // collapsed bars drawn over the bottom rows of the panes above them, without resizing them
+    // (eg. to show the hidden bottom bar while in a mode other than normal or locked)
+    overlaid_panes: HashSet<PaneId>,
     is_pending: bool, // a pending tab is one that is still being loaded or otherwise waiting
     pending_instructions: Vec<BufferedTabInstruction>, // instructions that came while the tab was
     // pending and need to be re-applied
@@ -1374,6 +1377,7 @@ impl Tab {
             terminal_emulator_color_codes,
             pids_waiting_resize: HashSet::new(),
             cursor_positions_and_shape: HashMap::new(),
+            overlaid_panes: HashSet::new(),
             is_pending: true, // will be switched to false once the layout is applied
             pending_instructions: vec![],
             swap_layouts,
@@ -6110,7 +6114,23 @@ impl Tab {
         self.update_active_panes_in_pty_thread()
             .with_context(err_context)?;
 
-        let floating_panes_stack = self.floating_panes.stack();
+        let no_ui_fullscreen_active = self.tiled_panes.fullscreen_covers_ui();
+        let overlaid_panes = self.overlaid_panes_to_render();
+        let render_overlaid_panes = !overlaid_panes.is_empty() && !no_ui_fullscreen_active;
+        let mut floating_panes_stack = self.floating_panes.stack();
+        let mut first_overlaid_z_index = 0;
+        if render_overlaid_panes {
+            self.place_overlaid_panes();
+            // on top of everything, so that whatever is under them is cropped
+            let stack =
+                floating_panes_stack.get_or_insert_with(|| FloatingPanesStack { layers: vec![] });
+            first_overlaid_z_index = stack.layers.len() + 1;
+            for pane_id in &overlaid_panes {
+                if let Some(pane) = self.tiled_panes.get_pane(*pane_id) {
+                    stack.layers.push(pane.position_and_size());
+                }
+            }
+        }
         output.add_clients(
             &connected_clients,
             self.link_handler.clone(),
@@ -6137,7 +6157,6 @@ impl Tab {
         self.render_stack_list_headers(output, client_id_override)
             .with_context(err_context)
             .non_fatal();
-        let no_ui_fullscreen_active = self.tiled_panes.fullscreen_covers_ui();
         if !no_ui_fullscreen_active
             && ((self.floating_panes.panes_are_visible()
                 && self.floating_panes.has_active_panes_for(client_id_override))
@@ -6164,6 +6183,10 @@ impl Tab {
         .with_context(err_context)?;
         if client_id_override.is_none() {
             self.render_pane_drawings(output)
+                .with_context(err_context)?;
+        }
+        if render_overlaid_panes {
+            self.render_overlaid_panes(output, first_overlaid_z_index, client_id_override)
                 .with_context(err_context)?;
         }
 
@@ -7184,8 +7207,115 @@ impl Tab {
         if !self.tiled_panes.set_pane_collapsed(pane_id, collapsed) {
             return;
         }
+        if !collapsed {
+            self.overlaid_panes.remove(&pane_id);
+        }
         let size = self.size;
         self.resize_whole_tab(size).non_fatal();
+    }
+    /// Draws a collapsed bar over the bottom rows of the panes above it without resizing them
+    /// (eg. to show the hidden bottom bar briefly), or stops doing so. Only a collapsed pane is
+    /// drawn: overlaying one that is expanded does nothing until it is collapsed.
+    pub fn set_pane_overlaid(&mut self, pane_id: PaneId, overlaid: bool) {
+        if !self.tiled_panes.panes_contain(&pane_id) {
+            return;
+        }
+        let changed = if overlaid {
+            self.overlaid_panes.insert(pane_id)
+        } else {
+            self.overlaid_panes.remove(&pane_id)
+        };
+        if changed {
+            if overlaid {
+                self.place_overlaid_panes();
+            } else {
+                // to draw what was under it
+                self.set_should_clear_display_before_rendering();
+            }
+            self.set_force_render();
+        }
+    }
+    fn overlaid_panes_to_render(&self) -> Vec<PaneId> {
+        let mut overlaid_panes: Vec<PaneId> = self
+            .overlaid_panes
+            .iter()
+            .filter(|pane_id| self.tiled_panes.pane_is_collapsed(pane_id))
+            .copied()
+            .collect();
+        overlaid_panes.sort();
+        overlaid_panes
+    }
+    /// Places the overlaid panes along the bottom edge (they are drawn over the panes there), eg.
+    /// after the tab was resized.
+    fn place_overlaid_panes(&mut self) {
+        let display_area = *self.display_area.borrow();
+        // the first one is the closest to the panes, like the expanded bars
+        let mut bottom = display_area.rows;
+        for pane_id in self.overlaid_panes_to_render().into_iter().rev() {
+            let Some(pane) = self.tiled_panes.get_pane_mut(pane_id) else {
+                continue;
+            };
+            let mut geom = pane.position_and_size();
+            let rows = geom.rows.as_usize().min(bottom);
+            bottom -= rows;
+            if geom.x == 0 && geom.y == bottom && geom.cols.as_usize() == display_area.cols {
+                continue;
+            }
+            geom.x = 0;
+            geom.y = bottom;
+            geom.cols.set_inner(display_area.cols);
+            pane.set_geom(geom);
+            // so that the plugin renders for its new size
+            resize_pty!(pane, self.os_api, self.senders, self.character_cell_size).non_fatal();
+        }
+    }
+    fn render_overlaid_panes(
+        &mut self,
+        output: &mut Output,
+        first_z_index: usize,
+        client_id_override: Option<ClientId>,
+    ) -> Result<()> {
+        let mut connected_clients: Vec<ClientId> =
+            { self.connected_clients.borrow().iter().copied().collect() };
+        if let Some(override_id) = client_id_override {
+            if !connected_clients.contains(&override_id) {
+                connected_clients.push(override_id);
+            }
+        }
+        let client_display_slots = HashMap::new();
+        for (index, pane_id) in self.overlaid_panes_to_render().iter().enumerate() {
+            let Some(pane) = self.tiled_panes.get_pane_mut(*pane_id) else {
+                continue;
+            };
+            // the panes under it are drawn whenever they change, so it is drawn over them every
+            // time as well
+            pane.set_should_render(true);
+            let mut pane_contents_and_ui = PaneContentsAndUi::new(
+                pane,
+                output,
+                self.style,
+                &HashMap::new(),
+                false,
+                Some(first_z_index + index),
+                false,
+                false,
+                false,
+                &self.mouse_hover_pane_id,
+                HashMap::new(),
+                false,
+                true,
+                self.mouse_scroll_resize,
+                self.mouse_hover_tips,
+                HashSet::new(),
+                &client_display_slots,
+            );
+            for client_id in &connected_clients {
+                pane_contents_and_ui
+                    .render_pane_contents_for_client(*client_id)
+                    .with_context(|| format!("failed to render overlaid pane {:?}", pane_id))?;
+            }
+        }
+        Ok(())
     }
     pub fn close_pane(
         &mut self,

@@ -106,6 +106,12 @@ pane_frames false
 // default is false
 // compact_tabs true
  
+// The task manager that clicking the system meters opens
+// Options:
+//   - auto (the first one installed of btop, htop, bottom and top)
+//   - btop, htop, bottom or top
+// task_manager "auto"
+ 
 // Set the style of the bottom bar
 // Options:
 //   - default (always shown)

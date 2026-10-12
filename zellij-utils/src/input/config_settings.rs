@@ -180,6 +180,7 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         top_bar_style,
         compact_tabs,
         bottom_bar_style,
+        task_manager,
         client_async_worker_tasks,
         nested_session_handling,
         dangerously_enable_paste_buffer_read,
@@ -371,6 +372,7 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
             SettingKey::BottomBarStyle,
             bottom_bar_style.map(|style| style.name().to_owned()),
         ),
+        (SettingKey::TaskManager, task_manager.clone()),
         (
             SettingKey::ClientAsyncWorkerTasks,
             display_text(client_async_worker_tasks),
@@ -1058,6 +1060,7 @@ pub fn copy_setting(target: &mut Config, source: &Config, key: SettingKey) {
         SettingKey::TopBarStyle => options.top_bar_style = from.top_bar_style,
         SettingKey::CompactTabs => options.compact_tabs = from.compact_tabs,
         SettingKey::BottomBarStyle => options.bottom_bar_style = from.bottom_bar_style,
+        SettingKey::TaskManager => options.task_manager = from.task_manager.clone(),
         SettingKey::ClientAsyncWorkerTasks => {
             options.client_async_worker_tasks = from.client_async_worker_tasks
         },

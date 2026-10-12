@@ -3307,6 +3307,23 @@ impl Options {
             };
         let compact_tabs =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "compact_tabs").map(|(v, _)| v);
+        let task_manager =
+            match kdl_property_first_arg_as_string_or_error!(kdl_options, "task_manager") {
+                Some((string, entry)) => {
+                    if !crate::input::options::TASK_MANAGER_CHOICES.contains(&string) {
+                        return Err(kdl_parsing_error!(
+                            format!(
+                                "Invalid value for task_manager: '{}' (expected one of: {})",
+                                string,
+                                crate::input::options::TASK_MANAGER_CHOICES.join(", ")
+                            ),
+                            entry
+                        ));
+                    }
+                    Some(string.to_owned())
+                },
+                None => None,
+            };
         let bottom_bar_style =
             match kdl_property_first_arg_as_string_or_error!(kdl_options, "bottom_bar_style") {
                 Some((string, entry)) => Some(BottomBarStyle::from_str(string).map_err(|_| {
@@ -3694,6 +3711,7 @@ impl Options {
             pane_frame_style,
             top_bar_style,
             compact_tabs,
+            task_manager,
             bottom_bar_style,
             mirror_session,
             on_force_close,
@@ -4291,6 +4309,35 @@ impl Options {
             Some(node)
         } else if add_comments {
             let mut node = create_node(true);
+            node.set_leading(format!("{}\n// ", comment_text));
+            Some(node)
+        } else {
+            None
+        }
+    }
+    fn task_manager_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}\n{}\n{}\n{}\n{}",
+            " ",
+            "// The task manager that clicking the system meters opens",
+            "// Options:",
+            "//   - auto (the first one installed of btop, htop, bottom and top)",
+            "//   - btop, htop, bottom or top",
+        );
+
+        let create_node = |node_value: &str| -> KdlNode {
+            let mut node = KdlNode::new("task_manager");
+            node.push(node_value.to_owned());
+            node
+        };
+        if let Some(task_manager) = &self.task_manager {
+            let mut node = create_node(task_manager);
+            if add_comments {
+                node.set_leading(format!("{}\n", comment_text));
+            }
+            Some(node)
+        } else if add_comments {
+            let mut node = create_node("auto");
             node.set_leading(format!("{}\n// ", comment_text));
             Some(node)
         } else {
@@ -6159,6 +6206,9 @@ impl Options {
         }
         if let Some(compact_tabs) = self.compact_tabs_to_kdl(add_comments) {
             nodes.push(compact_tabs);
+        }
+        if let Some(task_manager) = self.task_manager_to_kdl(add_comments) {
+            nodes.push(task_manager);
         }
         if let Some(bottom_bar_style) = self.bottom_bar_style_to_kdl(add_comments) {
             nodes.push(bottom_bar_style);

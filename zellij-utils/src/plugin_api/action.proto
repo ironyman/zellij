@@ -261,6 +261,7 @@ message Action {
     SessionPanePayload session_pane_payload = 69;
     bytes session_name_input_payload = 70;
     BarNamesPayload bar_names_payload = 71;
+    KeybindPipePayload keybind_pipe_payload = 185;
   }
 }
 
@@ -377,6 +378,13 @@ message GoToTabNamePayload {
 message NewFloatingPanePayload {
   optional RunCommandAction command = 1;
   bool near_current_pane = 2;
+  // the floating pane coordinates, as in a layout (eg. "10" or "50%")
+  optional string x = 3;
+  optional string y = 4;
+  optional string width = 5;
+  optional string height = 6;
+  optional bool pinned = 7;
+  optional bool borderless = 8;
 }
 
 message NewTiledPanePayload {
@@ -437,6 +445,21 @@ message WritePayload {
 
 message WriteCharsPayload {
   string chars = 1;
+}
+
+message KeybindPipePayload {
+  optional string name = 1;
+  optional string payload = 2;
+  map<string, string> args = 3;
+  optional string plugin = 4;
+  optional uint32 plugin_id = 5;
+  map<string, string> configuration = 6;
+  bool launch_new = 7;
+  bool skip_cache = 8;
+  optional bool floating = 9;
+  optional bool in_place = 10;
+  optional string cwd = 11;
+  optional string pane_title = 12;
 }
 
 message DumpScreenPayload {

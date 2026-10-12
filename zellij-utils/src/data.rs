@@ -3220,6 +3220,7 @@ pub struct ModeInfo {
     pub hidden_bars: HiddenBars,
     pub top_bar_style: Option<TopBarStyle>,
     pub compact_tabs: Option<bool>,
+    pub task_manager: Option<String>,
     pub bottom_bar_style: Option<BottomBarStyle>,
 }
 
@@ -3362,6 +3363,9 @@ impl ModeInfo {
     }
     pub fn update_compact_tabs(&mut self, compact_tabs: bool) {
         self.compact_tabs = Some(compact_tabs);
+    }
+    pub fn update_task_manager(&mut self, task_manager: String) {
+        self.task_manager = Some(task_manager);
     }
     pub fn update_bottom_bar_style(&mut self, bottom_bar_style: BottomBarStyle) {
         self.bottom_bar_style = Some(bottom_bar_style);
@@ -5784,6 +5788,7 @@ pub enum PluginCommand {
     ShowSlot(SlotId, bool),
     CloseSlot(SlotId),
     SetCollapsedSlot(SlotId, bool),
+    SetOverlaidSlot(SlotId, bool), // bool -> overlaid
     OpenContextMenu {
         target: ContextMenuTarget,
         line: usize,
@@ -6050,6 +6055,7 @@ setting_keys! {
     TopBarStyle => (TopLevel, "top_bar_style", false, Text),
     CompactTabs => (TopLevel, "compact_tabs", false, Flag),
     BottomBarStyle => (TopLevel, "bottom_bar_style", false, Text),
+    TaskManager => (TopLevel, "task_manager", false, Text),
     ClientAsyncWorkerTasks => (TopLevel, "client_async_worker_tasks", true, Number),
     NestedSessionHandling => (TopLevel, "nested_session_handling", false, Text),
     DangerouslyEnablePasteBufferRead => (TopLevel, "dangerously_enable_paste_buffer_read", false, Flag),

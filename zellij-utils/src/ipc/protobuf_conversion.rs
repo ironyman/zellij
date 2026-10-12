@@ -1262,6 +1262,7 @@ impl From<crate::input::options::Options>
             shorten_exe_path_titles: options.shorten_exe_path_titles,
             top_bar_style: options.top_bar_style.map(|s| s.name().to_owned()),
             compact_tabs: options.compact_tabs,
+            task_manager: options.task_manager,
             bottom_bar_style: options.bottom_bar_style.map(|s| s.name().to_owned()),
             focus_follows_mouse: options.focus_follows_mouse,
             mouse_click_through: options.mouse_click_through,
@@ -1457,6 +1458,7 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Options>
                 .as_deref()
                 .and_then(|s| crate::input::options::TopBarStyle::from_str(s).ok()),
             compact_tabs: options.compact_tabs,
+            task_manager: options.task_manager,
             bottom_bar_style: options
                 .bottom_bar_style
                 .as_deref()

@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use zellij_tile::prelude::actions::Action;
 use zellij_tile::prelude::*;
+use zellij_utils::input::command::RunCommandAction;
 use zellij_utils::input::layout::RunPluginOrAlias;
 
 use commands::{Command, CommandKind};
@@ -112,10 +113,13 @@ struct State {
     capturing_slot: Option<SlotId>,
     tab_size: Option<(usize, usize)>,
     detected: BTreeMap<Detect, Vec<Suggestion>>,
+    // a task manager was asked for before the detection finished
+    launch_task_manager_when_detected: bool,
     current_shell: Option<String>,
     session_name: Option<String>,
     top_bar_style: Option<TopBarStyle>,
     compact_tabs: Option<bool>,
+    task_manager: Option<String>,
     bottom_bar_style: Option<BottomBarStyle>,
     // the meter settings, as last reported by the server
     meters: Option<SystemStats>,
@@ -145,10 +149,12 @@ impl Default for State {
             capturing_slot: None,
             tab_size: None,
             detected: BTreeMap::new(),
+            launch_task_manager_when_detected: false,
             current_shell: None,
             session_name: None,
             top_bar_style: None,
             compact_tabs: None,
+            task_manager: None,
             bottom_bar_style: None,
             meters: None,
             saved_values: BTreeMap::new(),
@@ -196,6 +202,8 @@ impl ZellijSharedPlugin for State {
     fn pipe(&mut self, pipe_message: PipeMessage, _context: EventContext) -> RenderResponse {
         if pipe_message.name == commands::OPEN_MESSAGE {
             self.open();
+        } else if pipe_message.name == commands::LAUNCH_TASK_MANAGER_MESSAGE {
+            return self.launch_task_manager();
         }
         RenderResponse::Nothing
     }
@@ -237,6 +245,7 @@ impl ZellijSharedPlugin for State {
                 self.session_name = mode_info.session_name;
                 self.top_bar_style = mode_info.top_bar_style;
                 self.compact_tabs = mode_info.compact_tabs;
+                self.task_manager = mode_info.task_manager;
                 self.bottom_bar_style = mode_info.bottom_bar_style;
                 self.render_panels()
             },
@@ -244,6 +253,11 @@ impl ZellijSharedPlugin for State {
                 match settings::handle_detection_result(&stdout, &context) {
                     Some((detect, found)) => {
                         self.detected.insert(detect, found);
+                        if detect == Detect::TaskManagers && self.launch_task_manager_when_detected
+                        {
+                            self.launch_task_manager_when_detected = false;
+                            self.launch_task_manager();
+                        }
                         self.render_panels()
                     },
                     None => RenderResponse::Nothing,
@@ -377,6 +391,32 @@ impl State {
             tab_id: None,
         };
         run_action(action, BTreeMap::new());
+    }
+    /// Task managers show a lot: most of the tab, and no smaller than what they need (if the tab
+    /// is big enough), centered.
+    fn task_manager_coordinates(&self) -> Option<FloatingPaneCoordinates> {
+        // the size the task manager itself gets, plus the pane frame
+        const MIN_TASK_MANAGER_COLUMNS: usize = 60 + 2;
+        const MIN_TASK_MANAGER_ROWS: usize = 24 + 2;
+        let (tab_columns, tab_rows) = self.tab_size.or_else(|| {
+            let (tab, _pane) = get_focused_pane_info().ok()?;
+            let tab = get_tab_info(tab)?;
+            Some((tab.display_area_columns, tab.display_area_rows))
+        })?;
+        let width = (tab_columns * 9 / 10)
+            .max(MIN_TASK_MANAGER_COLUMNS)
+            .min(tab_columns);
+        let height = (tab_rows * 9 / 10).max(MIN_TASK_MANAGER_ROWS).min(tab_rows);
+        let x = tab_columns.saturating_sub(width) / 2;
+        let y = tab_rows.saturating_sub(height) / 2;
+        FloatingPaneCoordinates::new(
+            Some(x.to_string()),
+            Some(y.to_string()),
+            Some(width.to_string()),
+            Some(height.to_string()),
+            None,
+            None,
+        )
     }
     /// Centered at half the size of the tab (like other floating panes), but no smaller than
     /// what the palette needs.
@@ -531,6 +571,11 @@ impl State {
                         set_view(slot_id, panel, View::Meters);
                         return;
                     },
+                    CommandKind::LaunchTaskManager => {
+                        close(slot_id);
+                        self.launch_task_manager();
+                        return;
+                    },
                     CommandKind::RenameSession => {
                         set_view(slot_id, panel, View::RenameSession);
                         // start on the current name, like renaming a tab starts on its name
@@ -645,6 +690,47 @@ impl State {
         }
         true
     }
+    /// Runs the first task manager found (see `settings::TASK_MANAGERS`) in a floating pane.
+    fn launch_task_manager(&mut self) -> RenderResponse {
+        let Some(found) = self.detected.get(&Detect::TaskManagers) else {
+            self.launch_task_manager_when_detected = true;
+            return RenderResponse::Nothing;
+        };
+        let preferred = self.current_value("task_manager");
+        match settings::pick_task_manager(found, preferred.as_deref()) {
+            Some(command) => {
+                let action = Action::NewFloatingPane {
+                    command: Some(RunCommandAction {
+                        command: command.clone().into(),
+                        // quitting the task manager closes its pane
+                        hold_on_close: false,
+                        ..Default::default()
+                    }),
+                    pane_name: Some(command),
+                    coordinates: self.task_manager_coordinates(),
+                    near_current_pane: false,
+                    no_focus: false,
+                    tab_id: None,
+                };
+                run_action(action, BTreeMap::new());
+                RenderResponse::Nothing
+            },
+            None => {
+                // the palette shows why nothing happened
+                self.status = Some(Status::Error(match preferred.as_deref() {
+                    None | Some("auto") => format!(
+                        "No task manager found, install one of: {}",
+                        settings::TASK_MANAGERS.join(", ")
+                    ),
+                    Some(preferred) => {
+                        format!("{} (the task_manager setting) is not installed", preferred)
+                    },
+                }));
+                self.open();
+                self.render_panels()
+            },
+        }
+    }
     fn rename_session(&mut self, slot_id: SlotId, panel: &mut Panel) {
         let new_name = panel.input.trim();
         if new_name.is_empty() {
@@ -749,6 +835,7 @@ impl State {
                 .map(|stats| stats.labels.name().to_owned()),
             "top_bar_style" => self.top_bar_style.map(|style| style.name().to_owned()),
             "compact_tabs" => self.compact_tabs.map(|compact| compact.to_string()),
+            "task_manager" => self.task_manager.clone(),
             "bottom_bar_style" => self.bottom_bar_style.map(|style| style.name().to_owned()),
             _ => None,
         };
@@ -834,7 +921,8 @@ impl State {
                 | CommandKind::EditSetting(_)
                 | CommandKind::ToggleMeter(_)
                 | CommandKind::ConfigureMeters
-                | CommandKind::RenameSession => None,
+                | CommandKind::RenameSession
+                | CommandKind::LaunchTaskManager => None,
             })
             .collect();
         self.help_rows_are_stale = true;

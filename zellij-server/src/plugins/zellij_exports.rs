@@ -452,6 +452,18 @@ fn close_slot(env: &PluginEnv, slot_id: PluginId) {
     write_slot_command_response(env, result);
 }
 
+fn set_overlaid_slot(env: &PluginEnv, slot_id: PluginId, overlaid: bool) {
+    let result = slot_command_target(env, slot_id).and_then(|_| {
+        env.senders
+            .send_to_screen(ScreenInstruction::SetPaneOverlaid(
+                PaneId::Plugin(slot_id),
+                overlaid,
+            ))
+            .map_err(|e| e.to_string())
+    });
+    write_slot_command_response(env, result);
+}
+
 fn set_collapsed_slot(env: &PluginEnv, slot_id: PluginId, collapsed: bool) {
     let result = slot_command_target(env, slot_id).and_then(|_| {
         env.senders
@@ -854,6 +866,9 @@ fn host_run_plugin_command(mut caller: Caller<'_, PluginEnv>) {
                     PluginCommand::CloseSlot(slot_id) => close_slot(env, slot_id),
                     PluginCommand::SetCollapsedSlot(slot_id, collapsed) => {
                         set_collapsed_slot(env, slot_id, collapsed)
+                    },
+                    PluginCommand::SetOverlaidSlot(slot_id, overlaid) => {
+                        set_overlaid_slot(env, slot_id, overlaid)
                     },
                     PluginCommand::OpenContextMenu {
                         target,

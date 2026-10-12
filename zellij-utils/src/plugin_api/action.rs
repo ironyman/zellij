@@ -23,6 +23,7 @@ pub use super::generated_api::api::{
         InPlaceConfig as ProtobufInPlaceConfig,
         KeyModifier as ProtobufKeyModifier,
         KeyWithModifier as ProtobufKeyWithModifier,
+        KeybindPipePayload,
         LaunchOrFocusPluginPayload,
         LayoutConstraint as ProtobufLayoutConstraint,
         LayoutConstraintFloatingPair as ProtobufLayoutConstraintFloatingPair,
@@ -425,13 +426,21 @@ impl TryFrom<ProtobufAction> for Action {
             Some(ProtobufActionName::NewFloatingPane) => match protobuf_action.optional_payload {
                 Some(OptionalPayload::NewFloatingPanePayload(payload)) => {
                     let near_current_pane = payload.near_current_pane;
+                    let coordinates = FloatingPaneCoordinates::new(
+                        payload.x,
+                        payload.y,
+                        payload.width,
+                        payload.height,
+                        payload.pinned,
+                        payload.borderless,
+                    );
                     if let Some(payload) = payload.command {
                         let pane_name = payload.pane_name.clone();
                         let run_command_action: RunCommandAction = payload.try_into()?;
                         Ok(Action::NewFloatingPane {
                             command: Some(run_command_action),
                             pane_name,
-                            coordinates: None,
+                            coordinates,
                             near_current_pane,
                             no_focus: false,
                             tab_id: None,
@@ -440,7 +449,7 @@ impl TryFrom<ProtobufAction> for Action {
                         Ok(Action::NewFloatingPane {
                             command: None,
                             pane_name: None,
-                            coordinates: None,
+                            coordinates,
                             near_current_pane,
                             no_focus: false,
                             tab_id: None,
@@ -1282,8 +1291,30 @@ impl TryFrom<ProtobufAction> for Action {
                 }
             },
             Some(ProtobufActionName::KeybindPipe) => match protobuf_action.optional_payload {
-                Some(_) => Err("KeybindPipe should not have a payload"),
-                // TODO: at some point we might want to support a payload here
+                Some(OptionalPayload::KeybindPipePayload(payload)) => {
+                    let to_map = |map: std::collections::HashMap<String, String>| {
+                        if map.is_empty() {
+                            None
+                        } else {
+                            Some(map.into_iter().collect::<BTreeMap<String, String>>())
+                        }
+                    };
+                    Ok(Action::KeybindPipe {
+                        name: payload.name,
+                        payload: payload.payload,
+                        args: to_map(payload.args),
+                        plugin: payload.plugin,
+                        configuration: to_map(payload.configuration),
+                        launch_new: payload.launch_new,
+                        skip_cache: payload.skip_cache,
+                        floating: payload.floating,
+                        in_place: payload.in_place,
+                        cwd: payload.cwd.map(PathBuf::from),
+                        pane_title: payload.pane_title,
+                        plugin_id: payload.plugin_id,
+                    })
+                },
+                Some(_) => Err("Mismatched payload for KeybindPipe"),
                 None => Ok(Action::KeybindPipe {
                     name: None,
                     payload: None,
@@ -1887,10 +1918,17 @@ impl TryFrom<Action> for ProtobufAction {
             Action::NewFloatingPane {
                 command: run_command_action,
                 pane_name,
-                coordinates: _coordinates,
+                coordinates,
                 near_current_pane,
                 ..
             } => {
+                let coordinate = |value: Option<PercentOrFixed>| {
+                    value.map(|value| match value {
+                        PercentOrFixed::Percent(percent) => format!("{}%", percent),
+                        PercentOrFixed::Fixed(fixed) => fixed.to_string(),
+                    })
+                };
+                let coordinates = coordinates.unwrap_or_default();
                 let command = run_command_action.and_then(|r| {
                     let mut protobuf_run_command_action: ProtobufRunCommandAction =
                         r.try_into().ok()?;
@@ -1903,6 +1941,12 @@ impl TryFrom<Action> for ProtobufAction {
                         NewFloatingPanePayload {
                             command,
                             near_current_pane,
+                            x: coordinate(coordinates.x),
+                            y: coordinate(coordinates.y),
+                            width: coordinate(coordinates.width),
+                            height: coordinate(coordinates.height),
+                            pinned: coordinates.pinned,
+                            borderless: coordinates.borderless,
                         },
                     )),
                 })
@@ -2533,9 +2577,35 @@ impl TryFrom<Action> for ProtobufAction {
                 name: ProtobufActionName::RenameSession as i32,
                 optional_payload: Some(OptionalPayload::RenameSessionPayload(session_name)),
             }),
-            Action::KeybindPipe { .. } => Ok(ProtobufAction {
+            Action::KeybindPipe {
+                name,
+                payload,
+                args,
+                plugin,
+                plugin_id,
+                configuration,
+                launch_new,
+                skip_cache,
+                floating,
+                in_place,
+                cwd,
+                pane_title,
+            } => Ok(ProtobufAction {
                 name: ProtobufActionName::KeybindPipe as i32,
-                optional_payload: None,
+                optional_payload: Some(OptionalPayload::KeybindPipePayload(KeybindPipePayload {
+                    name,
+                    payload,
+                    args: args.unwrap_or_default().into_iter().collect(),
+                    plugin,
+                    plugin_id,
+                    configuration: configuration.unwrap_or_default().into_iter().collect(),
+                    launch_new,
+                    skip_cache,
+                    floating,
+                    in_place,
+                    cwd: cwd.map(|cwd| cwd.display().to_string()),
+                    pane_title,
+                })),
             }),
             Action::TogglePanePinned { .. } => Ok(ProtobufAction {
                 name: ProtobufActionName::TogglePanePinned as i32,
@@ -4146,6 +4216,72 @@ mod tests {
                 name
             );
         }
+    }
+
+    #[test]
+    fn new_floating_pane_keeps_its_coordinates_over_protobuf() {
+        use prost::Message;
+        let original = Action::NewFloatingPane {
+            command: Some(RunCommandAction {
+                command: PathBuf::from("btop"),
+                hold_on_close: false,
+                ..Default::default()
+            }),
+            pane_name: Some("btop".to_owned()),
+            coordinates: FloatingPaneCoordinates::new(
+                Some("5".to_owned()),
+                Some("10%".to_owned()),
+                Some("62".to_owned()),
+                Some("26".to_owned()),
+                None,
+                None,
+            ),
+            near_current_pane: false,
+            no_focus: false,
+            tab_id: None,
+        };
+        let protobuf: ProtobufAction = original.clone().try_into().expect("encode");
+        let bytes = protobuf.encode_to_vec();
+        let decoded = ProtobufAction::decode(bytes.as_slice()).expect("decode bytes");
+        let decoded: Action = decoded.try_into().expect("decode");
+        match decoded {
+            Action::NewFloatingPane {
+                command: Some(command),
+                coordinates: Some(coordinates),
+                ..
+            } => {
+                assert!(!command.hold_on_close);
+                assert_eq!(coordinates.x, Some(PercentOrFixed::Fixed(5)));
+                assert_eq!(coordinates.y, Some(PercentOrFixed::Percent(10)));
+                assert_eq!(coordinates.width, Some(PercentOrFixed::Fixed(62)));
+                assert_eq!(coordinates.height, Some(PercentOrFixed::Fixed(26)));
+            },
+            other => panic!("expected a floating pane with coordinates, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn keybind_pipe_round_trips_through_bytes() {
+        use prost::Message;
+        let original = Action::KeybindPipe {
+            name: Some("launch_task_manager".to_owned()),
+            payload: Some("payload".to_owned()),
+            args: Some(BTreeMap::from([("a".to_owned(), "b".to_owned())])),
+            plugin: Some("zellij:command-palette".to_owned()),
+            plugin_id: None,
+            configuration: None,
+            launch_new: false,
+            skip_cache: true,
+            floating: Some(false),
+            in_place: None,
+            cwd: Some(PathBuf::from("/tmp")),
+            pane_title: None,
+        };
+        let protobuf: ProtobufAction = original.clone().try_into().expect("encode");
+        let bytes = protobuf.encode_to_vec();
+        let decoded = ProtobufAction::decode(bytes.as_slice()).expect("decode bytes");
+        let decoded: Action = decoded.try_into().expect("decode");
+        assert_eq!(original, decoded);
     }
 
     #[test]

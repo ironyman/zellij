@@ -2380,6 +2380,8 @@ pub struct Options {
     pub compact_tabs: ::core::option::Option<bool>,
     #[prost(string, optional, tag="207")]
     pub bottom_bar_style: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag="208")]
+    pub task_manager: ::core::option::Option<::prost::alloc::string::String>,
 }
 /// Pane-targeting action messages
 #[allow(clippy::derive_partial_eq_without_eq)]

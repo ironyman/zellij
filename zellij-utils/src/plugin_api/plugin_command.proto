@@ -276,6 +276,7 @@ enum CommandName {
   UnregisterSettingsEntry = 285;
   RemoteConnections = 286;
   RequestDiagnostics = 287;
+  SetOverlaidSlot = 357;
 }
 
 message PluginCommand {
@@ -489,6 +490,7 @@ message PluginCommand {
     string register_settings_entry_payload = 226;
     string remote_connections_payload = 227;
     api.diagnostics.DiagnosticsRequest request_diagnostics_payload = 228;
+    SetOverlaidSlotPayload set_overlaid_slot_payload = 300;
   }
 }
 
@@ -768,6 +770,12 @@ message SetPopupSizePayload {
 message SetSelectableSlotPayload {
   uint32 slot_id = 1;
   bool selectable = 2;
+}
+
+message SetOverlaidSlotPayload {
+  uint32 slot_id = 1;
+  // while collapsed, drawn over the panes along the edge instead of hidden
+  bool overlaid = 2;
 }
 
 message SetCollapsedSlotPayload {

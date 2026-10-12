@@ -607,6 +607,7 @@ pub enum ScreenContext {
     SessionSharingStatusChange,
     SetMouseSelectionSupport,
     SetPaneCollapsed,
+    SetPaneOverlaid,
     InterceptKeyPresses,
     ClearKeyPressesIntercepts,
     ReplacePaneWithExistingPane,

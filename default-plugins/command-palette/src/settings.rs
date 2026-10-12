@@ -8,6 +8,7 @@ use zellij_utils::input::options::Options;
 pub enum Detect {
     Shells,
     Editors,
+    TaskManagers,
 }
 
 #[derive(Debug)]
@@ -150,6 +151,11 @@ pub const SETTINGS: &[Setting] = &[
         key: "compact_tabs",
         label: "Set compact tabs (only the active tab shows its name)",
         kind: SettingKind::Bool,
+    },
+    Setting {
+        key: "task_manager",
+        label: "Set task manager (opened by clicking the system meters)",
+        kind: SettingKind::Choice(zellij_utils::input::options::TASK_MANAGER_CHOICES),
     },
     Setting {
         key: "bottom_bar_style",
@@ -295,6 +301,8 @@ const SHELLS_UNIX: &[&str] = &[
 ];
 const EDITORS_WINDOWS: &[&str] = &["code", "nvim", "vim", "hx", "micro", "nano", "notepad"];
 const EDITORS_UNIX: &[&str] = &["nvim", "vim", "vi", "hx", "micro", "nano", "emacs", "code"];
+/// In order of preference (`btm` is bottom).
+pub const TASK_MANAGERS: &[&str] = &["btop", "htop", "btm", "top"];
 // common install locations that are usually not on the PATH
 const EXTRA_WINDOWS_LOCATIONS: &[(&str, &str)] = &[("C:\\Program Files\\Git\\bin", "bash")];
 
@@ -305,10 +313,11 @@ const PLATFORM_CONTEXT_KEY: &str = "command_palette_platform";
 /// passed to `handle_detection_result`. We try the Windows lookup first, and fall back to a POSIX
 /// shell if `where.exe` is not available.
 pub fn start_detection() {
-    for detect in [Detect::Shells, Detect::Editors] {
+    for detect in [Detect::Shells, Detect::Editors, Detect::TaskManagers] {
         let candidates = match detect {
             Detect::Shells => SHELLS_WINDOWS,
             Detect::Editors => EDITORS_WINDOWS,
+            Detect::TaskManagers => TASK_MANAGERS,
         };
         let mut cmd: Vec<String> = vec!["where.exe".to_owned()];
         cmd.extend(candidates.iter().map(|c| c.to_string()));
@@ -338,6 +347,7 @@ fn detect_name(detect: Detect) -> &'static str {
     match detect {
         Detect::Shells => "shells",
         Detect::Editors => "editors",
+        Detect::TaskManagers => "task_managers",
     }
 }
 
@@ -349,6 +359,7 @@ pub fn handle_detection_result(
     let detect = match context.get(DETECT_CONTEXT_KEY)?.as_str() {
         "shells" => Detect::Shells,
         "editors" => Detect::Editors,
+        "task_managers" => Detect::TaskManagers,
         _ => return None,
     };
     let platform = context.get(PLATFORM_CONTEXT_KEY)?;
@@ -363,6 +374,7 @@ pub fn handle_detection_result(
         let candidates = match detect {
             Detect::Shells => SHELLS_UNIX,
             Detect::Editors => EDITORS_UNIX,
+            Detect::TaskManagers => TASK_MANAGERS,
         };
         let script = format!(
             "for c in {}; do command -v \"$c\"; done",
@@ -436,9 +448,74 @@ fn add_suggestion(suggestions: &mut Vec<Suggestion>, name: &str, path: &str, out
     }
 }
 
+/// The most preferred of the detected task managers, as the command to run.
+/// The task manager to run for the `task_manager` setting ("auto" or none: the first one found, in
+/// the order of `TASK_MANAGERS`), as the command to run.
+pub fn pick_task_manager(found: &[Suggestion], preferred: Option<&str>) -> Option<String> {
+    let name_of = |suggestion: &Suggestion| {
+        let path = if suggestion.detail.is_empty() {
+            &suggestion.value
+        } else {
+            &suggestion.detail
+        };
+        let file_name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+        let stem = match file_name.rsplit_once('.') {
+            Some((stem, _extension)) => stem,
+            None => file_name,
+        };
+        stem.to_ascii_lowercase()
+    };
+    let candidates: Vec<&str> = match preferred {
+        None | Some("auto") => TASK_MANAGERS.to_vec(),
+        // bottom's executable
+        Some("bottom") => vec!["btm"],
+        Some(preferred) => vec![preferred],
+    };
+    candidates.into_iter().find_map(|candidate| {
+        found
+            .iter()
+            .find(|suggestion| name_of(suggestion) == *candidate)
+            .map(|suggestion| suggestion.value.clone())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_preferred_task_manager_is_picked() {
+        let found = vec![
+            Suggestion {
+                value: "top".to_owned(),
+                detail: "/usr/bin/top".to_owned(),
+            },
+            Suggestion {
+                value: "htop".to_owned(),
+                detail: "/usr/bin/htop".to_owned(),
+            },
+        ];
+        assert_eq!(pick_task_manager(&found, None), Some("htop".to_owned()));
+        assert_eq!(
+            pick_task_manager(&found, Some("auto")),
+            Some("htop".to_owned())
+        );
+        assert_eq!(
+            pick_task_manager(&found, Some("top")),
+            Some("top".to_owned())
+        );
+        assert_eq!(pick_task_manager(&found, Some("btop")), None);
+        let windows = parse_windows_paths("C:/tools/btm.exe");
+        assert_eq!(
+            pick_task_manager(&windows, None),
+            Some("btm.exe".to_owned())
+        );
+        assert_eq!(
+            pick_task_manager(&windows, Some("bottom")),
+            Some("btm.exe".to_owned())
+        );
+        assert_eq!(pick_task_manager(&[], None), None);
+    }
 
     #[test]
     fn windows_paths_prefer_names_and_skip_scripts() {

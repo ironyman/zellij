@@ -236,6 +236,9 @@ impl FromStr for TopBarStyle {
     }
 }
 
+/// The values of the `task_manager` option ("auto" picks the first one installed, in this order).
+pub const TASK_MANAGER_CHOICES: &[&str] = &["auto", "btop", "htop", "bottom", "top"];
+
 #[derive(ValueEnum, Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BottomBarStyle {
@@ -377,6 +380,11 @@ pub struct Options {
     #[clap(long, value_parser)]
     #[serde(default)]
     pub compact_tabs: Option<bool>,
+    /// The task manager that clicking the system meters (or the "Launch task manager" command)
+    /// opens: "auto" (the first one installed of btop, htop, bottom and top), or one of these
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub task_manager: Option<String>,
     /// Set the style of the bottom bar: "default" always shows it, "hidden" shows it only while
     /// a mode other than normal or locked is active
     #[clap(long, value_enum, hide_possible_values = true, value_parser)]
@@ -861,6 +869,7 @@ impl Options {
         let pane_frame_style = other.pane_frame_style.or(self.pane_frame_style);
         let top_bar_style = other.top_bar_style.or(self.top_bar_style);
         let compact_tabs = other.compact_tabs.or(self.compact_tabs);
+        let task_manager = other.task_manager.or(self.task_manager.clone());
         let bottom_bar_style = other.bottom_bar_style.or(self.bottom_bar_style);
         let auto_layout = other.auto_layout.or(self.auto_layout);
         let mirror_session = other.mirror_session.or(self.mirror_session);
@@ -1030,6 +1039,7 @@ impl Options {
             pane_frame_style,
             top_bar_style,
             compact_tabs,
+            task_manager,
             bottom_bar_style,
             mirror_session,
             on_force_close,
@@ -1118,6 +1128,7 @@ impl Options {
         let pane_frame_style = other.pane_frame_style.or(self.pane_frame_style);
         let top_bar_style = other.top_bar_style.or(self.top_bar_style);
         let compact_tabs = merge_bool(other.compact_tabs, self.compact_tabs);
+        let task_manager = other.task_manager.or(self.task_manager.clone());
         let bottom_bar_style = other.bottom_bar_style.or(self.bottom_bar_style);
         let auto_layout = merge_bool(other.auto_layout, self.auto_layout);
         let mirror_session = merge_bool(other.mirror_session, self.mirror_session);
@@ -1290,6 +1301,7 @@ impl Options {
             pane_frame_style,
             top_bar_style,
             compact_tabs,
+            task_manager,
             bottom_bar_style,
             mirror_session,
             on_force_close,

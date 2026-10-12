@@ -928,6 +928,7 @@ message ModeUpdatePayload {
   optional string top_bar_style = 143;
   optional bool compact_tabs = 144;
   optional string bottom_bar_style = 145;
+  optional string task_manager = 146;
 }
 
 enum WebSharing {

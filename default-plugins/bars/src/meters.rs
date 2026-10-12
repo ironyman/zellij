@@ -1,6 +1,7 @@
 //! The system resource meters (the `system_meters` option), drawn in place of the right side of
 //! the tab bar or the status/compact bar.
 
+use std::collections::BTreeMap;
 use zellij_tile::prelude::*;
 use zellij_tile_utils::style;
 
@@ -11,6 +12,48 @@ const DISK_PEAK_DECAY: f64 = 0.95;
 
 const WARN_PERCENT: f64 = 70.0;
 const CRITICAL_PERCENT: f64 = 90.0;
+
+/// Clicking the meters asks the command palette (which runs in the background) to launch a task
+/// manager. This is what a `MessagePlugin "zellij:command-palette"` keybinding does - a message
+/// sent with `pipe_message_to_plugin` carries the caller's cwd in its plugin configuration, which
+/// does not match the running palette, so the server would start (and show) another palette.
+pub fn launch_task_manager() {
+    let action = actions::Action::KeybindPipe {
+        name: Some("launch_task_manager".to_owned()),
+        payload: None,
+        args: None,
+        plugin: Some("zellij:command-palette".to_owned()),
+        plugin_id: None,
+        configuration: None,
+        launch_new: false,
+        skip_cache: false,
+        floating: Some(false),
+        in_place: None,
+        cwd: None,
+        pane_title: None,
+    };
+    run_action(action, BTreeMap::new());
+}
+
+/// Where the meters ended up in a rendered line: they are drawn at its end (after any padding),
+/// so they take the last `meters_len` columns if the last part ends with them.
+pub fn meters_range<'a>(
+    parts: impl Iterator<Item = (&'a str, usize)>,
+    meters: Option<&(String, usize)>,
+) -> Option<(usize, usize)> {
+    let (meters, meters_len) = meters?;
+    let mut line_len = 0;
+    let mut last_part = "";
+    for (part, len) in parts {
+        line_len += len;
+        last_part = part;
+    }
+    if last_part.ends_with(meters.as_str()) {
+        Some((line_len.saturating_sub(*meters_len), line_len))
+    } else {
+        None
+    }
+}
 
 #[derive(Debug, Default)]
 pub struct SystemMeters {
@@ -229,5 +272,24 @@ mod tests {
                 bytes
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod meters_range_tests {
+    use super::meters_range;
+
+    #[test]
+    fn meters_take_the_last_columns_of_the_line() {
+        let meters = ("CPU 5%".to_owned(), 6);
+        let parts = vec![("tab 1", 5), ("    CPU 5%", 10)];
+        assert_eq!(
+            meters_range(parts.into_iter(), Some(&meters)),
+            Some((9, 15))
+        );
+        // the meters did not fit, so they are not on the line
+        let parts = vec![("tab 1", 5), ("swap", 4)];
+        assert_eq!(meters_range(parts.into_iter(), Some(&meters)), None);
+        assert_eq!(meters_range(vec![("tab 1", 5)].into_iter(), None), None);
     }
 }

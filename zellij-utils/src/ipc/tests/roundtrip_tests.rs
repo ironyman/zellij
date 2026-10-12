@@ -572,6 +572,7 @@ fn test_client_messages() {
                 shorten_exe_path_titles: Some(false),
                 top_bar_style: Some(crate::input::options::TopBarStyle::Simplified),
                 compact_tabs: Some(true),
+                task_manager: Some("htop".to_owned()),
                 bottom_bar_style: Some(crate::input::options::BottomBarStyle::Hidden),
                 focus_follows_mouse: Some(false),
                 mouse_click_through: Some(false),

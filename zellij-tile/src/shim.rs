@@ -124,6 +124,12 @@ pub fn set_collapsed_slot(slot_id: SlotId, collapsed: bool) -> Result<(), String
     run_slot_command(PluginCommand::SetCollapsedSlot(slot_id, collapsed))
 }
 
+/// While a slot is collapsed (see `set_collapsed_slot`), draw it over the bottom rows of the panes
+/// along its edge without resizing them (eg. to show a hidden bar briefly), or stop doing so.
+pub fn set_overlaid_slot(slot_id: SlotId, overlaid: bool) -> Result<(), String> {
+    run_slot_command(PluginCommand::SetOverlaidSlot(slot_id, overlaid))
+}
+
 pub fn request_permission(permissions: &[PermissionType]) {
     let plugin_command = PluginCommand::RequestPluginPermissions(permissions.into());
     let protobuf_plugin_command: ProtobufPluginCommand = plugin_command.try_into().unwrap();

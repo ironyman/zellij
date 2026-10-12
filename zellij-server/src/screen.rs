@@ -886,6 +886,7 @@ pub enum ScreenInstruction {
         hide_session_name: bool,
         top_bar_style: TopBarStyle,
         compact_tabs: bool,
+        task_manager: String,
         bottom_bar_style: BottomBarStyle,
         border_style: BorderStyle,
         floating_border_style: BorderStyle,
@@ -983,6 +984,7 @@ pub enum ScreenInstruction {
     SessionSharingStatusChange(bool),
     SetMouseSelectionSupport(PaneId, bool),
     SetPaneCollapsed(PaneId, bool),
+    SetPaneOverlaid(PaneId, bool), // bool -> overlaid
     InterceptKeyPresses(PluginId, ClientId),
     ClearKeyPressesIntercepts(ClientId),
     TogglePaneIdInGroup(PaneId, ClientId, Option<NotificationEnd>),
@@ -1609,6 +1611,7 @@ impl From<&ScreenInstruction> for ScreenContext {
                 ScreenContext::SetMouseSelectionSupport
             },
             ScreenInstruction::SetPaneCollapsed(..) => ScreenContext::SetPaneCollapsed,
+            ScreenInstruction::SetPaneOverlaid(..) => ScreenContext::SetPaneOverlaid,
             ScreenInstruction::InterceptKeyPresses(..) => ScreenContext::InterceptKeyPresses,
             ScreenInstruction::ClearKeyPressesIntercepts(..) => {
                 ScreenContext::ClearKeyPressesIntercepts
@@ -9610,6 +9613,7 @@ impl Screen {
         hide_session_name: bool,
         top_bar_style: TopBarStyle,
         compact_tabs: bool,
+        task_manager: String,
         bottom_bar_style: BottomBarStyle,
         border_style: BorderStyle,
         floating_border_style: BorderStyle,
@@ -9676,6 +9680,8 @@ impl Screen {
         self.default_mode_info.update_top_bar_style(top_bar_style);
         self.default_mode_info.update_compact_tabs(compact_tabs);
         self.default_mode_info
+            .update_task_manager(task_manager.clone());
+        self.default_mode_info
             .update_bottom_bar_style(bottom_bar_style);
         {
             *self.stacked_resize.borrow_mut() = stacked_resize;
@@ -9725,6 +9731,7 @@ impl Screen {
             mode_info.update_hide_session_name(hide_session_name);
             mode_info.update_top_bar_style(top_bar_style);
             mode_info.update_compact_tabs(compact_tabs);
+            mode_info.update_task_manager(task_manager.clone());
             mode_info.update_bottom_bar_style(bottom_bar_style);
             for tab in self.tabs.values_mut() {
                 tab.change_mode_info(mode_info.clone(), client_id);
@@ -11021,6 +11028,10 @@ pub(crate) fn screen_thread_main(
     let pane_frame_style = PaneFrameStyle::from_options(&config_options);
     let top_bar_style = config_options.top_bar_style.unwrap_or_default();
     let compact_tabs = config_options.compact_tabs.unwrap_or(false);
+    let task_manager = config_options
+        .task_manager
+        .clone()
+        .unwrap_or_else(|| "auto".to_owned());
     let bottom_bar_style = config_options.bottom_bar_style.unwrap_or_default();
     let auto_layout = config_options.auto_layout.unwrap_or(true);
     let session_serialization = config_options.session_serialization.unwrap_or(true);
@@ -11159,6 +11170,7 @@ pub(crate) fn screen_thread_main(
     screen.update_context_menu_enabled(config_options.context_menu_enabled.unwrap_or(true));
     screen.default_mode_info.update_top_bar_style(top_bar_style);
     screen.default_mode_info.update_compact_tabs(compact_tabs);
+    screen.default_mode_info.update_task_manager(task_manager);
     screen
         .default_mode_info
         .update_bottom_bar_style(bottom_bar_style);
@@ -12782,6 +12794,26 @@ pub(crate) fn screen_thread_main(
                 }
                 screen.render(None)?;
                 screen.log_and_report_session_state()?;
+            },
+            ScreenInstruction::SetPaneOverlaid(pid, overlaid) => {
+                let all_tabs = screen.get_tabs_mut();
+                let mut found_pane = false;
+                for tab in all_tabs.values_mut() {
+                    if tab.has_pane_with_pid(&pid) {
+                        tab.set_pane_overlaid(pid, overlaid);
+                        found_pane = true;
+                        break;
+                    }
+                }
+                if !found_pane {
+                    // like SetPaneCollapsed: only the last word on a given pane is kept
+                    pending_events_waiting_for_tab.retain(|event| {
+                        !matches!(event, ScreenInstruction::SetPaneOverlaid(pending_pid, _) if *pending_pid == pid)
+                    });
+                    pending_events_waiting_for_tab
+                        .push(ScreenInstruction::SetPaneOverlaid(pid, overlaid));
+                }
+                screen.render(None)?;
             },
             ScreenInstruction::ClosePane(
                 id,
@@ -14999,6 +15031,7 @@ pub(crate) fn screen_thread_main(
                 hide_session_name,
                 top_bar_style,
                 compact_tabs,
+                task_manager,
                 bottom_bar_style,
                 border_style,
                 floating_border_style,
@@ -15039,6 +15072,7 @@ pub(crate) fn screen_thread_main(
                         hide_session_name,
                         top_bar_style,
                         compact_tabs,
+                        task_manager,
                         bottom_bar_style,
                         border_style,
                         floating_border_style,

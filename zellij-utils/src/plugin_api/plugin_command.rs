@@ -137,7 +137,7 @@ pub use super::generated_api::api::{
         SaveSessionResponse as ProtobufSaveSessionResponse, ScrollDownInPaneIdPayload,
         ScrollToBottomInPaneIdPayload, ScrollToTopInPaneIdPayload, ScrollUpInPaneIdPayload,
         SendKeyToSessionPanePayload, SessionListSnapshot as ProtobufSessionListSnapshot,
-        SessionPanePayload, SetCliPipeExitCodePayload, SetCollapsedSlotPayload,
+        SessionPanePayload, SetCliPipeExitCodePayload, SetCollapsedSlotPayload, SetOverlaidSlotPayload,
         SetFloatingPanePinnedPayload, SetLiveViewInputPayload, SetLiveViewPayload,
         SetPaneBorderStylePayload, SetPaneBorderlessPayload, SetPaneColorPayload,
         SetPaneFrameStylePayload as ProtobufSetPaneFrameStylePayload,
@@ -2627,6 +2627,12 @@ impl TryFrom<ProtobufPluginCommand> for PluginCommand {
                 ),
                 _ => Err("Mismatched payload for SetCollapsedSlot"),
             },
+            Some(CommandName::SetOverlaidSlot) => match protobuf_plugin_command.payload {
+                Some(Payload::SetOverlaidSlotPayload(payload)) => Ok(
+                    PluginCommand::SetOverlaidSlot(payload.slot_id, payload.overlaid),
+                ),
+                _ => Err("Mismatched payload for SetOverlaidSlot"),
+            },
             Some(CommandName::OpenContextMenu) => match protobuf_plugin_command.payload {
                 Some(Payload::OpenContextMenuPayload(payload)) => {
                     let target = if payload.target_is_tab {
@@ -4890,6 +4896,13 @@ impl TryFrom<PluginCommand> for ProtobufPluginCommand {
             PluginCommand::CloseSlot(slot_id) => Ok(ProtobufPluginCommand {
                 name: CommandName::CloseSlot as i32,
                 payload: Some(Payload::CloseSlotPayload(slot_id)),
+            }),
+            PluginCommand::SetOverlaidSlot(slot_id, overlaid) => Ok(ProtobufPluginCommand {
+                name: CommandName::SetOverlaidSlot as i32,
+                payload: Some(Payload::SetOverlaidSlotPayload(SetOverlaidSlotPayload {
+                    slot_id,
+                    overlaid,
+                })),
             }),
             PluginCommand::SetCollapsedSlot(slot_id, collapsed) => Ok(ProtobufPluginCommand {
                 name: CommandName::SetCollapsedSlot as i32,

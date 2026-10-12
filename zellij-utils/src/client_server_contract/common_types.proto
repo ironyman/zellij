@@ -1399,6 +1399,7 @@ message Options {
   optional string top_bar_style = 205;
   optional bool compact_tabs = 206;
   optional string bottom_bar_style = 207;
+  optional string task_manager = 208;
 }
 
 enum OnForceClose {

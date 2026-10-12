@@ -1396,6 +1396,11 @@ impl SessionMetaData {
                     hide_session_name: new_config.ui.pane_frames.hide_session_name,
                     top_bar_style: new_config.options.top_bar_style.unwrap_or_default(),
                     compact_tabs: new_config.options.compact_tabs.unwrap_or(false),
+                    task_manager: new_config
+                        .options
+                        .task_manager
+                        .clone()
+                        .unwrap_or_else(|| "auto".to_owned()),
                     bottom_bar_style: new_config.options.bottom_bar_style.unwrap_or_default(),
                     border_style: new_config.ui.pane_frames.resolved_border_style(),
                     floating_border_style: new_config

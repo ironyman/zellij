@@ -20899,3 +20899,85 @@ fn leaving_a_tab_forgets_the_last_click_so_returning_cannot_double_click() {
     tab.add_multiple_clients(drained).unwrap();
     assert!(!tab.mouse_click_tracker.contains_key(&client_id));
 }
+
+#[test]
+fn overlaid_status_bar_is_drawn_over_the_panes_without_resizing_them() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let client_id = 1;
+    let base_layout = r#"
+        layout {
+            pane
+            pane size=1 borderless=true {
+                plugin location="zellij:status-bar"
+            }
+        }
+    "#;
+    let (base_layout, base_floating_layout) =
+        Layout::from_kdl(base_layout, Some("file_name.kdl".into()), None, None)
+            .unwrap()
+            .template
+            .unwrap();
+    let mut new_plugin_ids = HashMap::new();
+    new_plugin_ids.insert(
+        RunPluginOrAlias::from_url("zellij:status-bar", &None, None, None).unwrap(),
+        vec![1],
+    );
+    let mut tab = create_new_tab_with_swap_layouts(
+        size,
+        ModeInfo::default(),
+        (vec![], vec![]),
+        Some((
+            base_layout,
+            base_floating_layout,
+            vec![(1, None)],
+            vec![],
+            new_plugin_ids,
+        )),
+        true,
+        true,
+    );
+    let status_bar = PaneId::Plugin(1);
+    let terminal_rows = |tab: &Tab| {
+        tab.tiled_panes
+            .get_pane(PaneId::Terminal(1))
+            .unwrap()
+            .position_and_size()
+            .rows
+            .as_usize()
+    };
+    let render_last_row = |tab: &mut Tab| {
+        let mut output = Output::default();
+        tab.render(&mut output, None).unwrap();
+        let snapshot = take_snapshot(
+            output.serialize().unwrap().get(&client_id).unwrap().ansi(),
+            size.rows,
+            size.cols,
+            Palette::default(),
+        );
+        snapshot.lines().last().unwrap().to_owned()
+    };
+
+    tab.set_pane_collapsed(status_bar, true);
+    assert_eq!(terminal_rows(&tab), 20);
+    assert!(!render_last_row(&mut tab).contains("status bar"));
+
+    tab.set_pane_overlaid(status_bar, true);
+    let _ = tab.handle_plugin_bytes(1, client_id, "I am a status bar".as_bytes().to_vec());
+    assert_eq!(terminal_rows(&tab), 20, "the panes are not resized");
+    assert!(render_last_row(&mut tab).contains("I am a status bar"));
+
+    tab.set_pane_overlaid(status_bar, false);
+    assert_eq!(terminal_rows(&tab), 20);
+    assert!(!render_last_row(&mut tab).contains("status bar"));
+
+    // expanding the bar puts it back in the layout, and it is no longer overlaid
+    tab.set_pane_overlaid(status_bar, true);
+    tab.set_pane_collapsed(status_bar, false);
+    assert_eq!(terminal_rows(&tab), 19);
+    tab.set_pane_collapsed(status_bar, true);
+    assert_eq!(terminal_rows(&tab), 20);
+    assert!(!render_last_row(&mut tab).contains("status bar"));
+}

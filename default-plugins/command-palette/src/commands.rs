@@ -15,11 +15,14 @@ pub enum CommandKind {
     ToggleMeter(SystemMeter),
     ConfigureMeters,
     RenameSession,
+    LaunchTaskManager,
 }
 
 pub const PALETTE_URL: &str = "zellij:command-palette";
 /// The name of the message that opens the palette.
 pub const OPEN_MESSAGE: &str = "open";
+/// The name of the message that launches a task manager (eg. when the system meters are clicked).
+pub const LAUNCH_TASK_MANAGER_MESSAGE: &str = "launch_task_manager";
 
 /// What the keybinding that opens the palette runs (see the default config): it asks the instance
 /// that is already running in the background to open its pane, so that the pane can be created at
@@ -169,6 +172,11 @@ pub fn all() -> Vec<Command> {
         name: "Rename session",
         category: "session",
         kind: CommandKind::RenameSession,
+    });
+    commands.push(Command {
+        name: "Launch task manager",
+        category: "system",
+        kind: CommandKind::LaunchTaskManager,
     });
     commands.extend(
         SETTINGS
