@@ -1,6 +1,9 @@
 mod commands;
 mod pickers;
 mod settings;
+mod tasks;
+mod text_edit;
+mod usage;
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -13,12 +16,18 @@ use zellij_utils::input::layout::RunPluginOrAlias;
 use commands::{Command, CommandKind};
 use pickers::{Item, Picker, Target};
 use settings::{Detect, SettingKind, Suggestion, SETTINGS};
+use tasks::{Field, Task, TaskForm, When};
 
 type Keybinds = [(InputMode, Vec<(KeyWithModifier, Vec<Action>)>)];
 
 // smallest size the palette is comfortable at
 const MIN_COLUMNS: usize = 60;
 const MIN_ROWS: usize = 14;
+// how often AI tasks are checked (whether one is due, or the usage one waits for is available),
+// in seconds
+const TASK_CHECK_INTERVAL: f64 = 10.0;
+// how often the local offset from UTC is checked again (eg. for daylight saving time), in checks
+const OFFSET_CHECK_EVERY: u64 = 240;
 
 const MODE_ORDER: &[InputMode] = &[
     InputMode::Normal,
@@ -51,6 +60,8 @@ enum View {
     RenameSession,
     // a list of tabs, panes, sessions... to pick from
     Pick(Picker),
+    // creating or editing an AI task
+    TaskForm(TaskForm),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,6 +74,7 @@ struct RebindTarget {
 enum Status {
     Saving(String),
     Saved(String),
+    Done(String),
     Error(String),
 }
 
@@ -151,6 +163,16 @@ struct State {
     // reports with other settings were ignored since (they were sampled before the change)
     pending_meter_settings: Option<(MeterSettings, usize)>,
     status: Option<Status>,
+    // the AI tasks, as last read from disk (other sessions can change them too)
+    tasks: Vec<Task>,
+    // the local offset from UTC in minutes, once known
+    utc_offset: Option<i32>,
+    task_checks: u64,
+    // the Claude subscription usage, for tasks that wait for it
+    usage: Option<usage::Usage>,
+    // when the running `/usage` check started (a failed one keeps it, to retry later)
+    usage_check_started: Option<u64>,
+    usage_error: Option<String>,
 }
 
 impl Default for State {
@@ -185,6 +207,12 @@ impl Default for State {
             saving: None,
             pending_meter_settings: None,
             status: None,
+            tasks: vec![],
+            utc_offset: None,
+            task_checks: 0,
+            usage: None,
+            usage_check_started: None,
+            usage_error: None,
         }
     }
 }
@@ -208,8 +236,13 @@ impl ZellijSharedPlugin for State {
             EventType::ConfigWasWrittenToDisk,
             EventType::FailedToWriteConfigToDisk,
             EventType::SystemStats,
+            EventType::Timer,
+            EventType::PastedText,
         ]);
         settings::start_detection();
+        tasks::start_offset_detection();
+        self.tasks = tasks::load();
+        set_timeout(TASK_CHECK_INTERVAL);
     }
     fn slot_added(&mut self, slot: Slot) {
         // the pane is created only after this returns, so its title is set by `ensure_titles`
@@ -236,6 +269,9 @@ impl ZellijSharedPlugin for State {
             return self.open_on(View::Pick(picker));
         } else if pipe_message.name == commands::LAUNCH_TASK_MANAGER_MESSAGE {
             return self.launch_task_manager();
+        } else if pipe_message.name == commands::NEW_TASK_MESSAGE {
+            let form = TaskForm::new("", self.default_task_cwd(None), false);
+            return self.open_on(View::TaskForm(form));
         }
         RenderResponse::Nothing
     }
@@ -281,7 +317,31 @@ impl ZellijSharedPlugin for State {
                 self.bottom_bar_style = mode_info.bottom_bar_style;
                 self.render_panels()
             },
-            Event::RunCommandResult(_exit_code, stdout, _stderr, context) => {
+            Event::RunCommandResult(_exit_code, stdout, stderr, context) => {
+                if let Some(result) = usage::handle_result(&stdout, &stderr, &context, tasks::now())
+                {
+                    match result {
+                        Ok(reading) => {
+                            usage::save(&reading);
+                            self.usage = Some(reading);
+                            self.usage_error = None;
+                            self.usage_check_started = None;
+                            // tasks waiting for it may be able to run now
+                            return self.check_tasks();
+                        },
+                        Err(e) => {
+                            self.usage_error = Some(e);
+                            return self.render_task_views();
+                        },
+                    }
+                }
+                if let Some(offset) = tasks::handle_offset_result(&stdout, &context) {
+                    if offset.is_some() && offset != self.utc_offset {
+                        self.utc_offset = offset;
+                        return self.render_panels();
+                    }
+                    return RenderResponse::Nothing;
+                }
                 match settings::handle_detection_result(&stdout, &context) {
                     Some((detect, found)) => {
                         self.detected.insert(detect, found);
@@ -362,6 +422,14 @@ impl ZellijSharedPlugin for State {
                 self.ensure_titles(&pane_manifest);
                 self.pane_manifest = pane_manifest;
                 self.render_picking(&[Picker::Panes, Picker::TabPanes])
+            },
+            Event::PastedText(text) => match context.slot_id {
+                Some(slot_id) => self.with_panel(slot_id, |_, panel| paste(panel, &text)),
+                None => RenderResponse::Nothing,
+            },
+            Event::Timer(_) => {
+                set_timeout(TASK_CHECK_INTERVAL);
+                self.check_tasks()
             },
             Event::SessionUpdate(sessions, resurrectable_sessions) => {
                 self.sessions = sessions;
@@ -534,6 +602,9 @@ impl State {
                 return should_render;
             }
         }
+        if matches!(panel.view, View::TaskForm(_)) {
+            return self.handle_task_form_key(slot_id, panel, &key);
+        }
         match key.bare_key {
             // any modifiers: eg. Esc pressed while Alt is still held arrives as Alt Esc
             BareKey::Esc => match panel.view {
@@ -554,6 +625,7 @@ impl State {
                 _ => {},
             },
             BareKey::Char('k') if ctrl => self.rebind_selected(slot_id, panel),
+            BareKey::Char('e') if ctrl => self.edit_selected_task(slot_id, panel),
             BareKey::Up if key.has_no_modifiers() => self.move_selection(panel, -1),
             BareKey::Char('p') if ctrl => self.move_selection(panel, -1),
             BareKey::Down if key.has_no_modifiers() => self.move_selection(panel, 1),
@@ -590,7 +662,7 @@ impl State {
             View::Palette => self.palette_matches(&panel.input).len(),
             View::Help => self.help_matches(&panel.input).len(),
             View::SettingValue(index) => self.setting_value_matches(*index, &panel.input).len(),
-            View::CaptureKey(_) | View::RenameSession => 0,
+            View::CaptureKey(_) | View::RenameSession | View::TaskForm(_) => 0,
             View::Meters => MeterRow::ALL.len(),
             View::Pick(picker) => self.picker_matches(*picker, panel).len(),
         };
@@ -656,6 +728,15 @@ impl State {
                         panel.close_on_back = false;
                         return;
                     },
+                    CommandKind::NewTask => {
+                        let cwd = self.default_task_cwd(panel.client_id);
+                        set_view(
+                            slot_id,
+                            panel,
+                            View::TaskForm(TaskForm::new("", cwd, false)),
+                        );
+                        return;
+                    },
                     CommandKind::RenameSession => {
                         set_view(slot_id, panel, View::RenameSession);
                         // start on the current name, like renaming a tab starts on its name
@@ -696,15 +777,35 @@ impl State {
             },
             View::Pick(picker) => {
                 let picker = *picker;
-                if let Some(item) = self.picker_matches(picker, panel).get(panel.selected) {
-                    let target = item.target.clone();
-                    // close first so that the palette does not stay behind in the tab we leave
-                    close(slot_id);
-                    go_to(target);
+                let Some(item) = self
+                    .picker_matches(picker, panel)
+                    .get(panel.selected)
+                    .cloned()
+                else {
+                    return;
+                };
+                match item.target {
+                    Target::NewTask(prompt) => {
+                        let cwd = self.default_task_cwd(panel.client_id);
+                        set_view(
+                            slot_id,
+                            panel,
+                            View::TaskForm(TaskForm::new(&prompt, cwd, true)),
+                        );
+                    },
+                    Target::Task(id) => {
+                        close(slot_id);
+                        self.run_task_now(id);
+                    },
+                    target => {
+                        // close first so that the palette does not stay behind in the tab we leave
+                        close(slot_id);
+                        go_to(target);
+                    },
                 }
                 return;
             },
-            View::CaptureKey(_) | View::Meters => return,
+            View::CaptureKey(_) | View::Meters | View::TaskForm(_) => return,
         };
         // close first so that actions apply to the pane that was focused before we opened
         close(slot_id);
@@ -733,6 +834,10 @@ impl State {
             CommandKind::Pick(picker) => RebindTarget {
                 name: command.name.to_owned(),
                 actions: commands::picker_actions(*picker),
+            },
+            CommandKind::NewTask => RebindTarget {
+                name: command.name.to_owned(),
+                actions: commands::message_actions(commands::NEW_TASK_MESSAGE),
             },
             _ => {
                 self.status = Some(Status::Error(format!(
@@ -1014,6 +1119,11 @@ impl State {
                 CommandKind::Pick(picker) => {
                     find_key_sequence(keybinds, base_mode, &commands::picker_actions(*picker))
                 },
+                CommandKind::NewTask => find_key_sequence(
+                    keybinds,
+                    base_mode,
+                    &commands::message_actions(commands::NEW_TASK_MESSAGE),
+                ),
                 CommandKind::ShowKeybindings
                 | CommandKind::EditSetting(_)
                 | CommandKind::ToggleMeter(_)
@@ -1073,6 +1183,7 @@ impl State {
             let command_actions = match &command.kind {
                 CommandKind::Actions(actions) => actions.clone(),
                 CommandKind::Pick(picker) => commands::picker_actions(*picker),
+                CommandKind::NewTask => commands::message_actions(commands::NEW_TASK_MESSAGE),
                 _ => continue,
             };
             if actions_match(&without_mode_reset, &command_actions) {
@@ -1149,6 +1260,11 @@ impl State {
             self.render_footer(panel, rows, cols);
             return;
         }
+        if let View::TaskForm(form) = &mut panel.view {
+            self.render_task_form(form, rows, cols);
+            self.render_footer(panel, rows, cols);
+            return;
+        }
         self.render_header(panel, cols);
         render_input(panel, cols);
         let list_height = rows.saturating_sub(4);
@@ -1167,7 +1283,7 @@ impl State {
                 print_text_with_coordinates(text, 0, 2, Some(cols), None);
             },
             View::Pick(picker) => self.render_picker(panel, picker, list_height, cols),
-            View::CaptureKey(_) | View::Meters => {},
+            View::CaptureKey(_) | View::Meters | View::TaskForm(_) => {},
         }
         self.render_footer(panel, rows, cols);
     }
@@ -1455,6 +1571,9 @@ impl State {
                 ))
                 .success_color_range(0..1),
             ),
+            Some(Status::Done(message)) => Some(
+                Text::from(truncate(&format!("✓ {}", message), cols)).success_color_range(0..1),
+            ),
             Some(Status::Error(error)) => {
                 Some(Text::from(truncate(&format!("✗ {}", error), cols)).error_color_all())
             },
@@ -1471,6 +1590,8 @@ impl State {
                             picker.enter_hint(),
                             if picker.can_peek() {
                                 "  <Tab> peek"
+                            } else if picker == Picker::Tasks {
+                                "  <Ctrl e> edit"
                             } else {
                                 ""
                             },
@@ -1484,6 +1605,20 @@ impl State {
                     },
                     View::SettingValue(_) => "<↑↓> select  <Enter> save to config  <Esc> back",
                     View::RenameSession => "<Enter> rename  <Ctrl u> clear  <Esc> back",
+                    View::TaskForm(ref form) => match form.field {
+                        Field::Prompt => {
+                            "<Tab> next  <Shift Tab> back  <Enter> new line  <Ctrl s> save"
+                        },
+                        Field::Directory | Field::Agent => {
+                            "<Tab> next  <Shift Tab> back  <Ctrl s> save  <Ctrl r> save & run"
+                        },
+                        Field::Day | Field::Hour | Field::Minute => {
+                            "<←→> change  <Tab> next  <Shift Tab> back  <0-9> type  <Ctrl s> save"
+                        },
+                        Field::Usage => {
+                            "<←→> how much  <0-9> type %  <Bksp> any  <Tab> next  <Ctrl s> save"
+                        },
+                    },
                     View::Meters => "<↑↓> move  <Space> toggle  <←→> change  <Esc> back",
                     View::Help => "<↑↓> select  <Enter> run  <Tab> commands  <Esc> close",
                     _ => "<↑↓> select  <Enter> run  <Ctrl k> rebind  <Tab> keys  <Esc> close",
@@ -1494,6 +1629,12 @@ impl State {
                     .color_substring(3, "<←→>")
                     .color_substring(3, "<Enter>")
                     .color_substring(3, "<Ctrl k>")
+                    .color_substring(3, "<Ctrl e>")
+                    .color_substring(3, "<Ctrl r>")
+                    .color_substring(3, "<Ctrl s>")
+                    .color_substring(3, "<0-9>")
+                    .color_substring(3, "<Bksp>")
+                    .color_substring(3, "<Shift Tab>")
                     .color_substring(3, "<Ctrl u>")
                     .color_substring(3, "<Ctrl x>")
                     .color_substring(3, "<Tab>")
@@ -1670,6 +1811,11 @@ impl State {
                 pickers::session_items(&self.sessions, &self.resurrectable_sessions)
             },
             Picker::Layouts => pickers::layout_items(&self.sessions),
+            Picker::Tasks => {
+                let now = tasks::now();
+                let usage_allows = |task: &Task| self.usage_allows(task, now);
+                pickers::task_items(&self.tasks, now, self.utc_offset(), usage_allows)
+            },
         }
     }
     /// The items of a picker that match what was typed, best matches first.
@@ -1687,6 +1833,9 @@ impl State {
         matches.sort_by_key(|item| std::cmp::Reverse(match_score(&item.label, &panel.input)));
         if picker == Picker::Sessions {
             matches.extend(pickers::new_session_item(&panel.input, &items));
+        }
+        if picker == Picker::Tasks {
+            matches.push(pickers::new_task_item(&panel.input));
         }
         matches
     }
@@ -1780,7 +1929,8 @@ impl State {
             },
             Target::Session { name, .. } => kill_sessions(&[name]),
             Target::DeadSession(name) => delete_dead_session(&name),
-            Target::NewSession(_) | Target::Layout(_) => return,
+            Target::Task(id) => tasks::delete(id).map(|tasks| self.tasks = tasks),
+            Target::NewSession(_) | Target::Layout(_) | Target::NewTask(_) => return,
         };
         if let Err(e) = result {
             self.status = Some(Status::Error(e));
@@ -1845,6 +1995,645 @@ impl State {
             }
         }
     }
+    fn utc_offset(&self) -> i32 {
+        self.utc_offset.unwrap_or(0)
+    }
+    /// Where a new task runs unless changed: the working directory of the pane that was focused
+    /// before the palette opened, or the one the session started in.
+    fn default_task_cwd(&self, client_id: Option<ClientId>) -> String {
+        let active_tab = self
+            .tabs_of(client_id)
+            .iter()
+            .find(|tab| tab.active)
+            .map(|tab| tab.position);
+        let focused_terminal = active_tab
+            .and_then(|position| self.pane_manifest.panes.get(&position))
+            .and_then(|panes| {
+                let is_focused_terminal = |pane: &&PaneInfo| pane.is_focused && !pane.is_plugin;
+                // a floating palette is focused on top of the tiled pane the user was in
+                panes
+                    .iter()
+                    .filter(is_focused_terminal)
+                    .find(|pane| !pane.is_floating)
+                    .or_else(|| panes.iter().find(is_focused_terminal))
+            });
+        focused_terminal
+            .and_then(|pane| get_pane_cwd(PaneId::Terminal(pane.id)).ok())
+            .unwrap_or_else(|| get_plugin_ids().initial_cwd)
+            .display()
+            .to_string()
+    }
+    /// Runs the scheduled tasks that are due (on a timer).
+    fn check_tasks(&mut self) -> RenderResponse {
+        self.task_checks += 1;
+        if self.task_checks % OFFSET_CHECK_EVERY == 0 {
+            tasks::start_offset_detection();
+        }
+        // other sessions may have added, changed or run tasks
+        self.tasks = tasks::load();
+        let now = tasks::now();
+        self.refresh_usage(now);
+        let due: Vec<Task> = self
+            .tasks
+            .iter()
+            .filter(|task| task.is_due(now) && self.usage_allows(task, now))
+            .cloned()
+            .collect();
+        for task in due {
+            if tasks::claim(&task) {
+                let should_change_focus_to_new_tab = false;
+                self.launch_task(&task, should_change_focus_to_new_tab);
+            }
+        }
+        // shows the times left
+        self.render_task_views()
+    }
+    /// Renders the panels showing the tasks or a task, which show times left and usage.
+    fn render_task_views(&self) -> RenderResponse {
+        let slots: Vec<SlotId> = self
+            .panels
+            .iter()
+            .filter(|(_, panel)| {
+                matches!(panel.view, View::TaskForm(_) | View::Pick(Picker::Tasks))
+            })
+            .map(|(slot_id, _)| *slot_id)
+            .collect();
+        if slots.is_empty() {
+            RenderResponse::Nothing
+        } else {
+            RenderResponse::Slots(slots)
+        }
+    }
+    /// Whether the usage lets a task run (always, if it does not wait for usage).
+    fn usage_allows(&self, task: &Task, now: u64) -> bool {
+        match task.usage_below {
+            None => true,
+            Some(below) => self
+                .usage
+                .as_ref()
+                .map_or(false, |usage| usage.allows(below, now)),
+        }
+    }
+    /// Reads the usage again when something needs it: every 10 seconds while a task waits for
+    /// it (less often while it cannot change before a limit resets), every minute while it is
+    /// only shown on a task page.
+    fn refresh_usage(&mut self, now: u64) {
+        let waiting: Vec<u8> = self
+            .tasks
+            .iter()
+            .filter(|task| task.is_due(now))
+            .filter_map(|task| task.usage_below)
+            .collect();
+        let shown = self
+            .panels
+            .values()
+            .any(|panel| matches!(panel.view, View::TaskForm(_) | View::Pick(Picker::Tasks)));
+        if waiting.is_empty() && !shown {
+            return;
+        }
+        // another session may have read it more recently
+        if let Some(shared) = usage::load() {
+            if self
+                .usage
+                .as_ref()
+                .map_or(true, |usage| shared.taken_at > usage.taken_at)
+            {
+                self.usage = Some(shared);
+            }
+        }
+        let next_check = match &self.usage {
+            None => 0,
+            Some(usage) if waiting.is_empty() => {
+                usage.taken_at + usage::SHOWN_CHECK_INTERVAL_SECONDS
+            },
+            Some(usage) => waiting
+                .iter()
+                .map(|below| usage.next_check(*below))
+                .min()
+                .unwrap_or(0),
+        };
+        let checking = self.usage_check_started.map_or(false, |started| {
+            started + usage::CHECK_TIMEOUT_SECONDS > now
+        });
+        // a failed check is retried when its timeout is over
+        if now >= next_check && !checking {
+            self.usage_check_started = Some(now);
+            usage::start_check();
+        }
+    }
+    /// What the usage row and the task list say about the usage, eg. "now 65% · resets 04:09".
+    fn usage_note(&self) -> String {
+        let now = tasks::now();
+        match (&self.usage, &self.usage_error) {
+            (_, Some(error)) => error.clone(),
+            (Some(usage), None) if !usage.is_outdated(now) => {
+                let mut note = String::new();
+                if let Some(session) = usage.session {
+                    note.push_str(&format!("session {:.0}%", session.percent));
+                    if let Some(resets_at) = session.resets_at {
+                        note.push_str(&format!(
+                            ", resets {}",
+                            tasks::format_time(resets_at, now, self.utc_offset())
+                        ));
+                    }
+                }
+                if let Some(weekly) = usage.weekly {
+                    if !note.is_empty() {
+                        note.push_str(" · ");
+                    }
+                    note.push_str(&format!("week {:.0}%", weekly.percent));
+                }
+                note
+            },
+            _ => "checking usage…".to_owned(),
+        }
+    }
+    /// Enter on a task: runs it right away, in a new tab we go to.
+    fn run_task_now(&mut self, id: u64) {
+        let Some(task) = self.tasks.iter().find(|task| task.id == id).cloned() else {
+            return;
+        };
+        let should_change_focus_to_new_tab = true;
+        self.launch_task(&task, should_change_focus_to_new_tab);
+    }
+    /// Runs the task's agent in a new tab, and records that it ran.
+    fn launch_task(&mut self, task: &Task, should_change_focus_to_new_tab: bool) {
+        let (program, args) = match task.command() {
+            Ok(command) => command,
+            Err(e) => {
+                self.status = Some(Status::Error(e));
+                return;
+            },
+        };
+        let cwd = Some(std::path::PathBuf::from(&task.cwd));
+        let command = RunCommandAction {
+            command: program.into(),
+            args,
+            cwd: cwd.clone(),
+            // keep the pane when the agent exits, to read what it did
+            hold_on_close: true,
+            ..Default::default()
+        };
+        let action = Action::NewTab {
+            tiled_layout: None,
+            floating_layouts: vec![],
+            swap_tiled_layouts: None,
+            swap_floating_layouts: None,
+            tab_name: Some(task.tab_name()),
+            should_change_focus_to_new_tab,
+            cwd,
+            initial_panes: Some(vec![CommandOrPlugin::Command(command)]),
+            first_pane_unblock_condition: None,
+        };
+        run_action(action, BTreeMap::new());
+        let now = tasks::now();
+        let session = self.session_name.clone();
+        let id = task.id;
+        match tasks::update(|tasks| {
+            if let Some(task) = tasks.iter_mut().find(|task| task.id == id) {
+                task.last_run = Some(now);
+                task.last_session = session;
+            }
+        }) {
+            Ok(tasks) => self.tasks = tasks,
+            Err(e) => self.status = Some(Status::Error(e)),
+        }
+    }
+    /// Ctrl e on the task list: edit the selected task.
+    fn edit_selected_task(&mut self, slot_id: SlotId, panel: &mut Panel) {
+        if panel.view != View::Pick(Picker::Tasks) {
+            return;
+        }
+        let Some(item) = self
+            .picker_matches(Picker::Tasks, panel)
+            .get(panel.selected)
+            .cloned()
+        else {
+            return;
+        };
+        let Target::Task(id) = item.target else {
+            return;
+        };
+        if let Some(task) = self.tasks.iter().find(|task| task.id == id) {
+            let form = TaskForm::edit(task, tasks::now(), self.utc_offset(), true);
+            set_view(slot_id, panel, View::TaskForm(form));
+        }
+    }
+    fn handle_task_form_key(
+        &mut self,
+        slot_id: SlotId,
+        panel: &mut Panel,
+        key: &KeyWithModifier,
+    ) -> bool {
+        let View::TaskForm(form) = &mut panel.view else {
+            return false;
+        };
+        let ctrl = key.has_modifiers(&[KeyModifier::Ctrl]);
+        let plain = key.has_no_modifiers();
+        let now = tasks::now();
+        let offset = self.utc_offset();
+        match key.bare_key {
+            BareKey::Esc => {
+                if form.from_list {
+                    set_view(slot_id, panel, View::Pick(Picker::Tasks));
+                } else if panel.close_on_back {
+                    close(slot_id);
+                } else {
+                    set_view(slot_id, panel, View::Palette);
+                }
+                return true;
+            },
+            BareKey::Char('c') if ctrl => {
+                close(slot_id);
+                return true;
+            },
+            BareKey::Char('s') if ctrl => {
+                self.save_task_form(slot_id, panel, false);
+                return true;
+            },
+            BareKey::Char('r') if ctrl => {
+                self.save_task_form(slot_id, panel, true);
+                return true;
+            },
+            BareKey::Tab if key.has_modifiers(&[KeyModifier::Shift]) => {
+                form.move_field(-1, true);
+                return true;
+            },
+            BareKey::Tab if plain => {
+                form.move_field(1, true);
+                return true;
+            },
+            _ => {},
+        }
+        // the day, hour, minute and usage: the arrows change them
+        let on_usage = form.field == Field::Usage;
+        if form.field.when_part().is_some() || on_usage {
+            match key.bare_key {
+                BareKey::Right if plain && on_usage => form.step_usage(1),
+                BareKey::Left if plain && on_usage => form.step_usage(-1),
+                BareKey::Up if plain && on_usage => form.move_field(-1, false),
+                BareKey::Right if plain => form.step_when(1, now, offset),
+                BareKey::Left if plain => form.step_when(-1, now, offset),
+                BareKey::PageUp if plain => form.step_when(7, now, offset),
+                BareKey::PageDown if plain => form.step_when(-7, now, offset),
+                BareKey::Char(c) if plain && c.is_ascii_digit() => {
+                    form.type_when_digit(c, now, offset)
+                },
+                BareKey::Backspace | BareKey::Delete if plain => form.clear_when(),
+                BareKey::Enter if plain => self.save_task_form(slot_id, panel, false),
+                // up to the field above the time
+                BareKey::Up if plain => form.field = Field::Agent,
+                _ => return false,
+            }
+            return true;
+        }
+        let is_prompt = form.field == Field::Prompt;
+        let width = form.prompt_width;
+        match key.bare_key {
+            BareKey::Enter if plain && is_prompt => form.prompt.insert('\n'),
+            BareKey::Enter if plain => form.move_field(1, false),
+            BareKey::Up if plain => {
+                if !(is_prompt && form.prompt.vertical(-1, width)) {
+                    form.move_field(-1, false);
+                }
+            },
+            BareKey::Down if plain => {
+                if !(is_prompt && form.prompt.vertical(1, width)) {
+                    form.move_field(1, false);
+                }
+            },
+            _ => {
+                let Some(edit) = form.text_field() else {
+                    return false;
+                };
+                let word = ctrl || key.has_modifiers(&[KeyModifier::Alt]);
+                match key.bare_key {
+                    BareKey::Left if word => edit.word_left(),
+                    BareKey::Right if word => edit.word_right(),
+                    BareKey::Left if plain => edit.left(),
+                    BareKey::Right if plain => edit.right(),
+                    BareKey::Home if plain => edit.home(),
+                    BareKey::End if plain => edit.end(),
+                    BareKey::Char('a') if ctrl => edit.home(),
+                    BareKey::Char('e') if ctrl => edit.end(),
+                    BareKey::Backspace if plain => edit.backspace(),
+                    BareKey::Delete if plain => edit.delete(),
+                    BareKey::Char('u') if ctrl => edit.delete_to_line_start(),
+                    BareKey::Char('w') if ctrl => edit.delete_word(),
+                    BareKey::Backspace if word => edit.delete_word(),
+                    BareKey::Char(c) if plain || key.has_modifiers(&[KeyModifier::Shift]) => {
+                        edit.insert(c)
+                    },
+                    _ => return false,
+                }
+            },
+        }
+        true
+    }
+    /// Saves the task being edited, and runs it right away if `run_now`.
+    fn save_task_form(&mut self, slot_id: SlotId, panel: &mut Panel, run_now: bool) {
+        let View::TaskForm(form) = &panel.view else {
+            return;
+        };
+        let now = tasks::now();
+        let task = match form.to_task(now, self.utc_offset()) {
+            Ok(task) => task,
+            Err(e) => {
+                self.status = Some(Status::Error(e));
+                return;
+            },
+        };
+        let saved = task.clone();
+        match tasks::update(|tasks| tasks::upsert(tasks, saved)) {
+            Ok(tasks) => self.tasks = tasks,
+            Err(e) => {
+                self.status = Some(Status::Error(e));
+                return;
+            },
+        }
+        if run_now {
+            close(slot_id);
+            self.run_task_now(task.id);
+            return;
+        }
+        self.status = Some(Status::Done(match task.at {
+            Some(at) => format!(
+                "Scheduled for {} (in {})",
+                tasks::format_time(at, now, self.utc_offset()),
+                tasks::format_duration(at.saturating_sub(now))
+            ),
+            None => "Saved - pick it from the list to run it".to_owned(),
+        }));
+        set_view(slot_id, panel, View::Pick(Picker::Tasks));
+        // on the saved task
+        if let Some(position) = self
+            .picker_matches(Picker::Tasks, panel)
+            .iter()
+            .position(|item| item.target == Target::Task(task.id))
+        {
+            panel.selected = position;
+        }
+    }
+    fn render_task_form(&self, form: &mut TaskForm, rows: usize, cols: usize) {
+        const LABEL_WIDTH: usize = 11;
+        let title = match form.id {
+            Some(_) => " Edit AI task ",
+            None => " New AI task ",
+        };
+        let line = format!("{} runs the agent in a new tab", title);
+        let text = Text::from(truncate(&line, cols))
+            .color_range(2, 0..title.len())
+            .dim_range(title.len()..);
+        print_text_with_coordinates(text, 0, 0, Some(cols), None);
+        let focused_field = form.field;
+        let label = |field: Field, first_row: bool| {
+            let label = if first_row { field.label() } else { "" };
+            let prefix = format!(" {:<LABEL_WIDTH$}", label);
+            let text = Text::from(prefix.as_str());
+            if field.label() == focused_field.label() {
+                text.color_all(3)
+            } else {
+                text.dim_all()
+            }
+        };
+        let text_x = 1 + LABEL_WIDTH;
+        // the prompt: as many rows as fit (between the other fields and the summary)
+        let prompt_height = rows.saturating_sub(10).clamp(1, 12);
+        // the gutter ("│ ") and room for the cursor after the last character
+        let prompt_x = text_x + 2;
+        let prompt_width = cols.saturating_sub(prompt_x + 1).max(1);
+        form.prompt_width = prompt_width;
+        let prompt_focused = form.field == Field::Prompt;
+        let prompt_rows = form.prompt.rows(prompt_width);
+        let (cursor_row, cursor_column) = form.prompt.cursor_position(&prompt_rows);
+        // keeps the cursor in view, showing the end of the text when it is not focused
+        let focus_row = if prompt_focused {
+            cursor_row
+        } else {
+            prompt_rows.len().saturating_sub(1)
+        };
+        let first_row = (focus_row + 1).saturating_sub(prompt_height);
+        let first_row = if prompt_focused { first_row } else { 0 };
+        for screen_row in 0..prompt_height {
+            let y = 2 + screen_row;
+            print_text_with_coordinates(label(Field::Prompt, screen_row == 0), 0, y, None, None);
+            let index = first_row + screen_row;
+            let gutter = if screen_row == 0 && first_row > 0 {
+                "↑ "
+            } else if screen_row == prompt_height - 1 && index + 1 < prompt_rows.len() {
+                "↓ "
+            } else {
+                "│ "
+            };
+            print_text_with_coordinates(Text::from(gutter).dim_all(), text_x, y, None, None);
+            if form.prompt.is_empty() && screen_row == 0 {
+                let placeholder = Text::from(truncate(
+                    "what the agent should do (<Enter> adds a line)",
+                    prompt_width,
+                ))
+                .dim_all();
+                print_text_with_coordinates(placeholder, prompt_x, y, Some(prompt_width), None);
+            } else if let Some(row) = prompt_rows.get(index) {
+                let line: String = form.prompt.chars()[row.start..row.end].iter().collect();
+                print_text_with_coordinates(
+                    Text::from(line),
+                    prompt_x,
+                    y,
+                    Some(prompt_width),
+                    None,
+                );
+            }
+            if prompt_focused && index == cursor_row {
+                let under = form
+                    .prompt
+                    .chars()
+                    .get(form.prompt.cursor())
+                    .filter(|c| **c != '\n')
+                    .copied()
+                    .unwrap_or(' ');
+                print_cursor(under, prompt_x + cursor_column, y);
+            }
+        }
+        let mut y = 2 + prompt_height;
+        // one-line fields scroll sideways to keep the cursor in view
+        for (field, placeholder) in [
+            (Field::Directory, "where to run it"),
+            (Field::Agent, tasks::DEFAULT_AGENT),
+        ] {
+            print_text_with_coordinates(label(field, true), 0, y, None, None);
+            let edit = if field == Field::Directory {
+                &form.cwd
+            } else {
+                &form.agent
+            };
+            let width = cols.saturating_sub(text_x + 1).max(1);
+            let focused = form.field == field;
+            if edit.is_empty() {
+                let text = Text::from(truncate(placeholder, width)).dim_all();
+                print_text_with_coordinates(text, text_x, y, Some(width), None);
+            } else {
+                let start = if focused {
+                    (edit.cursor() + 1).saturating_sub(width)
+                } else {
+                    0
+                };
+                let visible: String = edit.chars()[start..].iter().take(width).collect();
+                print_text_with_coordinates(Text::from(visible), text_x, y, Some(width), None);
+            }
+            if focused {
+                let under = edit.chars().get(edit.cursor()).copied().unwrap_or(' ');
+                let start = (edit.cursor() + 1).saturating_sub(width);
+                print_cursor(under, text_x + edit.cursor() - start, y);
+            }
+            y += 1;
+        }
+        print_text_with_coordinates(label(Field::Day, true), 0, y, None, None);
+        self.render_when(form, text_x, y, cols);
+        y += 1;
+        if form.when == When::Usage {
+            print_text_with_coordinates(label(Field::Usage, true), 0, y, None, None);
+            self.render_usage_field(form, text_x, y, cols);
+        }
+        // what saving would do
+        let now = tasks::now();
+        let summary = match form.to_task(now, self.utc_offset()) {
+            Ok(task) => {
+                let when = match (task.usage_below, task.at) {
+                    (Some(100), _) => "when there is usage left".to_owned(),
+                    (Some(below), _) => format!("when session usage is below {}%", below),
+                    (None, Some(at)) => format!(
+                        "{} (in {})",
+                        tasks::format_time(at, now, self.utc_offset()),
+                        tasks::format_duration(at.saturating_sub(now))
+                    ),
+                    (None, None) => "when run from the task list".to_owned(),
+                };
+                let command = task
+                    .command()
+                    .map(|(program, args)| {
+                        let mut words = vec![program];
+                        words.extend(args.into_iter().map(|arg| {
+                            let arg = arg.replace('\n', "↵");
+                            if arg.contains(' ') {
+                                format!("\"{}\"", arg)
+                            } else {
+                                arg
+                            }
+                        }));
+                        words.join(" ")
+                    })
+                    .unwrap_or_default();
+                Text::from(truncate(&format!(" Runs {} · {}", when, command), cols))
+                    .dim_range(0..5)
+                    .color_range(2, 6..6 + when.chars().count())
+            },
+            Err(e) => Text::from(truncate(&format!(" {}", e), cols)).dim_all(),
+        };
+        print_text_with_coordinates(summary, 0, y + 2, Some(cols), None);
+        if self.utc_offset.is_none() && matches!(form.when, When::At { .. }) {
+            let text = Text::from(truncate(
+                " (the time zone is not known yet: times are UTC)",
+                cols,
+            ))
+            .dim_all();
+            print_text_with_coordinates(text, 0, y + 3, Some(cols), None);
+        }
+    }
+    /// The "When" row: `tomorrow  09:30   in 18h 5m`, or `manual`. The day, hour and minute are
+    /// fields of their own, highlighted when focused.
+    fn render_when(&self, form: &TaskForm, x: usize, y: usize, cols: usize) {
+        let now = tasks::now();
+        let offset = self.utc_offset();
+        let width = cols.saturating_sub(x + 1);
+        let focused = form.field.when_part().is_some();
+        let (day, minute) = match form.when {
+            When::Manual => {
+                let note = if focused {
+                    "runs by hand  (<→> waits for usage, then a time)"
+                } else {
+                    "runs by hand from the task list"
+                };
+                let line = format!("manual  {}", note);
+                let text = Text::from(truncate(&line, width)).dim_range(6..);
+                print_text_with_coordinates(text, x, y, Some(width), None);
+                if focused {
+                    print_text_with_coordinates(Text::from("manual").selected(), x, y, None, None);
+                }
+                return;
+            },
+            When::Usage => {
+                let value = "when usage is available";
+                let note = if focused { "  (<→> sets a time)" } else { "" };
+                let line = format!("{}{}", value, note);
+                let text = Text::from(truncate(&line, width)).dim_range(value.len()..);
+                print_text_with_coordinates(text, x, y, Some(width), None);
+                if focused {
+                    print_text_with_coordinates(Text::from(value).selected(), x, y, None, None);
+                }
+                return;
+            },
+            When::At { day, minute } => (day, minute),
+        };
+        let day_label = tasks::format_day(day, tasks::today(now, offset));
+        let hour = format!("{:02}", minute / 60);
+        let minutes = format!("{:02}", minute % 60);
+        let at = form.when.to_utc(now, offset).unwrap_or(now);
+        let left = if at + 59 < now {
+            "passed".to_owned()
+        } else {
+            format!("in {}", tasks::format_duration(at.saturating_sub(now)))
+        };
+        // positions (in characters) of the day, hour and minute
+        let hour_start = day_label.chars().count() + 2;
+        let minute_start = hour_start + 3;
+        let value_end = minute_start + 2;
+        let left_start = value_end + 3;
+        let left_end = left_start + left.chars().count();
+        let hint = if focused { "  (<←→> change)" } else { "" };
+        let line = format!("{}  {}:{}   {}{}", day_label, hour, minutes, left, hint);
+        let mut text = Text::from(truncate(&line, width));
+        text = if left == "passed" {
+            text.error_color_range(left_start..left_end)
+        } else {
+            text.dim_range(left_start..left_end)
+        };
+        text = text.dim_range(left_end..);
+        print_text_with_coordinates(text, x, y, Some(width), None);
+        let highlighted = match form.field {
+            Field::Day => Some((0, day_label.as_str())),
+            Field::Hour => Some((hour_start, hour.as_str())),
+            Field::Minute => Some((minute_start, minutes.as_str())),
+            _ => None,
+        };
+        if let Some((start, part)) = highlighted {
+            if start + part.chars().count() <= width {
+                print_text_with_coordinates(Text::from(part).selected(), x + start, y, None, None);
+            }
+        }
+    }
+    /// The "Usage" row of a task that waits for usage: how much it needs, and how much there is,
+    /// eg. `any left   session 65%, resets today 04:09 · week 37%`.
+    fn render_usage_field(&self, form: &TaskForm, x: usize, y: usize, cols: usize) {
+        let width = cols.saturating_sub(x + 1);
+        let focused = form.field == Field::Usage;
+        let value = match form.usage_below {
+            100 => "any left".to_owned(),
+            below => format!("session below {}%", below),
+        };
+        let note = self.usage_note();
+        let line = format!("{}   {}", value, note);
+        let value_len = value.chars().count();
+        let mut text = Text::from(truncate(&line, width));
+        text = if self.usage_error.is_some() {
+            text.error_color_range(value_len + 3..)
+        } else {
+            text.dim_range(value_len + 3..)
+        };
+        print_text_with_coordinates(text, x, y, Some(width), None);
+        if focused {
+            print_text_with_coordinates(Text::from(value).selected(), x, y, None, None);
+        }
+    }
     fn ensure_usable_size(&self, pane_manifest: &PaneManifest) {
         let Some((tab_columns, tab_rows)) = self.tab_size else {
             return;
@@ -1879,6 +2668,35 @@ impl State {
     }
 }
 
+/// Draws the text cursor over `under`, the character it is on.
+fn print_cursor(under: char, x: usize, y: usize) {
+    print_text_with_coordinates(Text::from(under.to_string()).selected(), x, y, None, None);
+}
+
+/// Pasted text goes where typed text would: into the field being edited, or the search.
+fn paste(panel: &mut Panel, text: &str) -> bool {
+    match &mut panel.view {
+        View::TaskForm(form) => {
+            let multiline = form.field == Field::Prompt;
+            let Some(edit) = form.text_field() else {
+                return false;
+            };
+            for c in text.chars().filter(|c| *c != '\r') {
+                match c {
+                    '\n' if !multiline => edit.insert(' '),
+                    c => edit.insert(c),
+                }
+            }
+        },
+        View::CaptureKey(_) | View::Meters => return false,
+        _ => {
+            panel.input.extend(text.chars().filter(|c| !c.is_control()));
+            panel.selected = 0;
+        },
+    }
+    true
+}
+
 fn focus_palette_pane(slot_id: SlotId) {
     let should_float_if_hidden = true;
     let should_be_in_place_if_hidden = false;
@@ -1910,6 +2728,8 @@ fn go_to(target: Target) {
         Target::Layout(layout) => {
             new_tabs_with_layout_info(layout);
         },
+        // handled by the palette, see `run_selected`
+        Target::Task(_) | Target::NewTask(_) => {},
     }
 }
 
@@ -1960,11 +2780,13 @@ enum MeterRow {
 }
 
 impl MeterRow {
-    const ALL: [MeterRow; 7] = [
+    const ALL: [MeterRow; 9] = [
         MeterRow::Meter(SystemMeter::Cpu),
         MeterRow::Meter(SystemMeter::Ram),
         MeterRow::Meter(SystemMeter::Disk),
         MeterRow::Meter(SystemMeter::Net),
+        MeterRow::Meter(SystemMeter::ClaudeSession),
+        MeterRow::Meter(SystemMeter::ClaudeWeekly),
         MeterRow::Position,
         MeterRow::Style,
         MeterRow::Labels,
@@ -1977,6 +2799,8 @@ fn meter_title(meter: SystemMeter) -> &'static str {
         SystemMeter::Ram => "RAM",
         SystemMeter::Disk => "Disk (how busy the system drive is)",
         SystemMeter::Net => "Network (download + upload, of the fastest seen)",
+        SystemMeter::ClaudeSession => "AI: Claude usage, current session (5-hour limit)",
+        SystemMeter::ClaudeWeekly => "AI7: Claude usage, this week",
     }
 }
 
@@ -2004,6 +2828,8 @@ fn meter_preview(settings: &MeterSettings) -> String {
         network_received_bytes_per_second: 2 * MIB,
         network_transmitted_bytes_per_second: MIB,
         network_peak_bytes_per_second: 10 * MIB,
+        claude_session_percent: Some(62.0),
+        claude_weekly_percent: Some(37.0),
         ..Default::default()
     };
     let previous = [
@@ -2011,6 +2837,8 @@ fn meter_preview(settings: &MeterSettings) -> String {
         (SystemMeter::Ram, 70.0),
         (SystemMeter::Disk, 5.0),
         (SystemMeter::Net, 50.0),
+        (SystemMeter::ClaudeSession, 50.0),
+        (SystemMeter::ClaudeWeekly, 37.0),
     ];
     stats
         .system_meters_parts(&previous, 0.0)
@@ -2023,6 +2851,7 @@ fn title_of(view: &View) -> &'static str {
     match view {
         View::Help => "Keybindings",
         View::Pick(picker) => picker.title(),
+        View::TaskForm(_) => "AI task",
         _ => "Command Palette",
     }
 }
@@ -2043,6 +2872,7 @@ fn render_input(panel: &Panel, cols: usize) {
         View::Pick(Picker::Sessions) => "type to search sessions, or a new session name",
         View::Pick(Picker::Tabs) => "type to search tabs",
         View::Pick(Picker::Layouts) => "type to search layouts",
+        View::Pick(Picker::Tasks) => "type to search tasks, or the prompt of a new one",
         View::Pick(_) => "type to search panes",
         _ => "type to search commands",
     };
@@ -2282,25 +3112,25 @@ mod tests {
                 SystemMetersStyle::Bars,
                 SystemMetersLabels::Letters
             )),
-            "c ▄ m ▆ d ▂ n ▃"
+            "c ▄ m ▆ d ▂ n ▃ AI ▅ AI7 ▃"
         );
         assert_eq!(
             meter_preview(&settings(
                 SystemMetersStyle::Braille,
                 SystemMetersLabels::Emoji
             )),
-            "▣ ⣧ ▤ ⣶ ▮ ⣀ ⇅ ⣤"
+            "▣ ⣧ ▤ ⣶ ▮ ⣀ ⇅ ⣤ AI ⣴ AI7 ⣤"
         );
         assert_eq!(
             meter_preview(&settings(
                 SystemMetersStyle::Text,
                 SystemMetersLabels::Ascii
             )),
-            "CPU  45% RAM  70% DSK  20% NET 3.0M"
+            "CPU  45% RAM  70% DSK  20% NET 3.0M AI  62% AI7  37%"
         );
         assert_eq!(
             meter_preview(&settings(SystemMetersStyle::Bars, SystemMetersLabels::None)),
-            "▄▆▂▃"
+            "▄▆▂▃▅▃"
         );
         assert_eq!(
             cycle(&[1, 2, 3], 1, -1),

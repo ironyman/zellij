@@ -5779,7 +5779,7 @@ impl Options {
             "{}\n{}\n{}\n{}",
             " ",
             "// System resource meters to show in the tab or status bar, in order, separated by spaces",
-            "// Options: cpu, ram, disk, net",
+            "// Options: cpu, ram, disk, net, ai (Claude session usage), ai7 (Claude weekly usage)",
             "// Default: \"\" (no meters)",
         );
         string_option_to_kdl(

@@ -162,6 +162,9 @@ mod tests {
             network_received_bytes_per_second: 3 * MIB,
             network_transmitted_bytes_per_second: MIB,
             network_peak_bytes_per_second: 8 * MIB,
+            claude_session_percent: Some(65.0),
+            // not read yet
+            claude_weekly_percent: None,
         }
     }
 
@@ -197,24 +200,27 @@ mod tests {
             .render(SystemMetersPosition::Top, &Styling::default())
             .is_none());
         // network: (3M + 1M) of an 8M peak
-        assert_eq!(rendered(&meters), " c █ m ▂ d ▄ n ▄ ");
+        assert_eq!(rendered(&meters), " c █ m ▂ d ▄ n ▄ AI ▆ AI7 - ");
 
         let mut ascii = stats(all.clone(), SystemMetersStyle::Text);
         ascii.labels = SystemMetersLabels::Ascii;
         meters.update(ascii);
-        assert_eq!(rendered(&meters), " CPU  95% RAM  25% DSK  40% NET 4.0M ");
+        assert_eq!(
+            rendered(&meters),
+            " CPU  95% RAM  25% DSK  40% NET 4.0M AI  65% AI7   -% "
+        );
 
         let mut emoji = stats(all.clone(), SystemMetersStyle::Braille);
         emoji.labels = SystemMetersLabels::Emoji;
         emoji.cpu_percent = 10.0;
         meters.update(emoji);
         // the sample before on the left, this one on the right
-        assert_eq!(rendered(&meters), " ▣ ⣇ ▤ ⣀ ▮ ⣤ ⇅ ⣤ ");
+        assert_eq!(rendered(&meters), " ▣ ⣇ ▤ ⣀ ▮ ⣤ ⇅ ⣤ AI ⣶ AI7 - ");
 
         let mut bare = stats(all, SystemMetersStyle::Bars);
         bare.labels = SystemMetersLabels::None;
         meters.update(bare);
-        assert_eq!(rendered(&meters), " █▂▄▄ ");
+        assert_eq!(rendered(&meters), " █▂▄▄▆- ");
 
         meters.update(stats(vec![], SystemMetersStyle::Bars));
         assert!(meters

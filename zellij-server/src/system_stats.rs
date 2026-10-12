@@ -2,10 +2,12 @@
 
 use std::path::PathBuf;
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use sysinfo::{DiskRefreshKind, Disks, Networks, System};
+use zellij_utils::claude_usage::{self, ClaudeUsage};
 use zellij_utils::consts::ZELLIJ_CACHE_DIR;
 use zellij_utils::data::{
     Event, SystemMeter, SystemMetersLabels, SystemMetersPosition, SystemMetersStyle, SystemStats,
@@ -20,6 +22,8 @@ const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 const MINIMUM_PEAK_INTERVAL: Duration = Duration::from_millis(500);
 // the peak is saved again when it grows by more than this
 const PEAK_SAVE_GROWTH: f64 = 1.05;
+// how often the Claude usage saved by the palette or other sessions is looked for
+const CLAUDE_USAGE_FILE_READ_INTERVAL: Duration = Duration::from_secs(10);
 
 /// The meter related options, see `Options::system_meters`.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -139,6 +143,7 @@ struct Sampler {
     // and write rates)
     disk_time: Option<DiskTime>,
     network_peak: NetworkPeak,
+    claude_usage: ClaudeUsageReader,
     last_sample: Instant,
 }
 
@@ -153,6 +158,7 @@ impl Sampler {
             disks: Disks::new_with_refreshed_list_specifics(disk_refresh_kind()),
             disk_time: DiskTime::new(),
             network_peak: NetworkPeak::load(network_peak_path()),
+            claude_usage: ClaudeUsageReader::new(claude_usage::cache_file_path(&ZELLIJ_CACHE_DIR)),
             last_sample: Instant::now(),
         }
     }
@@ -168,6 +174,15 @@ impl Sampler {
             labels: settings.labels,
             ..Default::default()
         };
+        if settings.meters.iter().any(|meter| meter.is_claude_usage()) {
+            if let Some(usage) = self.claude_usage.current() {
+                let now = unix_now();
+                stats.claude_session_percent =
+                    usage.session.map(|limit| limit.percent_at(now) as f32);
+                stats.claude_weekly_percent =
+                    usage.weekly.map(|limit| limit.percent_at(now) as f32);
+            }
+        }
         // only refresh what is shown
         for meter in &settings.meters {
             match meter {
@@ -219,6 +234,8 @@ impl Sampler {
                     }
                     stats.network_peak_bytes_per_second = self.network_peak.bytes_per_second;
                 },
+                // read above
+                SystemMeter::ClaudeSession | SystemMeter::ClaudeWeekly => {},
             }
         }
         stats
@@ -304,6 +321,125 @@ impl DiskTime {
     fn sample(&mut self) -> Option<f32> {
         None
     }
+}
+
+/// The Claude subscription's usage for the `ai` meters (see `claude_usage`): read again every
+/// few minutes by running Claude Code in the background, so that sampling is never held up by
+/// it. Readings are shared through a file with the other sessions and the command palette, so a
+/// recent one taken by them is used rather than reading it again.
+struct ClaudeUsageReader {
+    path: PathBuf,
+    // when the shared file was last looked at
+    file_read: Option<Instant>,
+    usage: Arc<Mutex<Option<ClaudeUsage>>>,
+    // when the reading in the background started (a failed one keeps it, to retry later)
+    check_started: Arc<Mutex<Option<u64>>>,
+}
+
+impl ClaudeUsageReader {
+    fn new(path: PathBuf) -> Self {
+        ClaudeUsageReader {
+            path,
+            file_read: None,
+            usage: Arc::new(Mutex::new(None)),
+            check_started: Arc::new(Mutex::new(None)),
+        }
+    }
+    /// The latest reading, if there is one yet. Starts reading it again when it is old.
+    fn current(&mut self) -> Option<ClaudeUsage> {
+        let now = unix_now();
+        // the meters are sampled every second, the file only changes every few minutes
+        let read_file = self.file_read.map_or(true, |read| {
+            read.elapsed() >= CLAUDE_USAGE_FILE_READ_INTERVAL
+        });
+        let saved = if read_file {
+            self.file_read = Some(Instant::now());
+            std::fs::read_to_string(&self.path)
+                .ok()
+                .and_then(|contents| ClaudeUsage::from_file(&contents))
+        } else {
+            None
+        };
+        let mut usage = self.usage.lock().unwrap();
+        if let Some(saved) = saved {
+            if usage
+                .as_ref()
+                .map_or(true, |usage| saved.taken_at > usage.taken_at)
+            {
+                *usage = Some(saved);
+            }
+        }
+        let due = usage.as_ref().map_or(true, |usage| {
+            usage.taken_at + claude_usage::METER_CHECK_INTERVAL_SECONDS <= now
+                || usage.is_outdated(now)
+        });
+        let mut check_started = self.check_started.lock().unwrap();
+        let checking = check_started.map_or(false, |started| {
+            started + claude_usage::CHECK_TIMEOUT_SECONDS > now
+        });
+        if due && !checking {
+            *check_started = Some(now);
+            self.start_check();
+        }
+        usage.clone()
+    }
+    fn start_check(&self) {
+        let path = self.path.clone();
+        let usage = self.usage.clone();
+        let check_started = self.check_started.clone();
+        let spawned = thread::Builder::new()
+            .name("claude_usage".to_string())
+            .spawn(move || match read_claude_usage() {
+                Ok(reading) => {
+                    if let Some(parent) = path.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
+                    if let Err(e) = std::fs::write(&path, reading.to_file()) {
+                        log::error!("Failed to save the Claude usage: {}", e);
+                    }
+                    *usage.lock().unwrap() = Some(reading);
+                    *check_started.lock().unwrap() = None;
+                },
+                // retried once the check times out
+                Err(e) => log::error!("Failed to read the Claude usage: {}", e),
+            });
+        if let Err(e) = spawned {
+            log::error!("Failed to start reading the Claude usage: {}", e);
+        }
+    }
+}
+
+/// Runs `claude -p /usage` and reads its report.
+fn read_claude_usage() -> Result<ClaudeUsage, String> {
+    let (program, args) = claude_usage::COMMAND
+        .split_first()
+        .ok_or("no command to read the usage with")?;
+    let mut command = std::process::Command::new(program);
+    command
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    #[cfg(windows)]
+    {
+        // a console program started from the (windowless) server would open a console window
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let output = command
+        .output()
+        .map_err(|e| format!("failed to run claude: {}", e))?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    claude_usage::parse_report(&stdout, unix_now())
+        .ok_or_else(|| claude_usage::failure_reason(&String::from_utf8_lossy(&output.stderr)))
+}
+
+fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 /// The highest network throughput seen on this machine, remembered across sessions (in the
@@ -396,6 +532,26 @@ mod tests {
         assert!(stats.memory_total_bytes > 0);
         assert!(stats.memory_used_bytes <= stats.memory_total_bytes);
         assert_eq!(stats.cpu_percent, 0.0);
+    }
+
+    #[test]
+    fn the_claude_usage_saved_by_others_is_used() {
+        let path =
+            std::env::temp_dir().join(format!("zellij-claude-usage-test-{}", std::process::id()));
+        let saved = ClaudeUsage {
+            session: Some(claude_usage::Limit {
+                percent: 65.0,
+                resets_at: Some(unix_now() + 3600),
+            }),
+            weekly: None,
+            taken_at: unix_now(),
+        };
+        std::fs::write(&path, saved.to_file()).unwrap();
+        let mut reader = ClaudeUsageReader::new(path.clone());
+        // recent enough: not read again
+        assert_eq!(reader.current(), Some(saved));
+        assert_eq!(*reader.check_started.lock().unwrap(), None);
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

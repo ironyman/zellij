@@ -433,7 +433,7 @@ web_sharing "disabled"
 // post_command_discovery_hook "echo $RESURRECT_COMMAND | sed <your_regex_here>"
  
 // System resource meters to show in the tab or status bar, in order, separated by spaces
-// Options: cpu, ram, disk, net
+// Options: cpu, ram, disk, net, ai (Claude session usage), ai7 (Claude weekly usage)
 // Default: "" (no meters)
 // system_meters "cpu ram disk net"
  

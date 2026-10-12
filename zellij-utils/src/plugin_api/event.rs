@@ -1107,6 +1107,8 @@ impl TryFrom<ProtobufEvent> for Event {
                         network_transmitted_bytes_per_second: p
                             .network_transmitted_bytes_per_second,
                         network_peak_bytes_per_second: p.network_peak_bytes_per_second,
+                        claude_session_percent: p.claude_session_percent,
+                        claude_weekly_percent: p.claude_weekly_percent,
                     }))
                 },
                 _ => Err("Malformed payload for SystemStats Event"),
@@ -1870,6 +1872,8 @@ impl TryFrom<Event> for ProtobufEvent {
                         network_transmitted_bytes_per_second: stats
                             .network_transmitted_bytes_per_second,
                         network_peak_bytes_per_second: stats.network_peak_bytes_per_second,
+                        claude_session_percent: stats.claude_session_percent,
+                        claude_weekly_percent: stats.claude_weekly_percent,
                     },
                 )),
             }),
@@ -3541,7 +3545,11 @@ fn serialize_system_stats_event() {
     use crate::data::{SystemMetersLabels, SystemMetersPosition, SystemMetersStyle};
     use prost::Message;
     let system_stats_event = Event::SystemStats(SystemStats {
-        meters: vec![SystemMeter::Net, SystemMeter::Cpu],
+        meters: vec![
+            SystemMeter::Net,
+            SystemMeter::Cpu,
+            SystemMeter::ClaudeSession,
+        ],
         position: SystemMetersPosition::Top,
         style: SystemMetersStyle::Braille,
         labels: SystemMetersLabels::Emoji,
@@ -3554,6 +3562,8 @@ fn serialize_system_stats_event() {
         network_received_bytes_per_second: 3_000,
         network_transmitted_bytes_per_second: 4_000,
         network_peak_bytes_per_second: 50_000,
+        claude_session_percent: Some(65.0),
+        claude_weekly_percent: None,
     });
     let protobuf_event: ProtobufEvent = system_stats_event.clone().try_into().unwrap();
     let serialized_protobuf_event = protobuf_event.encode_to_vec();

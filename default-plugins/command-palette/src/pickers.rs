@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use zellij_tile::prelude::*;
 
+use crate::tasks::{self, Task};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Picker {
     Tabs,
@@ -13,15 +15,18 @@ pub enum Picker {
     TabPanes,
     Sessions,
     Layouts,
+    // AI tasks, see `tasks`
+    Tasks,
 }
 
 impl Picker {
-    pub const ALL: [Picker; 5] = [
+    pub const ALL: [Picker; 6] = [
         Picker::Tabs,
         Picker::Panes,
         Picker::TabPanes,
         Picker::Sessions,
         Picker::Layouts,
+        Picker::Tasks,
     ];
     pub fn title(self) -> &'static str {
         match self {
@@ -30,6 +35,7 @@ impl Picker {
             Picker::TabPanes => "Panes in tab",
             Picker::Sessions => "Sessions",
             Picker::Layouts => "Layouts",
+            Picker::Tasks => "AI tasks",
         }
     }
     /// The name of the message that opens the palette on this page, so that it can be bound to a
@@ -41,6 +47,7 @@ impl Picker {
             Picker::TabPanes => "show_tab_panes",
             Picker::Sessions => "show_sessions",
             Picker::Layouts => "show_layouts",
+            Picker::Tasks => "show_ai_tasks",
         }
     }
     pub fn from_message(name: &str) -> Option<Picker> {
@@ -52,6 +59,7 @@ impl Picker {
             Picker::Panes | Picker::TabPanes => "panes",
             Picker::Sessions => "sessions",
             Picker::Layouts => "layouts",
+            Picker::Tasks => "tasks",
         }
     }
     pub fn enter_hint(self) -> &'static str {
@@ -59,6 +67,7 @@ impl Picker {
             Picker::Tabs | Picker::Panes | Picker::TabPanes => "go to",
             Picker::Sessions => "switch",
             Picker::Layouts => "open in new tab",
+            Picker::Tasks => "run now",
         }
     }
     /// Whether Tab goes to the selected item while keeping the palette open.
@@ -71,6 +80,7 @@ impl Picker {
             Picker::Tabs | Picker::Panes | Picker::TabPanes => Some("close"),
             Picker::Sessions => Some("kill"),
             Picker::Layouts => None,
+            Picker::Tasks => Some("delete"),
         }
     }
 }
@@ -84,6 +94,9 @@ pub enum Target {
     DeadSession(String),
     NewSession(String),
     Layout(LayoutInfo),
+    Task(u64),
+    // create a task, with what was typed as its prompt
+    NewTask(String),
 }
 
 #[derive(Debug, Clone)]
@@ -280,6 +293,100 @@ pub fn layout_items(sessions: &[SessionInfo]) -> Vec<Item> {
         .collect()
 }
 
+/// Upcoming scheduled tasks first (soonest first), then missed ones, then the ones that are run by
+/// hand and have not run yet, then the rest (most recently run first).
+/// `usage_allows`: whether the Claude usage lets a task that waits for it run.
+pub fn task_items(
+    tasks: &[Task],
+    now: u64,
+    offset: i32,
+    usage_allows: impl Fn(&Task) -> bool,
+) -> Vec<Item> {
+    let upcoming = |task: &Task| task.at.map_or(false, |at| at > now);
+    let mut sorted: Vec<&Task> = tasks.iter().collect();
+    sorted.sort_by_key(|task| {
+        if upcoming(task) {
+            (0, task.at.unwrap_or(0) as i64)
+        } else if task.is_pending(now) {
+            (1, task.at.unwrap_or(0) as i64)
+        } else if task.last_run.is_none() {
+            (2, task.id as i64)
+        } else {
+            (3, -(task.last_run.unwrap_or(0) as i64))
+        }
+    });
+    sorted
+        .into_iter()
+        .map(|task| {
+            let badge = if upcoming(task) {
+                format!(
+                    "in {}",
+                    tasks::format_duration(task.at.unwrap_or(now) - now)
+                )
+            } else if task.is_missed(now) {
+                "missed".to_owned()
+            } else if task.is_pending(now) && !usage_allows(task) {
+                "waiting for usage".to_owned()
+            } else if task.is_pending(now) {
+                "starting".to_owned()
+            } else if let Some(last_run) = task.last_run {
+                format!(
+                    "ran {} ago",
+                    tasks::format_duration(now.saturating_sub(last_run))
+                )
+            } else {
+                "manual".to_owned()
+            };
+            let mut detail = vec![];
+            // (a task that waits for usage was set to run when it was saved)
+            let waits_for_usage = task.usage_below.is_some() && task.is_pending(now);
+            if let Some(at) = task.at.filter(|_| !waits_for_usage) {
+                detail.push(tasks::format_time(at, now, offset));
+            }
+            match task.usage_below {
+                Some(100) => detail.push("when usage is available".to_owned()),
+                Some(below) => detail.push(format!("when usage < {}%", below)),
+                None => {},
+            }
+            detail.push(task.agent.clone());
+            detail.push(short_path(&task.cwd));
+            Item {
+                label: task.prompt.split_whitespace().collect::<Vec<_>>().join(" "),
+                detail: detail.join(" · "),
+                badge,
+                target: Target::Task(task.id),
+            }
+        })
+        .collect()
+}
+
+/// Offered at the end of the task list: a new task, with what was typed as its prompt.
+pub fn new_task_item(typed: &str) -> Item {
+    let prompt = typed.trim();
+    Item {
+        label: if prompt.is_empty() {
+            "+ New task".to_owned()
+        } else {
+            format!("+ New task: {}", prompt)
+        },
+        detail: String::new(),
+        badge: "create".to_owned(),
+        target: Target::NewTask(prompt.to_owned()),
+    }
+}
+
+/// The last two folders of a path, eg. "repos/zellij".
+fn short_path(path: &str) -> String {
+    let parts: Vec<&str> = path
+        .split(['/', '\\'])
+        .filter(|part| !part.is_empty())
+        .collect();
+    if parts.len() <= 2 {
+        return path.to_owned();
+    }
+    format!("…/{}", parts[parts.len() - 2..].join("/"))
+}
+
 /// Offered at the end of the session list when what was typed is not the name of a session.
 pub fn new_session_item(typed: &str, items: &[Item]) -> Option<Item> {
     let name = typed.trim();
@@ -343,6 +450,61 @@ mod tests {
         assert_eq!(
             new_session_item(" new ", &existing).map(|item| item.target),
             Some(Target::NewSession("new".to_owned()))
+        );
+    }
+
+    #[test]
+    fn upcoming_tasks_are_listed_first() {
+        let now = 1_000_000;
+        let task = |id, at: Option<u64>, last_run: Option<u64>| Task {
+            id,
+            prompt: format!("task {}", id),
+            cwd: "C:\\Users\\me\\source\\repos\\app".to_owned(),
+            agent: "claude".to_owned(),
+            at,
+            usage_below: None,
+            last_run,
+            last_session: None,
+        };
+        let tasks = vec![
+            task(1, None, Some(now - 120)),
+            task(2, None, None),
+            task(3, Some(now + 7200), None),
+            task(4, Some(now - 3600), None),
+            task(5, Some(now + 60), None),
+        ];
+        let items = task_items(&tasks, now, 0, |_| true);
+        let badges: Vec<(String, String)> = items
+            .iter()
+            .map(|item| (item.label.clone(), item.badge.clone()))
+            .collect();
+        let expected = [
+            ("task 5", "in 1m"),
+            ("task 3", "in 2h"),
+            ("task 4", "missed"),
+            ("task 2", "manual"),
+            ("task 1", "ran 2m ago"),
+        ];
+        assert_eq!(
+            badges,
+            expected
+                .iter()
+                .map(|(label, badge)| (label.to_string(), badge.to_string()))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(items[3].detail, "claude · …/repos/app");
+        let waiting = Task {
+            usage_below: Some(80),
+            ..task(6, Some(now - 3600), None)
+        };
+        let items = task_items(&[waiting.clone()], now, 0, |_| false);
+        assert_eq!(items[0].badge, "waiting for usage");
+        assert_eq!(items[0].detail, "when usage < 80% · claude · …/repos/app");
+        let items = task_items(&[waiting], now, 0, |_| true);
+        assert_eq!(items[0].badge, "starting");
+        assert_eq!(
+            new_task_item(" fix it ").target,
+            Target::NewTask("fix it".to_owned())
         );
     }
 

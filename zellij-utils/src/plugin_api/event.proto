@@ -517,7 +517,7 @@ message ActivePaneScrollPayload {
 }
 
 message SystemStatsPayload {
-  // names of the meters to show, in order: cpu, ram, disk, net
+  // names of the meters to show, in order: cpu, ram, disk, net, ai, ai7
   repeated string meters = 1;
   // top or bottom
   string position = 2;
@@ -534,6 +534,9 @@ message SystemStatsPayload {
   uint64 network_transmitted_bytes_per_second = 10;
   optional float disk_busy_percent = 11;
   uint64 network_peak_bytes_per_second = 13;
+  // how much of the Claude subscription's session and weekly limits is used, once known
+  optional float claude_session_percent = 14;
+  optional float claude_weekly_percent = 15;
 }
 
 message HostTerminalThemeChangedPayload {

@@ -1281,14 +1281,21 @@ pub enum SystemMeter {
     Ram,
     Disk,
     Net,
+    /// How much of the Claude subscription's current session (5-hour) limit is used, see
+    /// `claude_usage`
+    ClaudeSession,
+    /// How much of the Claude subscription's weekly limit is used
+    ClaudeWeekly,
 }
 
 impl SystemMeter {
-    pub const ALL: [SystemMeter; 4] = [
+    pub const ALL: [SystemMeter; 6] = [
         SystemMeter::Cpu,
         SystemMeter::Ram,
         SystemMeter::Disk,
         SystemMeter::Net,
+        SystemMeter::ClaudeSession,
+        SystemMeter::ClaudeWeekly,
     ];
     pub fn name(&self) -> &'static str {
         match self {
@@ -1296,7 +1303,13 @@ impl SystemMeter {
             SystemMeter::Ram => "ram",
             SystemMeter::Disk => "disk",
             SystemMeter::Net => "net",
+            SystemMeter::ClaudeSession => "ai",
+            SystemMeter::ClaudeWeekly => "ai7",
         }
+    }
+    /// Whether the meter shows the Claude subscription's usage (rather than the system's).
+    pub fn is_claude_usage(&self) -> bool {
+        matches!(self, SystemMeter::ClaudeSession | SystemMeter::ClaudeWeekly)
     }
     /// Parses the `system_meters` option: names separated by spaces or commas, in the order they
     /// should be shown. An empty list (or "none") turns the meters off.
@@ -1312,9 +1325,11 @@ impl SystemMeter {
                 "ram" | "mem" | "memory" => SystemMeter::Ram,
                 "disk" => SystemMeter::Disk,
                 "net" | "network" => SystemMeter::Net,
+                "ai" | "claude" => SystemMeter::ClaudeSession,
+                "ai7" | "claude7" | "claude-weekly" => SystemMeter::ClaudeWeekly,
                 other => {
                     return Err(format!(
-                        "unknown system meter '{}' (expected cpu, ram, disk or net)",
+                        "unknown system meter '{}' (expected cpu, ram, disk, net, ai or ai7)",
                         other
                     ))
                 },
@@ -1417,6 +1432,8 @@ impl SystemMetersLabels {
             (SystemMetersLabels::Emoji, SystemMeter::Ram) => "▤",
             (SystemMetersLabels::Emoji, SystemMeter::Disk) => "▮",
             (SystemMetersLabels::Emoji, SystemMeter::Net) => "⇅",
+            (_, SystemMeter::ClaudeSession) => "AI",
+            (_, SystemMeter::ClaudeWeekly) => "AI7",
         }
     }
 }
@@ -1474,6 +1491,10 @@ pub struct SystemStats {
     /// The highest network throughput (received and transmitted together) seen on this machine,
     /// which the network meter is relative to
     pub network_peak_bytes_per_second: u64,
+    /// How much of the Claude subscription's session and weekly limits is used, in percent, once
+    /// known (it is read every few minutes, see `claude_usage`)
+    pub claude_session_percent: Option<f32>,
+    pub claude_weekly_percent: Option<f32>,
 }
 
 // below this, network and disk throughput is not shown as relative to a peak (so that idle
@@ -1508,6 +1529,8 @@ impl SystemStats {
                 self.network_bytes_per_second(),
                 self.network_peak_bytes_per_second as f64,
             ),
+            SystemMeter::ClaudeSession => self.claude_session_percent.unwrap_or(0.0) as f64,
+            SystemMeter::ClaudeWeekly => self.claude_weekly_percent.unwrap_or(0.0) as f64,
         };
         percent.clamp(0.0, 100.0)
     }
@@ -1516,6 +1539,14 @@ impl SystemStats {
     }
     pub fn network_bytes_per_second(&self) -> u64 {
         self.network_received_bytes_per_second + self.network_transmitted_bytes_per_second
+    }
+    /// Whether the value of `meter` is known (the Claude usage is not until it was read).
+    pub fn is_known(&self, meter: SystemMeter) -> bool {
+        match meter {
+            SystemMeter::ClaudeSession => self.claude_session_percent.is_some(),
+            SystemMeter::ClaudeWeekly => self.claude_weekly_percent.is_some(),
+            _ => true,
+        }
     }
     /// The meters in their configured style and labels, every value taking the same width
     /// whatever it is (so that the bar does not shift as they change). `previous` is the percent
@@ -1544,6 +1575,18 @@ impl SystemStats {
                     percent: None,
                 });
                 parts.push(space());
+            }
+            if !self.is_known(*meter) {
+                // the same width as a value
+                let unknown = match self.style {
+                    SystemMetersStyle::Text => "  -%",
+                    _ => "-",
+                };
+                parts.push(SystemMetersPart {
+                    text: unknown.to_owned(),
+                    percent: None,
+                });
+                continue;
             }
             let percent = self.meter_percent(*meter, disk_peak);
             let text = match self.style {

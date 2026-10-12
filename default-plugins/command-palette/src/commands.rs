@@ -19,6 +19,8 @@ pub enum CommandKind {
     LaunchTaskManager,
     // a page listing tabs, panes, sessions...
     Pick(Picker),
+    // the form that creates an AI task
+    NewTask,
 }
 
 pub const PALETTE_URL: &str = "zellij:command-palette";
@@ -26,6 +28,8 @@ pub const PALETTE_URL: &str = "zellij:command-palette";
 pub const OPEN_MESSAGE: &str = "open";
 /// The name of the message that launches a task manager (eg. when the system meters are clicked).
 pub const LAUNCH_TASK_MANAGER_MESSAGE: &str = "launch_task_manager";
+/// The name of the message that opens the form creating an AI task.
+pub const NEW_TASK_MESSAGE: &str = "new_ai_task";
 
 /// What the keybinding that opens the palette runs (see the default config): it asks the instance
 /// that is already running in the background to open its pane, so that the pane can be created at
@@ -44,11 +48,12 @@ pub fn is_palette_location(location: &str) -> bool {
 
 /// What a keybinding runs to open the palette on the page of `picker`.
 pub fn picker_actions(picker: Picker) -> Vec<Action> {
-    let kdl = format!(
-        r#"MessagePlugin "{}" {{ name "{}"; }}"#,
-        PALETTE_URL,
-        picker.message()
-    );
+    message_actions(picker.message())
+}
+
+/// What a keybinding runs to send the message `name` to the palette.
+pub fn message_actions(name: &str) -> Vec<Action> {
+    let kdl = format!(r#"MessagePlugin "{}" {{ name "{}"; }}"#, PALETTE_URL, name);
     parse_actions(&kdl).unwrap_or_default()
 }
 
@@ -193,14 +198,21 @@ pub fn all() -> Vec<Command> {
             Picker::TabPanes => "Show panes in current tab",
             Picker::Sessions => "Show sessions",
             Picker::Layouts => "New tab from layout",
+            Picker::Tasks => "Show AI tasks",
         },
         category: match picker {
             Picker::Tabs | Picker::Layouts => "tab",
             Picker::Panes | Picker::TabPanes => "pane",
             Picker::Sessions => "session",
+            Picker::Tasks => "ai",
         },
         kind: CommandKind::Pick(*picker),
     }));
+    commands.push(Command {
+        name: "New AI task",
+        category: "ai",
+        kind: CommandKind::NewTask,
+    });
     commands.push(Command {
         name: "Rename session",
         category: "session",
@@ -234,6 +246,8 @@ pub fn all() -> Vec<Command> {
             SystemMeter::Ram => "Toggle RAM meter",
             SystemMeter::Disk => "Toggle disk meter",
             SystemMeter::Net => "Toggle network meter",
+            SystemMeter::ClaudeSession => "Toggle Claude session usage meter (AI)",
+            SystemMeter::ClaudeWeekly => "Toggle Claude weekly usage meter (AI7)",
         },
         category: "meters",
         kind: CommandKind::ToggleMeter(*meter),
@@ -283,5 +297,9 @@ mod tests {
             assert_eq!(actions.len(), 1);
             assert_eq!(palette_message(&actions[0]), Some(picker.message()));
         }
+        assert_eq!(
+            palette_message(&message_actions(NEW_TASK_MESSAGE)[0]),
+            Some(NEW_TASK_MESSAGE)
+        );
     }
 }

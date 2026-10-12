@@ -672,7 +672,7 @@ pub struct ActivePaneScrollPayload {
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SystemStatsPayload {
-    /// names of the meters to show, in order: cpu, ram, disk, net
+    /// names of the meters to show, in order: cpu, ram, disk, net, ai, ai7
     #[prost(string, repeated, tag="1")]
     pub meters: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     /// top or bottom
@@ -702,6 +702,11 @@ pub struct SystemStatsPayload {
     pub disk_busy_percent: ::core::option::Option<f32>,
     #[prost(uint64, tag="13")]
     pub network_peak_bytes_per_second: u64,
+    /// how much of the Claude subscription's session and weekly limits is used, once known
+    #[prost(float, optional, tag="14")]
+    pub claude_session_percent: ::core::option::Option<f32>,
+    #[prost(float, optional, tag="15")]
+    pub claude_weekly_percent: ::core::option::Option<f32>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

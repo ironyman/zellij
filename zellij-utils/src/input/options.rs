@@ -692,7 +692,8 @@ pub struct Options {
     pub post_command_discovery_hook: Option<String>,
 
     /// System resource meters to show in the tab or status bar, in order, separated by spaces:
-    /// any of cpu, ram, disk and net (empty to hide them)
+    /// any of cpu, ram, disk, net, ai (Claude session usage) and ai7 (Claude weekly usage) (empty
+    /// to hide them)
     #[clap(long, value_parser)]
     #[serde(default)]
     pub system_meters: Option<String>,

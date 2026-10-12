@@ -228,7 +228,7 @@ context_menu {
 
 // System resource meters to show in place of the right side of a bar, in order, separated by
 // spaces (they can also be toggled from the command palette)
-// Options: cpu, ram, disk, net
+// Options: cpu, ram, disk, net, ai (Claude session usage), ai7 (Claude weekly usage)
 // Default: "" (no meters)
 //
 // system_meters "cpu ram disk net"
