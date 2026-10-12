@@ -20981,3 +20981,84 @@ fn overlaid_status_bar_is_drawn_over_the_panes_without_resizing_them() {
     assert_eq!(terminal_rows(&tab), 20);
     assert!(!render_last_row(&mut tab).contains("status bar"));
 }
+
+#[test]
+fn new_pane_is_placed_by_the_swap_layout_while_the_status_bar_is_collapsed() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let base_layout = r#"
+        layout {
+            pane size=1 borderless=true {
+                plugin location="zellij:tab-bar"
+            }
+            pane
+            pane size=1 borderless=true {
+                plugin location="zellij:status-bar"
+            }
+        }
+    "#;
+    let swap_layouts = format!(
+        "layout {{ {} }}",
+        include_str!("../../../../zellij-utils/assets/layouts/default.swap.kdl")
+    );
+    let (base_layout, base_floating_layout) =
+        Layout::from_kdl(base_layout, Some("file_name.kdl".into()), None, None)
+            .unwrap()
+            .template
+            .unwrap();
+    let mut new_plugin_ids = HashMap::new();
+    new_plugin_ids.insert(
+        RunPluginOrAlias::from_url("zellij:tab-bar", &None, None, None).unwrap(),
+        vec![1],
+    );
+    new_plugin_ids.insert(
+        RunPluginOrAlias::from_url("zellij:status-bar", &None, None, None).unwrap(),
+        vec![2],
+    );
+    let swap_layout =
+        Layout::from_kdl(&swap_layouts, Some("file_name.kdl".into()), None, None).unwrap();
+    let mut tab = create_new_tab_with_swap_layouts(
+        size,
+        ModeInfo::default(),
+        (
+            swap_layout.swap_tiled_layouts.clone(),
+            swap_layout.swap_floating_layouts.clone(),
+        ),
+        Some((
+            base_layout,
+            base_floating_layout,
+            vec![(1, None)],
+            vec![],
+            new_plugin_ids,
+        )),
+        true,
+        true,
+    );
+    let status_bar = PaneId::Plugin(2);
+    tab.set_pane_collapsed(status_bar, true);
+    tab.new_pane(
+        PaneId::Terminal(2),
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::default(),
+        Some(1),
+        None,
+    )
+    .unwrap();
+    let geom = |tab: &Tab, pane_id: PaneId| {
+        let geom = tab
+            .tiled_panes
+            .get_pane(pane_id)
+            .unwrap()
+            .position_and_size();
+        (geom.x, geom.y, geom.cols.as_usize(), geom.rows.as_usize())
+    };
+    // split side by side (the first swap layout), using the rows of the collapsed status bar
+    assert!(tab.tiled_panes.pane_is_collapsed(&status_bar));
+    assert_eq!(geom(&tab, PaneId::Terminal(1)), (0, 1, 61, 19));
+    assert_eq!(geom(&tab, PaneId::Terminal(2)), (61, 1, 60, 19));
+}

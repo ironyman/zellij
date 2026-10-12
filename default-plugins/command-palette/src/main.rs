@@ -1,7 +1,9 @@
 mod commands;
+mod pickers;
 mod settings;
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use zellij_tile::prelude::actions::Action;
 use zellij_tile::prelude::*;
@@ -9,6 +11,7 @@ use zellij_utils::input::command::RunCommandAction;
 use zellij_utils::input::layout::RunPluginOrAlias;
 
 use commands::{Command, CommandKind};
+use pickers::{Item, Picker, Target};
 use settings::{Detect, SettingKind, Suggestion, SETTINGS};
 
 type Keybinds = [(InputMode, Vec<(KeyWithModifier, Vec<Action>)>)];
@@ -46,6 +49,8 @@ enum View {
     Meters,
     // entering a new name for the session
     RenameSession,
+    // a list of tabs, panes, sessions... to pick from
+    Pick(Picker),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,6 +84,11 @@ struct Panel {
     scroll_offset: usize,
     // the key pressed while in `View::CaptureKey`, waiting to be confirmed
     captured_key: Option<KeyWithModifier>,
+    // the client the pane is shown to (eg. to know which tab is theirs)
+    client_id: Option<ClientId>,
+    // opened right on a page (with its own keybinding), so going back closes the pane rather
+    // than showing the commands
+    close_on_back: bool,
 }
 
 impl Default for Panel {
@@ -89,6 +99,8 @@ impl Default for Panel {
             selected: 0,
             scroll_offset: 0,
             captured_key: None,
+            client_id: None,
+            close_on_back: false,
         }
     }
 }
@@ -112,6 +124,13 @@ struct State {
     // the panel that currently receives all key presses to capture a new keybinding
     capturing_slot: Option<SlotId>,
     tab_size: Option<(usize, usize)>,
+    // the tabs as each client sees them (eg. which one is active)
+    tabs: BTreeMap<ClientId, Vec<TabInfo>>,
+    pane_manifest: PaneManifest,
+    sessions: Vec<SessionInfo>,
+    resurrectable_sessions: Vec<(String, Duration)>,
+    // the page the next palette pane opens on, and whether going back from it closes the pane
+    pending_view: Option<(View, bool)>,
     detected: BTreeMap<Detect, Vec<Suggestion>>,
     // a task manager was asked for before the detection finished
     launch_task_manager_when_detected: bool,
@@ -148,6 +167,11 @@ impl Default for State {
             base_mode: InputMode::Normal,
             capturing_slot: None,
             tab_size: None,
+            tabs: BTreeMap::new(),
+            pane_manifest: PaneManifest::default(),
+            sessions: vec![],
+            resurrectable_sessions: vec![],
+            pending_view: None,
             detected: BTreeMap::new(),
             launch_task_manager_when_detected: false,
             current_shell: None,
@@ -179,6 +203,7 @@ impl ZellijSharedPlugin for State {
             EventType::ModeUpdate,
             EventType::TabUpdate,
             EventType::PaneUpdate,
+            EventType::SessionUpdate,
             EventType::RunCommandResult,
             EventType::ConfigWasWrittenToDisk,
             EventType::FailedToWriteConfigToDisk,
@@ -190,7 +215,12 @@ impl ZellijSharedPlugin for State {
         // the pane is created only after this returns, so its title is set by `ensure_titles`
         if slot.kind == SlotKind::Pane {
             set_selectable(true);
-            self.panels.insert(slot.id, Panel::default());
+            let mut panel = Panel::default();
+            if let Some((view, close_on_back)) = self.pending_view.take() {
+                panel.view = view;
+                panel.close_on_back = close_on_back;
+            }
+            self.panels.insert(slot.id, panel);
         }
     }
     fn slot_removed(&mut self, slot_id: SlotId) {
@@ -202,6 +232,8 @@ impl ZellijSharedPlugin for State {
     fn pipe(&mut self, pipe_message: PipeMessage, _context: EventContext) -> RenderResponse {
         if pipe_message.name == commands::OPEN_MESSAGE {
             self.open();
+        } else if let Some(picker) = Picker::from_message(&pipe_message.name) {
+            return self.open_on(View::Pick(picker));
         } else if pipe_message.name == commands::LAUNCH_TASK_MANAGER_MESSAGE {
             return self.launch_task_manager();
         }
@@ -320,23 +352,33 @@ impl ZellijSharedPlugin for State {
                 if let Some(tab) = tab_info.first() {
                     self.tab_size = Some((tab.display_area_columns, tab.display_area_rows));
                 }
-                RenderResponse::Nothing
+                // each client gets its own update (they may be in different tabs)
+                let client_id = context.client_id.unwrap_or_default();
+                self.tabs.insert(client_id, tab_info);
+                self.render_picking(&[Picker::Tabs, Picker::Panes, Picker::TabPanes])
             },
             Event::PaneUpdate(pane_manifest) => {
                 self.ensure_usable_size(&pane_manifest);
                 self.ensure_titles(&pane_manifest);
-                RenderResponse::Nothing
+                self.pane_manifest = pane_manifest;
+                self.render_picking(&[Picker::Panes, Picker::TabPanes])
+            },
+            Event::SessionUpdate(sessions, resurrectable_sessions) => {
+                self.sessions = sessions;
+                self.resurrectable_sessions = resurrectable_sessions;
+                self.render_picking(&[Picker::Sessions, Picker::Layouts])
             },
             _ => RenderResponse::Nothing,
         }
     }
-    fn render(&mut self, rows: usize, cols: usize, slot_id: SlotId, _client_id: ClientId) {
+    fn render(&mut self, rows: usize, cols: usize, slot_id: SlotId, client_id: ClientId) {
         if rows < 4 || cols < 10 {
             return;
         }
         let Some(mut panel) = self.panels.remove(&slot_id) else {
             return;
         };
+        panel.client_id = Some(client_id);
         self.render_panel(&mut panel, rows, cols);
         self.panels.insert(slot_id, panel);
     }
@@ -363,17 +405,30 @@ impl State {
     }
     /// Shows the palette: focuses its pane if it is already open, otherwise opens one at its final
     /// size and with its final title, so that nothing changes after it appears.
-    fn open(&self) {
-        if let Some(slot_id) = self.panels.keys().next() {
-            let should_float_if_hidden = true;
-            let should_be_in_place_if_hidden = false;
-            focus_plugin_pane(
-                *slot_id,
-                should_float_if_hidden,
-                should_be_in_place_if_hidden,
-            );
+    fn open(&mut self) {
+        if let Some(slot_id) = self.panels.keys().next().copied() {
+            focus_palette_pane(slot_id);
             return;
         }
+        self.open_pane(View::Palette, false);
+    }
+    /// Shows the palette on a page (eg. its keybinding was pressed): in the open pane if there is
+    /// one, otherwise in a new pane that closes when going back from that page.
+    fn open_on(&mut self, view: View) -> RenderResponse {
+        if let Some(slot_id) = self.panels.keys().next().copied() {
+            focus_palette_pane(slot_id);
+            if let Some(panel) = self.panels.get_mut(&slot_id) {
+                if panel.view != view {
+                    set_view(slot_id, panel, view);
+                    panel.close_on_back = true;
+                }
+            }
+            return RenderResponse::Slots(vec![slot_id]);
+        }
+        self.open_pane(view, true);
+        RenderResponse::Nothing
+    }
+    fn open_pane(&mut self, view: View, close_on_back: bool) {
         let plugin = match RunPluginOrAlias::from_url(commands::PALETTE_URL, &None, None, None) {
             Ok(plugin) => plugin,
             Err(e) => {
@@ -383,13 +438,14 @@ impl State {
         };
         let action = Action::NewFloatingPluginPane {
             plugin,
-            pane_name: Some(title_of(&View::Palette).to_owned()),
+            pane_name: Some(title_of(&view).to_owned()),
             skip_cache: false,
             cwd: None,
             coordinates: self.palette_coordinates(),
             no_focus: false,
             tab_id: None,
         };
+        self.pending_view = Some((view, close_on_back));
         run_action(action, BTreeMap::new());
     }
     /// Task managers show a lot: most of the tab, and no smaller than what they need (if the tab
@@ -447,6 +503,20 @@ impl State {
             Some(false),
         )
     }
+    /// Renders the panels showing one of `pickers`, since what they list changed.
+    fn render_picking(&self, pickers: &[Picker]) -> RenderResponse {
+        let slots: Vec<SlotId> = self
+            .panels
+            .iter()
+            .filter(|(_, panel)| matches!(panel.view, View::Pick(p) if pickers.contains(&p)))
+            .map(|(slot_id, _)| *slot_id)
+            .collect();
+        if slots.is_empty() {
+            RenderResponse::Nothing
+        } else {
+            RenderResponse::Slots(slots)
+        }
+    }
     fn render_panels(&self) -> RenderResponse {
         if self.panels.is_empty() {
             RenderResponse::Nothing
@@ -468,8 +538,10 @@ impl State {
             // any modifiers: eg. Esc pressed while Alt is still held arrives as Alt Esc
             BareKey::Esc => match panel.view {
                 View::Palette | View::Help => close(slot_id),
+                View::Pick(_) if panel.close_on_back => close(slot_id),
                 _ => set_view(slot_id, panel, View::Palette),
             },
+            BareKey::Char('x') if ctrl => self.remove_selected(panel),
             BareKey::Char('c') if ctrl => close(slot_id),
             BareKey::Enter if key.has_no_modifiers() => self.run_selected(slot_id, panel),
             BareKey::Tab if key.has_no_modifiers() => match panel.view {
@@ -478,6 +550,7 @@ impl State {
                     set_view(slot_id, panel, View::Help)
                 },
                 View::Help => set_view(slot_id, panel, View::Palette),
+                View::Pick(picker) if picker.can_peek() => self.peek_selected(slot_id, panel),
                 _ => {},
             },
             BareKey::Char('k') if ctrl => self.rebind_selected(slot_id, panel),
@@ -519,6 +592,7 @@ impl State {
             View::SettingValue(index) => self.setting_value_matches(*index, &panel.input).len(),
             View::CaptureKey(_) | View::RenameSession => 0,
             View::Meters => MeterRow::ALL.len(),
+            View::Pick(picker) => self.picker_matches(*picker, panel).len(),
         };
         if len == 0 {
             panel.selected = 0;
@@ -576,6 +650,12 @@ impl State {
                         self.launch_task_manager();
                         return;
                     },
+                    CommandKind::Pick(picker) => {
+                        let picker = *picker;
+                        set_view(slot_id, panel, View::Pick(picker));
+                        panel.close_on_back = false;
+                        return;
+                    },
                     CommandKind::RenameSession => {
                         set_view(slot_id, panel, View::RenameSession);
                         // start on the current name, like renaming a tab starts on its name
@@ -614,6 +694,16 @@ impl State {
                 self.rename_session(slot_id, panel);
                 return;
             },
+            View::Pick(picker) => {
+                let picker = *picker;
+                if let Some(item) = self.picker_matches(picker, panel).get(panel.selected) {
+                    let target = item.target.clone();
+                    // close first so that the palette does not stay behind in the tab we leave
+                    close(slot_id);
+                    go_to(target);
+                }
+                return;
+            },
             View::CaptureKey(_) | View::Meters => return,
         };
         // close first so that actions apply to the pane that was focused before we opened
@@ -639,6 +729,10 @@ impl State {
             CommandKind::ChangePaletteHotkey => RebindTarget {
                 name: "Open command palette".to_owned(),
                 actions: commands::open_palette_actions(),
+            },
+            CommandKind::Pick(picker) => RebindTarget {
+                name: command.name.to_owned(),
+                actions: commands::picker_actions(*picker),
             },
             _ => {
                 self.status = Some(Status::Error(format!(
@@ -917,6 +1011,9 @@ impl State {
                 CommandKind::ChangePaletteHotkey => {
                     find_key_sequence(keybinds, base_mode, &commands::open_palette_actions())
                 },
+                CommandKind::Pick(picker) => {
+                    find_key_sequence(keybinds, base_mode, &commands::picker_actions(*picker))
+                },
                 CommandKind::ShowKeybindings
                 | CommandKind::EditSetting(_)
                 | CommandKind::ToggleMeter(_)
@@ -973,10 +1070,13 @@ impl State {
             return "Open command palette".to_owned();
         }
         for command in &self.commands {
-            if let CommandKind::Actions(command_actions) = &command.kind {
-                if actions_match(&without_mode_reset, command_actions) {
-                    return command.name.to_owned();
-                }
+            let command_actions = match &command.kind {
+                CommandKind::Actions(actions) => actions.clone(),
+                CommandKind::Pick(picker) => commands::picker_actions(*picker),
+                _ => continue,
+            };
+            if actions_match(&without_mode_reset, &command_actions) {
+                return command.name.to_owned();
             }
         }
         actions
@@ -1066,6 +1166,7 @@ impl State {
                 .dim_all();
                 print_text_with_coordinates(text, 0, 2, Some(cols), None);
             },
+            View::Pick(picker) => self.render_picker(panel, picker, list_height, cols),
             View::CaptureKey(_) | View::Meters => {},
         }
         self.render_footer(panel, rows, cols);
@@ -1073,6 +1174,16 @@ impl State {
     fn render_header(&self, panel: &Panel, cols: usize) {
         if let View::SettingValue(index) = panel.view {
             self.render_setting_header(index, cols);
+            return;
+        }
+        if let View::Pick(picker) = panel.view {
+            let title = format!(" {} ", picker.title());
+            let count = self.picker_items(picker, panel).len();
+            let line = format!("{} {} {}", title, count, picker.noun());
+            let text = Text::from(truncate(&line, cols))
+                .color_range(2, 0..title.len())
+                .dim_range(title.len()..);
+            print_text_with_coordinates(text, 0, 0, Some(cols), None);
             return;
         }
         if panel.view == View::RenameSession {
@@ -1352,7 +1463,25 @@ impl State {
         let text = match status {
             Some(status) => status,
             None => {
+                let pick_hints;
                 let line = match panel.view {
+                    View::Pick(picker) => {
+                        pick_hints = format!(
+                            "<↑↓> select  <Enter> {}{}{}  <Esc> {}",
+                            picker.enter_hint(),
+                            if picker.can_peek() {
+                                "  <Tab> peek"
+                            } else {
+                                ""
+                            },
+                            picker
+                                .remove_hint()
+                                .map(|hint| format!("  <Ctrl x> {}", hint))
+                                .unwrap_or_default(),
+                            if panel.close_on_back { "close" } else { "back" }
+                        );
+                        pick_hints.as_str()
+                    },
                     View::SettingValue(_) => "<↑↓> select  <Enter> save to config  <Esc> back",
                     View::RenameSession => "<Enter> rename  <Ctrl u> clear  <Esc> back",
                     View::Meters => "<↑↓> move  <Space> toggle  <←→> change  <Esc> back",
@@ -1366,6 +1495,7 @@ impl State {
                     .color_substring(3, "<Enter>")
                     .color_substring(3, "<Ctrl k>")
                     .color_substring(3, "<Ctrl u>")
+                    .color_substring(3, "<Ctrl x>")
                     .color_substring(3, "<Tab>")
                     .color_substring(3, "<Esc>")
             },
@@ -1504,6 +1634,203 @@ impl State {
             print_text_with_coordinates(text, 0, 2 + row - panel.scroll_offset, Some(cols), None);
         }
     }
+    /// The tabs as the client of a panel sees them.
+    fn tabs_of(&self, client_id: Option<ClientId>) -> &[TabInfo] {
+        client_id
+            .and_then(|client_id| self.tabs.get(&client_id))
+            .or_else(|| self.tabs.values().next())
+            .map(|tabs| tabs.as_slice())
+            .unwrap_or(&[])
+    }
+    fn picker_items(&self, picker: Picker, panel: &Panel) -> Vec<Item> {
+        let tabs = self.tabs_of(panel.client_id);
+        // the palette's panes (also those of another instance, eg. one opened with
+        // `LaunchOrFocusPlugin "command-palette"`), no need to go there from the palette
+        let is_hidden = |pane: &PaneInfo| {
+            pane.is_plugin
+                && (self.panels.contains_key(&pane.id)
+                    || pane
+                        .plugin_url
+                        .as_deref()
+                        .map_or(false, commands::is_palette_location))
+        };
+        match picker {
+            Picker::Tabs => pickers::tab_items(tabs),
+            Picker::Panes => pickers::pane_items(tabs, &self.pane_manifest, None, is_hidden),
+            Picker::TabPanes => {
+                let active = tabs.iter().find(|tab| tab.active).map(|tab| tab.position);
+                match active {
+                    Some(position) => {
+                        pickers::pane_items(tabs, &self.pane_manifest, Some(position), is_hidden)
+                    },
+                    None => vec![],
+                }
+            },
+            Picker::Sessions => {
+                pickers::session_items(&self.sessions, &self.resurrectable_sessions)
+            },
+            Picker::Layouts => pickers::layout_items(&self.sessions),
+        }
+    }
+    /// The items of a picker that match what was typed, best matches first.
+    fn picker_matches(&self, picker: Picker, panel: &Panel) -> Vec<Item> {
+        let items = self.picker_items(picker, panel);
+        let words = query_words(&panel.input);
+        let mut matches: Vec<Item> = items
+            .iter()
+            .filter(|item| {
+                let haystack = item.haystack();
+                words.iter().all(|w| haystack.contains(w.as_str()))
+            })
+            .cloned()
+            .collect();
+        matches.sort_by_key(|item| std::cmp::Reverse(match_score(&item.label, &panel.input)));
+        if picker == Picker::Sessions {
+            matches.extend(pickers::new_session_item(&panel.input, &items));
+        }
+        matches
+    }
+    /// Tab on the tabs and panes pages: goes to the selected tab or pane but keeps the palette
+    /// open (moving it along to that tab), so that one can look through them quickly.
+    fn peek_selected(&mut self, slot_id: SlotId, panel: &mut Panel) {
+        let View::Pick(picker) = panel.view else {
+            return;
+        };
+        let Some(item) = self
+            .picker_matches(picker, panel)
+            .get(panel.selected)
+            .cloned()
+        else {
+            return;
+        };
+        let target_tab = match &item.target {
+            Target::Tab { position, .. } => Some(*position),
+            Target::Pane(pane_id) => self.tab_of_pane(*pane_id),
+            _ => return,
+        };
+        let current_tab = self
+            .tabs_of(panel.client_id)
+            .iter()
+            .find(|tab| tab.active)
+            .map(|tab| tab.position);
+        if let Some(target_tab) = target_tab.filter(|tab| Some(*tab) != current_tab) {
+            // switches to the tab, taking the palette pane with it
+            let should_change_focus_to_target_tab = true;
+            break_panes_to_tab_with_index(
+                &[PaneId::Plugin(slot_id)],
+                target_tab,
+                should_change_focus_to_target_tab,
+            );
+        }
+        if let Target::Pane(pane_id) = item.target {
+            let should_float_if_hidden = false;
+            let should_be_in_place_if_hidden = false;
+            focus_pane_with_id(
+                pane_id,
+                should_float_if_hidden,
+                should_be_in_place_if_hidden,
+            );
+        }
+        // back to the palette (focusing a tiled pane hides the floating ones)
+        focus_palette_pane(slot_id);
+    }
+    /// The position of the tab a pane is in.
+    fn tab_of_pane(&self, pane_id: PaneId) -> Option<usize> {
+        let (id, is_plugin) = match pane_id {
+            PaneId::Terminal(id) => (id, false),
+            PaneId::Plugin(id) => (id, true),
+        };
+        self.pane_manifest
+            .panes
+            .iter()
+            .find(|(_, panes)| {
+                panes
+                    .iter()
+                    .any(|pane| pane.id == id && pane.is_plugin == is_plugin)
+            })
+            .map(|(position, _)| *position)
+    }
+    /// Ctrl x on a picker page: closes the selected tab or pane, or kills the selected session.
+    fn remove_selected(&mut self, panel: &mut Panel) {
+        let View::Pick(picker) = panel.view else {
+            return;
+        };
+        let Some(item) = self
+            .picker_matches(picker, panel)
+            .get(panel.selected)
+            .cloned()
+        else {
+            return;
+        };
+        let result = match item.target {
+            Target::Tab { tab_id, .. } => {
+                close_tab_with_id(tab_id as u64);
+                Ok(())
+            },
+            Target::Pane(PaneId::Terminal(id)) => {
+                close_terminal_pane(id);
+                Ok(())
+            },
+            Target::Pane(PaneId::Plugin(id)) => {
+                close_plugin_pane(id);
+                Ok(())
+            },
+            Target::Session { current: true, .. } => {
+                Err("cannot kill the current session (detach or quit instead)".to_owned())
+            },
+            Target::Session { name, .. } => kill_sessions(&[name]),
+            Target::DeadSession(name) => delete_dead_session(&name),
+            Target::NewSession(_) | Target::Layout(_) => return,
+        };
+        if let Err(e) = result {
+            self.status = Some(Status::Error(e));
+        }
+    }
+    fn render_picker(&self, panel: &mut Panel, picker: Picker, height: usize, cols: usize) {
+        let matches = self.picker_matches(picker, panel);
+        if matches.is_empty() {
+            render_no_matches(cols);
+            return;
+        }
+        clamp_scroll(panel, matches.len(), height);
+        let label_width = matches
+            .iter()
+            .map(|item| item.label.chars().count())
+            .max()
+            .unwrap_or(0)
+            .min(cols / 2);
+        for (row, item) in matches
+            .iter()
+            .enumerate()
+            .skip(panel.scroll_offset)
+            .take(height)
+        {
+            let label = truncate(&item.label, label_width);
+            let left = format!(" {:<label_width$}  {}", label, item.detail);
+            let left_len = left.chars().count();
+            let badge_len = item.badge.chars().count();
+            let line = if badge_len > 0 && left_len + badge_len + 2 <= cols {
+                format!(
+                    "{}{}{} ",
+                    left,
+                    " ".repeat(cols - left_len - badge_len - 1),
+                    item.badge
+                )
+            } else {
+                truncate(&left, cols)
+            };
+            let detail_start = label_width + 3;
+            let mut text = Text::from(line.as_str()).dim_range(detail_start..left_len.min(cols));
+            if badge_len > 0 && line.chars().count() > left_len {
+                let badge_start = line.chars().count() - badge_len - 1;
+                text = text.color_range(1, badge_start..badge_start + badge_len);
+            }
+            if row == panel.selected {
+                text = text.selected();
+            }
+            print_text_with_coordinates(text, 0, 2 + row - panel.scroll_offset, Some(cols), None);
+        }
+    }
     /// New floating panes are centered at half the size of the tab. We only resize when that is
     /// too small to be usable, since resizing after the pane appeared is visible as a jump.
     fn ensure_titles(&self, pane_manifest: &PaneManifest) {
@@ -1552,6 +1879,40 @@ impl State {
     }
 }
 
+fn focus_palette_pane(slot_id: SlotId) {
+    let should_float_if_hidden = true;
+    let should_be_in_place_if_hidden = false;
+    focus_plugin_pane(
+        slot_id,
+        should_float_if_hidden,
+        should_be_in_place_if_hidden,
+    );
+}
+
+/// Enter on an item of a picker page.
+fn go_to(target: Target) {
+    match target {
+        // tabs are numbered from 1 here
+        Target::Tab { position, .. } => switch_tab_to(position as u32 + 1),
+        Target::Pane(pane_id) => {
+            let should_float_if_hidden = false;
+            let should_be_in_place_if_hidden = false;
+            focus_pane_with_id(
+                pane_id,
+                should_float_if_hidden,
+                should_be_in_place_if_hidden,
+            );
+        },
+        Target::Session { current: true, .. } => {},
+        Target::Session { name, .. } => switch_session_with_focus(&name, None, None),
+        // switching to an exited session resurrects it
+        Target::DeadSession(name) | Target::NewSession(name) => switch_session(Some(&name)),
+        Target::Layout(layout) => {
+            new_tabs_with_layout_info(layout);
+        },
+    }
+}
+
 fn close(slot_id: SlotId) {
     if let Err(e) = close_slot(slot_id) {
         eprintln!("Failed to close command palette pane {}: {}", slot_id, e);
@@ -1559,7 +1920,7 @@ fn close(slot_id: SlotId) {
 }
 
 fn set_view(slot_id: SlotId, panel: &mut Panel, view: View) {
-    let title_changed = matches!(panel.view, View::Help) != matches!(view, View::Help);
+    let title_changed = title_of(&panel.view) != title_of(&view);
     panel.view = view;
     panel.input.clear();
     panel.selected = 0;
@@ -1661,6 +2022,7 @@ fn meter_preview(settings: &MeterSettings) -> String {
 fn title_of(view: &View) -> &'static str {
     match view {
         View::Help => "Keybindings",
+        View::Pick(picker) => picker.title(),
         _ => "Command Palette",
     }
 }
@@ -1678,6 +2040,10 @@ fn render_input(panel: &Panel, cols: usize) {
         },
         View::SettingValue(_) => "pick a value",
         View::RenameSession => "type the new session name",
+        View::Pick(Picker::Sessions) => "type to search sessions, or a new session name",
+        View::Pick(Picker::Tabs) => "type to search tabs",
+        View::Pick(Picker::Layouts) => "type to search layouts",
+        View::Pick(_) => "type to search panes",
         _ => "type to search commands",
     };
     let text = if panel.input.is_empty() {
@@ -1780,8 +2146,9 @@ fn strip_mode_reset(actions: &[Action], base_mode: InputMode) -> Vec<Action> {
 }
 
 fn action_matches(a: &Action, b: &Action) -> bool {
-    if commands::opens_palette(a) && commands::opens_palette(b) {
-        return true;
+    // messages to the palette match by name, whichever way the palette is referred to
+    if let (Some(a), Some(b)) = (commands::palette_message(a), commands::palette_message(b)) {
+        return a == b;
     }
     match (a, b) {
         (
@@ -1929,7 +2296,7 @@ mod tests {
                 SystemMetersStyle::Text,
                 SystemMetersLabels::Ascii
             )),
-            "CPU  45% RAM  70% DSK  20% NET   3M"
+            "CPU  45% RAM  70% DSK  20% NET 3.0M"
         );
         assert_eq!(
             meter_preview(&settings(SystemMetersStyle::Bars, SystemMetersLabels::None)),

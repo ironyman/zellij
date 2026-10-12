@@ -26,3 +26,18 @@ bind "Alt t" {
         name "launch_task_manager"
     };
 }
+
+Pages listing what is in the session:
+"Show tabs", "Show panes", "Show panes in current tab", "Show sessions" and "New tab from layout"
+open a page of the palette listing those, filtered by what is typed. <Enter> goes to the tab or pane,
+switches to the session (resurrecting an exited one, or creating a new one from the typed name) or
+opens the layout in a new tab. On the tabs and panes pages, <Tab> "peeks": it goes to the tab or
+pane but keeps the palette open (moving it along to that tab), so <↓> <Tab> <↓> <Tab>... looks
+through them quickly. <Ctrl x> closes the tab or pane, or kills the session (deletes an
+exited one). Each page has a message so it can be bound to a key (or with <Ctrl k> in the palette):
+bind "Alt w" {
+    MessagePlugin "zellij:command-palette" {
+        name "show_panes"  // or show_tabs, show_tab_panes, show_sessions, show_layouts
+    };
+}
+Opened this way, <Esc> closes the palette instead of going back to the commands.

@@ -3,6 +3,7 @@ use zellij_tile::prelude::actions::Action;
 use zellij_tile::prelude::SystemMeter;
 use zellij_utils::input::options::Options;
 
+use crate::pickers::Picker;
 use crate::settings::SETTINGS;
 
 #[derive(Debug)]
@@ -16,6 +17,8 @@ pub enum CommandKind {
     ConfigureMeters,
     RenameSession,
     LaunchTaskManager,
+    // a page listing tabs, panes, sessions...
+    Pick(Picker),
 }
 
 pub const PALETTE_URL: &str = "zellij:command-palette";
@@ -33,20 +36,35 @@ pub fn open_palette_actions() -> Vec<Action> {
     parse_actions(OPEN_PALETTE).unwrap_or_default()
 }
 
-/// Whether `action` opens the palette, including the way earlier versions of the default config
-/// did it (`LaunchOrFocusPlugin "command-palette"`).
-pub fn opens_palette(action: &Action) -> bool {
-    let is_palette = |location: &str| {
-        let name = location.strip_prefix("zellij:").unwrap_or(location);
-        name == "command-palette"
-    };
+/// Whether a plugin location (eg. `zellij:command-palette`) is this plugin.
+pub fn is_palette_location(location: &str) -> bool {
+    let name = location.strip_prefix("zellij:").unwrap_or(location);
+    name == "command-palette"
+}
+
+/// What a keybinding runs to open the palette on the page of `picker`.
+pub fn picker_actions(picker: Picker) -> Vec<Action> {
+    let kdl = format!(
+        r#"MessagePlugin "{}" {{ name "{}"; }}"#,
+        PALETTE_URL,
+        picker.message()
+    );
+    parse_actions(&kdl).unwrap_or_default()
+}
+
+/// The name of the message `action` sends to the palette, if it does. Opening the palette the
+/// way earlier versions of the default config did it (`LaunchOrFocusPlugin "command-palette"`)
+/// counts as the "open" message.
+pub fn palette_message(action: &Action) -> Option<&str> {
+    let is_palette = is_palette_location;
     match action {
-        Action::KeybindPipe { plugin, name, .. } => {
-            plugin.as_deref().map(is_palette).unwrap_or(false)
-                && name.as_deref() == Some(OPEN_MESSAGE)
+        Action::KeybindPipe { plugin, name, .. } if plugin.as_deref().map_or(false, is_palette) => {
+            name.as_deref()
         },
-        Action::LaunchOrFocusPlugin { plugin, .. } => is_palette(&plugin.location_string()),
-        _ => false,
+        Action::LaunchOrFocusPlugin { plugin, .. } if is_palette(&plugin.location_string()) => {
+            Some(OPEN_MESSAGE)
+        },
+        _ => None,
     }
 }
 
@@ -168,6 +186,21 @@ pub fn all() -> Vec<Command> {
             },
         })
         .collect();
+    commands.extend(Picker::ALL.iter().map(|picker| Command {
+        name: match picker {
+            Picker::Tabs => "Show tabs",
+            Picker::Panes => "Show panes",
+            Picker::TabPanes => "Show panes in current tab",
+            Picker::Sessions => "Show sessions",
+            Picker::Layouts => "New tab from layout",
+        },
+        category: match picker {
+            Picker::Tabs | Picker::Layouts => "tab",
+            Picker::Panes | Picker::TabPanes => "pane",
+            Picker::Sessions => "session",
+        },
+        kind: CommandKind::Pick(*picker),
+    }));
     commands.push(Command {
         name: "Rename session",
         category: "session",
@@ -238,5 +271,17 @@ mod tests {
             assert!(parse_actions(kdl).is_ok(), "failed to parse '{}'", name);
         }
         assert_eq!(open_palette_actions().len(), 1);
+        assert_eq!(
+            open_palette_actions()
+                .iter()
+                .map(palette_message)
+                .collect::<Vec<_>>(),
+            vec![Some(OPEN_MESSAGE)]
+        );
+        for picker in Picker::ALL {
+            let actions = picker_actions(picker);
+            assert_eq!(actions.len(), 1);
+            assert_eq!(palette_message(&actions[0]), Some(picker.message()));
+        }
     }
 }
