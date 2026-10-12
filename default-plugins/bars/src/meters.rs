@@ -13,13 +13,50 @@ const DISK_PEAK_DECAY: f64 = 0.95;
 const WARN_PERCENT: f64 = 70.0;
 const CRITICAL_PERCENT: f64 = 90.0;
 
-/// Clicking the meters asks the command palette (which runs in the background) to launch a task
-/// manager. This is what a `MessagePlugin "zellij:command-palette"` keybinding does - a message
-/// sent with `pipe_message_to_plugin` carries the caller's cwd in its plugin configuration, which
-/// does not match the running palette, so the server would start (and show) another palette.
-pub fn launch_task_manager() {
+/// Where the meters are in a bar, in its columns: all of them, and the Claude usage meters (with
+/// their labels).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct MetersRanges {
+    pub all: Option<(usize, usize)>,
+    pub claude_usage: Vec<(usize, usize)>,
+}
+
+impl MetersRanges {
+    /// For meters drawn at `all`, the Claude usage ones at `claude_usage` columns from their start
+    /// (see `SystemMeters::claude_usage_columns`).
+    pub fn new(all: Option<(usize, usize)>, claude_usage: Vec<(usize, usize)>) -> Self {
+        let claude_usage = match all {
+            Some((start, _)) => claude_usage
+                .into_iter()
+                .map(|(from, to)| (start + from, start + to))
+                .collect(),
+            None => vec![],
+        };
+        MetersRanges { all, claude_usage }
+    }
+    /// Clicking the meters asks the command palette (which runs in the background) to launch a
+    /// task manager - or, on the Claude usage meters, to show the usage. Returns whether `col` was
+    /// on the meters.
+    pub fn click(&self, col: usize) -> bool {
+        let within = |(start, end): (usize, usize)| col >= start && col < end;
+        if self.claude_usage.iter().any(|range| within(*range)) {
+            message_palette("show_claude_usage");
+        } else if self.all.map_or(false, within) {
+            message_palette("launch_task_manager");
+        } else {
+            return false;
+        }
+        true
+    }
+}
+
+/// Sends a message to the command palette. This is what a `MessagePlugin "zellij:command-palette"`
+/// keybinding does - a message sent with `pipe_message_to_plugin` carries the caller's cwd in its
+/// plugin configuration, which does not match the running palette, so the server would start (and
+/// show) another palette.
+fn message_palette(name: &str) {
     let action = actions::Action::KeybindPipe {
-        name: Some("launch_task_manager".to_owned()),
+        name: Some(name.to_owned()),
         payload: None,
         args: None,
         plugin: Some("zellij:command-palette".to_owned()),
@@ -80,6 +117,27 @@ impl SystemMeters {
         let changed = is_shown || was_shown != Some(is_shown);
         self.stats = Some(stats);
         changed
+    }
+    /// Where the Claude usage meters (with their labels) are in the rendered meters, in columns
+    /// from their start.
+    pub fn claude_usage_columns(&self) -> Vec<(usize, usize)> {
+        let Some(stats) = &self.stats else {
+            return vec![];
+        };
+        // after the space the meters start with (see `render`)
+        let mut col = 1;
+        let mut columns: Vec<(usize, usize)> = vec![];
+        for part in stats.system_meters_parts(&self.previous, self.disk_peak) {
+            let len = part.text.chars().count();
+            if part.meter.map_or(false, |meter| meter.is_claude_usage()) {
+                match columns.last_mut() {
+                    Some((_, end)) if *end == col => *end += len,
+                    _ => columns.push((col, col + len)),
+                }
+            }
+            col += len;
+        }
+        columns
     }
     pub fn are_shown_at(&self, position: SystemMetersPosition) -> bool {
         self.stats.as_ref().map_or(false, |stats| {
@@ -278,6 +336,28 @@ mod tests {
                 bytes
             );
         }
+    }
+
+    #[test]
+    fn the_claude_usage_meters_can_be_told_apart() {
+        let mut meters = SystemMeters::default();
+        let shown = vec![
+            SystemMeter::Cpu,
+            SystemMeter::ClaudeSession,
+            SystemMeter::ClaudeWeekly,
+            SystemMeter::Net,
+        ];
+        meters.update(stats(shown, SystemMetersStyle::Text));
+        let output: Vec<char> = rendered(&meters).chars().collect();
+        let columns = meters.claude_usage_columns();
+        let texts: Vec<String> = columns
+            .iter()
+            .map(|(start, end)| output[*start..*end].iter().collect())
+            .collect();
+        assert_eq!(texts, ["AI  65%", "AI7   -%"]);
+        let ranges = MetersRanges::new(Some((100, 100 + output.len())), columns);
+        assert_eq!(ranges.claude_usage[0], (108, 115));
+        assert_eq!(MetersRanges::new(None, vec![(1, 2)]), MetersRanges::default());
     }
 }
 

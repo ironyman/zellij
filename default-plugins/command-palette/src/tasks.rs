@@ -13,7 +13,7 @@ use std::io::ErrorKind;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kdl::{KdlDocument, KdlValue};
-use zellij_tile::prelude::run_command;
+use zellij_tile::prelude::{run_command, run_command_with_env_variables_and_cwd};
 
 use crate::text_edit::TextEdit;
 
@@ -35,9 +35,222 @@ pub struct Task {
     // run when the session usage is below this percentage (and the weekly limit is not used up),
     // rather than at `at` (which is when the task was saved)
     pub usage_below: Option<u8>,
+    // when it last ran, which identifies the run
     pub last_run: Option<u64>,
     // the session that last ran it
     pub last_session: Option<String>,
+    // how the last run is going, and since when
+    pub run_status: Option<RunStatus>,
+    pub run_updated: Option<u64>,
+    // whether the run finished (Claude's turn) at some point, so that it is told about once
+    pub finished_before: bool,
+    // tell about every turn Claude finishes, not only the first one
+    pub notify_every_turn: bool,
+}
+
+/// How a run of a task is going.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunStatus {
+    // the agent is working (on the prompt, or on what was typed in its session since)
+    Running,
+    // Claude finished its turn - its session stays open for more
+    Done,
+    // the agent's process exited (with this code, if known), or its pane was closed
+    Exited(Option<i32>),
+}
+
+impl RunStatus {
+    fn name(self) -> &'static str {
+        match self {
+            RunStatus::Running => "running",
+            RunStatus::Done => "done",
+            RunStatus::Exited(_) => "exited",
+        }
+    }
+}
+
+/// Where the hooks of a run write how it goes (see `claude_hooks`): a file per run, named
+/// `<task id>-<run>`, holding `running` or `done`. The palette reads (and removes) them on every
+/// check. They are written to the cache folder, so whichever session sees them first records them
+/// in the tasks file for all.
+const STATUS_DIR: &str = "/cache/ai_task_status";
+
+/// The palette's cache folder as the system sees it (the hooks run outside of the plugin, where
+/// `/cache` means nothing), and how to write a file there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostCacheDir {
+    pub path: String,
+    pub windows: bool,
+}
+
+impl HostCacheDir {
+    fn status_file(&self, task_id: u64, run: u64) -> String {
+        let separator = if self.windows { '\\' } else { '/' };
+        let dir = STATUS_DIR.trim_start_matches("/cache/");
+        format!(
+            "{}{}{}{}{}-{}",
+            self.path.trim_end_matches(['/', '\\']),
+            separator,
+            dir,
+            separator,
+            task_id,
+            run
+        )
+    }
+}
+
+/// What a hook reported about a run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StatusReport {
+    pub task_id: u64,
+    pub run: u64,
+    pub status: RunStatus,
+}
+
+/// Reads a status file: its name (`<task id>-<run>`) and what it holds.
+fn parse_status_file(name: &str, contents: &str) -> Option<StatusReport> {
+    let (task_id, run) = name.split_once('-')?;
+    let status = match contents.trim() {
+        "running" => RunStatus::Running,
+        "done" => RunStatus::Done,
+        _ => return None,
+    };
+    Some(StatusReport {
+        task_id: task_id.parse().ok()?,
+        run: run.parse().ok()?,
+        status,
+    })
+}
+
+/// Takes the reports the hooks wrote since the last time.
+pub fn take_status_reports() -> Vec<StatusReport> {
+    let Ok(entries) = fs::read_dir(STATUS_DIR) else {
+        return vec![];
+    };
+    let mut reports = vec![];
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let Ok(contents) = fs::read_to_string(entry.path()) else {
+            continue;
+        };
+        // a file still being written is read again on the next check
+        if let Some(report) = parse_status_file(&name, &contents) {
+            let _ = fs::remove_file(entry.path());
+            reports.push(report);
+        }
+    }
+    reports
+}
+
+/// A JSON string.
+fn json_string(s: &str) -> String {
+    let mut json = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => json.push_str("\\\""),
+            '\\' => json.push_str("\\\\"),
+            c if (c as u32) < 0x20 => json.push_str(&format!("\\u{:04x}", c as u32)),
+            c => json.push(c),
+        }
+    }
+    json.push('"');
+    json
+}
+
+/// Settings (for `claude --settings`) with hooks that write how a run goes to its status file:
+/// `done` when Claude finished its turn, `running` when it is given more to do. They run in the
+/// background, so that they never hold up Claude.
+fn claude_hooks(cache_dir: &HostCacheDir, task_id: u64, run: u64) -> String {
+    let file = cache_dir.status_file(task_id, run);
+    let hook = |status: &str| {
+        let (command, args): (&str, Vec<String>) = if cache_dir.windows {
+            (
+                "powershell.exe",
+                vec![
+                    "-NoProfile".to_owned(),
+                    "-NonInteractive".to_owned(),
+                    "-Command".to_owned(),
+                    format!(
+                        "Set-Content -LiteralPath '{}' -Value '{}'",
+                        file.replace('\'', "''"),
+                        status
+                    ),
+                ],
+            )
+        } else {
+            // the file and status as arguments, so that nothing needs quoting
+            (
+                "sh",
+                vec![
+                    "-c".to_owned(),
+                    "printf '%s' \"$1\" > \"$2\"".to_owned(),
+                    "sh".to_owned(),
+                    status.to_owned(),
+                    file.clone(),
+                ],
+            )
+        };
+        let args: Vec<String> = args.iter().map(|arg| json_string(arg)).collect();
+        format!(
+            r#"{{"hooks":[{{"type":"command","command":{},"args":[{}],"async":true}}]}}"#,
+            json_string(command),
+            args.join(",")
+        )
+    };
+    format!(
+        r#"{{"hooks":{{"Stop":[{}],"UserPromptSubmit":[{}]}}}}"#,
+        hook("done"),
+        hook("running")
+    )
+}
+
+/// Finds out where the cache folder is (see `HostCacheDir`), by running a command in it. The
+/// result arrives as a `RunCommandResult` event that should be passed to
+/// `handle_cache_dir_result`. Like the other detections, Windows first, then a POSIX `pwd`.
+pub fn start_cache_dir_detection() {
+    let _ = fs::create_dir_all(STATUS_DIR);
+    run_cache_dir_detection(&["cmd.exe", "/c", "cd"], "windows");
+}
+
+fn run_cache_dir_detection(command: &[&str], platform: &str) {
+    let mut context = BTreeMap::new();
+    context.insert(CACHE_DIR_CONTEXT_KEY.to_owned(), platform.to_owned());
+    run_command_with_env_variables_and_cwd(
+        command,
+        BTreeMap::new(),
+        std::path::PathBuf::from("/cache"),
+        context,
+    );
+}
+
+const CACHE_DIR_CONTEXT_KEY: &str = "command_palette_cache_dir";
+
+/// The cache folder, if this result belongs to `start_cache_dir_detection`. `Some(None)`: it
+/// does, but the folder is not known (yet).
+pub fn handle_cache_dir_result(
+    exit_code: Option<i32>,
+    stdout: &[u8],
+    context: &BTreeMap<String, String>,
+) -> Option<Option<HostCacheDir>> {
+    let platform = context.get(CACHE_DIR_CONTEXT_KEY)?;
+    let path = String::from_utf8_lossy(stdout).trim().to_owned();
+    if exit_code == Some(0) && !path.is_empty() {
+        return Some(Some(HostCacheDir {
+            path,
+            windows: platform == "windows",
+        }));
+    }
+    if platform == "windows" {
+        run_cache_dir_detection(&["pwd"], "unix");
+    }
+    Some(None)
+}
+
+/// Whether the program is Claude Code (eg. `claude`, `claude.exe`, `/usr/bin/claude`).
+fn is_claude(program: &str) -> bool {
+    let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    stem.eq_ignore_ascii_case("claude")
 }
 
 impl Task {
@@ -61,6 +274,41 @@ impl Task {
     /// The program to run and its arguments.
     pub fn command(&self) -> Result<(String, Vec<String>), String> {
         build_command(&self.agent, &self.prompt)
+    }
+    /// The command for the run that starts at `run`: Claude gets hooks that report how it goes
+    /// (once it is known where they can write it).
+    pub fn launch_command(
+        &self,
+        run: u64,
+        cache_dir: Option<&HostCacheDir>,
+    ) -> Result<(String, Vec<String>), String> {
+        let (program, mut args) = self.command()?;
+        if let Some(cache_dir) = cache_dir.filter(|_| is_claude(&program)) {
+            args.insert(0, "--settings".to_owned());
+            args.insert(1, claude_hooks(cache_dir, self.id, run));
+        }
+        Ok((program, args))
+    }
+    /// Records a status of the current run (a report about an earlier run is ignored). Returns
+    /// whether to tell about it: when the run first finished, and (with `notify_every_turn`) every
+    /// time Claude finishes a turn.
+    pub fn report(&mut self, run: u64, status: RunStatus, now: u64) -> bool {
+        if self.last_run != Some(run) || self.run_status == Some(status) {
+            return false;
+        }
+        // nothing comes after the end
+        if matches!(self.run_status, Some(RunStatus::Exited(_))) {
+            return false;
+        }
+        // (an exit after Claude finished was already told about)
+        let first_finish = status != RunStatus::Running && !self.finished_before;
+        let turn_finished = status == RunStatus::Done && self.notify_every_turn;
+        if status != RunStatus::Running {
+            self.finished_before = true;
+        }
+        self.run_status = Some(status);
+        self.run_updated = Some(now);
+        first_finish || turn_finished
     }
     pub fn tab_name(&self) -> String {
         const MAX: usize = 24;
@@ -87,10 +335,11 @@ pub enum Field {
     Hour,
     Minute,
     Usage,
+    Notify,
 }
 
 impl Field {
-    pub const ALL: [Field; 7] = [
+    pub const ALL: [Field; 8] = [
         Field::Prompt,
         Field::Directory,
         Field::Agent,
@@ -98,6 +347,7 @@ impl Field {
         Field::Hour,
         Field::Minute,
         Field::Usage,
+        Field::Notify,
     ];
     /// The label of the row the field is on.
     pub fn label(self) -> &'static str {
@@ -107,6 +357,7 @@ impl Field {
             Field::Agent => "Agent",
             Field::Day | Field::Hour | Field::Minute => "When",
             Field::Usage => "Usage",
+            Field::Notify => "Notify",
         }
     }
     /// The part of the time this field is, if it is one.
@@ -265,6 +516,8 @@ pub struct TaskForm {
     pub usage_below: u8,
     // digits typed for the hour, minute or usage so far
     pub when_digits: String,
+    // see `Task::notify_every_turn`
+    pub notify_every_turn: bool,
     // the field being edited
     pub field: Field,
     // the width the prompt was last shown at, to move the cursor between its rows
@@ -283,6 +536,7 @@ impl TaskForm {
             when: When::Manual,
             usage_below: 100,
             when_digits: String::new(),
+            notify_every_turn: false,
             // the prompt is usually what is left to fill in
             field: Field::Prompt,
             prompt_width: 40,
@@ -303,6 +557,7 @@ impl TaskForm {
             agent: TextEdit::new(&task.agent),
             when,
             usage_below: task.usage_below.unwrap_or(100),
+            notify_every_turn: task.notify_every_turn,
             ..TaskForm::new("", String::new(), from_list)
         }
     }
@@ -312,7 +567,7 @@ impl TaskForm {
             Field::Prompt => Some(&mut self.prompt),
             Field::Directory => Some(&mut self.cwd),
             Field::Agent => Some(&mut self.agent),
-            Field::Day | Field::Hour | Field::Minute | Field::Usage => None,
+            Field::Day | Field::Hour | Field::Minute | Field::Usage | Field::Notify => None,
         }
     }
     /// The fields that can be focused: the hour and minute only for a set time, the usage only
@@ -454,6 +709,7 @@ impl TaskForm {
             agent: agent.to_owned(),
             at,
             usage_below: self.effective_usage_below(),
+            notify_every_turn: self.notify_every_turn,
             ..Default::default()
         })
     }
@@ -466,6 +722,9 @@ pub fn upsert(tasks: &mut Vec<Task>, task: Task) {
             *existing = Task {
                 last_run: existing.last_run,
                 last_session: existing.last_session.take(),
+                run_status: existing.run_status,
+                run_updated: existing.run_updated,
+                finished_before: existing.finished_before,
                 ..task
             }
         },
@@ -579,6 +838,21 @@ pub fn to_kdl(tasks: &[Task]) -> String {
         if let Some(session) = &task.last_session {
             kdl.push_str(&format!("    last_session {}\n", string(session)));
         }
+        if let Some(status) = task.run_status {
+            kdl.push_str(&format!("    run_status {}\n", string(status.name())));
+            if let RunStatus::Exited(Some(code)) = status {
+                kdl.push_str(&format!("    run_exit_code {}\n", code));
+            }
+        }
+        if let Some(updated) = task.run_updated {
+            kdl.push_str(&format!("    run_updated {}\n", updated));
+        }
+        if task.finished_before {
+            kdl.push_str("    finished_before true\n");
+        }
+        if task.notify_every_turn {
+            kdl.push_str("    notify_every_turn true\n");
+        }
         kdl.push_str("}\n");
     }
     kdl
@@ -620,6 +894,26 @@ pub fn from_kdl(kdl: &str) -> Result<Vec<Task>, String> {
             usage_below: number("usage_below").map(|n| n.min(100) as u8),
             last_run: number("last_run"),
             last_session: text("last_session"),
+            run_status: match text("run_status").as_deref() {
+                Some("running") => Some(RunStatus::Running),
+                Some("done") => Some(RunStatus::Done),
+                Some("exited") => Some(RunStatus::Exited(
+                    children
+                        .get_arg("run_exit_code")
+                        .and_then(|value| value.as_i64())
+                        .map(|code| code as i32),
+                )),
+                _ => None,
+            },
+            run_updated: number("run_updated"),
+            finished_before: children
+                .get_arg("finished_before")
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false),
+            notify_every_turn: children
+                .get_arg("notify_every_turn")
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false),
         });
     }
     Ok(tasks)
@@ -935,12 +1229,15 @@ mod tests {
         form.move_field(1, true);
         assert_eq!(form.field, Field::Day);
         form.move_field(1, true);
+        assert_eq!(form.field, Field::Notify);
+        form.move_field(1, true);
         assert_eq!(form.field, Field::Prompt);
         form.move_field(-1, true);
-        assert_eq!(form.field, Field::Day);
+        assert_eq!(form.field, Field::Notify);
         // the arrows stop at the ends
         form.move_field(1, false);
-        assert_eq!(form.field, Field::Day);
+        assert_eq!(form.field, Field::Notify);
+        form.field = Field::Day;
         // → on the day: when usage is available, then today at the next quarter hour; ← goes back
         form.step_when(1, NOW, utc);
         assert_eq!(form.when, When::Usage);
@@ -1080,6 +1377,15 @@ mod tests {
                 usage_below: Some(80),
                 last_run: Some(NOW + 5),
                 last_session: Some("main".to_owned()),
+                run_status: Some(RunStatus::Exited(Some(-1))),
+                run_updated: Some(NOW + 60),
+                finished_before: true,
+                notify_every_turn: true,
+            },
+            Task {
+                id: 3,
+                run_status: Some(RunStatus::Done),
+                ..Default::default()
             },
             Task {
                 id: 2,
@@ -1129,6 +1435,101 @@ mod tests {
         };
         assert!(waiting.is_due(NOW + 7 * 86400));
         assert!(!waiting.is_missed(NOW + 7 * 86400));
+    }
+
+    #[test]
+    fn claude_runs_report_how_they_go() {
+        let task = Task {
+            id: 7,
+            prompt: "fix it".to_owned(),
+            agent: "C:\\tools\\Claude.exe --model opus".to_owned(),
+            ..Default::default()
+        };
+        let windows = HostCacheDir {
+            path: "C:\\Users\\O'Brien\\cache\\".to_owned(),
+            windows: true,
+        };
+        let (program, args) = task.launch_command(42, Some(&windows)).unwrap();
+        assert_eq!(program, "C:\\tools\\Claude.exe");
+        assert_eq!(args[0], "--settings");
+        assert!(args[1].contains(
+            r#""command":"powershell.exe","args":["-NoProfile","-NonInteractive","-Command","Set-Content -LiteralPath 'C:\\Users\\O''Brien\\cache\\ai_task_status\\7-42' -Value 'done'"],"async":true"#
+        ), "{}", args[1]);
+        assert!(args[1].contains(r#""UserPromptSubmit""#));
+        assert_eq!(&args[2..], ["--model", "opus", "fix it"]);
+        let unix = HostCacheDir {
+            path: "/home/me/.cache/zellij/zellij_command-palette/plugin_cache".to_owned(),
+            windows: false,
+        };
+        let (_, args) = task.launch_command(42, Some(&unix)).unwrap();
+        assert!(args[1].contains(
+            r#""command":"sh","args":["-c","printf '%s' \"$1\" > \"$2\"","sh","done","/home/me/.cache/zellij/zellij_command-palette/plugin_cache/ai_task_status/7-42"]"#
+        ), "{}", args[1]);
+        // without a place to report to, or for another agent: no hooks
+        assert_eq!(task.launch_command(42, None).unwrap().1.len(), 3);
+        let other = Task {
+            agent: "codex".to_owned(),
+            ..task.clone()
+        };
+        assert_eq!(
+            other.launch_command(42, Some(&unix)).unwrap().1,
+            vec!["fix it".to_owned()]
+        );
+        assert_eq!(
+            parse_status_file("7-42", "done\r\n"),
+            Some(StatusReport {
+                task_id: 7,
+                run: 42,
+                status: RunStatus::Done
+            })
+        );
+        assert_eq!(parse_status_file("7-42", ""), None);
+        assert_eq!(parse_status_file("notes.txt", "done"), None);
+    }
+
+    #[test]
+    fn a_run_is_told_about_when_it_first_finishes() {
+        let mut task = Task {
+            last_run: Some(42),
+            run_status: Some(RunStatus::Running),
+            ..Default::default()
+        };
+        // a report about an earlier run
+        assert!(!task.report(41, RunStatus::Done, 100));
+        assert_eq!(task.run_status, Some(RunStatus::Running));
+        assert!(task.report(42, RunStatus::Done, 100));
+        assert_eq!(task.run_updated, Some(100));
+        // typing more in its session, then Claude finishing again
+        assert!(!task.report(42, RunStatus::Running, 200));
+        assert!(!task.report(42, RunStatus::Done, 300));
+        // quitting Claude afterwards
+        assert!(!task.report(42, RunStatus::Exited(Some(0)), 400));
+        assert_eq!(task.run_status, Some(RunStatus::Exited(Some(0))));
+        assert!(!task.report(42, RunStatus::Running, 500));
+        // told about every turn
+        let mut chatty = Task {
+            last_run: Some(42),
+            run_status: Some(RunStatus::Running),
+            notify_every_turn: true,
+            ..Default::default()
+        };
+        assert!(chatty.report(42, RunStatus::Done, 100));
+        assert!(!chatty.report(42, RunStatus::Running, 200));
+        assert!(chatty.report(42, RunStatus::Done, 300));
+        assert!(!chatty.report(42, RunStatus::Exited(Some(0)), 400));
+        // editing a task keeps how its run went
+        let mut tasks = vec![chatty.clone()];
+        upsert(&mut tasks, Task::default());
+        assert_eq!(tasks[0].run_status, Some(RunStatus::Exited(Some(0))));
+        assert_eq!(tasks[0].last_run, Some(42));
+        assert!(!tasks[0].notify_every_turn, "the setting is the edited one");
+        // an agent without hooks: told about when it exits
+        let mut other = Task {
+            last_run: Some(1),
+            run_status: Some(RunStatus::Running),
+            ..Default::default()
+        };
+        assert!(other.report(1, RunStatus::Exited(Some(2)), 10));
     }
 
     #[test]

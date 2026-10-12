@@ -1502,11 +1502,13 @@ pub struct SystemStats {
 const SYSTEM_METERS_MINIMUM_PEAK: f64 = 1024.0 * 1024.0;
 
 /// A piece of the system meters as drawn in a bar, with the load it shows (to color it by) if it
-/// is a value rather than a label or a space.
+/// is a value rather than a label or a space, and the meter it belongs to (its label and value,
+/// not the space between two meters), eg. to tell which one was clicked.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SystemMetersPart {
     pub text: String,
     pub percent: Option<f64>,
+    pub meter: Option<SystemMeter>,
 }
 
 impl SystemStats {
@@ -1557,24 +1559,26 @@ impl SystemStats {
         disk_peak: f64,
     ) -> Vec<SystemMetersPart> {
         let mut parts = vec![];
-        let space = || SystemMetersPart {
+        let space = |meter| SystemMetersPart {
             text: " ".to_owned(),
             percent: None,
+            meter,
         };
         // single glyphs need no space between them when there are no labels to tell them apart
         let separate =
             self.labels != SystemMetersLabels::None || self.style == SystemMetersStyle::Text;
         for (index, meter) in self.meters.iter().enumerate() {
             if index > 0 && separate {
-                parts.push(space());
+                parts.push(space(None));
             }
             let label = self.labels.label(*meter);
             if !label.is_empty() {
                 parts.push(SystemMetersPart {
                     text: label.to_owned(),
                     percent: None,
+                    meter: Some(*meter),
                 });
-                parts.push(space());
+                parts.push(space(Some(*meter)));
             }
             if !self.is_known(*meter) {
                 // the same width as a value
@@ -1585,6 +1589,7 @@ impl SystemStats {
                 parts.push(SystemMetersPart {
                     text: unknown.to_owned(),
                     percent: None,
+                    meter: Some(*meter),
                 });
                 continue;
             }
@@ -1609,6 +1614,7 @@ impl SystemStats {
             parts.push(SystemMetersPart {
                 text,
                 percent: Some(percent),
+                meter: Some(*meter),
             });
         }
         parts

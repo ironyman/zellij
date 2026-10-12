@@ -21,6 +21,19 @@ pub enum CommandKind {
     Pick(Picker),
     // the form that creates an AI task
     NewTask,
+    ShowClaudeUsage,
+}
+
+impl CommandKind {
+    /// The message to the palette that does the same, for commands that are bound to keys that
+    /// way.
+    pub fn message(&self) -> Option<&'static str> {
+        match self {
+            CommandKind::NewTask => Some(NEW_TASK_MESSAGE),
+            CommandKind::ShowClaudeUsage => Some(SHOW_CLAUDE_USAGE_MESSAGE),
+            _ => None,
+        }
+    }
 }
 
 pub const PALETTE_URL: &str = "zellij:command-palette";
@@ -30,6 +43,9 @@ pub const OPEN_MESSAGE: &str = "open";
 pub const LAUNCH_TASK_MANAGER_MESSAGE: &str = "launch_task_manager";
 /// The name of the message that opens the form creating an AI task.
 pub const NEW_TASK_MESSAGE: &str = "new_ai_task";
+/// The name of the message that shows Claude Code's `/usage` (eg. when the Claude usage meters
+/// are clicked).
+pub const SHOW_CLAUDE_USAGE_MESSAGE: &str = "show_claude_usage";
 
 /// What the keybinding that opens the palette runs (see the default config): it asks the instance
 /// that is already running in the background to open its pane, so that the pane can be created at
@@ -214,6 +230,11 @@ pub fn all() -> Vec<Command> {
         kind: CommandKind::NewTask,
     });
     commands.push(Command {
+        name: "Show Claude usage",
+        category: "ai",
+        kind: CommandKind::ShowClaudeUsage,
+    });
+    commands.push(Command {
         name: "Rename session",
         category: "session",
         kind: CommandKind::RenameSession,
@@ -297,9 +318,8 @@ mod tests {
             assert_eq!(actions.len(), 1);
             assert_eq!(palette_message(&actions[0]), Some(picker.message()));
         }
-        assert_eq!(
-            palette_message(&message_actions(NEW_TASK_MESSAGE)[0]),
-            Some(NEW_TASK_MESSAGE)
-        );
+        for message in [NEW_TASK_MESSAGE, SHOW_CLAUDE_USAGE_MESSAGE] {
+            assert_eq!(palette_message(&message_actions(message)[0]), Some(message));
+        }
     }
 }

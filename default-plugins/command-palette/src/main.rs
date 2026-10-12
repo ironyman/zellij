@@ -1,4 +1,5 @@
 mod commands;
+mod notify;
 mod pickers;
 mod settings;
 mod tasks;
@@ -16,7 +17,7 @@ use zellij_utils::input::layout::RunPluginOrAlias;
 use commands::{Command, CommandKind};
 use pickers::{Item, Picker, Target};
 use settings::{Detect, SettingKind, Suggestion, SETTINGS};
-use tasks::{Field, Task, TaskForm, When};
+use tasks::{Field, RunStatus, Task, TaskForm, When};
 
 type Keybinds = [(InputMode, Vec<(KeyWithModifier, Vec<Action>)>)];
 
@@ -173,6 +174,20 @@ struct State {
     // when the running `/usage` check started (a failed one keeps it, to retry later)
     usage_check_started: Option<u64>,
     usage_error: Option<String>,
+    // the runs started from this session, by task id, followed until their pane exits
+    tracked_runs: BTreeMap<u64, TrackedRun>,
+    // (title, body) of notifications to show, see `flush_notifications`
+    pending_notifications: Vec<(String, String)>,
+    // where the hooks of a run write how it goes, once known
+    host_cache_dir: Option<tasks::HostCacheDir>,
+}
+
+/// A run of an AI task started from this session: its tab, then (once it shows up) its pane.
+#[derive(Debug)]
+struct TrackedRun {
+    run: u64,
+    tab_name: String,
+    pane: Option<u32>,
 }
 
 impl Default for State {
@@ -213,6 +228,9 @@ impl Default for State {
             usage: None,
             usage_check_started: None,
             usage_error: None,
+            tracked_runs: BTreeMap::new(),
+            pending_notifications: vec![],
+            host_cache_dir: None,
         }
     }
 }
@@ -241,6 +259,7 @@ impl ZellijSharedPlugin for State {
         ]);
         settings::start_detection();
         tasks::start_offset_detection();
+        tasks::start_cache_dir_detection();
         self.tasks = tasks::load();
         set_timeout(TASK_CHECK_INTERVAL);
     }
@@ -272,10 +291,13 @@ impl ZellijSharedPlugin for State {
         } else if pipe_message.name == commands::NEW_TASK_MESSAGE {
             let form = TaskForm::new("", self.default_task_cwd(None), false);
             return self.open_on(View::TaskForm(form));
+        } else if pipe_message.name == commands::SHOW_CLAUDE_USAGE_MESSAGE {
+            self.show_claude_usage();
         }
         RenderResponse::Nothing
     }
     fn update(&mut self, event: Event, context: EventContext) -> RenderResponse {
+        self.flush_notifications();
         match event {
             Event::Key(key) => match context.slot_id {
                 Some(slot_id) => self.with_panel(slot_id, |state, panel| {
@@ -317,7 +339,18 @@ impl ZellijSharedPlugin for State {
                 self.bottom_bar_style = mode_info.bottom_bar_style;
                 self.render_panels()
             },
-            Event::RunCommandResult(_exit_code, stdout, stderr, context) => {
+            Event::RunCommandResult(exit_code, stdout, stderr, context) => {
+                if notify::handle_result(exit_code, &context) {
+                    return RenderResponse::Nothing;
+                }
+                if let Some(cache_dir) =
+                    tasks::handle_cache_dir_result(exit_code, &stdout, &context)
+                {
+                    if cache_dir.is_some() {
+                        self.host_cache_dir = cache_dir;
+                    }
+                    return RenderResponse::Nothing;
+                }
                 if let Some(result) = usage::handle_result(&stdout, &stderr, &context, tasks::now())
                 {
                     match result {
@@ -415,12 +448,18 @@ impl ZellijSharedPlugin for State {
                 // each client gets its own update (they may be in different tabs)
                 let client_id = context.client_id.unwrap_or_default();
                 self.tabs.insert(client_id, tab_info);
+                if self.track_runs() {
+                    return self.render_panels();
+                }
                 self.render_picking(&[Picker::Tabs, Picker::Panes, Picker::TabPanes])
             },
             Event::PaneUpdate(pane_manifest) => {
                 self.ensure_usable_size(&pane_manifest);
                 self.ensure_titles(&pane_manifest);
                 self.pane_manifest = pane_manifest;
+                if self.track_runs() {
+                    return self.render_panels();
+                }
                 self.render_picking(&[Picker::Panes, Picker::TabPanes])
             },
             Event::PastedText(text) => match context.slot_id {
@@ -626,6 +665,7 @@ impl State {
             },
             BareKey::Char('k') if ctrl => self.rebind_selected(slot_id, panel),
             BareKey::Char('e') if ctrl => self.edit_selected_task(slot_id, panel),
+            BareKey::Char('r') if ctrl => self.rerun_selected_task(slot_id, panel),
             BareKey::Up if key.has_no_modifiers() => self.move_selection(panel, -1),
             BareKey::Char('p') if ctrl => self.move_selection(panel, -1),
             BareKey::Down if key.has_no_modifiers() => self.move_selection(panel, 1),
@@ -722,6 +762,11 @@ impl State {
                         self.launch_task_manager();
                         return;
                     },
+                    CommandKind::ShowClaudeUsage => {
+                        close(slot_id);
+                        self.show_claude_usage();
+                        return;
+                    },
                     CommandKind::Pick(picker) => {
                         let picker = *picker;
                         set_view(slot_id, panel, View::Pick(picker));
@@ -795,7 +840,10 @@ impl State {
                     },
                     Target::Task(id) => {
                         close(slot_id);
-                        self.run_task_now(id);
+                        match self.open_run_pane(id) {
+                            Some(pane) => go_to(Target::Pane(PaneId::Terminal(pane))),
+                            None => self.run_task_now(id),
+                        }
                     },
                     target => {
                         // close first so that the palette does not stay behind in the tab we leave
@@ -835,9 +883,9 @@ impl State {
                 name: command.name.to_owned(),
                 actions: commands::picker_actions(*picker),
             },
-            CommandKind::NewTask => RebindTarget {
+            CommandKind::NewTask | CommandKind::ShowClaudeUsage => RebindTarget {
                 name: command.name.to_owned(),
-                actions: commands::message_actions(commands::NEW_TASK_MESSAGE),
+                actions: commands::message_actions(command.kind.message().unwrap_or_default()),
             },
             _ => {
                 self.status = Some(Status::Error(format!(
@@ -929,6 +977,101 @@ impl State {
                 self.render_panels()
             },
         }
+    }
+    /// Shows what Claude Code's `/usage` says (in print mode: no session, no request to the model)
+    /// in a floating pane, until a key is pressed - which closes it. Print mode has no bars (only
+    /// the interactive `/usage` draws them), so a bar is drawn under each "N% used" line, colored
+    /// like the meters.
+    fn show_claude_usage(&mut self) {
+        // the platform is known once the cache folder was found (soon after the palette started)
+        let windows = self
+            .host_cache_dir
+            .as_ref()
+            .map_or(true, |cache_dir| cache_dir.windows);
+        let (program, args) = if windows {
+            (
+                "powershell.exe",
+                vec![
+                    "-NoProfile".to_owned(),
+                    "-Command".to_owned(),
+                    // one line: PowerShell does not take a command with line breaks as an argument
+                    r#"[Console]::OutputEncoding = [Text.Encoding]::UTF8;
+claude -p /usage --no-session-persistence | ForEach-Object {
+    Write-Host $_;
+    if ($_ -match ': (\d+)% used') {
+        $p = [int]$Matches[1];
+        $f = [math]::Min(50, [math]::Ceiling($p / 2));
+        $c = if ($p -ge 90) { 'Red' } elseif ($p -ge 70) { 'Yellow' } else { 'Green' };
+        Write-Host ('  ' + ([string][char]0x2588 * $f)) -ForegroundColor $c -NoNewline;
+        Write-Host ([string][char]0x2591 * (50 - $f)) -ForegroundColor DarkGray;
+    }
+};
+Write-Host '';
+Write-Host 'Press any key to close' -NoNewline;
+[void][Console]::ReadKey($true)"#
+                        .lines()
+                        .map(str::trim)
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                ],
+            )
+        } else {
+            (
+                "sh",
+                vec![
+                    "-c".to_owned(),
+                    r#"claude -p /usage --no-session-persistence | awk '{ print }
+match($0, /: [0-9]+% used/) {
+    p = substr($0, RSTART + 2, RLENGTH - 8) + 0
+    f = int((p + 1) / 2); if (f > 50) f = 50
+    c = p >= 90 ? 31 : p >= 70 ? 33 : 32
+    b = ""; for (i = 0; i < f; i++) b = b "█"
+    e = ""; for (; i < 50; i++) e = e "░"
+    printf "  \033[%dm%s\033[90m%s\033[0m\n", c, b, e
+}'
+printf '\nPress any key to close'
+stty -icanon -echo min 1
+dd bs=1 count=1 >/dev/null 2>&1"#
+                        .to_owned(),
+                ],
+            )
+        };
+        let command = RunCommandAction {
+            command: program.into(),
+            args,
+            hold_on_close: false,
+            ..Default::default()
+        };
+        let action = Action::NewFloatingPane {
+            command: Some(command),
+            pane_name: Some("Claude usage".to_owned()),
+            coordinates: self.claude_usage_coordinates(),
+            near_current_pane: false,
+            no_focus: false,
+            tab_id: None,
+        };
+        run_action(action, BTreeMap::new());
+    }
+    /// About the size of what `/usage` prints (and the line under it of a pane that stays open),
+    /// centered.
+    fn claude_usage_coordinates(&self) -> Option<FloatingPaneCoordinates> {
+        const COLUMNS: usize = 100 + 2;
+        const ROWS: usize = 20 + 2;
+        let (tab_columns, tab_rows) = self.tab_size.or_else(|| {
+            let (tab, _pane) = get_focused_pane_info().ok()?;
+            let tab = get_tab_info(tab)?;
+            Some((tab.display_area_columns, tab.display_area_rows))
+        })?;
+        let width = COLUMNS.min(tab_columns);
+        let height = ROWS.min(tab_rows);
+        FloatingPaneCoordinates::new(
+            Some((tab_columns.saturating_sub(width) / 2).to_string()),
+            Some((tab_rows.saturating_sub(height) / 2).to_string()),
+            Some(width.to_string()),
+            Some(height.to_string()),
+            None,
+            None,
+        )
     }
     fn rename_session(&mut self, slot_id: SlotId, panel: &mut Panel) {
         let new_name = panel.input.trim();
@@ -1119,10 +1262,10 @@ impl State {
                 CommandKind::Pick(picker) => {
                     find_key_sequence(keybinds, base_mode, &commands::picker_actions(*picker))
                 },
-                CommandKind::NewTask => find_key_sequence(
+                CommandKind::NewTask | CommandKind::ShowClaudeUsage => find_key_sequence(
                     keybinds,
                     base_mode,
-                    &commands::message_actions(commands::NEW_TASK_MESSAGE),
+                    &commands::message_actions(command.kind.message().unwrap_or_default()),
                 ),
                 CommandKind::ShowKeybindings
                 | CommandKind::EditSetting(_)
@@ -1183,7 +1326,9 @@ impl State {
             let command_actions = match &command.kind {
                 CommandKind::Actions(actions) => actions.clone(),
                 CommandKind::Pick(picker) => commands::picker_actions(*picker),
-                CommandKind::NewTask => commands::message_actions(commands::NEW_TASK_MESSAGE),
+                CommandKind::NewTask | CommandKind::ShowClaudeUsage => {
+                    commands::message_actions(command.kind.message().unwrap_or_default())
+                },
                 _ => continue,
             };
             if actions_match(&without_mode_reset, &command_actions) {
@@ -1591,7 +1736,7 @@ impl State {
                             if picker.can_peek() {
                                 "  <Tab> peek"
                             } else if picker == Picker::Tasks {
-                                "  <Ctrl e> edit"
+                                "  <Ctrl r> run again  <Ctrl e> edit"
                             } else {
                                 ""
                             },
@@ -1617,6 +1762,9 @@ impl State {
                         },
                         Field::Usage => {
                             "<←→> how much  <0-9> type %  <Bksp> any  <Tab> next  <Ctrl s> save"
+                        },
+                        Field::Notify => {
+                            "<←→> change  <Tab> next  <Shift Tab> back  <Ctrl s> save  <Ctrl r> save & run"
                         },
                     },
                     View::Meters => "<↑↓> move  <Space> toggle  <←→> change  <Esc> back",
@@ -2029,6 +2177,11 @@ impl State {
         if self.task_checks % OFFSET_CHECK_EVERY == 0 {
             tasks::start_offset_detection();
         }
+        // what the hooks of runs reported since
+        for report in tasks::take_status_reports() {
+            self.report_run(report.task_id, report.run, report.status);
+        }
+        self.flush_notifications();
         // other sessions may have added, changed or run tasks
         self.tasks = tasks::load();
         let now = tasks::now();
@@ -2158,7 +2311,9 @@ impl State {
     }
     /// Runs the task's agent in a new tab, and records that it ran.
     fn launch_task(&mut self, task: &Task, should_change_focus_to_new_tab: bool) {
-        let (program, args) = match task.command() {
+        // the time it starts identifies the run (eg. in what its hooks report)
+        let run = tasks::now();
+        let (program, args) = match task.launch_command(run, self.host_cache_dir.as_ref()) {
             Ok(command) => command,
             Err(e) => {
                 self.status = Some(Status::Error(e));
@@ -2186,17 +2341,140 @@ impl State {
             first_pane_unblock_condition: None,
         };
         run_action(action, BTreeMap::new());
-        let now = tasks::now();
+        self.tracked_runs.insert(
+            task.id,
+            TrackedRun {
+                run,
+                tab_name: task.tab_name(),
+                pane: None,
+            },
+        );
         let session = self.session_name.clone();
         let id = task.id;
         match tasks::update(|tasks| {
             if let Some(task) = tasks.iter_mut().find(|task| task.id == id) {
-                task.last_run = Some(now);
+                task.last_run = Some(run);
                 task.last_session = session;
+                task.run_status = Some(RunStatus::Running);
+                task.run_updated = Some(run);
+                task.finished_before = false;
             }
         }) {
             Ok(tasks) => self.tasks = tasks,
             Err(e) => self.status = Some(Status::Error(e)),
+        }
+    }
+    /// Records how a run is going (saved for every session to see), and tells about it when it
+    /// first finished.
+    fn report_run(&mut self, task_id: u64, run: u64, status: RunStatus) {
+        let now = tasks::now();
+        let mut finished = None;
+        let result = tasks::update(|tasks| {
+            if let Some(task) = tasks.iter_mut().find(|task| task.id == task_id) {
+                if task.report(run, status, now) {
+                    finished = Some(task.clone());
+                }
+            }
+        });
+        match result {
+            Ok(tasks) => self.tasks = tasks,
+            Err(e) => self.status = Some(Status::Error(e)),
+        }
+        if let Some(task) = finished {
+            let title = match status {
+                RunStatus::Exited(Some(code)) if code != 0 => {
+                    format!("AI task failed (exit code {})", code)
+                },
+                RunStatus::Exited(_) => "AI task finished".to_owned(),
+                _ => "AI task done".to_owned(),
+            };
+            let prompt = task.prompt.split_whitespace().collect::<Vec<_>>().join(" ");
+            self.pending_notifications.push((title, prompt));
+        }
+    }
+    /// Shows the notifications queued by `report_run` (which can happen while handling a
+    /// message, where starting a command would hold up its sender).
+    fn flush_notifications(&mut self) {
+        for (title, body) in self.pending_notifications.drain(..) {
+            notify::notify(&title, &body);
+        }
+    }
+    /// Follows the panes of the runs started from this session: finds the pane of a run in the
+    /// tab opened for it, and reports the run as exited once that pane exits (or is closed).
+    /// Returns whether a run changed.
+    fn track_runs(&mut self) -> bool {
+        if self.tracked_runs.is_empty() {
+            return false;
+        }
+        let claimed: Vec<u32> = self
+            .tracked_runs
+            .values()
+            .filter_map(|tracked| tracked.pane)
+            .collect();
+        let tabs: Vec<TabInfo> = self.tabs.values().next().cloned().unwrap_or_default();
+        let mut exited = vec![];
+        for (task_id, tracked) in self.tracked_runs.iter_mut() {
+            match tracked.pane {
+                None => {
+                    // the newest terminal pane in a tab with its name, not taken by another run
+                    tracked.pane = tabs
+                        .iter()
+                        .filter(|tab| tab.name == tracked.tab_name)
+                        .filter_map(|tab| self.pane_manifest.panes.get(&tab.position))
+                        .flatten()
+                        .filter(|pane| !pane.is_plugin && !claimed.contains(&pane.id))
+                        .map(|pane| pane.id)
+                        .max();
+                },
+                Some(id) => {
+                    let pane = self
+                        .pane_manifest
+                        .panes
+                        .values()
+                        .flatten()
+                        .find(|pane| !pane.is_plugin && pane.id == id);
+                    match pane {
+                        Some(pane) if pane.exited => {
+                            exited.push((*task_id, tracked.run, pane.exit_status))
+                        },
+                        // closed
+                        None => exited.push((*task_id, tracked.run, None)),
+                        Some(_) => {},
+                    }
+                },
+            }
+        }
+        for (task_id, run, exit_status) in &exited {
+            self.tracked_runs.remove(task_id);
+            self.report_run(*task_id, *run, RunStatus::Exited(*exit_status));
+        }
+        !exited.is_empty()
+    }
+    /// The pane of the task's last run, if it is still open in this session.
+    fn open_run_pane(&self, task_id: u64) -> Option<u32> {
+        let pane = self.tracked_runs.get(&task_id)?.pane?;
+        self.pane_manifest
+            .panes
+            .values()
+            .flatten()
+            .any(|p| !p.is_plugin && p.id == pane)
+            .then_some(pane)
+    }
+    /// Ctrl r on the task list: run the selected task again (rather than go to its last run).
+    fn rerun_selected_task(&mut self, slot_id: SlotId, panel: &mut Panel) {
+        if panel.view != View::Pick(Picker::Tasks) {
+            return;
+        }
+        let Some(item) = self
+            .picker_matches(Picker::Tasks, panel)
+            .get(panel.selected)
+            .cloned()
+        else {
+            return;
+        };
+        if let Target::Task(id) = item.target {
+            close(slot_id);
+            self.run_task_now(id);
         }
     }
     /// Ctrl e on the task list: edit the selected task.
@@ -2264,6 +2542,18 @@ impl State {
                 return true;
             },
             _ => {},
+        }
+        // when to be told about the run: the arrows (or space) change it
+        if form.field == Field::Notify {
+            match key.bare_key {
+                BareKey::Left | BareKey::Right | BareKey::Char(' ') if plain => {
+                    form.notify_every_turn = !form.notify_every_turn
+                },
+                BareKey::Enter if plain => self.save_task_form(slot_id, panel, false),
+                BareKey::Up if plain => form.move_field(-1, false),
+                _ => return false,
+            }
+            return true;
         }
         // the day, hour, minute and usage: the arrows change them
         let on_usage = form.field == Field::Usage;
@@ -2398,7 +2688,7 @@ impl State {
         };
         let text_x = 1 + LABEL_WIDTH;
         // the prompt: as many rows as fit (between the other fields and the summary)
-        let prompt_height = rows.saturating_sub(10).clamp(1, 12);
+        let prompt_height = rows.saturating_sub(11).clamp(1, 12);
         // the gutter ("│ ") and room for the cursor after the last character
         let prompt_x = text_x + 2;
         let prompt_width = cols.saturating_sub(prompt_x + 1).max(1);
@@ -2494,6 +2784,9 @@ impl State {
             print_text_with_coordinates(label(Field::Usage, true), 0, y, None, None);
             self.render_usage_field(form, text_x, y, cols);
         }
+        y += 1;
+        print_text_with_coordinates(label(Field::Notify, true), 0, y, None, None);
+        render_notify_field(form, text_x, y, cols);
         // what saving would do
         let now = tasks::now();
         let summary = match form.to_task(now, self.utc_offset()) {
@@ -2665,6 +2958,28 @@ impl State {
         if !coordinates.is_empty() {
             change_floating_panes_coordinates(coordinates);
         }
+    }
+}
+
+/// The "Notify" row: when to be told about a run (see `Task::notify_every_turn`).
+fn render_notify_field(form: &TaskForm, x: usize, y: usize, cols: usize) {
+    let width = cols.saturating_sub(x + 1);
+    let focused = form.field == Field::Notify;
+    let value = if form.notify_every_turn {
+        "every turn"
+    } else {
+        "first time it finishes"
+    };
+    let note = match (form.notify_every_turn, focused) {
+        (true, _) => "whenever Claude finishes a turn in the session",
+        (false, true) => "(<←→> every turn instead)",
+        (false, false) => "when Claude first finishes (or the agent exits)",
+    };
+    let line = format!("{}   {}", value, note);
+    let text = Text::from(truncate(&line, width)).dim_range(value.len() + 3..);
+    print_text_with_coordinates(text, x, y, Some(width), None);
+    if focused {
+        print_text_with_coordinates(Text::from(value).selected(), x, y, None, None);
     }
 }
 

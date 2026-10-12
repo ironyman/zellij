@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use zellij_tile::prelude::*;
 
-use crate::tasks::{self, Task};
+use crate::tasks::{self, RunStatus, Task};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Picker {
@@ -67,7 +67,7 @@ impl Picker {
             Picker::Tabs | Picker::Panes | Picker::TabPanes => "go to",
             Picker::Sessions => "switch",
             Picker::Layouts => "open in new tab",
-            Picker::Tasks => "run now",
+            Picker::Tasks => "open or run",
         }
     }
     /// Whether Tab goes to the selected item while keeping the palette open.
@@ -303,22 +303,31 @@ pub fn task_items(
     usage_allows: impl Fn(&Task) -> bool,
 ) -> Vec<Item> {
     let upcoming = |task: &Task| task.at.map_or(false, |at| at > now);
+    let running = |task: &Task| task.run_status == Some(RunStatus::Running);
     let mut sorted: Vec<&Task> = tasks.iter().collect();
     sorted.sort_by_key(|task| {
-        if upcoming(task) {
-            (0, task.at.unwrap_or(0) as i64)
-        } else if task.is_pending(now) {
+        if running(task) {
+            (0, -(task.last_run.unwrap_or(0) as i64))
+        } else if upcoming(task) {
             (1, task.at.unwrap_or(0) as i64)
+        } else if task.is_pending(now) {
+            (2, task.at.unwrap_or(0) as i64)
         } else if task.last_run.is_none() {
-            (2, task.id as i64)
+            (3, task.id as i64)
         } else {
-            (3, -(task.last_run.unwrap_or(0) as i64))
+            (4, -(task.last_run.unwrap_or(0) as i64))
         }
     });
+    let ago = |time: Option<u64>| {
+        time.map(|time| format!(" {} ago", tasks::format_duration(now.saturating_sub(time))))
+            .unwrap_or_default()
+    };
     sorted
         .into_iter()
         .map(|task| {
-            let badge = if upcoming(task) {
+            let badge = if running(task) {
+                "running".to_owned()
+            } else if upcoming(task) {
                 format!(
                     "in {}",
                     tasks::format_duration(task.at.unwrap_or(now) - now)
@@ -329,6 +338,14 @@ pub fn task_items(
                 "waiting for usage".to_owned()
             } else if task.is_pending(now) {
                 "starting".to_owned()
+            } else if let Some(status) = task.run_status {
+                match status {
+                    RunStatus::Done => format!("done{}", ago(task.run_updated)),
+                    RunStatus::Exited(Some(code)) if code != 0 => {
+                        format!("exit code {},{}", code, ago(task.run_updated))
+                    },
+                    _ => format!("exited{}", ago(task.run_updated)),
+                }
             } else if let Some(last_run) = task.last_run {
                 format!(
                     "ran {} ago",
@@ -465,6 +482,7 @@ mod tests {
             usage_below: None,
             last_run,
             last_session: None,
+            ..Default::default()
         };
         let tasks = vec![
             task(1, None, Some(now - 120)),
@@ -502,6 +520,24 @@ mod tests {
         assert_eq!(items[0].detail, "when usage < 80% · claude · …/repos/app");
         let items = task_items(&[waiting], now, 0, |_| true);
         assert_eq!(items[0].badge, "starting");
+        // runs: running ones first
+        let run = |id, status| Task {
+            run_status: Some(status),
+            run_updated: Some(now - 60),
+            ..task(id, None, Some(now - 600))
+        };
+        let items = task_items(
+            &[
+                run(7, RunStatus::Done),
+                run(8, RunStatus::Exited(Some(1))),
+                run(9, RunStatus::Running),
+            ],
+            now,
+            0,
+            |_| true,
+        );
+        let badges: Vec<&str> = items.iter().map(|item| item.badge.as_str()).collect();
+        assert_eq!(badges, ["running", "done 1m ago", "exit code 1, 1m ago"]);
         assert_eq!(
             new_task_item(" fix it ").target,
             Target::NewTask("fix it".to_owned())
