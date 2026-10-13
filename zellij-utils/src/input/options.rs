@@ -239,6 +239,9 @@ impl FromStr for TopBarStyle {
 /// The values of the `task_manager` option ("auto" picks the first one installed, in this order).
 pub const TASK_MANAGER_CHOICES: &[&str] = &["auto", "btop", "htop", "bottom", "top"];
 
+/// The values of the `lock_indicator` option.
+pub const LOCK_INDICATOR_CHOICES: &[&str] = &["button", "badge"];
+
 /// The pagers the `command_output_pager` option's "auto" value tries, in this order.
 pub const COMMAND_OUTPUT_PAGERS: &[&str] = &["more", "nvim", "edit"];
 /// The values offered for the `command_output_pager` option (any other pager command works too).
@@ -452,6 +455,13 @@ pub struct Options {
     #[clap(long, value_parser)]
     #[serde(default)]
     pub tmux_keybind: Option<bool>,
+    /// How the top bar shows that the session is locked while the bottom bar is hidden (see
+    /// `bottom_bar_style`): "button" turns the new tab button red, "badge" shows "LOCKED" left of
+    /// the tabs
+    /// default is "button"
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub lock_indicator: Option<String>,
     /// Set the style of the bottom bar: "default" always shows it, "hidden" shows it only while
     /// a mode other than normal or locked is active
     #[clap(long, value_enum, hide_possible_values = true, value_parser)]
@@ -950,6 +960,7 @@ impl Options {
             .or(self.shell_integration_args.clone());
         let git_tracking = other.git_tracking.or(self.git_tracking);
         let tmux_keybind = other.tmux_keybind.or(self.tmux_keybind);
+        let lock_indicator = other.lock_indicator.or(self.lock_indicator.clone());
         let bottom_bar_style = other.bottom_bar_style.or(self.bottom_bar_style);
         let auto_layout = other.auto_layout.or(self.auto_layout);
         let mirror_session = other.mirror_session.or(self.mirror_session);
@@ -1126,6 +1137,7 @@ impl Options {
             shell_integration_args,
             git_tracking,
             tmux_keybind,
+            lock_indicator,
             bottom_bar_style,
             mirror_session,
             on_force_close,
@@ -1227,6 +1239,7 @@ impl Options {
             .or(self.shell_integration_args.clone());
         let git_tracking = other.git_tracking.or(self.git_tracking);
         let tmux_keybind = other.tmux_keybind.or(self.tmux_keybind);
+        let lock_indicator = other.lock_indicator.or(self.lock_indicator.clone());
         let bottom_bar_style = other.bottom_bar_style.or(self.bottom_bar_style);
         let auto_layout = merge_bool(other.auto_layout, self.auto_layout);
         let mirror_session = merge_bool(other.mirror_session, self.mirror_session);
@@ -1406,6 +1419,7 @@ impl Options {
             shell_integration_args,
             git_tracking,
             tmux_keybind,
+            lock_indicator,
             bottom_bar_style,
             mirror_session,
             on_force_close,

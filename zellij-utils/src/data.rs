@@ -3274,6 +3274,7 @@ pub struct ModeInfo {
     pub shell_integration: Option<bool>,
     pub shell_integration_args: Option<String>,
     pub git_tracking: Option<bool>,
+    pub lock_indicator: Option<String>,
 }
 
 pub const ALL_BARS: &str = "all";
@@ -3428,6 +3429,9 @@ impl ModeInfo {
     }
     pub fn update_git_tracking(&mut self, enabled: bool) {
         self.git_tracking = Some(enabled);
+    }
+    pub fn update_lock_indicator(&mut self, lock_indicator: String) {
+        self.lock_indicator = Some(lock_indicator);
     }
     pub fn update_hide_session_name(&mut self, hide_session_name: bool) {
         self.style.hide_session_name = hide_session_name;
@@ -6130,6 +6134,7 @@ setting_keys! {
     ModeHintsWhenBarsHidden => (TopLevel, "mode_hints_when_bars_hidden", false, Flag),
     GitTracking => (TopLevel, "git_tracking", false, Flag),
     TmuxKeybind => (TopLevel, "tmux_keybind", false, Flag),
+    LockIndicator => (TopLevel, "lock_indicator", false, Text),
     FrameRoundedCorners => (PaneFrames, "rounded_corners", false, Flag),
     FrameHideSessionName => (PaneFrames, "hide_session_name", false, Flag),
     FrameBorderStyle => (PaneFrames, "border_style", false, Text),

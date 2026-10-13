@@ -223,6 +223,7 @@ struct State {
     shell_integration: Option<bool>,
     shell_integration_args: Option<String>,
     git_tracking: Option<bool>,
+    lock_indicator: Option<String>,
     // the meter settings, as last reported by the server
     meters: Option<SystemStats>,
     // values saved from the palette in this session, by setting key (they cannot be read back
@@ -301,6 +302,7 @@ impl Default for State {
             shell_integration: None,
             shell_integration_args: None,
             git_tracking: None,
+            lock_indicator: None,
             meters: None,
             saved_values: BTreeMap::new(),
             saving: None,
@@ -482,6 +484,7 @@ impl State {
                 self.shell_integration = mode_info.shell_integration;
                 self.shell_integration_args = mode_info.shell_integration_args;
                 self.git_tracking = mode_info.git_tracking;
+                self.lock_indicator = mode_info.lock_indicator.clone();
                 self.render_panels()
             },
             Event::RunCommandResult(exit_code, stdout, stderr, context) => {
@@ -1718,6 +1721,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             "shell_integration" => self.shell_integration.map(|enabled| enabled.to_string()),
             "shell_integration_args" => self.shell_integration_args.clone(),
             "git_tracking" => self.git_tracking.map(|enabled| enabled.to_string()),
+            "lock_indicator" => self.lock_indicator.clone(),
             _ => None,
         };
         from_session.or_else(|| self.saved_values.get(key).cloned())

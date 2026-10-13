@@ -1334,6 +1334,8 @@ pub struct ModeUpdatePayload {
     pub shell_integration_args: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(bool, optional, tag="149")]
     pub git_tracking: ::core::option::Option<bool>,
+    #[prost(string, optional, tag="150")]
+    pub lock_indicator: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

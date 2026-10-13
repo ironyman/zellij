@@ -111,6 +111,7 @@ fn every_option_set() -> Options {
         shell_integration_args: Some("-NoLogo".to_owned()),
         git_tracking: Some(false),
         tmux_keybind: Some(true),
+        lock_indicator: Some("badge".to_owned()),
     }
 }
 

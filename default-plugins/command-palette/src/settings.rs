@@ -197,6 +197,11 @@ pub const SETTINGS: &[Setting] = &[
         kind: SettingKind::Choice(&["default", "hidden"]),
     },
     Setting {
+        key: "lock_indicator",
+        label: "Set lock indicator (shown in the top bar while locked with the bottom bar hidden)",
+        kind: SettingKind::Choice(zellij_utils::input::options::LOCK_INDICATOR_CHOICES),
+    },
+    Setting {
         key: "simplified_ui",
         label: "Set simplified UI (no arrow fonts)",
         kind: SettingKind::Bool,

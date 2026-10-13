@@ -3366,6 +3366,23 @@ impl Options {
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "git_tracking").map(|(v, _)| v);
         let tmux_keybind =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "tmux_keybind").map(|(v, _)| v);
+        let lock_indicator =
+            match kdl_property_first_arg_as_string_or_error!(kdl_options, "lock_indicator") {
+                Some((string, entry)) => {
+                    if !crate::input::options::LOCK_INDICATOR_CHOICES.contains(&string) {
+                        return Err(kdl_parsing_error!(
+                            format!(
+                                "Invalid value for lock_indicator: '{}' (expected one of: {})",
+                                string,
+                                crate::input::options::LOCK_INDICATOR_CHOICES.join(", ")
+                            ),
+                            entry
+                        ));
+                    }
+                    Some(string.to_owned())
+                },
+                None => None,
+            };
         let bottom_bar_style =
             match kdl_property_first_arg_as_string_or_error!(kdl_options, "bottom_bar_style") {
                 Some((string, entry)) => Some(BottomBarStyle::from_str(string).map_err(|_| {
@@ -3760,6 +3777,7 @@ impl Options {
             shell_integration_args,
             git_tracking,
             tmux_keybind,
+            lock_indicator,
             bottom_bar_style,
             mirror_session,
             on_force_close,
@@ -4357,6 +4375,36 @@ impl Options {
             Some(node)
         } else if add_comments {
             let mut node = create_node(true);
+            node.set_leading(format!("{}\n// ", comment_text));
+            Some(node)
+        } else {
+            None
+        }
+    }
+    fn lock_indicator_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}\n{}\n{}\n{}\n{}\n{}",
+            " ",
+            "// How the top bar shows that the session is locked while the bottom bar is hidden",
+            "// (bottom_bar_style \"hidden\")",
+            "// Options:",
+            "//   - button (the new tab button turns red, default)",
+            "//   - badge (\"LOCKED\" left of the tabs)",
+        );
+
+        let create_node = |node_value: &str| -> KdlNode {
+            let mut node = KdlNode::new("lock_indicator");
+            node.push(node_value.to_owned());
+            node
+        };
+        if let Some(lock_indicator) = &self.lock_indicator {
+            let mut node = create_node(lock_indicator);
+            if add_comments {
+                node.set_leading(format!("{}\n", comment_text));
+            }
+            Some(node)
+        } else if add_comments {
+            let mut node = create_node("badge");
             node.set_leading(format!("{}\n// ", comment_text));
             Some(node)
         } else {
@@ -6462,6 +6510,9 @@ impl Options {
         }
         if let Some(tmux_keybind) = self.tmux_keybind_to_kdl(add_comments) {
             nodes.push(tmux_keybind);
+        }
+        if let Some(lock_indicator) = self.lock_indicator_to_kdl(add_comments) {
+            nodes.push(lock_indicator);
         }
         if let Some(bottom_bar_style) = self.bottom_bar_style_to_kdl(add_comments) {
             nodes.push(bottom_bar_style);

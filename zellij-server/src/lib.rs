@@ -1417,6 +1417,11 @@ impl SessionMetaData {
                             zellij_utils::input::options::DEFAULT_SHELL_INTEGRATION_ARGS.to_owned()
                         }),
                     git_tracking: new_config.options.git_tracking.unwrap_or(true),
+                    lock_indicator: new_config
+                        .options
+                        .lock_indicator
+                        .clone()
+                        .unwrap_or_else(|| "button".to_owned()),
                     bottom_bar_style: new_config.options.bottom_bar_style.unwrap_or_default(),
                     border_style: new_config.ui.pane_frames.resolved_border_style(),
                     floating_border_style: new_config
