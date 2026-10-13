@@ -1,3 +1,4 @@
+mod claude_session_hook;
 pub mod commands;
 mod double_click;
 #[cfg(target_os = "macos")]
@@ -73,6 +74,11 @@ fn main() {
     if let Some(Command::Terminal(terminal_args)) = opts.command.clone() {
         commands::start_terminal(terminal_args, opts);
         std::process::exit(0);
+    }
+
+    // (before reading the configuration: Claude Code runs it on every event)
+    if let Some(args) = &opts.claude_session_hook {
+        claude_session_hook::run(args);
     }
 
     {

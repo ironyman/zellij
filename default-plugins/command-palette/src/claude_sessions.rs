@@ -1,7 +1,7 @@
 //! Claude Code sessions on this machine, tracked with hooks that the palette installs into Claude
 //! Code's user settings (see "Track Claude sessions"). They are listed with the AI tasks.
 //!
-//! The hooks run a script in the palette's cache folder (`HOOK_SCRIPT`) on the events of every
+//! The hooks run `zellij --claude-session-hook <cache folder>` (`HOOK_FLAG`) on the events of every
 //! session: it saves what the event says (truncated) and where the session runs (the Zellij
 //! session and pane, from the environment Zellij gives its panes) to a file in `EVENTS_DIR`. The
 //! palette reads (and removes) these files on every check and folds them into `SESSIONS_FILE`,
@@ -23,8 +23,11 @@ use crate::tasks::{self, HostCacheDir};
 
 const SESSIONS_FILE: &str = "/cache/claude_sessions.kdl";
 const EVENTS_DIR: &str = "/cache/claude_session_events";
-/// The hook script, by platform. Its name also tells our hooks apart from others in the settings.
-const HOOK_SCRIPT: &str = "zellij_claude_session_hook";
+/// What the hooks run Zellij with. It also tells our hooks apart from others in the settings.
+const HOOK_FLAG: &str = "--claude-session-hook";
+/// The script in the cache folder that the hooks ran before (by platform, `.ps1` or `.sh`): hooks
+/// that still run it are ours too, and are replaced (see `handle_read_result`).
+const OLD_HOOK_SCRIPT: &str = "zellij_claude_session_hook";
 // the copies of Claude Code's settings (see `start_settings_read`), in the cache folder
 const SETTINGS_PATH_FILE: &str = "claude_settings.path";
 const SETTINGS_CURRENT_FILE: &str = "claude_settings.current.json";
@@ -32,9 +35,6 @@ const SETTINGS_NEW_FILE: &str = "claude_settings.new.json";
 /// Ended sessions are forgotten after this long.
 const FORGET_ENDED_AFTER_SECONDS: u64 = 7 * 86400;
 const MAX_SESSIONS: usize = 200;
-/// How much of an event the hook keeps: the fields we read come first, what may be long (eg. a
-/// tool's input or output) after them.
-const MAX_EVENT_BYTES: usize = 8192;
 const MAX_TEXT_CHARS: usize = 500;
 
 /// The events the hooks are installed for.
@@ -642,43 +642,6 @@ pub fn from_kdl(kdl: &str) -> Result<Vec<Session>, String> {
 
 // The hooks
 
-/// The hook script for Windows: PowerShell, handling the input as bytes (so that nothing depends
-/// on the console's encoding). Its argument, if any, is the run of an AI task (`<id>-<run>`) it
-/// was installed for (see `hook_command_for_run`).
-const HOOK_SCRIPT_PS1: &str = r#"# Saves what a Claude Code session does, for the AI tasks of the Zellij command palette, which
-# installed this hook ("Track Claude sessions") and reads what it saves.
-$time = ([DateTime]::UtcNow.Ticks - 621355968000000000) * 100
-$run = if ($args.Count -gt 0) { $args[0] } else { '' }
-$buffer = New-Object IO.MemoryStream
-[Console]::OpenStandardInput().CopyTo($buffer)
-$data = $buffer.ToArray()
-$dir = Join-Path $PSScriptRoot 'claude_session_events'
-$null = New-Item -ItemType Directory -Force -Path $dir
-$file = Join-Path $dir ('{0}-{1}' -f $time, $PID)
-$header = [Text.Encoding]::UTF8.GetBytes("zellij_session $env:ZELLIJ_SESSION_NAME`nzellij_pane $env:ZELLIJ_PANE_ID`ntask_run $run`n--`n")
-$out = [IO.File]::Create("$file.tmp")
-$out.Write($header, 0, $header.Length)
-$out.Write($data, 0, [Math]::Min($data.Length, MAX_EVENT_BYTES))
-$out.Close()
-Move-Item -LiteralPath "$file.tmp" -Destination "$file.evt"
-"#;
-
-/// The hook script for everything else.
-const HOOK_SCRIPT_SH: &str = r#"# Saves what a Claude Code session does, for the AI tasks of the Zellij command palette, which
-# installed this hook ("Track Claude sessions") and reads what it saves.
-time=$(date +%s%N 2>/dev/null)
-case "$time" in ''|*[!0-9]*) time="$(date +%s)000000000" ;; esac
-dir="$(dirname "$0")/claude_session_events"
-mkdir -p "$dir"
-file="$dir/$time-$$"
-{
-    printf 'zellij_session %s\nzellij_pane %s\ntask_run %s\n--\n' "$ZELLIJ_SESSION_NAME" "$ZELLIJ_PANE_ID" "$1"
-    head -c MAX_EVENT_BYTES
-} > "$file.tmp"
-cat > /dev/null
-mv "$file.tmp" "$file.evt"
-"#;
-
 /// The script that adds up what a session used and changed (see `start_stats`) on Windows. Its
 /// arguments: the session's transcript (`?` if not known) and its id, to find the transcript with
 /// when it is not known (`<config dir>/projects/*/<id>.jsonl`). It prints `transcript <path>`,
@@ -800,33 +763,23 @@ END {
 
 const STATS_SCRIPT: &str = "zellij_claude_session_stats";
 
-fn script_name(windows: bool) -> String {
-    format!("{}.{}", HOOK_SCRIPT, if windows { "ps1" } else { "sh" })
-}
-
 fn stats_script_name(windows: bool) -> String {
     format!("{}.{}", STATS_SCRIPT, if windows { "ps1" } else { "sh" })
 }
 
-/// Writes the hook script (and the one that adds up a session's stats) into the cache folder
-/// (again on every start, so that they are up to date).
-pub fn write_hook_script(windows: bool) {
+/// Writes the script that adds up a session's stats into the cache folder (again on every start,
+/// so that it is up to date). Only the palette runs it, so it is there when it is needed.
+pub fn write_stats_script(windows: bool) {
     let _ = fs::create_dir_all(EVENTS_DIR);
-    let (hook, stats) = if windows {
-        (HOOK_SCRIPT_PS1, STATS_SCRIPT_PS1)
+    let script = if windows {
+        STATS_SCRIPT_PS1
     } else {
-        (HOOK_SCRIPT_SH, STATS_SCRIPT_SH)
+        STATS_SCRIPT_SH
     };
-    let hook = hook.replace("MAX_EVENT_BYTES", &MAX_EVENT_BYTES.to_string());
-    for (name, script) in [
-        (script_name(windows), hook.as_str()),
-        (stats_script_name(windows), stats),
-    ] {
-        let path = format!("/cache/{}", name);
-        if fs::read_to_string(&path).ok().as_deref() != Some(script) {
-            if let Err(e) = fs::write(&path, script) {
-                eprintln!("Failed to write {}: {}", path, e);
-            }
+    let path = format!("/cache/{}", stats_script_name(windows));
+    if fs::read_to_string(&path).ok().as_deref() != Some(script) {
+        if let Err(e) = fs::write(&path, script) {
+            eprintln!("Failed to write {}: {}", path, e);
         }
     }
 }
@@ -922,40 +875,47 @@ pub fn parse_stats(output: &str) -> SessionStats {
     stats
 }
 
-/// The command the hooks run.
+/// The command the hooks run: Zellij (from the PATH) saves the event in the cache folder, which it
+/// creates if needed - so that, unlike a script there, it is never missing.
 pub fn hook_command(cache_dir: &HostCacheDir) -> String {
-    let script = cache_dir.file(&script_name(cache_dir.windows));
-    if cache_dir.windows {
-        format!(
-            "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{}\"",
-            script
-        )
-    } else {
-        format!("sh \"{}\"", script)
-    }
+    // (without a trailing separator, which would escape the closing quote on Windows)
+    let folder = cache_dir.path.trim_end_matches(['/', '\\']);
+    format!("zellij {} \"{}\"", HOOK_FLAG, folder)
+}
+
+fn hook_command_of(hook: &Value) -> Option<&str> {
+    hook.get("command").and_then(Value::as_str)
 }
 
 fn is_our_hook(hook: &Value) -> bool {
-    hook.get("command")
-        .and_then(Value::as_str)
-        .map_or(false, |command| command.contains(HOOK_SCRIPT))
+    hook_command_of(hook).map_or(false, |command| {
+        command.contains(HOOK_FLAG) || command.contains(OLD_HOOK_SCRIPT)
+    })
+}
+
+/// Whether some of our hooks still run the old script.
+fn has_old_hooks(settings: &Value) -> bool {
+    our_hooks(settings).any(|command| !command.contains(HOOK_FLAG))
+}
+
+/// The commands of our hooks in Claude Code's settings.
+fn our_hooks(settings: &Value) -> impl Iterator<Item = &str> {
+    settings
+        .get("hooks")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(|hooks| hooks.values())
+        .filter_map(Value::as_array)
+        .flatten()
+        .filter_map(|group| group.get("hooks").and_then(Value::as_array))
+        .flatten()
+        .filter(|hook| is_our_hook(hook))
+        .filter_map(hook_command_of)
 }
 
 /// Whether Claude Code's settings have our hooks.
 pub fn is_installed(settings: &Value) -> bool {
-    let Some(hooks) = settings.get("hooks").and_then(Value::as_object) else {
-        return false;
-    };
-    hooks
-        .values()
-        .filter_map(Value::as_array)
-        .flatten()
-        .any(|group| {
-            group
-                .get("hooks")
-                .and_then(Value::as_array)
-                .map_or(false, |hooks| hooks.iter().any(is_our_hook))
-        })
+    our_hooks(settings).next().is_some()
 }
 
 /// Removes our hooks from Claude Code's settings (and what is left empty by that).
@@ -1200,6 +1160,12 @@ pub fn handle_read_result(
         install(&mut reinstalled, &command).is_ok() && reinstalled == settings
     };
     match op {
+        // hooks that still run the old script (which may go missing) are replaced once
+        SettingsOp::Check if has_old_hooks(&settings) => {
+            if let Err(e) = install(&mut settings, &command) {
+                return Some(SettingsOutcome::Failed(e));
+            }
+        },
         SettingsOp::Check => {
             return Some(SettingsOutcome::Done {
                 installed,
@@ -1219,7 +1185,6 @@ pub fn handle_read_result(
             })
         },
         SettingsOp::Install => {
-            write_hook_script(cache_dir.windows);
             if let Err(e) = install(&mut settings, &command) {
                 return Some(SettingsOutcome::Failed(e));
             }
@@ -1251,17 +1216,21 @@ pub fn handle_write_result(
     let path = fs::read_to_string(format!("/cache/{}", SETTINGS_PATH_FILE)).unwrap_or_default();
     Some(match exit_code {
         Some(0) => SettingsOutcome::Done {
-            installed: op == SettingsOp::Install,
-            message: Some(if op == SettingsOp::Install {
-                format!(
+            installed: op != SettingsOp::Uninstall,
+            message: Some(match op {
+                SettingsOp::Install => format!(
                     "Tracking Claude sessions (hooks in {}) - sessions started from now on",
                     path
-                )
-            } else {
-                format!(
+                ),
+                // (a check that replaced the hooks running the old script)
+                SettingsOp::Check => format!(
+                    "Updated the hooks that track Claude sessions (in {}) to run Zellij",
+                    path
+                ),
+                SettingsOp::Uninstall => format!(
                     "Stopped tracking Claude sessions (hooks removed from {})",
                     path
-                )
+                ),
             }),
         },
         Some(3) => SettingsOutcome::Failed(format!(
@@ -1459,13 +1428,13 @@ mod tests {
         let mut settings = original.clone();
         assert!(!is_installed(&settings));
         let cache_dir = HostCacheDir {
-            path: "C:\\Users\\me\\cache".to_owned(),
+            path: "C:\\Users\\me\\cache\\".to_owned(),
             windows: true,
         };
         let command = hook_command(&cache_dir);
         assert_eq!(
             command,
-            "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"C:\\Users\\me\\cache\\zellij_claude_session_hook.ps1\""
+            "zellij --claude-session-hook \"C:\\Users\\me\\cache\""
         );
         install(&mut settings, &command).unwrap();
         assert!(is_installed(&settings));
@@ -1484,8 +1453,14 @@ mod tests {
         assert_eq!(settings, installed);
         uninstall(&mut settings);
         assert_eq!(settings, original);
+        assert!(!has_old_hooks(&settings));
+        // hooks that run the old script are ours too, and are replaced
         let mut empty = json!({});
         install(&mut empty, "sh x/zellij_claude_session_hook.sh").unwrap();
+        assert!(is_installed(&empty) && has_old_hooks(&empty));
+        install(&mut empty, &command).unwrap();
+        assert!(!has_old_hooks(&empty));
+        assert_eq!(empty["hooks"]["Stop"].as_array().unwrap().len(), 1);
         uninstall(&mut empty);
         assert_eq!(empty, json!({}));
         assert!(install(&mut json!([]), "x").is_err());

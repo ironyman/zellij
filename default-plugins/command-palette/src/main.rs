@@ -507,8 +507,9 @@ impl State {
                     tasks::handle_cache_dir_result(exit_code, &stdout, &context)
                 {
                     if let Some(cache_dir) = cache_dir {
-                        // the hook script, kept up to date, and whether its hooks are installed
-                        claude_sessions::write_hook_script(cache_dir.windows);
+                        // the stats script, kept up to date, and whether the hooks are installed
+                        // (replacing ones that run the old hook script)
+                        claude_sessions::write_stats_script(cache_dir.windows);
                         claude_sessions::start_settings_read(SettingsOp::Check, cache_dir.windows);
                         self.host_cache_dir = Some(cache_dir);
                     }

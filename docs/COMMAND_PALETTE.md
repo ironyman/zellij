@@ -135,10 +135,12 @@ the AI tasks. "Stop tracking Claude sessions (remove hooks)" removes them again.
 added or removed: the rest of the file is kept as it was (in the same order), the previous version
 is saved next to it (`settings.json.zellij-backup`), and nothing is written if the file changed in
 the meantime. Claude Code reads its hooks when it starts, so sessions started (or resumed) after
-installing are tracked.
+installing are tracked. Hooks installed by older versions (which ran a script in the cache folder,
+`zellij_claude_session_hook.ps1` or `.sh`) are replaced when the palette starts.
 
-The hooks run a script in the palette's cache folder (`zellij_claude_session_hook.ps1` on Windows,
-`.sh` elsewhere) in the background (`async`, so they never hold Claude up) on these events:
+The hooks run `zellij --claude-session-hook "<the palette's cache folder>"` (so `zellij` must be on
+the PATH; the folder is created if it was removed) in the background (`async`, so they never hold
+Claude up) on these events:
 SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Notification, Stop and SessionEnd. It saves
 the event (its first 8 KB) with the Zellij session and pane it ran in (`ZELLIJ_SESSION_NAME`,
 `ZELLIJ_PANE_ID`) to `claude_session_events`; the palette reads them within 10 seconds and keeps the

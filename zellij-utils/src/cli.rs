@@ -105,6 +105,12 @@ pub struct CliArgs {
     /// Specify emitting additional debug information
     #[clap(short, long, value_parser)]
     pub debug: bool,
+
+    /// Save the Claude Code hook event on stdin for the command palette to the events folder in
+    /// the given cache folder, with the run of an AI task it was installed for, if any (the hook
+    /// the palette installs - see "Track Claude sessions")
+    #[clap(long, hide = true, num_args = 1..=2, value_names = ["CACHE_DIR", "RUN"])]
+    pub claude_session_hook: Option<Vec<String>>,
 }
 
 impl CliArgs {

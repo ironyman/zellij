@@ -1542,10 +1542,10 @@ mod tests {
         let settings: serde_json::Value = serde_json::from_str(&args[1]).unwrap();
         assert_eq!(settings["hooks"]["Stop"].as_array().unwrap().len(), 2);
         assert_eq!(settings["hooks"]["PreToolUse"][0]["matcher"], "*");
-        assert!(settings["hooks"]["SessionEnd"][0]["hooks"][0]["command"]
-            .as_str()
-            .unwrap()
-            .ends_with("C:\\Users\\O'Brien\\cache\\zellij_claude_session_hook.ps1\" 7-42"));
+        assert_eq!(
+            settings["hooks"]["SessionEnd"][0]["hooks"][0]["command"],
+            "zellij --claude-session-hook \"C:\\Users\\O'Brien\\cache\" 7-42"
+        );
         assert_eq!(&args[2..], ["--model", "opus", "fix it"]);
         let unix = HostCacheDir {
             path: "/home/me/.cache/zellij/zellij_command-palette/plugin_cache".to_owned(),
