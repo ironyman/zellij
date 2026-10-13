@@ -17,6 +17,8 @@ pub enum CommandKind {
     ConfigureMeters,
     RenameSession,
     LaunchTaskManager,
+    // yazi in the working directory of the focused pane
+    OpenYazi,
     // a page listing tabs, panes, sessions...
     Pick(Picker),
     // the form that creates an AI task
@@ -33,6 +35,7 @@ impl CommandKind {
         match self {
             CommandKind::NewTask => Some(NEW_TASK_MESSAGE),
             CommandKind::ShowClaudeUsage => Some(SHOW_CLAUDE_USAGE_MESSAGE),
+            CommandKind::OpenYazi => Some(OPEN_YAZI_MESSAGE),
             _ => None,
         }
     }
@@ -48,6 +51,9 @@ pub const NEW_TASK_MESSAGE: &str = "new_ai_task";
 /// The name of the message that shows Claude Code's `/usage` (eg. when the Claude usage meters
 /// are clicked).
 pub const SHOW_CLAUDE_USAGE_MESSAGE: &str = "show_claude_usage";
+/// The name of the message that opens yazi in the working directory of the focused pane (eg.
+/// when the disk meter is clicked).
+pub const OPEN_YAZI_MESSAGE: &str = "open_yazi";
 
 /// What the keybinding that opens the palette runs (see the default config): it asks the instance
 /// that is already running in the background to open its pane, so that the pane can be created at
@@ -271,6 +277,11 @@ pub fn all() -> Vec<Command> {
         category: "system",
         kind: CommandKind::LaunchTaskManager,
     });
+    commands.push(Command {
+        name: "Open yazi in current directory",
+        category: "system",
+        kind: CommandKind::OpenYazi,
+    });
     commands.extend(
         SETTINGS
             .iter()
@@ -345,7 +356,11 @@ mod tests {
             assert_eq!(actions.len(), 1);
             assert_eq!(palette_message(&actions[0]), Some(picker.message()));
         }
-        for message in [NEW_TASK_MESSAGE, SHOW_CLAUDE_USAGE_MESSAGE] {
+        for message in [
+            NEW_TASK_MESSAGE,
+            SHOW_CLAUDE_USAGE_MESSAGE,
+            OPEN_YAZI_MESSAGE,
+        ] {
             assert_eq!(palette_message(&message_actions(message)[0]), Some(message));
         }
     }

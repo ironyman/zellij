@@ -9,6 +9,7 @@ mod text_edit;
 mod usage;
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use zellij_tile::prelude::actions::Action;
@@ -432,6 +433,8 @@ impl State {
             return self.open_on(View::TaskForm(form));
         } else if pipe_message.name == commands::SHOW_CLAUDE_USAGE_MESSAGE {
             self.show_claude_usage();
+        } else if pipe_message.name == commands::OPEN_YAZI_MESSAGE {
+            self.open_yazi(None);
         }
         RenderResponse::Nothing
     }
@@ -734,9 +737,9 @@ impl State {
         self.pending_view = Some((view, close_on_back));
         run_action(action, BTreeMap::new());
     }
-    /// Task managers show a lot: most of the tab, and no smaller than what they need (if the tab
-    /// is big enough), centered.
-    fn task_manager_coordinates(&self) -> Option<FloatingPaneCoordinates> {
+    /// For panes that show a lot (a task manager, yazi): most of the tab, and no smaller than what
+    /// a task manager needs (if the tab is big enough), centered.
+    fn large_pane_coordinates(&self) -> Option<FloatingPaneCoordinates> {
         // the size the task manager itself gets, plus the pane frame
         const MIN_TASK_MANAGER_COLUMNS: usize = 60 + 2;
         const MIN_TASK_MANAGER_ROWS: usize = 24 + 2;
@@ -1063,6 +1066,12 @@ impl State {
                         self.show_claude_usage();
                         return;
                     },
+                    CommandKind::OpenYazi => {
+                        let client_id = panel.client_id;
+                        close(slot_id);
+                        self.open_yazi(client_id);
+                        return;
+                    },
                     CommandKind::TrackClaudeSessions(track) => {
                         let op = if *track {
                             SettingsOp::Install
@@ -1386,9 +1395,11 @@ impl State {
                 name: command.name.to_owned(),
                 actions: commands::picker_actions(*picker),
             },
-            CommandKind::NewTask | CommandKind::ShowClaudeUsage => RebindTarget {
-                name: command.name.to_owned(),
-                actions: commands::message_actions(command.kind.message().unwrap_or_default()),
+            CommandKind::NewTask | CommandKind::ShowClaudeUsage | CommandKind::OpenYazi => {
+                RebindTarget {
+                    name: command.name.to_owned(),
+                    actions: commands::message_actions(command.kind.message().unwrap_or_default()),
+                }
             },
             _ => {
                 self.status = Some(Status::Error(format!(
@@ -1457,7 +1468,7 @@ impl State {
                         ..Default::default()
                     }),
                     pane_name: Some(command),
-                    coordinates: self.task_manager_coordinates(),
+                    coordinates: self.large_pane_coordinates(),
                     near_current_pane: false,
                     no_focus: false,
                     tab_id: None,
@@ -1549,6 +1560,27 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             command: Some(command),
             pane_name: Some("Claude usage".to_owned()),
             coordinates: self.claude_usage_coordinates(),
+            near_current_pane: false,
+            no_focus: false,
+            tab_id: None,
+        };
+        run_action(action, BTreeMap::new());
+    }
+    /// Runs yazi in a large floating pane, in the working directory of the focused pane.
+    fn open_yazi(&mut self, client_id: Option<ClientId>) {
+        let cwd = PathBuf::from(self.default_task_cwd(client_id));
+        let command = RunCommandAction {
+            command: "yazi".into(),
+            args: vec![cwd.display().to_string()],
+            cwd: Some(cwd),
+            // quitting yazi closes its pane
+            hold_on_close: false,
+            ..Default::default()
+        };
+        let action = Action::NewFloatingPane {
+            command: Some(command),
+            pane_name: Some("yazi".to_owned()),
+            coordinates: self.large_pane_coordinates(),
             near_current_pane: false,
             no_focus: false,
             tab_id: None,
@@ -1787,11 +1819,13 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 CommandKind::Pick(picker) => {
                     find_key_sequence(keybinds, base_mode, &commands::picker_actions(*picker))
                 },
-                CommandKind::NewTask | CommandKind::ShowClaudeUsage => find_key_sequence(
-                    keybinds,
-                    base_mode,
-                    &commands::message_actions(command.kind.message().unwrap_or_default()),
-                ),
+                CommandKind::NewTask | CommandKind::ShowClaudeUsage | CommandKind::OpenYazi => {
+                    find_key_sequence(
+                        keybinds,
+                        base_mode,
+                        &commands::message_actions(command.kind.message().unwrap_or_default()),
+                    )
+                },
                 CommandKind::ShowKeybindings
                 | CommandKind::EditSetting(_)
                 | CommandKind::ToggleMeter(_)
@@ -1852,7 +1886,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             let command_actions = match &command.kind {
                 CommandKind::Actions(actions) => actions.clone(),
                 CommandKind::Pick(picker) => commands::picker_actions(*picker),
-                CommandKind::NewTask | CommandKind::ShowClaudeUsage => {
+                CommandKind::NewTask | CommandKind::ShowClaudeUsage | CommandKind::OpenYazi => {
                     commands::message_actions(command.kind.message().unwrap_or_default())
                 },
                 _ => continue,

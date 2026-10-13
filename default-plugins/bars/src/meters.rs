@@ -13,34 +13,45 @@ const DISK_PEAK_DECAY: f64 = 0.95;
 const WARN_PERCENT: f64 = 70.0;
 const CRITICAL_PERCENT: f64 = 90.0;
 
-/// Where the meters are in a bar, in its columns: all of them, and the Claude usage meters (with
-/// their labels).
+/// The message to the command palette that clicking `meter` sends, for the meters that do not
+/// launch a task manager: the Claude usage meters show the usage, the disk meter opens yazi in
+/// the working directory of the focused pane.
+fn click_message(meter: SystemMeter) -> Option<&'static str> {
+    match meter {
+        SystemMeter::ClaudeSession | SystemMeter::ClaudeWeekly => Some("show_claude_usage"),
+        SystemMeter::Disk => Some("open_yazi"),
+        SystemMeter::Cpu | SystemMeter::Ram | SystemMeter::Net => None,
+    }
+}
+
+/// Where the meters are in a bar, in its columns: all of them, and the meters (with their labels)
+/// that send their own message when clicked (see `click_message`).
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct MetersRanges {
     pub all: Option<(usize, usize)>,
-    pub claude_usage: Vec<(usize, usize)>,
+    pub targets: Vec<((usize, usize), &'static str)>,
 }
 
 impl MetersRanges {
-    /// For meters drawn at `all`, the Claude usage ones at `claude_usage` columns from their start
-    /// (see `SystemMeters::claude_usage_columns`).
-    pub fn new(all: Option<(usize, usize)>, claude_usage: Vec<(usize, usize)>) -> Self {
-        let claude_usage = match all {
-            Some((start, _)) => claude_usage
+    /// For meters drawn at `all`, the click targets at `targets` columns from their start (see
+    /// `SystemMeters::click_targets`).
+    pub fn new(all: Option<(usize, usize)>, targets: Vec<((usize, usize), &'static str)>) -> Self {
+        let targets = match all {
+            Some((start, _)) => targets
                 .into_iter()
-                .map(|(from, to)| (start + from, start + to))
+                .map(|((from, to), message)| ((start + from, start + to), message))
                 .collect(),
             None => vec![],
         };
-        MetersRanges { all, claude_usage }
+        MetersRanges { all, targets }
     }
     /// Clicking the meters asks the command palette (which runs in the background) to launch a
-    /// task manager - or, on the Claude usage meters, to show the usage. Returns whether `col` was
-    /// on the meters.
+    /// task manager - or, on a meter with its own message, to do what that asks (eg. show the
+    /// Claude usage). Returns whether `col` was on the meters.
     pub fn click(&self, col: usize) -> bool {
         let within = |(start, end): (usize, usize)| col >= start && col < end;
-        if self.claude_usage.iter().any(|range| within(*range)) {
-            message_palette("show_claude_usage");
+        if let Some((_, message)) = self.targets.iter().find(|(range, _)| within(*range)) {
+            message_palette(message);
         } else if self.all.map_or(false, within) {
             message_palette("launch_task_manager");
         } else {
@@ -118,26 +129,26 @@ impl SystemMeters {
         self.stats = Some(stats);
         changed
     }
-    /// Where the Claude usage meters (with their labels) are in the rendered meters, in columns
-    /// from their start.
-    pub fn claude_usage_columns(&self) -> Vec<(usize, usize)> {
+    /// Where the meters with their own click message (with their labels) are in the rendered
+    /// meters, in columns from their start, and the message they send.
+    pub fn click_targets(&self) -> Vec<((usize, usize), &'static str)> {
         let Some(stats) = &self.stats else {
             return vec![];
         };
         // after the space the meters start with (see `render`)
         let mut col = 1;
-        let mut columns: Vec<(usize, usize)> = vec![];
+        let mut targets: Vec<((usize, usize), &'static str)> = vec![];
         for part in stats.system_meters_parts(&self.previous, self.disk_peak) {
             let len = part.text.chars().count();
-            if part.meter.map_or(false, |meter| meter.is_claude_usage()) {
-                match columns.last_mut() {
-                    Some((_, end)) if *end == col => *end += len,
-                    _ => columns.push((col, col + len)),
+            if let Some(message) = part.meter.and_then(click_message) {
+                match targets.last_mut() {
+                    Some(((_, end), last)) if *end == col && *last == message => *end += len,
+                    _ => targets.push(((col, col + len), message)),
                 }
             }
             col += len;
         }
-        columns
+        targets
     }
     pub fn are_shown_at(&self, position: SystemMetersPosition) -> bool {
         self.stats.as_ref().map_or(false, |stats| {
@@ -339,25 +350,36 @@ mod tests {
     }
 
     #[test]
-    fn the_claude_usage_meters_can_be_told_apart() {
+    fn the_meters_with_their_own_click_message_can_be_told_apart() {
         let mut meters = SystemMeters::default();
         let shown = vec![
             SystemMeter::Cpu,
+            SystemMeter::Disk,
             SystemMeter::ClaudeSession,
             SystemMeter::ClaudeWeekly,
             SystemMeter::Net,
         ];
         meters.update(stats(shown, SystemMetersStyle::Text));
         let output: Vec<char> = rendered(&meters).chars().collect();
-        let columns = meters.claude_usage_columns();
-        let texts: Vec<String> = columns
+        let targets = meters.click_targets();
+        let texts: Vec<(String, &str)> = targets
             .iter()
-            .map(|(start, end)| output[*start..*end].iter().collect())
+            .map(|((start, end), message)| (output[*start..*end].iter().collect(), *message))
             .collect();
-        assert_eq!(texts, ["AI  65%", "AI7   -%"]);
-        let ranges = MetersRanges::new(Some((100, 100 + output.len())), columns);
-        assert_eq!(ranges.claude_usage[0], (108, 115));
-        assert_eq!(MetersRanges::new(None, vec![(1, 2)]), MetersRanges::default());
+        assert_eq!(
+            texts,
+            [
+                ("d  40%".to_owned(), "open_yazi"),
+                ("AI  65%".to_owned(), "show_claude_usage"),
+                ("AI7   -%".to_owned(), "show_claude_usage"),
+            ]
+        );
+        let ranges = MetersRanges::new(Some((100, 100 + output.len())), targets);
+        assert_eq!(ranges.targets[0].0, (108, 114));
+        assert_eq!(
+            MetersRanges::new(None, vec![((1, 2), "open_yazi")]),
+            MetersRanges::default()
+        );
     }
 }
 
