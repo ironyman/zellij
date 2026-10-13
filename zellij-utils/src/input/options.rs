@@ -245,6 +245,30 @@ pub const COMMAND_OUTPUT_PAGERS: &[&str] = &["more", "nvim", "edit"];
 pub const COMMAND_OUTPUT_PAGER_CHOICES: &[&str] = &["auto", "more", "nvim", "edit"];
 /// The values of the `command_output_pager_placement` option.
 pub const COMMAND_OUTPUT_PAGER_PLACEMENTS: &[&str] = &["pane", "fullscreen", "floating"];
+/// What `shell_integration` appends to the command line of PowerShell panes when
+/// `shell_integration_args` is not set. The script wraps the prompt: it runs the original one
+/// first (so that still sees `$?` of the last command), then reports the location with OSC 7 as a
+/// percent-encoded file URI. It has no double quotes, which Windows PowerShell's `-Command`
+/// parsing mangles, and is split into lines to be readable (PowerShell takes the line breaks in
+/// the quoted argument as they are).
+pub const DEFAULT_SHELL_INTEGRATION_ARGS: &str = r#"-NoExit -Command "
+if (-not $global:__ZellijShellIntegration) {
+    $global:__ZellijShellIntegration = $true
+    $global:__ZellijOriginalPrompt = $function:prompt
+    function global:prompt {
+        $location = $executionContext.SessionState.Path.CurrentLocation
+        # the original prompt first, so it still sees $? of the last command
+        $result = if ($global:__ZellijOriginalPrompt) { & $global:__ZellijOriginalPrompt } else { 'PS ' + $location + '> ' }
+        if ($location.Provider.Name -eq 'FileSystem') {
+            # a file URI: C:\foo bar -> /C:/foo%20bar
+            $path = [Uri]::EscapeDataString($location.ProviderPath.Replace('\', '/')) -replace '%2F', '/' -replace '%3A', ':'
+            if (-not $path.StartsWith('/')) { $path = '/' + $path }
+            [Console]::Write([char]27 + ']7;file://' + [Environment]::MachineName + $path + [char]27 + '\')
+        }
+        $result
+    }
+}
+""#;
 
 #[derive(ValueEnum, Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -403,6 +427,19 @@ pub struct Options {
     #[clap(long, value_parser)]
     #[serde(default)]
     pub command_output_pager_placement: Option<String>,
+    /// Whether to load Zellij's shell integration into PowerShell (pwsh and powershell) panes,
+    /// by appending `shell_integration_args` to the shell's command line. The default script
+    /// reports the working directory (OSC 7) at each prompt, so new panes and tabs open where the
+    /// shell is. Only interactive shells get it (no arguments other than eg. -NoLogo).
+    /// default is true
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub shell_integration: Option<bool>,
+    /// What `shell_integration` appends to the command line of PowerShell panes, quoted like a
+    /// Windows command line. Defaults to `-NoExit -Command "<script>"`
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub shell_integration_args: Option<String>,
     /// Set the style of the bottom bar: "default" always shows it, "hidden" shows it only while
     /// a mode other than normal or locked is active
     #[clap(long, value_enum, hide_possible_values = true, value_parser)]
@@ -895,6 +932,10 @@ impl Options {
         let command_output_pager_placement = other
             .command_output_pager_placement
             .or(self.command_output_pager_placement.clone());
+        let shell_integration = other.shell_integration.or(self.shell_integration);
+        let shell_integration_args = other
+            .shell_integration_args
+            .or(self.shell_integration_args.clone());
         let bottom_bar_style = other.bottom_bar_style.or(self.bottom_bar_style);
         let auto_layout = other.auto_layout.or(self.auto_layout);
         let mirror_session = other.mirror_session.or(self.mirror_session);
@@ -1067,6 +1108,8 @@ impl Options {
             task_manager,
             command_output_pager,
             command_output_pager_placement,
+            shell_integration,
+            shell_integration_args,
             bottom_bar_style,
             mirror_session,
             on_force_close,
@@ -1162,6 +1205,10 @@ impl Options {
         let command_output_pager_placement = other
             .command_output_pager_placement
             .or(self.command_output_pager_placement.clone());
+        let shell_integration = other.shell_integration.or(self.shell_integration);
+        let shell_integration_args = other
+            .shell_integration_args
+            .or(self.shell_integration_args.clone());
         let bottom_bar_style = other.bottom_bar_style.or(self.bottom_bar_style);
         let auto_layout = merge_bool(other.auto_layout, self.auto_layout);
         let mirror_session = merge_bool(other.mirror_session, self.mirror_session);
@@ -1337,6 +1384,8 @@ impl Options {
             task_manager,
             command_output_pager,
             command_output_pager_placement,
+            shell_integration,
+            shell_integration_args,
             bottom_bar_style,
             mirror_session,
             on_force_close,

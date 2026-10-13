@@ -1328,6 +1328,10 @@ pub struct ModeUpdatePayload {
     pub bottom_bar_style: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(string, optional, tag="146")]
     pub task_manager: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(bool, optional, tag="147")]
+    pub shell_integration: ::core::option::Option<bool>,
+    #[prost(string, optional, tag="148")]
+    pub shell_integration_args: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

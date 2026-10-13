@@ -36,6 +36,7 @@ mod session_previews;
 pub mod session_suggestions;
 mod socket_folder_watcher;
 pub mod styled_snapshot;
+mod shell_integration;
 mod system_stats;
 mod terminal_bytes;
 mod thread_bus;
@@ -1344,6 +1345,10 @@ impl SessionMetaData {
             crate::panes::grid::set_shorten_exe_path_titles(
                 new_config.options.shorten_exe_path_titles.unwrap_or(true),
             );
+            crate::shell_integration::configure(
+                new_config.options.shell_integration.unwrap_or(true),
+                new_config.options.shell_integration_args.clone(),
+            );
             let shared_keybinds = match converted_keybinds
                 .iter()
                 .find(|(keybinds, _)| Arc::ptr_eq(keybinds, &new_config.keybinds))
@@ -1401,6 +1406,14 @@ impl SessionMetaData {
                         .task_manager
                         .clone()
                         .unwrap_or_else(|| "auto".to_owned()),
+                    shell_integration: new_config.options.shell_integration.unwrap_or(true),
+                    shell_integration_args: new_config
+                        .options
+                        .shell_integration_args
+                        .clone()
+                        .unwrap_or_else(|| {
+                            zellij_utils::input::options::DEFAULT_SHELL_INTEGRATION_ARGS.to_owned()
+                        }),
                     bottom_bar_style: new_config.options.bottom_bar_style.unwrap_or_default(),
                     border_style: new_config.ui.pane_frames.resolved_border_style(),
                     floating_border_style: new_config
@@ -5802,6 +5815,11 @@ fn init_session(
     let default_keybinds: SharedKeybinds = Arc::new(config.keybinds.to_keybinds_vec());
     let live_view_captures = crate::pane_mirror::SharedLiveViewCaptures::default();
     let applied_env = AppliedEnv::at_startup(config.env.inner());
+
+    shell_integration::configure(
+        config_options.shell_integration.unwrap_or(true),
+        config_options.shell_integration_args.clone(),
+    );
 
     let pty_thread = thread::Builder::new()
         .name("pty".to_string())

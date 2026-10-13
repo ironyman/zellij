@@ -634,12 +634,12 @@ impl ServerOsApi for ServerOsInputOutput {
                 }
                 let cmd = process.cmd();
                 if !cmd.is_empty() {
-                    cmds.insert(
-                        pid,
-                        cmd.iter()
-                            .map(|s| s.to_string_lossy().into_owned())
-                            .collect(),
-                    );
+                    let mut cmd: Vec<String> = cmd
+                        .iter()
+                        .map(|s| s.to_string_lossy().into_owned())
+                        .collect();
+                    crate::shell_integration::strip_injected_args(&mut cmd);
+                    cmds.insert(pid, cmd);
                 }
             }
         }

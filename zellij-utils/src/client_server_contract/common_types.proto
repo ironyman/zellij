@@ -1406,6 +1406,8 @@ message Options {
   optional string task_manager = 208;
   optional string command_output_pager = 209;
   optional string command_output_pager_placement = 210;
+  optional bool shell_integration = 211;
+  optional string shell_integration_args = 212;
 }
 
 enum OnForceClose {

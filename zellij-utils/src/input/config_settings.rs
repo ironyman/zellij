@@ -183,6 +183,8 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         task_manager,
         command_output_pager,
         command_output_pager_placement,
+        shell_integration,
+        shell_integration_args,
         client_async_worker_tasks,
         nested_session_handling,
         dangerously_enable_paste_buffer_read,
@@ -379,6 +381,11 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         (
             SettingKey::CommandOutputPagerPlacement,
             command_output_pager_placement.clone(),
+        ),
+        (SettingKey::ShellIntegration, display_text(shell_integration)),
+        (
+            SettingKey::ShellIntegrationArgs,
+            shell_integration_args.clone(),
         ),
         (
             SettingKey::ClientAsyncWorkerTasks,
@@ -1073,6 +1080,10 @@ pub fn copy_setting(target: &mut Config, source: &Config, key: SettingKey) {
         },
         SettingKey::CommandOutputPagerPlacement => {
             options.command_output_pager_placement = from.command_output_pager_placement.clone()
+        },
+        SettingKey::ShellIntegration => options.shell_integration = from.shell_integration,
+        SettingKey::ShellIntegrationArgs => {
+            options.shell_integration_args = from.shell_integration_args.clone()
         },
         SettingKey::ClientAsyncWorkerTasks => {
             options.client_async_worker_tasks = from.client_async_worker_tasks

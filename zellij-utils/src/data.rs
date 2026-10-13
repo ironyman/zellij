@@ -3271,6 +3271,8 @@ pub struct ModeInfo {
     pub compact_tabs: Option<bool>,
     pub task_manager: Option<String>,
     pub bottom_bar_style: Option<BottomBarStyle>,
+    pub shell_integration: Option<bool>,
+    pub shell_integration_args: Option<String>,
 }
 
 pub const ALL_BARS: &str = "all";
@@ -3418,6 +3420,10 @@ impl ModeInfo {
     }
     pub fn update_bottom_bar_style(&mut self, bottom_bar_style: BottomBarStyle) {
         self.bottom_bar_style = Some(bottom_bar_style);
+    }
+    pub fn update_shell_integration(&mut self, enabled: bool, args: String) {
+        self.shell_integration = Some(enabled);
+        self.shell_integration_args = Some(args);
     }
     pub fn update_hide_session_name(&mut self, hide_session_name: bool) {
         self.style.hide_session_name = hide_session_name;
@@ -6107,6 +6113,8 @@ setting_keys! {
     TaskManager => (TopLevel, "task_manager", false, Text),
     CommandOutputPager => (TopLevel, "command_output_pager", false, Text),
     CommandOutputPagerPlacement => (TopLevel, "command_output_pager_placement", false, Text),
+    ShellIntegration => (TopLevel, "shell_integration", false, Flag),
+    ShellIntegrationArgs => (TopLevel, "shell_integration_args", false, Text),
     ClientAsyncWorkerTasks => (TopLevel, "client_async_worker_tasks", true, Number),
     NestedSessionHandling => (TopLevel, "nested_session_handling", false, Text),
     DangerouslyEnablePasteBufferRead => (TopLevel, "dangerously_enable_paste_buffer_read", false, Flag),

@@ -575,6 +575,8 @@ fn test_client_messages() {
                 task_manager: Some("htop".to_owned()),
                 command_output_pager: Some("less -R".to_owned()),
                 command_output_pager_placement: Some("fullscreen".to_owned()),
+                shell_integration: Some(false),
+                shell_integration_args: Some("-NoExit -Command \"x\"".to_owned()),
                 bottom_bar_style: Some(crate::input::options::BottomBarStyle::Hidden),
                 focus_follows_mouse: Some(false),
                 mouse_click_through: Some(false),

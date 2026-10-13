@@ -2398,6 +2398,10 @@ pub struct Options {
     pub command_output_pager: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(string, optional, tag="210")]
     pub command_output_pager_placement: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(bool, optional, tag="211")]
+    pub shell_integration: ::core::option::Option<bool>,
+    #[prost(string, optional, tag="212")]
+    pub shell_integration_args: ::core::option::Option<::prost::alloc::string::String>,
 }
 /// Pane-targeting action messages
 #[allow(clippy::derive_partial_eq_without_eq)]

@@ -94,6 +94,10 @@ impl TextEdit {
             .position(|c| *c == '\n')
             .map_or(self.chars.len(), |i| self.cursor + i)
     }
+    /// Moves the cursor to the start of the text.
+    pub fn to_start(&mut self) {
+        self.cursor = 0;
+    }
     pub fn home(&mut self) {
         self.cursor = self.line_start();
     }

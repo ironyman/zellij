@@ -107,6 +107,8 @@ fn every_option_set() -> Options {
         task_manager: Some("htop".to_owned()),
         command_output_pager: Some("less -R".to_owned()),
         command_output_pager_placement: Some("floating".to_owned()),
+        shell_integration: Some(false),
+        shell_integration_args: Some("-NoLogo".to_owned()),
     }
 }
 

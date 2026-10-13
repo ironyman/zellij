@@ -718,6 +718,12 @@ pub fn parse_osc7_path(raw: &[u8]) -> Option<std::path::PathBuf> {
         }
     }
     let decoded = String::from_utf8(out).ok()?;
+    // file:///C:/foo carries a Windows path as /C:/foo
+    #[cfg(windows)]
+    let decoded = match decoded.as_bytes() {
+        [b'/', drive, b':', ..] if drive.is_ascii_alphabetic() => decoded[1..].to_owned(),
+        _ => decoded,
+    };
     Some(std::path::PathBuf::from(decoded))
 }
 
@@ -7836,6 +7842,15 @@ mod osc7_parser_tests {
     fn osc7_parser_decodes_percent_encoded_path() {
         let raw = b"file://localhost/tmp/with%20space";
         assert_eq!(parse_osc7_path(raw), Some(PathBuf::from("/tmp/with space")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn osc7_parser_strips_the_slash_before_a_drive_letter() {
+        assert_eq!(
+            parse_osc7_path(b"file://host/C:/Program%20Files"),
+            Some(PathBuf::from("C:/Program Files"))
+        );
     }
 
     #[test]

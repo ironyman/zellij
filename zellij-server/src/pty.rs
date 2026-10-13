@@ -1194,18 +1194,33 @@ impl Pty {
     }
     fn cwd_of_pane(&self, pane_id: &PaneId) -> Option<PathBuf> {
         match pane_id {
-            PaneId::Terminal(terminal_id) => self
-                .id_to_child_pid
-                .get(terminal_id)
-                .and_then(|&pid| {
+            PaneId::Terminal(terminal_id) => self.terminal_cwd(*terminal_id),
+            PaneId::Plugin(plugin_id) => self.plugin_cwds.get(plugin_id).cloned(),
+        }
+    }
+    /// The cwd reported by the terminal's shell with OSC 7 if it still exists, otherwise the cwd
+    /// of the shell's process, falling back to the cached value.
+    fn terminal_cwd(&self, terminal_id: u32) -> Option<PathBuf> {
+        self.osc7_cwd(terminal_id)
+            .or_else(|| {
+                self.id_to_child_pid.get(&terminal_id).and_then(|&pid| {
                     self.bus
                         .os_input
                         .as_ref()
                         .and_then(|input| input.get_cwd(pid))
                 })
-                .or_else(|| self.terminal_cwds.get(terminal_id).cloned()),
-            PaneId::Plugin(plugin_id) => self.plugin_cwds.get(plugin_id).cloned(),
+            })
+            .or_else(|| self.terminal_cwds.get(&terminal_id).cloned())
+    }
+    fn osc7_cwd(&self, terminal_id: u32) -> Option<PathBuf> {
+        if !self.terminals_with_shell_cwd.contains(&terminal_id) {
+            return None;
         }
+        // the shell can report a path on another machine, eg. through ssh
+        self.terminal_cwds
+            .get(&terminal_id)
+            .filter(|cwd| cwd.is_dir())
+            .cloned()
     }
     fn run_in_background(
         &self,
@@ -1248,18 +1263,7 @@ impl Pty {
                 .get(&client_id)
                 .and_then(|pane| match pane {
                     PaneId::Plugin(plugin_id) => self.plugin_cwds.get(plugin_id).cloned(),
-                    PaneId::Terminal(id) => {
-                        // Try to get CWD from OS, fall back to cached value
-                        self.id_to_child_pid
-                            .get(id)
-                            .and_then(|&pid| {
-                                self.bus
-                                    .os_input
-                                    .as_ref()
-                                    .and_then(|input| input.get_cwd(pid))
-                            })
-                            .or_else(|| self.terminal_cwds.get(id).cloned())
-                    },
+                    PaneId::Terminal(id) => self.terminal_cwd(*id),
                 })
         };
     }
@@ -1270,18 +1274,7 @@ impl Pty {
         };
         if cwd.is_none() {
             *cwd = match pane_id {
-                PaneId::Terminal(terminal_pane_id) => {
-                    // Try to get CWD from OS, fall back to cached value
-                    self.id_to_child_pid
-                        .get(terminal_pane_id)
-                        .and_then(|&pid| {
-                            self.bus
-                                .os_input
-                                .as_ref()
-                                .and_then(|input| input.get_cwd(pid))
-                        })
-                        .or_else(|| self.terminal_cwds.get(terminal_pane_id).cloned())
-                },
+                PaneId::Terminal(terminal_pane_id) => self.terminal_cwd(*terminal_pane_id),
                 PaneId::Plugin(plugin_id) => self.plugin_cwds.get(plugin_id).cloned(),
             };
         };
@@ -2349,8 +2342,8 @@ impl Pty {
             } else if let Some(cmd) = cmd_sysinfo {
                 terminal_ids_to_commands.insert(terminal_id, cmd.clone());
             }
-            if let Some(cwd) = cwd {
-                terminal_ids_to_cwds.insert(terminal_id, cwd.clone());
+            if let Some(cwd) = self.osc7_cwd(terminal_id).or_else(|| cwd.cloned()) {
+                terminal_ids_to_cwds.insert(terminal_id, cwd);
             }
             if let Some(resurrect) = self.resurrect_commands.get(&terminal_id) {
                 let mut command_line = vec![resurrect.command.to_string_lossy().into_owned()];
@@ -2389,18 +2382,7 @@ impl Pty {
                 .get(&client_id)
                 .and_then(|pane| match pane {
                     PaneId::Plugin(plugin_id) => self.plugin_cwds.get(plugin_id).cloned(),
-                    PaneId::Terminal(id) => {
-                        // Try to get CWD from OS, fall back to cached value
-                        self.id_to_child_pid
-                            .get(id)
-                            .and_then(|&pid| {
-                                self.bus
-                                    .os_input
-                                    .as_ref()
-                                    .and_then(|input| input.get_cwd(pid))
-                            })
-                            .or_else(|| self.terminal_cwds.get(id).cloned())
-                    },
+                    PaneId::Terminal(id) => self.terminal_cwd(*id),
                 })
         };
 
@@ -2478,7 +2460,9 @@ impl Pty {
 
         for terminal_id in &active_terminal_ids {
             let process_id = self.id_to_child_pid.get(terminal_id);
-            let cwd = process_id.and_then(|pid| pids_to_cwds.get(pid));
+            // OSC 7 keeps these up to date, and the cwd of the process can be stale
+            let cwd = process_id
+                .and_then(|pid| pids_to_cwds.get(pid));
 
             let cwd = cwd.filter(|_| !self.terminals_with_shell_cwd.contains(terminal_id));
             if let Some(cwd) = cwd {

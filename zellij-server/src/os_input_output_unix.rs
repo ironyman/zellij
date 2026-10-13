@@ -227,6 +227,7 @@ fn handle_openpty(
 
     let mut child = unsafe {
         let cmd = cmd.clone();
+        let args = crate::shell_integration::args_for_spawn(&cmd).into_owned();
         let command = &mut Command::new(cmd.command);
         if let Some(current_dir) = cmd.cwd {
             if current_dir.exists() && current_dir.is_dir() {
@@ -245,7 +246,7 @@ fn handle_openpty(
             };
         }
         command
-            .args(&cmd.args)
+            .args(&args)
             .env("ZELLIJ_PANE_ID", &format!("{}", terminal_id))
             .pre_exec(move || -> io::Result<()> {
                 if libc::login_tty(pid_secondary) != 0 {

@@ -427,6 +427,11 @@ fn build_command_line_string(cmd: &RunCommand) -> String {
         cmdline.push(' ');
         append_quoted_arg(&mut cmdline, arg);
     }
+    // already quoted, as written in the config
+    if let Some(appended) = crate::shell_integration::appended_args(cmd) {
+        cmdline.push(' ');
+        cmdline.push_str(&appended);
+    }
 
     cmdline
 }

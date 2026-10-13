@@ -692,3 +692,52 @@ fn default_shell_request_starts_the_default_shell_in_its_folder() {
         other => panic!("Expected the default shell, got {:?}", other),
     }
 }
+
+#[test]
+fn poll_does_not_overwrite_the_osc7_cwd() {
+    let mock = MockOsApi::new();
+    let child_pid = 100;
+    // eg. PowerShell, whose process cwd stays where it started
+    mock.set_cwd(child_pid, PathBuf::from("/from-proc"));
+    let (mut pty, rx) = make_pty_with_plugin_receiver(mock);
+    set_active_terminal(&mut pty, 1, child_pid);
+
+    pty.notify_cwd_from_osc7(1, PathBuf::from("/from-osc7"));
+    collect_cwd_changed_events(&rx);
+    // more output from the pane
+    pty.pane_activity_flags[&1].store(true, Ordering::Relaxed);
+    pty.update_and_report_cwds();
+
+    assert!(collect_cwd_changed_events(&rx).is_empty());
+    assert_eq!(
+        pty.terminal_cwds.get(&1),
+        Some(&PathBuf::from("/from-osc7"))
+    );
+}
+
+#[test]
+fn terminal_cwd_prefers_the_osc7_cwd() {
+    let mock = MockOsApi::new();
+    let child_pid = 100;
+    mock.set_cwd(child_pid, PathBuf::from("/from-proc"));
+    let (mut pty, _rx) = make_pty_with_plugin_receiver(mock);
+    pty.id_to_child_pid.insert(1, child_pid);
+    assert_eq!(pty.terminal_cwd(1), Some(PathBuf::from("/from-proc")));
+
+    let osc7_cwd = std::env::temp_dir();
+    pty.notify_cwd_from_osc7(1, osc7_cwd.clone());
+    assert_eq!(pty.terminal_cwd(1), Some(osc7_cwd));
+}
+
+#[test]
+fn terminal_cwd_ignores_an_osc7_cwd_that_does_not_exist_here() {
+    let mock = MockOsApi::new();
+    let child_pid = 100;
+    mock.set_cwd(child_pid, PathBuf::from("/from-proc"));
+    let (mut pty, _rx) = make_pty_with_plugin_receiver(mock);
+    pty.id_to_child_pid.insert(1, child_pid);
+
+    // eg. reported by a shell on the other side of ssh
+    pty.notify_cwd_from_osc7(1, PathBuf::from("/no/such/remote/dir"));
+    assert_eq!(pty.terminal_cwd(1), Some(PathBuf::from("/from-proc")));
+}

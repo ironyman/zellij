@@ -17,6 +17,8 @@ pub enum SettingKind {
     Number,
     Choice(&'static [&'static str]),
     Text(Option<Detect>),
+    /// Free text, with the value used when the setting is not set offered as a suggestion.
+    TextWithDefault(&'static str),
 }
 
 #[derive(Debug)]
@@ -168,6 +170,18 @@ pub const SETTINGS: &[Setting] = &[
         kind: SettingKind::Choice(zellij_utils::input::options::COMMAND_OUTPUT_PAGER_PLACEMENTS),
     },
     Setting {
+        key: "shell_integration",
+        label: "Set shell integration (appends args to pwsh/powershell to track the cwd)",
+        kind: SettingKind::Bool,
+    },
+    Setting {
+        key: "shell_integration_args",
+        label: "Set shell integration args (appended to the pwsh/powershell command line)",
+        kind: SettingKind::TextWithDefault(
+            zellij_utils::input::options::DEFAULT_SHELL_INTEGRATION_ARGS,
+        ),
+    },
+    Setting {
         key: "bottom_bar_style",
         label: "Set bottom bar style",
         kind: SettingKind::Choice(&["default", "hidden"]),
@@ -272,12 +286,19 @@ impl Setting {
             SettingKind::Bool => plain(&["true", "false"]),
             SettingKind::Choice(choices) => plain(choices),
             SettingKind::Text(Some(detect)) => detected.get(detect).cloned().unwrap_or_default(),
+            SettingKind::TextWithDefault(default) => vec![Suggestion {
+                value: default.to_string(),
+                detail: "default".to_owned(),
+            }],
             SettingKind::Text(None) | SettingKind::Number => vec![],
         }
     }
     /// Whether values that are not one of the suggestions are allowed.
     pub fn accepts_free_text(&self) -> bool {
-        matches!(self.kind, SettingKind::Text(_) | SettingKind::Number)
+        matches!(
+            self.kind,
+            SettingKind::Text(_) | SettingKind::TextWithDefault(_) | SettingKind::Number
+        )
     }
     /// Renders `key value` as a config snippet, verifying that Zellij will accept it.
     pub fn to_config(&self, value: &str) -> Result<String, String> {
@@ -288,21 +309,36 @@ impl Setting {
         }
         let kdl_value = match self.kind {
             SettingKind::Bool => match value {
-                "true" => KdlValue::Bool(true),
-                "false" => KdlValue::Bool(false),
+                "true" => KdlValue::Bool(true).to_string(),
+                "false" => KdlValue::Bool(false).to_string(),
                 _ => return Err(format!("'{}' must be true or false", self.key)),
             },
             SettingKind::Number => value
                 .parse::<i64>()
-                .map(KdlValue::Base10)
+                .map(|n| KdlValue::Base10(n).to_string())
                 .map_err(|_| format!("'{}' must be a number", self.key))?,
-            SettingKind::Choice(_) | SettingKind::Text(_) => KdlValue::String(value.to_owned()),
+            SettingKind::Choice(_) | SettingKind::Text(_) | SettingKind::TextWithDefault(_) => {
+                kdl_string(value)
+            },
         };
         let config = format!("{} {}", self.key, kdl_value);
         let document: KdlDocument = config.parse().map_err(|e| format!("{}", e))?;
         Options::from_kdl(&document).map_err(|e| format!("{}", e))?;
         Ok(config)
     }
+}
+
+/// `value` as a KDL string: a raw one (`r#"..."#`) when it has line breaks, so that it reads in
+/// the config file as it was written.
+fn kdl_string(value: &str) -> String {
+    if !value.contains('\n') {
+        return KdlValue::String(value.to_owned()).to_string();
+    }
+    let mut hashes = "#".to_owned();
+    while value.contains(&format!("\"{}", hashes)) {
+        hashes.push('#');
+    }
+    format!("r{}\"{}\"{}", hashes, value, hashes)
 }
 
 const SHELLS_WINDOWS: &[&str] = &["pwsh", "powershell", "cmd", "nu", "bash", "wsl"];
@@ -492,6 +528,38 @@ pub fn pick_task_manager(found: &[Suggestion], preferred: Option<&str>) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shell_integration_args_survive_the_config_file() {
+        let setting = SETTINGS
+            .iter()
+            .find(|s| s.key == "shell_integration_args")
+            .unwrap();
+        let default = zellij_utils::input::options::DEFAULT_SHELL_INTEGRATION_ARGS;
+        assert_eq!(setting.suggestions(&BTreeMap::new())[0].value, default);
+        let config = setting.to_config(default).unwrap();
+        // readable in the config file, line breaks and all
+        assert!(config.starts_with("shell_integration_args r#\"-NoExit -Command \"\nif"));
+        let document: KdlDocument = config.parse().unwrap();
+        let options = Options::from_kdl(&document).unwrap();
+        assert_eq!(
+            options.shell_integration_args.as_deref(),
+            Some(default.trim())
+        );
+    }
+
+    #[test]
+    fn only_multi_line_strings_are_raw() {
+        assert_eq!(kdl_string("less -R"), "\"less -R\"");
+        assert_eq!(kdl_string("C:\\x"), "\"C:\\\\x\"");
+        assert_eq!(kdl_string("a\n\"# b"), "r##\"a\n\"# b\"##");
+        for value in ["a\nb", "C:\\x", "x\n\"# y \"## z"] {
+            let config = format!("copy_command {}", kdl_string(value));
+            let document: KdlDocument = config.parse().unwrap();
+            let options = Options::from_kdl(&document).unwrap();
+            assert_eq!(options.copy_command.as_deref(), Some(value));
+        }
+    }
 
     #[test]
     fn the_preferred_task_manager_is_picked() {

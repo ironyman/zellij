@@ -70,7 +70,8 @@ use zellij_utils::input::mouse::{MouseEvent, MouseEventType};
 use zellij_utils::input::mousebinds::Mousebinds;
 use zellij_utils::input::options::{
     Clipboard, HostNotificationProtocol, NestedSessionHandling, PaneFrameStyle,
-    StackListOrientation, TopBarStyle, BottomBarStyle, DEFAULT_WORD_SEPARATORS,
+    StackListOrientation, TopBarStyle, BottomBarStyle, DEFAULT_SHELL_INTEGRATION_ARGS,
+    DEFAULT_WORD_SEPARATORS,
 };
 use zellij_utils::ipc::{
     ExitReason, MobileActivePanePayload, MobilePanePayload, MobileSessionPayload,
@@ -889,6 +890,8 @@ pub enum ScreenInstruction {
         top_bar_style: TopBarStyle,
         compact_tabs: bool,
         task_manager: String,
+        shell_integration: bool,
+        shell_integration_args: String,
         bottom_bar_style: BottomBarStyle,
         border_style: BorderStyle,
         floating_border_style: BorderStyle,
@@ -9621,6 +9624,8 @@ impl Screen {
         top_bar_style: TopBarStyle,
         compact_tabs: bool,
         task_manager: String,
+        shell_integration: bool,
+        shell_integration_args: String,
         bottom_bar_style: BottomBarStyle,
         border_style: BorderStyle,
         floating_border_style: BorderStyle,
@@ -9689,6 +9694,8 @@ impl Screen {
         self.default_mode_info
             .update_task_manager(task_manager.clone());
         self.default_mode_info
+            .update_shell_integration(shell_integration, shell_integration_args.clone());
+        self.default_mode_info
             .update_bottom_bar_style(bottom_bar_style);
         {
             *self.stacked_resize.borrow_mut() = stacked_resize;
@@ -9739,6 +9746,7 @@ impl Screen {
             mode_info.update_top_bar_style(top_bar_style);
             mode_info.update_compact_tabs(compact_tabs);
             mode_info.update_task_manager(task_manager.clone());
+            mode_info.update_shell_integration(shell_integration, shell_integration_args.clone());
             mode_info.update_bottom_bar_style(bottom_bar_style);
             for tab in self.tabs.values_mut() {
                 tab.change_mode_info(mode_info.clone(), client_id);
@@ -11178,6 +11186,13 @@ pub(crate) fn screen_thread_main(
     screen.default_mode_info.update_top_bar_style(top_bar_style);
     screen.default_mode_info.update_compact_tabs(compact_tabs);
     screen.default_mode_info.update_task_manager(task_manager);
+    screen.default_mode_info.update_shell_integration(
+        config_options.shell_integration.unwrap_or(true),
+        config_options
+            .shell_integration_args
+            .clone()
+            .unwrap_or_else(|| DEFAULT_SHELL_INTEGRATION_ARGS.to_owned()),
+    );
     screen
         .default_mode_info
         .update_bottom_bar_style(bottom_bar_style);
@@ -15059,6 +15074,8 @@ pub(crate) fn screen_thread_main(
                 top_bar_style,
                 compact_tabs,
                 task_manager,
+                shell_integration,
+                shell_integration_args,
                 bottom_bar_style,
                 border_style,
                 floating_border_style,
@@ -15100,6 +15117,8 @@ pub(crate) fn screen_thread_main(
                         top_bar_style,
                         compact_tabs,
                         task_manager,
+                        shell_integration,
+                        shell_integration_args,
                         bottom_bar_style,
                         border_style,
                         floating_border_style,

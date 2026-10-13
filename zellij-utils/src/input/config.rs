@@ -1945,4 +1945,14 @@ mod config_test {
             "a config change should be reported while a dangling symlink is in the theme dir"
         );
     }
+
+    #[test]
+    fn multi_line_shell_integration_args_keep_their_lines() {
+        let snippet = "shell_integration_args r#\"-NoExit -Command \"\n    Write-Host 'hi'\n\"\"#";
+        let config = Config::from_kdl(snippet, None).expect("the config is valid");
+        assert_eq!(
+            config.options.shell_integration_args.as_deref(),
+            Some("-NoExit -Command \"\n    Write-Host 'hi'\n\"")
+        );
+    }
 }

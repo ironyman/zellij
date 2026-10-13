@@ -3356,6 +3356,12 @@ impl Options {
             },
             None => None,
         };
+        let shell_integration =
+            kdl_property_first_arg_as_bool_or_error!(kdl_options, "shell_integration")
+                .map(|(v, _)| v);
+        let shell_integration_args =
+            kdl_property_first_arg_as_string_or_error!(kdl_options, "shell_integration_args")
+                .map(|(v, _)| v.to_owned());
         let bottom_bar_style =
             match kdl_property_first_arg_as_string_or_error!(kdl_options, "bottom_bar_style") {
                 Some((string, entry)) => Some(BottomBarStyle::from_str(string).map_err(|_| {
@@ -3746,6 +3752,8 @@ impl Options {
             task_manager,
             command_output_pager,
             command_output_pager_placement,
+            shell_integration,
+            shell_integration_args,
             bottom_bar_style,
             mirror_session,
             on_force_close,
@@ -4437,6 +4445,55 @@ impl Options {
         } else {
             None
         }
+    }
+    fn shell_integration_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}\n{}\n{}\n{}\n{}\n{}",
+            " ",
+            "// Whether to load Zellij's shell integration into PowerShell (pwsh and powershell) panes,",
+            "// by appending shell_integration_args to the shell's command line. The default script",
+            "// reports the working directory (OSC 7) at each prompt, so new panes and tabs open where the",
+            "// shell is. Only interactive shells get it (no arguments other than eg. -NoLogo).",
+            "// default is true",
+        );
+
+        let create_node = |node_value: bool| -> KdlNode {
+            let mut node = KdlNode::new("shell_integration");
+            node.push(KdlValue::Bool(node_value));
+            node
+        };
+        if let Some(shell_integration) = self.shell_integration {
+            let mut node = create_node(shell_integration);
+            if add_comments {
+                node.set_leading(format!("{}\n", comment_text));
+            }
+            Some(node)
+        } else if add_comments {
+            let mut node = create_node(true);
+            node.set_leading(format!("{}\n// ", comment_text));
+            Some(node)
+        } else {
+            None
+        }
+    }
+    fn shell_integration_args_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}\n{}\n{}\n{}",
+            " ",
+            "// What shell_integration appends to the command line of PowerShell panes, quoted like a",
+            "// Windows command line",
+            "// default is -NoExit -Command \"<script that reports the working directory with OSC 7>\"",
+        );
+
+        // the default is long, it isn't written out commented
+        self.shell_integration_args.as_ref().map(|args| {
+            let mut node = KdlNode::new("shell_integration_args");
+            node.push(args.clone());
+            if add_comments {
+                node.set_leading(format!("{}\n", comment_text));
+            }
+            node
+        })
     }
     fn bottom_bar_style_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
         let comment_text = format!(
@@ -6309,6 +6366,12 @@ impl Options {
         }
         if let Some(placement) = self.command_output_pager_placement_to_kdl(add_comments) {
             nodes.push(placement);
+        }
+        if let Some(shell_integration) = self.shell_integration_to_kdl(add_comments) {
+            nodes.push(shell_integration);
+        }
+        if let Some(args) = self.shell_integration_args_to_kdl(add_comments) {
+            nodes.push(args);
         }
         if let Some(bottom_bar_style) = self.bottom_bar_style_to_kdl(add_comments) {
             nodes.push(bottom_bar_style);

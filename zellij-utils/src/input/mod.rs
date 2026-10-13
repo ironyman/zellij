@@ -77,6 +77,8 @@ mod not_wasm {
             compact_tabs: None,
             task_manager: None,
             bottom_bar_style: None,
+            shell_integration: None,
+            shell_integration_args: None,
         }
     }
 

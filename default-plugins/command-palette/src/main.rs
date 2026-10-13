@@ -20,6 +20,7 @@ use commands::{Command, CommandKind};
 use pickers::{Item, Picker, Target};
 use settings::{Detect, SettingKind, Suggestion, SETTINGS};
 use tasks::{Field, RunStatus, Task, TaskForm, TaskState, When};
+use text_edit::TextEdit;
 
 type Keybinds = [(InputMode, Vec<(KeyWithModifier, Vec<Action>)>)];
 
@@ -65,9 +66,21 @@ enum View {
     Pick(Picker),
     // creating or editing an AI task
     TaskForm(TaskForm),
+    // editing a long or multi-line setting as a whole
+    SettingEditor(SettingEditor),
     // all about an AI task or a Claude session, and what its session used (from the task list,
     // where it was at `selected`)
     Details { of: Target, selected: usize },
+}
+
+/// Editing the value of a `SettingKind::TextWithDefault` setting.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SettingEditor {
+    // index into `settings::SETTINGS`
+    index: usize,
+    edit: TextEdit,
+    // the width the text was last shown at, to move the cursor between its rows
+    width: usize,
 }
 
 /// What adding up the stats of a Claude session (see `claude_sessions::start_stats`) came to.
@@ -155,6 +168,8 @@ struct State {
     base_mode: InputMode,
     // the panel that currently receives all key presses to capture a new keybinding
     capturing_slot: Option<SlotId>,
+    // the input mode is locked because text is being edited, see `sync_editing_lock`
+    editing_lock: bool,
     tab_size: Option<(usize, usize)>,
     // the tabs as each client sees them (eg. which one is active)
     tabs: BTreeMap<ClientId, Vec<TabInfo>>,
@@ -172,6 +187,8 @@ struct State {
     compact_tabs: Option<bool>,
     task_manager: Option<String>,
     bottom_bar_style: Option<BottomBarStyle>,
+    shell_integration: Option<bool>,
+    shell_integration_args: Option<String>,
     // the meter settings, as last reported by the server
     meters: Option<SystemStats>,
     // values saved from the palette in this session, by setting key (they cannot be read back
@@ -228,6 +245,7 @@ impl Default for State {
             keybinds: vec![],
             base_mode: InputMode::Normal,
             capturing_slot: None,
+            editing_lock: false,
             tab_size: None,
             tabs: BTreeMap::new(),
             pane_manifest: PaneManifest::default(),
@@ -242,6 +260,8 @@ impl Default for State {
             compact_tabs: None,
             task_manager: None,
             bottom_bar_style: None,
+            shell_integration: None,
+            shell_integration_args: None,
             meters: None,
             saved_values: BTreeMap::new(),
             saving: None,
@@ -303,14 +323,59 @@ impl ZellijSharedPlugin for State {
             }
             self.panels.insert(slot.id, panel);
         }
+        self.sync_editing_lock();
     }
     fn slot_removed(&mut self, slot_id: SlotId) {
         self.panels.remove(&slot_id);
         if self.capturing_slot == Some(slot_id) {
             self.stop_capturing();
         }
+        self.sync_editing_lock();
     }
-    fn pipe(&mut self, pipe_message: PipeMessage, _context: EventContext) -> RenderResponse {
+    fn pipe(&mut self, pipe_message: PipeMessage, context: EventContext) -> RenderResponse {
+        let response = self.handle_pipe(pipe_message, context);
+        self.sync_editing_lock();
+        response
+    }
+    fn update(&mut self, event: Event, context: EventContext) -> RenderResponse {
+        let response = self.handle_event(event, context);
+        self.sync_editing_lock();
+        response
+    }
+    fn render(&mut self, rows: usize, cols: usize, slot_id: SlotId, client_id: ClientId) {
+        if rows < 4 || cols < 10 {
+            return;
+        }
+        let Some(mut panel) = self.panels.remove(&slot_id) else {
+            return;
+        };
+        panel.client_id = Some(client_id);
+        self.render_panel(&mut panel, rows, cols);
+        self.panels.insert(slot_id, panel);
+    }
+}
+
+impl State {
+    /// Locks the input mode while text is being edited (eg. a setting or an AI task), so that the
+    /// keys zellij binds - like Ctrl s, which goes to scroll mode - reach the editor rather than
+    /// running their actions. Back to the base mode once nothing is edited anymore.
+    fn sync_editing_lock(&mut self) {
+        let editing = self.capturing_slot.is_none()
+            && self
+                .panels
+                .values()
+                .any(|panel| matches!(panel.view, View::SettingEditor(_) | View::TaskForm(_)));
+        if editing != self.editing_lock {
+            let mode = if editing {
+                InputMode::Locked
+            } else {
+                self.base_mode
+            };
+            switch_to_input_mode(&mode);
+            self.editing_lock = editing;
+        }
+    }
+    fn handle_pipe(&mut self, pipe_message: PipeMessage, _context: EventContext) -> RenderResponse {
         if pipe_message.name == commands::OPEN_MESSAGE {
             self.open();
         } else if let Some(picker) = Picker::from_message(&pipe_message.name) {
@@ -325,7 +390,7 @@ impl ZellijSharedPlugin for State {
         }
         RenderResponse::Nothing
     }
-    fn update(&mut self, event: Event, context: EventContext) -> RenderResponse {
+    fn handle_event(&mut self, event: Event, context: EventContext) -> RenderResponse {
         self.flush_notifications();
         match event {
             Event::Key(key) => match context.slot_id {
@@ -366,6 +431,8 @@ impl ZellijSharedPlugin for State {
                 self.compact_tabs = mode_info.compact_tabs;
                 self.task_manager = mode_info.task_manager;
                 self.bottom_bar_style = mode_info.bottom_bar_style;
+                self.shell_integration = mode_info.shell_integration;
+                self.shell_integration_args = mode_info.shell_integration_args;
                 self.render_panels()
             },
             Event::RunCommandResult(exit_code, stdout, stderr, context) => {
@@ -540,17 +607,6 @@ impl ZellijSharedPlugin for State {
             _ => RenderResponse::Nothing,
         }
     }
-    fn render(&mut self, rows: usize, cols: usize, slot_id: SlotId, client_id: ClientId) {
-        if rows < 4 || cols < 10 {
-            return;
-        }
-        let Some(mut panel) = self.panels.remove(&slot_id) else {
-            return;
-        };
-        panel.client_id = Some(client_id);
-        self.render_panel(&mut panel, rows, cols);
-        self.panels.insert(slot_id, panel);
-    }
 }
 
 impl State {
@@ -722,6 +778,9 @@ impl State {
         if matches!(panel.view, View::TaskForm(_)) {
             return self.handle_task_form_key(slot_id, panel, &key);
         }
+        if matches!(panel.view, View::SettingEditor(_)) {
+            return self.handle_setting_editor_key(slot_id, panel, &key);
+        }
         if let View::Details { of, selected } = panel.view.clone() {
             match key.bare_key {
                 BareKey::Esc => {
@@ -772,6 +831,16 @@ impl State {
                 },
                 View::Help => set_view(slot_id, panel, View::Palette),
                 View::Pick(picker) if picker.can_peek() => self.peek_selected(slot_id, panel),
+                View::SettingValue(index) if SETTINGS[index].accepts_free_text() => {
+                    // edit the selected value
+                    if let Some(suggestion) = self
+                        .setting_value_matches(index, &panel.input)
+                        .get(panel.selected)
+                    {
+                        panel.input = suggestion.value.clone();
+                        panel.selected = 0;
+                    }
+                },
                 _ => {},
             },
             BareKey::Char('k') if ctrl => self.rebind_selected(slot_id, panel),
@@ -817,6 +886,7 @@ impl State {
             View::CaptureKey(_)
             | View::RenameSession
             | View::TaskForm(_)
+            | View::SettingEditor(_)
             | View::Details { .. } => 0,
             View::Meters => MeterRow::ALL.len(),
             View::Pick(picker) => self.picker_matches(*picker, panel).len(),
@@ -845,6 +915,17 @@ impl State {
                         let setting_index = *setting_index;
                         let setting = &SETTINGS[setting_index];
                         let current = self.current_value(setting.key);
+                        if let SettingKind::TextWithDefault(default) = setting.kind {
+                            let mut edit = TextEdit::new(current.as_deref().unwrap_or(default));
+                            edit.to_start();
+                            let editor = SettingEditor {
+                                index: setting_index,
+                                edit,
+                                width: 1,
+                            };
+                            set_view(slot_id, panel, View::SettingEditor(editor));
+                            return;
+                        }
                         if let (SettingKind::Bool, Some(current)) = (&setting.kind, &current) {
                             let flipped = if current == "true" { "false" } else { "true" };
                             self.save_setting_in_place(setting_index, flipped);
@@ -983,7 +1064,11 @@ impl State {
                 }
                 return;
             },
-            View::CaptureKey(_) | View::Meters | View::TaskForm(_) | View::Details { .. } => return,
+            View::CaptureKey(_)
+            | View::Meters
+            | View::TaskForm(_)
+            | View::SettingEditor(_)
+            | View::Details { .. } => return,
         };
         // close first so that actions apply to the pane that was focused before we opened
         close(slot_id);
@@ -1309,6 +1394,8 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             "compact_tabs" => self.compact_tabs.map(|compact| compact.to_string()),
             "task_manager" => self.task_manager.clone(),
             "bottom_bar_style" => self.bottom_bar_style.map(|style| style.name().to_owned()),
+            "shell_integration" => self.shell_integration.map(|enabled| enabled.to_string()),
+            "shell_integration_args" => self.shell_integration_args.clone(),
             _ => None,
         };
         from_session.or_else(|| self.saved_values.get(key).cloned())
@@ -1332,7 +1419,8 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                         SettingKind::Bool if value == "true" => "on".to_owned(),
                         SettingKind::Bool if value == "false" => "off".to_owned(),
                         _ if value.is_empty() => "off".to_owned(),
-                        _ => value,
+                        // on one row, however many lines it has
+                        _ => value.split_whitespace().collect::<Vec<_>>().join(" "),
                     })
             },
             CommandKind::RenameSession => self.session_name.clone(),
@@ -1355,7 +1443,25 @@ dd bs=1 count=1 >/dev/null 2>&1"#
     /// text, what was typed is offered first so that any value can be used.
     fn setting_value_matches(&self, index: usize, input: &str) -> Vec<Suggestion> {
         let setting = &SETTINGS[index];
-        let suggestions = setting.suggestions(&self.detected);
+        let mut suggestions = setting.suggestions(&self.detected);
+        if setting.accepts_free_text() {
+            if let Some(current) = self.current_value(setting.key) {
+                match suggestions.iter_mut().find(|s| s.value == current) {
+                    Some(suggestion) if suggestion.detail.is_empty() => {
+                        suggestion.detail = "current".to_owned()
+                    },
+                    Some(suggestion) => suggestion.detail.push_str(", current"),
+                    None if !current.is_empty() => suggestions.insert(
+                        0,
+                        Suggestion {
+                            value: current,
+                            detail: "current".to_owned(),
+                        },
+                    ),
+                    None => {},
+                }
+            }
+        }
         let typed = input.trim();
         let words = query_words(typed);
         let mut matches: Vec<Suggestion> = suggestions
@@ -1545,6 +1651,11 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             self.render_footer(panel, rows, cols);
             return;
         }
+        if let View::SettingEditor(editor) = &mut panel.view {
+            self.render_setting_editor(editor, rows, cols);
+            self.render_footer(panel, rows, cols);
+            return;
+        }
         if let View::Details { of, .. } = &panel.view {
             self.render_details_view(of, rows, cols);
             self.render_footer(panel, rows, cols);
@@ -1568,7 +1679,11 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 print_text_with_coordinates(text, 0, 2, Some(cols), None);
             },
             View::Pick(picker) => self.render_picker(panel, picker, list_height, cols),
-            View::CaptureKey(_) | View::Meters | View::TaskForm(_) | View::Details { .. } => {},
+            View::CaptureKey(_)
+            | View::Meters
+            | View::TaskForm(_)
+            | View::SettingEditor(_)
+            | View::Details { .. } => {},
         }
         self.render_footer(panel, rows, cols);
     }
@@ -1656,10 +1771,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
     fn render_setting_header(&self, index: usize, cols: usize) {
         let setting = &SETTINGS[index];
         let title = format!(" {} ", setting.key);
-        let current = match setting.key {
-            "default_shell" => self.current_shell.as_deref(),
-            _ => None,
-        };
+        let current = self.current_value(setting.key);
         let line = match current {
             Some(current) => format!("{} current: {}", title, current),
             None => format!("{} will be saved to your config file", title),
@@ -1926,6 +2038,9 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                         );
                         pick_hints.as_str()
                     },
+                    View::SettingValue(index) if SETTINGS[index].accepts_free_text() => {
+                        "<↑↓> select  <Tab> edit  <Enter> save to config  <Esc> back"
+                    },
                     View::SettingValue(_) => "<↑↓> select  <Enter> save to config  <Esc> back",
                     View::Details { .. } => "<Enter> open  <r> add up the stats again  <Esc> back",
                     View::RenameSession => "<Enter> rename  <Ctrl u> clear  <Esc> back",
@@ -1947,6 +2062,9 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                         },
                     },
                     View::Meters => "<↑↓> move  <Space> toggle  <←→> change  <Esc> back",
+                    View::SettingEditor(_) => {
+                        "<Ctrl s> save to config  <Ctrl r> default  <Enter> new line  <Esc> back"
+                    },
                     View::Help => "<↑↓> select  <Enter> run  <Tab> commands  <Esc> close",
                     _ => "<↑↓> select  <Enter> run  <Ctrl k> rebind  <Tab> keys  <Esc> close",
                 };
@@ -1993,18 +2111,45 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             print_text_with_coordinates(text, 0, 2, Some(cols), None);
             return;
         }
-        clamp_scroll(panel, matches.len(), height);
         let value_width = matches
             .iter()
             .map(|s| s.value.chars().count())
             .max()
             .unwrap_or(0)
             .min(cols / 2);
+        // the whole selected value, below the list, when it doesn't fit on its row
+        let selected = panel.selected.min(matches.len() - 1);
+        let preview = if matches[selected].value.chars().count() > value_width {
+            wrap_chars(&matches[selected].value, cols.saturating_sub(2))
+        } else {
+            vec![]
+        };
+        let list_height = if preview.is_empty() {
+            height
+        } else {
+            matches.len().min(height / 3).max(1)
+        };
+        clamp_scroll(panel, matches.len(), list_height);
+        if !preview.is_empty() {
+            let top = 2 + list_height + 1;
+            let room = (2 + height).saturating_sub(top);
+            let text = Text::from(truncate(" the whole value:", cols)).dim_all();
+            print_text_with_coordinates(text, 0, top - 1, Some(cols), None);
+            for (row, line) in preview.iter().take(room).enumerate() {
+                let line = if row + 1 == room && preview.len() > room {
+                    truncate(&format!("{}…", line), line.chars().count())
+                } else {
+                    line.clone()
+                };
+                let text = Text::from(format!(" {}", line));
+                print_text_with_coordinates(text, 0, top + row, Some(cols), None);
+            }
+        }
         for (row, suggestion) in matches
             .iter()
             .enumerate()
             .skip(panel.scroll_offset)
-            .take(height)
+            .take(list_height)
         {
             let line = format!(
                 " {:<value_width$}  {}",
@@ -2040,20 +2185,26 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             .take(height)
         {
             let command = &self.commands[index];
+            // (cut short to its column, so that the category is where it is dimmed)
+            let name = truncate(command.name, name_width);
+            let left = format!(" {:<name_width$}  {}", name, command.category);
+            let left_len = left.chars().count();
+            // a value is cut short to the room left on the row, a keybinding is shown whole
+            let room = cols.saturating_sub(left_len + 3);
             let value = match self.command_keys[index].as_deref() {
                 Some(_) => None,
-                None => self.command_value(command).map(|v| truncate(&v, cols / 3)),
+                None => self
+                    .command_value(command)
+                    .filter(|_| room >= 4)
+                    .map(|v| truncate(&v, (cols / 3).min(room))),
             };
             let key = self.command_keys[index]
                 .as_deref()
                 .or(value.as_deref())
                 .unwrap_or("");
-            // (cut short to its column, so that the category is where it is dimmed)
-            let name = truncate(command.name, name_width);
-            let left = format!(" {:<name_width$}  {}", name, command.category);
-            let left_len = left.chars().count();
             let key_len = key.chars().count();
-            let line = if left_len + key_len + 2 <= cols {
+            let key_fits = key_len > 0 && left_len + key_len + 2 <= cols;
+            let line = if key_fits {
                 format!(
                     "{}{}{} ",
                     left,
@@ -2066,7 +2217,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             let category_start = name_width + 3;
             let mut text = Text::from(line.as_str())
                 .dim_range(category_start..category_start + command.category.len());
-            if key_len > 0 && line.chars().count() > key_len {
+            if key_fits {
                 let key_start = line.chars().count() - key_len - 1;
                 // values are told apart from keybindings by their color
                 let color = if value.is_some() { 1 } else { 2 };
@@ -3269,6 +3420,121 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         }
         true
     }
+    fn handle_setting_editor_key(
+        &mut self,
+        slot_id: SlotId,
+        panel: &mut Panel,
+        key: &KeyWithModifier,
+    ) -> bool {
+        let View::SettingEditor(editor) = &mut panel.view else {
+            return false;
+        };
+        let ctrl = key.has_modifiers(&[KeyModifier::Ctrl]);
+        let plain = key.has_no_modifiers();
+        let word = ctrl || key.has_modifiers(&[KeyModifier::Alt]);
+        let width = editor.width;
+        let index = editor.index;
+        let edit = &mut editor.edit;
+        match key.bare_key {
+            BareKey::Esc => set_view(slot_id, panel, View::Palette),
+            BareKey::Char('c') if ctrl => close(slot_id),
+            BareKey::Char('s') if ctrl => {
+                let value = edit.text();
+                self.save_setting(slot_id, panel, index, &value);
+            },
+            BareKey::Char('r') if ctrl => {
+                if let SettingKind::TextWithDefault(default) = SETTINGS[index].kind {
+                    *edit = TextEdit::new(default);
+                    edit.to_start();
+                }
+            },
+            BareKey::Enter if plain => edit.insert('\n'),
+            BareKey::Tab if plain => (0..4).for_each(|_| edit.insert(' ')),
+            BareKey::Up if plain => {
+                edit.vertical(-1, width);
+            },
+            BareKey::Down if plain => {
+                edit.vertical(1, width);
+            },
+            BareKey::PageUp if plain => (0..10).for_each(|_| {
+                edit.vertical(-1, width);
+            }),
+            BareKey::PageDown if plain => (0..10).for_each(|_| {
+                edit.vertical(1, width);
+            }),
+            BareKey::Left if word => edit.word_left(),
+            BareKey::Right if word => edit.word_right(),
+            BareKey::Left if plain => edit.left(),
+            BareKey::Right if plain => edit.right(),
+            BareKey::Home if plain => edit.home(),
+            BareKey::End if plain => edit.end(),
+            BareKey::Char('a') if ctrl => edit.home(),
+            BareKey::Char('e') if ctrl => edit.end(),
+            BareKey::Backspace if plain => edit.backspace(),
+            BareKey::Delete if plain => edit.delete(),
+            BareKey::Char('u') if ctrl => edit.delete_to_line_start(),
+            BareKey::Char('w') if ctrl => edit.delete_word(),
+            BareKey::Backspace if word => edit.delete_word(),
+            BareKey::Char(c) if plain || key.has_modifiers(&[KeyModifier::Shift]) => edit.insert(c),
+            _ => return false,
+        }
+        true
+    }
+    fn render_setting_editor(&self, editor: &mut SettingEditor, rows: usize, cols: usize) {
+        let setting = &SETTINGS[editor.index];
+        let title = format!(" {} ", setting.key);
+        let is_default = matches!(
+            setting.kind,
+            SettingKind::TextWithDefault(default) if editor.edit.text() == default
+        );
+        let line = format!(
+            "{} {}{}",
+            title,
+            setting.label.trim_start_matches("Set "),
+            if is_default { " - the default" } else { "" }
+        );
+        let text = Text::from(truncate(&line, cols))
+            .color_range(2, 0..title.len())
+            .dim_range(title.len()..);
+        print_text_with_coordinates(text, 0, 0, Some(cols), None);
+        // the text, between the header and the footer, after a gutter ("│ ") and with room for
+        // the cursor after the last character
+        let height = rows.saturating_sub(3).max(1);
+        let text_x = 2;
+        let width = cols.saturating_sub(text_x + 1).max(1);
+        editor.width = width;
+        let edit = &editor.edit;
+        let text_rows = edit.rows(width);
+        let (cursor_row, cursor_column) = edit.cursor_position(&text_rows);
+        let first_row = (cursor_row + 1).saturating_sub(height);
+        for screen_row in 0..height {
+            let y = 1 + screen_row;
+            let index = first_row + screen_row;
+            let gutter = if screen_row == 0 && first_row > 0 {
+                "↑ "
+            } else if screen_row == height - 1 && index + 1 < text_rows.len() {
+                "↓ "
+            } else if index < text_rows.len() {
+                "│ "
+            } else {
+                "  "
+            };
+            print_text_with_coordinates(Text::from(gutter).dim_all(), 0, y, None, None);
+            if let Some(row) = text_rows.get(index) {
+                let line: String = edit.chars()[row.start..row.end].iter().collect();
+                print_text_with_coordinates(Text::from(line), text_x, y, Some(width), None);
+            }
+            if index == cursor_row {
+                let under = edit
+                    .chars()
+                    .get(edit.cursor())
+                    .filter(|c| **c != '\n')
+                    .copied()
+                    .unwrap_or(' ');
+                print_cursor(under, text_x + cursor_column, y);
+            }
+        }
+    }
     /// Saves the task being edited, and runs it right away if `run_now`.
     fn save_task_form(&mut self, slot_id: SlotId, panel: &mut Panel, run_now: bool) {
         let View::TaskForm(form) = &panel.view else {
@@ -3652,6 +3918,11 @@ fn paste(panel: &mut Panel, text: &str) -> bool {
                 }
             }
         },
+        View::SettingEditor(editor) => {
+            for c in text.chars().filter(|c| *c != '\r') {
+                editor.edit.insert(c);
+            }
+        },
         View::CaptureKey(_) | View::Meters => return false,
         _ => {
             panel.input.extend(text.chars().filter(|c| !c.is_control()));
@@ -3769,9 +4040,12 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
             keys.extend(edit_search);
             keys.push(("<Esc> <Ctrl c>", "close".to_owned()));
         },
-        View::SettingValue(_) => {
+        View::SettingValue(index) => {
             keys.push(("<type>", "a value, or search the suggestions".to_owned()));
             keys.extend(select);
+            if SETTINGS[*index].accepts_free_text() {
+                keys.push(("<Tab>", "edit the selected value".to_owned()));
+            }
             keys.push(("<Enter>", "save to the config file".to_owned()));
             keys.extend(edit_search);
             keys.push(("<Esc>", "back".to_owned()));
@@ -3825,6 +4099,22 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
             keys.extend(edit_search);
             keys.push(("<Esc>", back.to_owned()));
             keys.push(("<Ctrl c>", "close".to_owned()));
+        },
+        View::SettingEditor(_) => {
+            keys.extend([
+                ("<Ctrl s>", "save to the config file".to_owned()),
+                ("<Ctrl r>", "start over from the default".to_owned()),
+                ("<Enter>", "new line".to_owned()),
+                ("<Tab>", "indent".to_owned()),
+                ("<↑↓> <PgUp> <PgDn>", "move between lines".to_owned()),
+                ("<←→> <Home> <End>", "move the cursor".to_owned()),
+                ("<Ctrl ←→> <Alt ←→>", "move by word".to_owned()),
+                ("<Ctrl a> <Ctrl e>", "start / end of the line".to_owned()),
+                ("<Ctrl u>", "delete to the start of the line".to_owned()),
+                ("<Ctrl w> <Alt Bksp>", "delete the word before".to_owned()),
+                ("<Esc>", "back, without saving".to_owned()),
+                ("<Ctrl c>", "close".to_owned()),
+            ]);
         },
         View::TaskForm(_) => {
             keys.extend([
@@ -4064,6 +4354,15 @@ fn clamp_scroll_rows(panel: &mut Panel, heights: &[usize], height: usize) {
     while panel.scroll_offset > 0 && rows(&heights[panel.scroll_offset - 1..]) <= height {
         panel.scroll_offset -= 1;
     }
+}
+
+/// Splits `s` into lines of at most `width` characters.
+fn wrap_chars(s: &str, width: usize) -> Vec<String> {
+    let chars: Vec<char> = s.chars().collect();
+    chars
+        .chunks(width.max(1))
+        .map(|chunk| chunk.iter().collect())
+        .collect()
 }
 
 fn clamp_scroll(panel: &mut Panel, len: usize, height: usize) {
