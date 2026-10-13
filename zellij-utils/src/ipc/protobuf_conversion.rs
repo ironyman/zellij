@@ -1263,6 +1263,8 @@ impl From<crate::input::options::Options>
             top_bar_style: options.top_bar_style.map(|s| s.name().to_owned()),
             compact_tabs: options.compact_tabs,
             task_manager: options.task_manager,
+            command_output_pager: options.command_output_pager,
+            command_output_pager_placement: options.command_output_pager_placement,
             bottom_bar_style: options.bottom_bar_style.map(|s| s.name().to_owned()),
             focus_follows_mouse: options.focus_follows_mouse,
             mouse_click_through: options.mouse_click_through,
@@ -1459,6 +1461,8 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Options>
                 .and_then(|s| crate::input::options::TopBarStyle::from_str(s).ok()),
             compact_tabs: options.compact_tabs,
             task_manager: options.task_manager,
+            command_output_pager: options.command_output_pager,
+            command_output_pager_placement: options.command_output_pager_placement,
             bottom_bar_style: options
                 .bottom_bar_style
                 .as_deref()
@@ -1609,6 +1613,7 @@ impl From<crate::input::actions::Action>
             NoOpAction,
             OpenContextMenuAction,
             OpenSessionInTerminalAction,
+            OpenLastCommandOutputAction,
             OverrideLayoutAction,
             PageScrollDownAction,
             PageScrollDownByPaneIdAction,
@@ -1856,6 +1861,9 @@ impl From<crate::input::actions::Action>
             },
             crate::input::actions::Action::CopyLastCommandOutput => {
                 ActionType::CopyLastCommandOutput(CopyLastCommandOutputAction {})
+            },
+            crate::input::actions::Action::OpenLastCommandOutput => {
+                ActionType::OpenLastCommandOutput(OpenLastCommandOutputAction {})
             },
             crate::input::actions::Action::PageScrollUp => {
                 ActionType::PageScrollUp(PageScrollUpAction {})
@@ -2953,6 +2961,9 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Action>
             },
             ActionType::CopyLastCommandOutput(_) => {
                 Ok(crate::input::actions::Action::CopyLastCommandOutput)
+            },
+            ActionType::OpenLastCommandOutput(_) => {
+                Ok(crate::input::actions::Action::OpenLastCommandOutput)
             },
             ActionType::ScrollUpAt(scroll_action) => {
                 Ok(crate::input::actions::Action::ScrollUpAt {

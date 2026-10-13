@@ -18,6 +18,9 @@ pub const COMMAND: &[&str] = &[
     "stream-json",
     "--verbose",
     "--no-session-persistence",
+    // so that no hooks run (eg. the ones tracking Claude sessions for the command palette)
+    "--settings",
+    r#"{"disableAllHooks":true}"#,
 ];
 
 /// The file readings are shared through. It is in the command palette's plugin cache folder (the

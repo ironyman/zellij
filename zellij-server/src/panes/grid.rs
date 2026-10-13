@@ -1115,6 +1115,7 @@ pub struct Grid {
     pub cached_hover_tooltip: Option<String>,
     osc133_markers_seen: bool,
     style_cache: StyleCache,
+    command_entered_markers_seen: bool,
     osc133_command_selection: bool,
     command_output_flash: Option<Selection>,
     word_separators: String,
@@ -1502,6 +1503,7 @@ impl Grid {
             cached_hover_tooltip: None,
             osc133_markers_seen: false,
             style_cache: StyleCache::default(),
+            command_entered_markers_seen: false,
             osc133_command_selection: true,
             command_output_flash: None,
             word_separators: DEFAULT_WORD_SEPARATORS.to_owned(),
@@ -3374,6 +3376,7 @@ impl Grid {
         self.pane_default_fg = None;
         self.pane_default_bg = None;
         self.osc133_markers_seen = false;
+        self.command_entered_markers_seen = false;
         self.osc7_payload = None;
         if let Some(images_to_reap) = self.sixel_grid.clear() {
             self.sixel_grid.reap_images(images_to_reap);
@@ -4090,7 +4093,7 @@ impl Grid {
 
     fn previous_prompt_line_delta(&self) -> Option<usize> {
         if !self.osc133_markers_seen {
-            return None;
+            return self.previous_command_entered_line_delta();
         }
         let first_line = -(self.lines_above.len() as isize);
         let mut input_candidate: Option<usize> = None;
@@ -4121,7 +4124,7 @@ impl Grid {
 
     fn next_prompt_line_delta(&self) -> Option<usize> {
         if !self.osc133_markers_seen {
-            return None;
+            return self.next_command_entered_line_delta();
         }
         let last_line = (self.viewport.len() + self.lines_below.len()) as isize - 1;
         for line in 1..=last_line {
@@ -4137,6 +4140,118 @@ impl Grid {
                     Osc133MarkerKind::Output | Osc133MarkerKind::End(_) => {},
                 }
             }
+        }
+        None
+    }
+
+    fn cursor_line(&self) -> isize {
+        // while scrolled back, the bottom of the live screen has been moved to lines_below
+        (self.cursor.y + self.lines_below.len()) as isize
+    }
+
+    fn row_at_mut(&mut self, line: isize) -> Option<&mut Row> {
+        if line < 0 {
+            let offset_from_end = line.unsigned_abs();
+            let lines_above_len = self.lines_above.len();
+            if lines_above_len >= offset_from_end {
+                self.lines_above.get_mut(lines_above_len - offset_from_end)
+            } else {
+                None
+            }
+        } else if (line as usize) < self.viewport.len() {
+            self.viewport.get_mut(line as usize)
+        } else {
+            let index = (line as usize) - self.viewport.len();
+            self.lines_below.get_mut(index)
+        }
+    }
+
+    /// Record that the user pressed Enter on the cursor line. This is the fallback command
+    /// boundary for shells that do not emit OSC 133 prompt markers.
+    pub fn mark_command_entered(&mut self) {
+        if self.alternate_screen_state.is_some() {
+            return;
+        }
+        let first_line = -(self.lines_above.len() as isize);
+        let mut line = self.cursor_line();
+        // a long command wraps over several rows, mark the row it starts on
+        while line > first_line && self.row_at(line).map(|r| !r.is_canonical).unwrap_or(false) {
+            line -= 1;
+        }
+        if let Some(row) = self.row_at_mut(line) {
+            row.command_entered = true;
+            self.command_entered_markers_seen = true;
+        }
+    }
+
+    fn previous_command_entered_line_delta(&self) -> Option<usize> {
+        if !self.command_entered_markers_seen {
+            return None;
+        }
+        let first_line = -(self.lines_above.len() as isize);
+        let mut display_delta = 0;
+        for line in (first_line..0).rev() {
+            let Some(row) = self.row_at(line) else {
+                continue;
+            };
+            display_delta += 1;
+            if row.command_entered {
+                return Some(display_delta);
+            }
+        }
+        None
+    }
+
+    fn next_command_entered_line_delta(&self) -> Option<usize> {
+        if !self.command_entered_markers_seen {
+            return None;
+        }
+        let last_line = (self.viewport.len() + self.lines_below.len()) as isize - 1;
+        for line in 1..=last_line {
+            let Some(row) = self.row_at(line) else {
+                continue;
+            };
+            if row.command_entered {
+                let reachable_delta = (line as usize).min(self.lines_below.len());
+                return (reachable_delta > 0).then_some(reachable_delta);
+            }
+        }
+        None
+    }
+
+    /// The output of the most recent command entered with Enter: the rows between that command
+    /// line and the next command line (or the current prompt at the cursor).
+    fn last_entered_command_output(&self) -> Option<(String, Position, Position)> {
+        if !self.command_entered_markers_seen || self.alternate_screen_state.is_some() {
+            return None;
+        }
+        let first_line = -(self.lines_above.len() as isize);
+        let mut boundary = self.cursor_line();
+        for line in (first_line..boundary).rev() {
+            let Some(row) = self.row_at(line) else {
+                continue;
+            };
+            if !row.command_entered {
+                continue;
+            }
+            // skip the wrapped continuation rows of the command line itself
+            let mut output_start = line + 1;
+            while output_start < boundary
+                && self
+                    .row_at(output_start)
+                    .map(|r| !r.is_canonical)
+                    .unwrap_or(false)
+            {
+                output_start += 1;
+            }
+            if output_start < boundary {
+                let start = Position::new(output_start as i32, 0);
+                let end = Position::new(boundary as i32, 0);
+                if let Some(output) = self.command_output_text(start, end) {
+                    return Some((output, start, end));
+                }
+            }
+            boundary = line;
         }
         None
     }
@@ -4212,7 +4327,7 @@ impl Grid {
 
     pub fn last_completed_command_output(&self) -> Option<(String, Position, Position)> {
         if !self.osc133_markers_seen {
-            return None;
+            return self.last_entered_command_output();
         }
         let first_line = -(self.lines_above.len() as isize);
         let last_line = (self.viewport.len() + self.lines_below.len()) as isize - 1;
@@ -6884,10 +6999,15 @@ pub struct Row {
     pub may_have_groups: bool,
     only_single_width: bool,
     pub link_scan_pending: bool,
+    // set when the user pressed Enter while the cursor was on this line; used to locate
+    // command lines in shells that do not emit OSC 133 markers. Unlike osc133_markers this is
+    // not tied to a column, so it survives the shell repainting the line.
+    command_entered: bool,
 }
 
 #[cfg(target_arch = "x86_64")]
-const _: [(); 48] = [(); std::mem::size_of::<Row>()];
+// 48 upstream; our command_entered flag takes it to 56
+const _: [(); 56] = [(); std::mem::size_of::<Row>()];
 
 fn encode_width(width: usize) -> Option<NonZeroU32> {
     u32::try_from(width)
@@ -6995,6 +7115,7 @@ impl Row {
             may_have_groups: false,
             only_single_width: false,
             link_scan_pending: false,
+            command_entered: false,
         }
     }
     pub fn with_capacity(capacity: usize) -> Self {
@@ -7008,6 +7129,7 @@ impl Row {
             may_have_groups: false,
             only_single_width: false,
             link_scan_pending: false,
+            command_entered: false,
         }
     }
     pub fn from_columns(columns: Vec<TerminalCharacter>) -> Self {
@@ -7021,6 +7143,7 @@ impl Row {
             may_have_groups: false,
             only_single_width: false,
             link_scan_pending: false,
+            command_entered: false,
         }
     }
     pub fn from_rows(mut rows: Vec<Row>) -> Self {
@@ -7441,6 +7564,7 @@ impl Row {
         self.width = combined_width;
         self.only_single_width = self.only_single_width && to_append.only_single_width;
         self.may_have_groups |= to_append.may_have_groups;
+        self.command_entered |= std::mem::take(&mut to_append.command_entered);
     }
     pub fn drain_until(&mut self, x: usize) -> Vec<TerminalCharacter> {
         let mut drained_part_len = 0;
@@ -7523,6 +7647,7 @@ impl Row {
             may_have_groups: false,
             only_single_width: false,
             link_scan_pending: false,
+            command_entered: false,
         };
         Row::rewrap_rows(vec![std::mem::replace(self, drained)], max_row_length)
     }
@@ -7533,6 +7658,7 @@ impl Row {
         let is_canonical = rows[0].is_canonical;
         let bg_color = rows[0].bg_color;
         let may_have_groups = rows.iter().any(|row| row.may_have_groups);
+        let command_entered = rows.iter().any(|row| row.command_entered);
         let mut markers: Vec<Osc133Marker> = Vec::new();
         let mut column_offset = 0;
         let mut part_lengths: Vec<usize> = Vec::new();
@@ -7574,6 +7700,9 @@ impl Row {
             if let Some(part) = parts.get_mut(0) {
                 part.is_canonical = true;
             }
+        }
+        if let Some(part) = parts.get_mut(0) {
+            part.command_entered = command_entered;
         }
         for mut marker in markers {
             let mut column_offset = 0;

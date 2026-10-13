@@ -6105,6 +6105,8 @@ setting_keys! {
     CompactTabs => (TopLevel, "compact_tabs", false, Flag),
     BottomBarStyle => (TopLevel, "bottom_bar_style", false, Text),
     TaskManager => (TopLevel, "task_manager", false, Text),
+    CommandOutputPager => (TopLevel, "command_output_pager", false, Text),
+    CommandOutputPagerPlacement => (TopLevel, "command_output_pager_placement", false, Text),
     ClientAsyncWorkerTasks => (TopLevel, "client_async_worker_tasks", true, Number),
     NestedSessionHandling => (TopLevel, "nested_session_handling", false, Text),
     DangerouslyEnablePasteBufferRead => (TopLevel, "dangerously_enable_paste_buffer_read", false, Flag),

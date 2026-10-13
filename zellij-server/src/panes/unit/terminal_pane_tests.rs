@@ -1485,3 +1485,113 @@ pub fn program_output_drops_the_cursor_column_a_resize_pulled_back() {
     pane.set_geom(geom);
     assert_eq!(pane.grid.cursor_coordinates(), Some((22, 1, true)));
 }
+
+
+fn press_on_pane(
+    terminal_pane: &mut TerminalPane,
+    key: zellij_utils::data::BareKey,
+    raw: &[u8],
+) -> Option<crate::tab::AdjustedInput> {
+    terminal_pane.adjust_input_to_terminal(
+        &Some(zellij_utils::data::KeyWithModifier::new(key)),
+        raw.to_vec(),
+        false,
+        None,
+    )
+}
+
+fn rendered_text(terminal_pane: &mut TerminalPane) -> String {
+    terminal_pane.set_should_render(true);
+    let (chunks, ..) = terminal_pane.render(None).unwrap().unwrap();
+    chunks
+        .iter()
+        .map(|chunk| {
+            chunk
+                .terminal_characters
+                .iter()
+                .map(|c| c.character)
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+pub fn output_viewer_reserves_the_bottom_row_for_hints() {
+    let mut terminal_pane = make_terminal_pane_for_bell();
+    let rows_before = terminal_pane.get_content_rows();
+    terminal_pane.set_output_viewer("more".to_owned());
+
+    assert_eq!(terminal_pane.get_content_rows(), rows_before - 1);
+    let text = rendered_text(&mut terminal_pane);
+    assert!(text.contains("LAST COMMAND OUTPUT"), "{text}");
+    assert!(text.contains("<SPACE> next page"), "{text}");
+}
+
+#[test]
+pub fn held_output_viewer_closes_on_q_enter_or_esc_instead_of_rerunning() {
+    use crate::tab::AdjustedInput;
+    use zellij_utils::data::BareKey;
+
+    let mut terminal_pane = make_terminal_pane_for_bell();
+    terminal_pane.set_output_viewer("more".to_owned());
+    terminal_pane.hold(Some(0), false, Default::default());
+
+    let text = rendered_text(&mut terminal_pane);
+    assert!(text.contains("<q> close"), "{text}");
+    for (key, raw) in [
+        (BareKey::Char('q'), &b"q"[..]),
+        (BareKey::Enter, &b"\r"[..]),
+        (BareKey::Esc, &b"\x1b"[..]),
+    ] {
+        assert!(matches!(
+            press_on_pane(&mut terminal_pane, key, raw),
+            Some(AdjustedInput::CloseThisPane)
+        ));
+    }
+    assert!(press_on_pane(&mut terminal_pane, BareKey::Char('x'), b"x").is_none());
+}
+
+#[test]
+pub fn enter_in_a_terminal_pane_marks_the_command_line() {
+    use zellij_utils::data::BareKey;
+
+    let mut terminal_pane = make_terminal_pane_for_bell();
+    terminal_pane.handle_pty_bytes(b"PS> echo hi".to_vec());
+    press_on_pane(&mut terminal_pane, BareKey::Enter, b"\r");
+    terminal_pane.handle_pty_bytes(b"\r\nhi\r\nPS> ".to_vec());
+
+    assert_eq!(
+        terminal_pane
+            .last_command_output()
+            .as_deref()
+            .map(str::trim_end),
+        Some("hi")
+    );
+}
+
+#[test]
+pub fn q_closes_a_running_more_viewer_at_once() {
+    use crate::tab::AdjustedInput;
+    use zellij_utils::data::BareKey;
+
+    let mut terminal_pane = make_terminal_pane_for_bell();
+    terminal_pane.set_output_viewer("more".to_owned());
+    assert!(matches!(
+        press_on_pane(&mut terminal_pane, BareKey::Char('q'), b"q"),
+        Some(AdjustedInput::CloseThisPane)
+    ));
+    // other keys still go to more
+    assert!(matches!(
+        press_on_pane(&mut terminal_pane, BareKey::Char(' '), b" "),
+        Some(AdjustedInput::WriteBytesToTerminal(_))
+    ));
+
+    // nvim handles its own quitting
+    let mut terminal_pane = make_terminal_pane_for_bell();
+    terminal_pane.set_output_viewer("nvim".to_owned());
+    assert!(matches!(
+        press_on_pane(&mut terminal_pane, BareKey::Char('q'), b"q"),
+        Some(AdjustedInput::WriteBytesToTerminal(_))
+    ));
+}

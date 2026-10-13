@@ -96,6 +96,7 @@ pub fn action_without_arguments(
         "ScrollToNextPrompt" => Ok(Action::ScrollToNextPrompt),
         "SelectCommandAtScrollPosition" => Ok(Action::SelectCommandAtScrollPosition),
         "CopyLastCommandOutput" => Ok(Action::CopyLastCommandOutput),
+        "OpenLastCommandOutput" => Ok(Action::OpenLastCommandOutput),
         "PageScrollUp" => Ok(Action::PageScrollUp),
         "PageScrollDown" => Ok(Action::PageScrollDown),
         "HalfPageScrollUp" => Ok(Action::HalfPageScrollUp),
@@ -815,6 +816,7 @@ impl Action {
                 Some(KdlNode::new("SelectCommandAtScrollPosition"))
             },
             Action::CopyLastCommandOutput => Some(KdlNode::new("CopyLastCommandOutput")),
+            Action::OpenLastCommandOutput => Some(KdlNode::new("OpenLastCommandOutput")),
             Action::PageScrollUp => Some(KdlNode::new("PageScrollUp")),
             Action::PageScrollDown => Some(KdlNode::new("PageScrollDown")),
             Action::HalfPageScrollUp => Some(KdlNode::new("HalfPageScrollUp")),
@@ -1896,6 +1898,9 @@ impl TryFrom<(&KdlNode, &Options)> for Action {
                 parse_kdl_action_arguments!(action_name, action_arguments, kdl_action)
             },
             "CopyLastCommandOutput" => {
+                parse_kdl_action_arguments!(action_name, action_arguments, kdl_action)
+            },
+            "OpenLastCommandOutput" => {
                 parse_kdl_action_arguments!(action_name, action_arguments, kdl_action)
             },
             "PageScrollUp" => {
@@ -3324,6 +3329,28 @@ impl Options {
                 },
                 None => None,
             };
+        let command_output_pager =
+            kdl_property_first_arg_as_string_or_error!(kdl_options, "command_output_pager")
+                .map(|(string, _entry)| string.to_owned());
+        let command_output_pager_placement = match kdl_property_first_arg_as_string_or_error!(
+            kdl_options,
+            "command_output_pager_placement"
+        ) {
+            Some((string, entry)) => {
+                if !crate::input::options::COMMAND_OUTPUT_PAGER_PLACEMENTS.contains(&string) {
+                    return Err(kdl_parsing_error!(
+                        format!(
+                            "Invalid value for command_output_pager_placement: '{}' (expected one of: {})",
+                            string,
+                            crate::input::options::COMMAND_OUTPUT_PAGER_PLACEMENTS.join(", ")
+                        ),
+                        entry
+                    ));
+                }
+                Some(string.to_owned())
+            },
+            None => None,
+        };
         let bottom_bar_style =
             match kdl_property_first_arg_as_string_or_error!(kdl_options, "bottom_bar_style") {
                 Some((string, entry)) => Some(BottomBarStyle::from_str(string).map_err(|_| {
@@ -3712,6 +3739,8 @@ impl Options {
             top_bar_style,
             compact_tabs,
             task_manager,
+            command_output_pager,
+            command_output_pager_placement,
             bottom_bar_style,
             mirror_session,
             on_force_close,
@@ -4338,6 +4367,66 @@ impl Options {
             Some(node)
         } else if add_comments {
             let mut node = create_node("auto");
+            node.set_leading(format!("{}\n// ", comment_text));
+            Some(node)
+        } else {
+            None
+        }
+    }
+    fn command_output_pager_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}\n{}\n{}\n{}\n{}\n{}",
+            " ",
+            "// The pager that opens the last command's output (OpenLastCommandOutput)",
+            "// Options:",
+            "//   - auto (the first one installed of more, nvim and edit)",
+            "//   - more, nvim or edit",
+            "//   - any other pager command, eg. \"less -R\"",
+        );
+
+        let create_node = |node_value: &str| -> KdlNode {
+            let mut node = KdlNode::new("command_output_pager");
+            node.push(node_value.to_owned());
+            node
+        };
+        if let Some(command_output_pager) = &self.command_output_pager {
+            let mut node = create_node(command_output_pager);
+            if add_comments {
+                node.set_leading(format!("{}\n", comment_text));
+            }
+            Some(node)
+        } else if add_comments {
+            let mut node = create_node("auto");
+            node.set_leading(format!("{}\n// ", comment_text));
+            Some(node)
+        } else {
+            None
+        }
+    }
+    fn command_output_pager_placement_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}\n{}\n{}\n{}\n{}\n{}",
+            " ",
+            "// Where the command output pager (OpenLastCommandOutput) opens",
+            "// Options:",
+            "//   - pane (in place of the focused pane)",
+            "//   - fullscreen (in place of the focused pane, made fullscreen until it closes)",
+            "//   - floating (a floating pane over most of the tab, the focused pane stays as it is)",
+        );
+
+        let create_node = |node_value: &str| -> KdlNode {
+            let mut node = KdlNode::new("command_output_pager_placement");
+            node.push(node_value.to_owned());
+            node
+        };
+        if let Some(placement) = &self.command_output_pager_placement {
+            let mut node = create_node(placement);
+            if add_comments {
+                node.set_leading(format!("{}\n", comment_text));
+            }
+            Some(node)
+        } else if add_comments {
+            let mut node = create_node("pane");
             node.set_leading(format!("{}\n// ", comment_text));
             Some(node)
         } else {
@@ -6209,6 +6298,12 @@ impl Options {
         }
         if let Some(task_manager) = self.task_manager_to_kdl(add_comments) {
             nodes.push(task_manager);
+        }
+        if let Some(command_output_pager) = self.command_output_pager_to_kdl(add_comments) {
+            nodes.push(command_output_pager);
+        }
+        if let Some(placement) = self.command_output_pager_placement_to_kdl(add_comments) {
+            nodes.push(placement);
         }
         if let Some(bottom_bar_style) = self.bottom_bar_style_to_kdl(add_comments) {
             nodes.push(bottom_bar_style);

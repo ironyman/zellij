@@ -1527,6 +1527,10 @@ impl SessionMetaData {
                 .send_to_pty(PtyInstruction::Reconfigure {
                     client_id,
                     default_editor: new_config.options.scrollback_editor,
+                    command_output_pager: new_config.options.command_output_pager,
+                    command_output_pager_placement: new_config
+                        .options
+                        .command_output_pager_placement,
                     post_command_discovery_hook: new_config.options.post_command_discovery_hook,
                     pane_env: pane_env.clone(),
                 })
@@ -5816,6 +5820,8 @@ fn init_session(
                 ),
                 cli_assets.is_debug,
                 config_options.scrollback_editor.clone(),
+                config_options.command_output_pager.clone(),
+                config_options.command_output_pager_placement.clone(),
                 config_options.post_command_discovery_hook.clone(),
                 applied_env.pane_env(),
             );

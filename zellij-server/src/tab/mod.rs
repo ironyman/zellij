@@ -481,6 +481,8 @@ pub(crate) struct Tab {
     terminal_emulator_colors: Rc<RefCell<Palette>>,
     terminal_emulator_color_codes: Rc<RefCell<HashMap<usize, String>>>,
     pids_waiting_resize: HashSet<u32>, // u32 is the terminal_id
+    // output viewers (see set_pane_output_viewer) that were made fullscreen when they opened
+    output_viewers_made_fullscreen: HashSet<PaneId>,
     cursor_positions_and_shape: HashMap<ClientId, (usize, usize, String)>, // (x_position,
     // y_position,
     // cursor_shape_csi)
@@ -652,6 +654,10 @@ pub trait Pane {
     fn scroll_to_previous_prompt(&mut self, _client_id: ClientId) {}
     fn scroll_to_next_prompt(&mut self, _client_id: ClientId) {}
     fn select_command_at_scroll_position(&mut self, _client_id: ClientId) {}
+    fn last_command_output(&self) -> Option<String> {
+        None
+    }
+    fn set_output_viewer(&mut self, _pager: String) {}
     fn copy_last_command_output(&mut self) -> Option<String> {
         None
     }
@@ -1376,6 +1382,7 @@ impl Tab {
             terminal_emulator_colors,
             terminal_emulator_color_codes,
             pids_waiting_resize: HashSet::new(),
+            output_viewers_made_fullscreen: HashSet::new(),
             cursor_positions_and_shape: HashMap::new(),
             overlaid_panes: HashSet::new(),
             is_pending: true, // will be switched to false once the layout is applied
@@ -7355,6 +7362,7 @@ impl Tab {
                 .get(&id)
                 .map(|(_, pane)| pane.pid() == id)
                 .unwrap_or(false);
+            let unset_fullscreen = self.output_viewers_made_fullscreen.remove(&id);
             return match self.replace_pane_with_suppressed_pane(id) {
                 Ok(Some(mut closed_pane)) if pane_is_suppressed_by_itself => {
                     if let Some(exit_status) = exit_status {
@@ -7370,7 +7378,12 @@ impl Tab {
                         ScreenInstruction::NotifyPaneClosedToSubscribers { pane_id: id.into() },
                     );
                 },
-                Ok(_pane) => {},
+                Ok(_pane) => {
+                    // the restored pane takes over the viewer's fullscreen, undo it
+                    if unset_fullscreen && self.is_fullscreen_active() {
+                        self.unset_fullscreen();
+                    }
+                },
                 Err(e) => {
                     Err::<(), _>(e)
                         .with_context(|| format!("failed to close pane {:?}", id))
@@ -7883,6 +7896,63 @@ impl Tab {
             .send_to_background_jobs(BackgroundJob::ClearCommandOutputFlash { pane_id })
             .with_context(err_context)?;
         Ok(())
+    }
+
+    pub fn open_last_command_output(
+        &mut self,
+        client_id: ClientId,
+        completion_tx: Option<NotificationEnd>,
+    ) -> Result<()> {
+        let err_context = || format!("failed to open last command output for client {client_id}");
+        let Some(active_pane) = self.get_active_pane_or_floating_pane_mut(client_id) else {
+            return Ok(());
+        };
+        let Some(output) = active_pane.last_command_output() else {
+            return Ok(());
+        };
+        let mut file = temp_dir();
+        file.push(format!("{}.txt", Uuid::new_v4()));
+        self.os_api
+            .write_to_file(output, Some(file.to_string_lossy().to_string()))
+            .with_context(err_context)?;
+        self.senders
+            .send_to_pty(PtyInstruction::OpenInPlacePager {
+                file,
+                client_tab_index_or_pane_id: ClientTabIndexOrPaneId::ClientId(client_id),
+                completion_tx,
+            })
+            .with_context(err_context)
+    }
+
+    pub fn set_pane_output_viewer(
+        &mut self,
+        pane_id: PaneId,
+        pager: String,
+        fullscreen: bool,
+    ) -> Result<()> {
+        let err_context = || format!("failed to set pane {pane_id:?} as an output viewer");
+        // a pane that was already fullscreen stays that way once the viewer closes
+        if fullscreen && !self.is_fullscreen_active() && self.get_pane_with_id(pane_id).is_some() {
+            self.toggle_pane_fullscreen(pane_id);
+            self.output_viewers_made_fullscreen.insert(pane_id);
+        }
+        let (PaneId::Terminal(terminal_id), Some(pane)) =
+            (pane_id, self.get_pane_with_id_mut(pane_id))
+        else {
+            return Ok(());
+        };
+        pane.set_output_viewer(pager);
+        // the hints take up the bottom row, so the pager gets one row less
+        let (columns, rows) = (pane.get_content_columns(), pane.get_content_rows());
+        self.senders
+            .send_to_pty_writer(PtyWriteInstruction::ResizePty(
+                terminal_id,
+                columns as u16,
+                rows as u16,
+                None,
+                None,
+            ))
+            .with_context(err_context)
     }
 
     pub fn clear_command_output_flash(&mut self, pane_id: PaneId) {

@@ -573,6 +573,8 @@ fn test_client_messages() {
                 top_bar_style: Some(crate::input::options::TopBarStyle::Simplified),
                 compact_tabs: Some(true),
                 task_manager: Some("htop".to_owned()),
+                command_output_pager: Some("less -R".to_owned()),
+                command_output_pager_placement: Some("fullscreen".to_owned()),
                 bottom_bar_style: Some(crate::input::options::BottomBarStyle::Hidden),
                 focus_follows_mouse: Some(false),
                 mouse_click_through: Some(false),
@@ -1131,6 +1133,12 @@ fn test_client_messages() {
     });
     test_client_roundtrip!(ClientToServerMsg::Action {
         action: Action::CopyLastCommandOutput,
+        terminal_id: Some(1),
+        client_id: Some(100),
+        is_cli_client: true,
+    });
+    test_client_roundtrip!(ClientToServerMsg::Action {
+        action: Action::OpenLastCommandOutput,
         terminal_id: Some(1),
         client_id: Some(100),
         is_cli_client: true,

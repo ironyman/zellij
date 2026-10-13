@@ -625,6 +625,7 @@ enum ActionName {
     PasteFromClipboardByPaneId = 154;
     ToggleStackListOrientation = 155;
     ToggleStackListOrientationByPaneId = 156;
+    OpenLastCommandOutput = 237;
 }
 
 message Position {

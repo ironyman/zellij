@@ -486,6 +486,8 @@ pub enum ScreenInstruction {
     ScrollToNextPrompt(ClientId, Option<NotificationEnd>),
     SelectCommandAtScrollPosition(ClientId, Option<NotificationEnd>),
     CopyLastCommandOutput(ClientId, Option<NotificationEnd>),
+    OpenLastCommandOutput(ClientId, Option<NotificationEnd>),
+    SetPaneOutputViewer(PaneId, String, bool), // bool: fullscreen
     ClearCommandOutputFlash(PaneId),
     PageScrollUp(ClientId, Option<NotificationEnd>),
     PageScrollDown(ClientId, Option<NotificationEnd>),
@@ -1360,6 +1362,8 @@ impl From<&ScreenInstruction> for ScreenContext {
                 ScreenContext::SelectCommandAtScrollPosition
             },
             ScreenInstruction::CopyLastCommandOutput(..) => ScreenContext::CopyLastCommandOutput,
+            ScreenInstruction::OpenLastCommandOutput(..) => ScreenContext::OpenLastCommandOutput,
+            ScreenInstruction::SetPaneOutputViewer(..) => ScreenContext::SetPaneOutputViewer,
             ScreenInstruction::ClearCommandOutputFlash(..) => {
                 ScreenContext::ClearCommandOutputFlash
             },
@@ -12453,6 +12457,26 @@ pub(crate) fn screen_thread_main(
                     |tab: &mut Tab, client_id: ClientId| tab
                         .select_command_at_scroll_position(client_id)
                 );
+                screen.render(None)?;
+            },
+            ScreenInstruction::OpenLastCommandOutput(client_id, completion_tx) => {
+                active_tab_and_connected_client_id!(
+                    screen,
+                    client_id,
+                    |tab: &mut Tab, client_id: ClientId| {
+                        tab.open_last_command_output(client_id, completion_tx)
+                    },
+                    ?
+                );
+                screen.render(None)?;
+            },
+            ScreenInstruction::SetPaneOutputViewer(pane_id, pager, fullscreen) => {
+                for tab in screen.get_tabs_mut().values_mut() {
+                    if tab.has_pane_with_pid(&pane_id) {
+                        tab.set_pane_output_viewer(pane_id, pager, fullscreen)?;
+                        break;
+                    }
+                }
                 screen.render(None)?;
             },
             ScreenInstruction::CopyLastCommandOutput(client_id, _completion_tx) => {

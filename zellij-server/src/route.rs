@@ -778,6 +778,14 @@ fn route_action_with_origin(
                 ))
                 .with_context(err_context)?;
         },
+        Action::OpenLastCommandOutput => {
+            senders
+                .send_to_screen(ScreenInstruction::OpenLastCommandOutput(
+                    client_id,
+                    Some(NotificationEnd::new(completion_tx)),
+                ))
+                .with_context(err_context)?;
+        },
         Action::ScrollUpAt { position } => {
             senders
                 .send_to_screen(ScreenInstruction::ScrollUpAt(

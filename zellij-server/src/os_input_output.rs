@@ -119,7 +119,7 @@ pub(crate) fn command_exists(cmd: &RunCommand, pane_env: &PaneEnv) -> bool {
 
 // this is a utility method to separate the arguments from a pathbuf before we turn it into a
 // Command. eg. "/usr/bin/vim -e" ==> "/usr/bin/vim" + "-e" (the latter will be pushed to args)
-fn separate_command_arguments(command: &mut PathBuf, args: &mut Vec<String>) {
+pub(crate) fn separate_command_arguments(command: &mut PathBuf, args: &mut Vec<String>) {
     let mut parts = vec![];
     let mut current_part = String::new();
     for part in command.display().to_string().split_ascii_whitespace() {

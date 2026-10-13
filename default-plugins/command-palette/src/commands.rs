@@ -22,6 +22,8 @@ pub enum CommandKind {
     // the form that creates an AI task
     NewTask,
     ShowClaudeUsage,
+    // install (true) or remove the hooks that track Claude sessions, see `claude_sessions`
+    TrackClaudeSessions(bool),
 }
 
 impl CommandKind {
@@ -121,6 +123,14 @@ const COMMANDS: &[(&str, &str, &str)] = &[
     ("Next swap layout", "pane", "NextSwapLayout"),
     ("Previous swap layout", "pane", "PreviousSwapLayout"),
     ("Edit scrollback in editor", "pane", "EditScrollback"),
+    ("Scroll to previous command", "pane", "ScrollToPreviousPrompt"),
+    ("Scroll to next command", "pane", "ScrollToNextPrompt"),
+    ("Copy last command output", "pane", "CopyLastCommandOutput"),
+    (
+        "Open last command output in pager",
+        "pane",
+        "OpenLastCommandOutput",
+    ),
     (
         "Search scrollback",
         "pane",
@@ -233,6 +243,16 @@ pub fn all() -> Vec<Command> {
         name: "Show Claude usage",
         category: "ai",
         kind: CommandKind::ShowClaudeUsage,
+    });
+    commands.push(Command {
+        name: "Track Claude sessions (install hooks)",
+        category: "ai",
+        kind: CommandKind::TrackClaudeSessions(true),
+    });
+    commands.push(Command {
+        name: "Stop tracking Claude sessions (remove hooks)",
+        category: "ai",
+        kind: CommandKind::TrackClaudeSessions(false),
     });
     commands.push(Command {
         name: "Rename session",

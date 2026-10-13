@@ -11793,3 +11793,115 @@ fn exe_path_titles_are_shortened_and_other_titles_kept() {
     vte_parser.feed(&mut grid, b"\x1b]0;vim foo.txt\x07");
     assert_eq!(grid.title.as_deref(), Some("vim foo.txt"));
 }
+
+fn last_output(grid: &Grid) -> Option<String> {
+    grid.last_completed_command_output()
+        .map(|(output, _start, _end)| output)
+}
+
+fn top_row(grid: &Grid) -> String {
+    rendered_row(grid, 0).trim_end().to_owned()
+}
+
+#[test]
+fn enter_marks_locate_last_command_output_without_osc133() {
+    let mut grid = create_sized_grid_with_content(10, 40, "PS> echo a");
+    grid.mark_command_entered();
+    feed(&mut grid, "\r\na\r\nb\r\nPS> ");
+
+    assert_eq!(
+        last_output(&grid).as_deref().map(str::trim_end),
+        Some("a\nb")
+    );
+}
+
+#[test]
+fn enter_marks_skip_commands_without_output() {
+    let mut grid = create_sized_grid_with_content(10, 40, "PS> echo hi");
+    grid.mark_command_entered();
+    feed(&mut grid, "\r\nhi\r\nPS> cd somewhere");
+    grid.mark_command_entered();
+    feed(&mut grid, "\r\nPS> ");
+
+    assert_eq!(last_output(&grid).as_deref().map(str::trim_end), Some("hi"));
+}
+
+#[test]
+fn enter_marks_skip_the_wrapped_rows_of_a_long_command() {
+    let mut grid = create_sized_grid_with_content(10, 10, "PS> echo abcdefghij");
+    grid.mark_command_entered();
+    feed(&mut grid, "\r\nout\r\nPS> ");
+
+    assert_eq!(
+        last_output(&grid).as_deref().map(str::trim_end),
+        Some("out")
+    );
+}
+
+#[test]
+fn enter_marks_survive_the_shell_repainting_the_command_line() {
+    let mut grid = create_sized_grid_with_content(10, 40, "PS> ls");
+    grid.mark_command_entered();
+    // eg. PSReadLine or ConPTY redrawing the accepted line
+    feed(&mut grid, "\r\x1b[2KPS> ls\r\nfile\r\nPS> ");
+
+    assert_eq!(
+        last_output(&grid).as_deref().map(str::trim_end),
+        Some("file")
+    );
+}
+
+#[test]
+fn enter_marks_are_ignored_in_the_alternate_screen() {
+    let mut grid = create_sized_grid_with_content(10, 40, "\x1b[?1049hvim");
+    grid.mark_command_entered();
+    feed(&mut grid, "\r\ntext\r\nmore");
+
+    assert_eq!(last_output(&grid), None);
+    assert!(!grid.scroll_to_previous_prompt());
+}
+
+#[test]
+fn enter_marks_scroll_to_previous_and_next_command() {
+    let mut grid = create_sized_grid_with_content(4, 40, "PS> first");
+    grid.mark_command_entered();
+    feed(&mut grid, "\r\n1\r\n2\r\n3\r\n4\r\nPS> second");
+    grid.mark_command_entered();
+    feed(&mut grid, "\r\n5\r\n6\r\n7\r\n8\r\nPS> ");
+
+    assert!(grid.scroll_to_previous_prompt());
+    assert_eq!(top_row(&grid), "PS> second");
+    assert!(grid.scroll_to_previous_prompt());
+    assert_eq!(top_row(&grid), "PS> first");
+    assert!(!grid.scroll_to_previous_prompt());
+
+    assert!(grid.scroll_to_next_prompt());
+    assert_eq!(top_row(&grid), "PS> second");
+}
+
+#[test]
+fn osc133_markers_take_precedence_over_enter_marks() {
+    let mut grid = create_sized_grid_with_content(
+        10,
+        40,
+        "\x1b]133;A\x07$ \x1b]133;B\x07echo hi\x1b]133;C\x07\r\nhi\r\n\x1b]133;D;0\x07",
+    );
+    grid.mark_command_entered();
+    feed(&mut grid, "\x1b]133;A\x07$ ");
+
+    assert_eq!(last_output(&grid).as_deref().map(str::trim_end), Some("hi"));
+}
+
+#[test]
+fn enter_marks_survive_resize_reflow() {
+    let mut grid = create_sized_grid_with_content(10, 40, "PS> echo abcdefghij");
+    grid.mark_command_entered();
+    feed(&mut grid, "\r\nout\r\nPS> ");
+    grid.change_size(10, 10);
+    grid.change_size(10, 40);
+
+    assert_eq!(
+        last_output(&grid).as_deref().map(str::trim_end),
+        Some("out")
+    );
+}

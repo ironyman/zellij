@@ -1,7 +1,9 @@
 use crate::background_jobs::write_session_state_to_disk;
 use crate::background_jobs::BackgroundJob;
 use crate::global_async_runtime::get_tokio_runtime as async_runtime;
-use crate::os_input_output::{env_value, AsyncReader, NullAsyncReader, PaneEnv};
+use crate::os_input_output::{
+    env_value, resolve_command, separate_command_arguments, AsyncReader, NullAsyncReader, PaneEnv,
+};
 use crate::route::NotificationEnd;
 use crate::session_suggestions::{ContextTrigger, SessionSuggestionsJob};
 use crate::terminal_bytes::TerminalBytes;
@@ -34,6 +36,7 @@ use zellij_utils::{
             FloatingPaneLayout, Layout, Run, RunPluginOrAlias, SwapFloatingLayout, SwapTiledLayout,
             TabLayoutInfo, TiledPaneLayout,
         },
+        options::COMMAND_OUTPUT_PAGERS,
     },
     pane_size::Size,
     session_events::CliEvent,
@@ -84,6 +87,11 @@ pub enum PtyInstruction {
         ClientTabIndexOrPaneId,
         Option<NotificationEnd>,
     ), // Option<usize> is the optional line number
+    OpenInPlacePager {
+        file: PathBuf,
+        client_tab_index_or_pane_id: ClientTabIndexOrPaneId,
+        completion_tx: Option<NotificationEnd>,
+    },
     UpdateActivePane(Option<PaneId>, ClientId),
     PromptReturned(u32),
     GoToTab(TabIndex, ClientId),
@@ -160,6 +168,8 @@ pub enum PtyInstruction {
     Reconfigure {
         client_id: ClientId,
         default_editor: Option<PathBuf>,
+        command_output_pager: Option<String>,
+        command_output_pager_placement: Option<String>,
         post_command_discovery_hook: Option<String>,
         pane_env: PaneEnv,
     },
@@ -200,6 +210,7 @@ impl From<&PtyInstruction> for PtyContext {
         match *pty_instruction {
             PtyInstruction::SpawnTerminal(..) => PtyContext::SpawnTerminal,
             PtyInstruction::OpenInPlaceEditor(..) => PtyContext::OpenInPlaceEditor,
+            PtyInstruction::OpenInPlacePager { .. } => PtyContext::OpenInPlacePager,
             PtyInstruction::UpdateActivePane(..) => PtyContext::UpdateActivePane,
             PtyInstruction::GoToTab(..) => PtyContext::GoToTab,
             PtyInstruction::ClosePane(..) => PtyContext::ClosePane,
@@ -245,6 +256,8 @@ pub(crate) struct Pty {
     debug_to_file: bool,
     task_handles: HashMap<u32, JoinHandle<()>>, // terminal_id to join-handle
     default_editor: Option<PathBuf>,
+    command_output_pager: Option<String>,
+    command_output_pager_placement: Option<String>,
     post_command_discovery_hook: Option<String>,
     pane_env: PaneEnv,
     plugin_cwds: HashMap<u32, PathBuf>,   // plugin_id -> cwd
@@ -259,11 +272,62 @@ pub(crate) struct Pty {
     session_id: Option<String>,
 }
 
+fn pager_name(command: &std::path::Path) -> String {
+    command
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
+}
+
 pub(crate) fn pty_thread_main(mut pty: Pty, layout: Box<Layout>, session_id: String) -> Result<()> {
     pty.set_session_id(&session_id);
     loop {
         let (event, mut err_ctx) = pty.bus.recv().expect("failed to receive event on channel");
         err_ctx.add_call(ContextType::Pty((&event).into()));
+        // the pty thread has no sender to itself, so instructions that boil down to another
+        // pty instruction are translated here
+        let mut output_viewer_pager = None;
+        let event = match event {
+            PtyInstruction::OpenInPlacePager {
+                file,
+                client_tab_index_or_pane_id,
+                completion_tx,
+            } => {
+                let pager = pty.command_output_pager_command(file);
+                output_viewer_pager = Some(pager_name(&pager.command));
+                let pane_title = Some("Last command output".to_owned());
+                if pty.command_output_pager_placement.as_deref() == Some("floating") {
+                    PtyInstruction::SpawnTerminal(
+                        Some(TerminalAction::RunCommand(pager)),
+                        pane_title,
+                        // most of the tab, centered (a plain floating pane gets about half)
+                        NewPanePlacement::Floating(FloatingPaneCoordinates::new(
+                            Some("5%".to_owned()),
+                            Some("5%".to_owned()),
+                            Some("90%".to_owned()),
+                            Some("90%".to_owned()),
+                            None,
+                            None,
+                        )),
+                        false,
+                        client_tab_index_or_pane_id,
+                        completion_tx,
+                        false,
+                        None,
+                    )
+                } else {
+                    PtyInstruction::SpawnInPlaceTerminal(
+                        Some(TerminalAction::RunCommand(pager)),
+                        pane_title,
+                        false,
+                        client_tab_index_or_pane_id,
+                        completion_tx,
+                        None,
+                    )
+                }
+            },
+            event => event,
+        };
         match event {
             PtyInstruction::SpawnTerminal(
                 terminal_action,
@@ -371,6 +435,17 @@ pub(crate) fn pty_thread_main(mut pty: Pty, layout: Box<Layout>, session_id: Str
                                 set_blocking,
                             ))
                             .with_context(err_context)?;
+                        if let Some(pager) = output_viewer_pager.take() {
+                            let fullscreen = false;
+                            pty.bus
+                                .senders
+                                .send_to_screen(ScreenInstruction::SetPaneOutputViewer(
+                                    PaneId::Terminal(pid),
+                                    pager,
+                                    fullscreen,
+                                ))
+                                .with_context(err_context)?;
+                        }
                     },
                     Err(err) => match err.downcast_ref::<ZellijError>() {
                         Some(ZellijError::CommandNotFound { terminal_id, .. }) => {
@@ -470,6 +545,17 @@ pub(crate) fn pty_thread_main(mut pty: Pty, layout: Box<Layout>, session_id: Str
                                 completion_tx,
                             ))
                             .with_context(err_context)?;
+                        if let Some(pager) = output_viewer_pager.take() {
+                            pty.bus
+                                .senders
+                                .send_to_screen(ScreenInstruction::SetPaneOutputViewer(
+                                    PaneId::Terminal(pid),
+                                    pager,
+                                    pty.command_output_pager_placement.as_deref()
+                                        == Some("fullscreen"),
+                                ))
+                                .with_context(err_context)?;
+                        }
                     },
                     Err(err) => match err.downcast_ref::<ZellijError>() {
                         Some(ZellijError::CommandNotFound { terminal_id, .. }) => {
@@ -535,6 +621,9 @@ pub(crate) fn pty_thread_main(mut pty: Pty, layout: Box<Layout>, session_id: Str
                         Err::<(), _>(e).with_context(err_context).non_fatal();
                     },
                 }
+            },
+            PtyInstruction::OpenInPlacePager { .. } => {
+                // translated to SpawnInPlaceTerminal above
             },
             PtyInstruction::UpdateActivePane(pane_id, client_id) => {
                 pty.set_active_pane(pane_id, client_id);
@@ -939,11 +1028,19 @@ pub(crate) fn pty_thread_main(mut pty: Pty, layout: Box<Layout>, session_id: Str
             },
             PtyInstruction::Reconfigure {
                 default_editor,
+                command_output_pager,
+                command_output_pager_placement,
                 post_command_discovery_hook,
                 pane_env,
                 client_id: _,
             } => {
-                pty.reconfigure(default_editor, post_command_discovery_hook, pane_env);
+                pty.reconfigure(
+                    default_editor,
+                    command_output_pager,
+                    command_output_pager_placement,
+                    post_command_discovery_hook,
+                    pane_env,
+                );
             },
             PtyInstruction::SendSigintToPaneId(pane_id) => {
                 pty.send_sigint_to_pane(pane_id);
@@ -1016,6 +1113,8 @@ impl Pty {
         bus: Bus<PtyInstruction>,
         debug_to_file: bool,
         default_editor: Option<PathBuf>,
+        command_output_pager: Option<String>,
+        command_output_pager_placement: Option<String>,
         post_command_discovery_hook: Option<String>,
         pane_env: PaneEnv,
     ) -> Self {
@@ -1026,6 +1125,8 @@ impl Pty {
             debug_to_file,
             task_handles: HashMap::new(),
             default_editor,
+            command_output_pager,
+            command_output_pager_placement,
             originating_plugins: HashMap::new(),
             origin_pane_ids: HashMap::new(),
             post_command_discovery_hook,
@@ -2497,10 +2598,14 @@ impl Pty {
     pub fn reconfigure(
         &mut self,
         default_editor: Option<PathBuf>,
+        command_output_pager: Option<String>,
+        command_output_pager_placement: Option<String>,
         post_command_discovery_hook: Option<String>,
         pane_env: PaneEnv,
     ) {
         self.default_editor = default_editor;
+        self.command_output_pager = command_output_pager;
+        self.command_output_pager_placement = command_output_pager_placement;
         self.post_command_discovery_hook = post_command_discovery_hook;
         self.pane_env = pane_env;
         self.add_session_id_to_pane_env();
@@ -2531,6 +2636,45 @@ impl Pty {
                     cwd: cwd.display().to_string(),
                 },
             ));
+    }
+
+    /// The command that shows `file` in the configured `command_output_pager`, or with "auto"
+    /// (the default) in the first one installed of more, nvim and edit.
+    fn command_output_pager_command(&self, file: PathBuf) -> RunCommand {
+        let is_installed = |pager: &str| {
+            resolve_command(
+                &RunCommand {
+                    command: PathBuf::from(pager),
+                    ..Default::default()
+                },
+                &self.pane_env,
+            )
+            .is_some()
+        };
+        let pager = match self.command_output_pager.as_deref().map(str::trim) {
+            Some(pager) if !pager.is_empty() && pager != "auto" => pager.to_owned(),
+            _ => COMMAND_OUTPUT_PAGERS
+                .iter()
+                .find(|pager| is_installed(pager))
+                .unwrap_or(&COMMAND_OUTPUT_PAGERS[0])
+                .to_string(),
+        };
+        let mut command = PathBuf::from(pager);
+        let mut args = vec![];
+        separate_command_arguments(&mut command, &mut args);
+        let pager_name = pager_name(&command);
+        if matches!(pager_name.as_str(), "nvim" | "vim" | "vi") {
+            args.push("-R".to_owned());
+        }
+        args.push(file.to_string_lossy().to_string());
+        RunCommand {
+            command,
+            args,
+            // more exits as soon as it reaches the end of its input, which would close the pane
+            // before the last page can be read
+            hold_on_close: pager_name == "more",
+            ..Default::default()
+        }
     }
 
     pub fn notify_cwd_from_osc7(&mut self, terminal_id: u32, path: PathBuf) {

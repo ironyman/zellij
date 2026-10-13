@@ -387,6 +387,8 @@ pub enum ScreenContext {
     ScrollToNextPrompt,
     SelectCommandAtScrollPosition,
     CopyLastCommandOutput,
+    OpenLastCommandOutput,
+    SetPaneOutputViewer,
     ClearCommandOutputFlash,
     PageScrollUp,
     PageScrollDown,
@@ -678,6 +680,7 @@ pub enum ScreenContext {
 pub enum PtyContext {
     SpawnTerminal,
     OpenInPlaceEditor,
+    OpenInPlacePager,
     SpawnTerminalVertically,
     SpawnTerminalHorizontally,
     UpdateActivePane,

@@ -257,6 +257,8 @@ pub enum Action {
     ScrollToNextPrompt,
     SelectCommandAtScrollPosition,
     CopyLastCommandOutput,
+    /// Open the output of the last command in the focused pane in the `command_output_pager`
+    OpenLastCommandOutput,
     /// Scroll down to bottom in focus pane.
     ScrollToBottom,
     /// Scroll up to top in focus pane.

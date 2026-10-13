@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use zellij_tile::prelude::*;
 
-use crate::tasks::{self, RunStatus, Task};
+use crate::claude_sessions::{Session, SessionState};
+use crate::tasks::{self, RunStatus, Task, TaskState};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Picker {
@@ -67,7 +68,7 @@ impl Picker {
             Picker::Tabs | Picker::Panes | Picker::TabPanes => "go to",
             Picker::Sessions => "switch",
             Picker::Layouts => "open in new tab",
-            Picker::Tasks => "open or run",
+            Picker::Tasks => "open/run/resume",
         }
     }
     /// Whether Tab goes to the selected item while keeping the palette open.
@@ -85,7 +86,7 @@ impl Picker {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
     Tab { position: usize, tab_id: usize },
     Pane(PaneId),
@@ -97,6 +98,10 @@ pub enum Target {
     Task(u64),
     // create a task, with what was typed as its prompt
     NewTask(String),
+    // a Claude session (by id), listed with the tasks
+    ClaudeSession(String),
+    // install the hooks that track Claude sessions
+    InstallClaudeHooks,
 }
 
 #[derive(Debug, Clone)]
@@ -107,11 +112,24 @@ pub struct Item {
     // shown on the right
     pub badge: String,
     pub target: Target,
+    // more rows under it, dimmed (eg. the full details of an AI task)
+    pub more: Vec<String>,
 }
 
 impl Item {
     pub fn haystack(&self) -> String {
-        format!("{} {} {}", self.label, self.detail, self.badge).to_lowercase()
+        format!(
+            "{} {} {} {}",
+            self.label,
+            self.detail,
+            self.badge,
+            self.more.join(" ")
+        )
+        .to_lowercase()
+    }
+    /// How many rows it takes.
+    pub fn height(&self) -> usize {
+        1 + self.more.len()
     }
 }
 
@@ -139,6 +157,7 @@ pub fn tab_items(tabs: &[TabInfo]) -> Vec<Item> {
                     position: tab.position,
                     tab_id: tab.tab_id,
                 },
+                more: vec![],
             }
         })
         .collect()
@@ -211,6 +230,7 @@ pub fn pane_items(
                 detail,
                 badge: flags.join(" "),
                 target: Target::Pane(pane_id),
+                more: vec![],
             });
         }
     }
@@ -256,6 +276,7 @@ pub fn session_items(sessions: &[SessionInfo], resurrectable: &[(String, Duratio
                     name: session.name.clone(),
                     current: session.is_current_session,
                 },
+                more: vec![],
             }
         })
         .collect();
@@ -266,6 +287,7 @@ pub fn session_items(sessions: &[SessionInfo], resurrectable: &[(String, Duratio
         detail: format!("exited {} ago", format_age(*age)),
         badge: "resurrect".to_owned(),
         target: Target::DeadSession(name.clone()),
+        more: vec![],
     }));
     items
 }
@@ -289,92 +311,218 @@ pub fn layout_items(sessions: &[SessionInfo]) -> Vec<Item> {
             .to_owned(),
             badge: String::new(),
             target: Target::Layout(layout.clone()),
+            more: vec![],
         })
         .collect()
 }
 
-/// Upcoming scheduled tasks first (soonest first), then missed ones, then the ones that are run by
-/// hand and have not run yet, then the rest (most recently run first).
+/// The AI tasks and the Claude sessions (tracked with hooks, see `claude_sessions`), each with
+/// where it is at: the ones waiting for the user first, then running, idle, not started and
+/// ended ones - most recent first, except that tasks not started yet are listed by when they run.
+/// A session that is the run of a task is not listed on its own: the task shows what it does.
 /// `usage_allows`: whether the Claude usage lets a task that waits for it run.
-pub fn task_items(
+pub fn ai_task_items(
     tasks: &[Task],
+    sessions: &[Session],
+    current_session: Option<&str>,
     now: u64,
     offset: i32,
     usage_allows: impl Fn(&Task) -> bool,
-) -> Vec<Item> {
-    let upcoming = |task: &Task| task.at.map_or(false, |at| at > now);
-    let running = |task: &Task| task.run_status == Some(RunStatus::Running);
-    let mut sorted: Vec<&Task> = tasks.iter().collect();
-    sorted.sort_by_key(|task| {
-        if running(task) {
-            (0, -(task.last_run.unwrap_or(0) as i64))
-        } else if upcoming(task) {
-            (1, task.at.unwrap_or(0) as i64)
-        } else if task.is_pending(now) {
-            (2, task.at.unwrap_or(0) as i64)
-        } else if task.last_run.is_none() {
-            (3, task.id as i64)
-        } else {
-            (4, -(task.last_run.unwrap_or(0) as i64))
+) -> Vec<(TaskState, Item)> {
+    let mut items: Vec<((TaskState, i64, i64), Item)> = vec![];
+    let mut runs_of_tasks = vec![];
+    for task in tasks {
+        let run = run_session(task, sessions);
+        if let Some(session) = run {
+            runs_of_tasks.push(session.id.as_str());
         }
-    });
+        let (state, item) = task_item(task, run, now, offset, &usage_allows);
+        let order = match state {
+            TaskState::NotStarted => match task.at {
+                Some(at) if at > now => (0, at as i64),
+                Some(at) => (1, at as i64),
+                None => (2, -((task.id / 1_000_000_000) as i64)),
+            },
+            _ => (0, -(task.run_updated.or(task.last_run).unwrap_or(0) as i64)),
+        };
+        items.push(((state, order.0, order.1), item));
+    }
+    for session in sessions {
+        if runs_of_tasks.contains(&session.id.as_str()) {
+            continue;
+        }
+        let (state, item) = session_task_item(session, current_session, now);
+        items.push(((state, 0, -(session.updated as i64)), item));
+    }
+    items.sort_by_key(|(order, _)| *order);
+    items
+        .into_iter()
+        .map(|((state, _, _), item)| (state, item))
+        .collect()
+}
+
+/// The Claude session of a task's last run, if it is tracked: the one its hook was told is that
+/// run (the latest, eg. after a /clear), or else (eg. a run from before runs were told apart) the
+/// latest one in its pane since.
+pub fn run_session<'a>(task: &Task, sessions: &'a [Session]) -> Option<&'a Session> {
+    let last_run = task.last_run?;
+    let told = sessions
+        .iter()
+        .filter(|s| s.task_run == Some((task.id, last_run)))
+        .max_by_key(|s| s.updated);
+    if told.is_some() {
+        return told;
+    }
+    task.last_pane?;
+    sessions
+        .iter()
+        .filter(|s| {
+            s.task_run.is_none() &&
+            s.zellij_session.is_some()
+                && s.zellij_session == task.last_session
+                && s.pane == task.last_pane
+                // (the session starts a moment after the run)
+                && s.updated + 5 >= last_run
+        })
+        .max_by_key(|s| s.updated)
+}
+
+fn task_item(
+    task: &Task,
+    run: Option<&Session>,
+    now: u64,
+    offset: i32,
+    usage_allows: impl Fn(&Task) -> bool,
+) -> (TaskState, Item) {
+    let mut state = task.state(now);
+    let upcoming = task.at.map_or(false, |at| at > now);
     let ago = |time: Option<u64>| {
         time.map(|time| format!(" {} ago", tasks::format_duration(now.saturating_sub(time))))
             .unwrap_or_default()
     };
-    sorted
-        .into_iter()
-        .map(|task| {
-            let badge = if running(task) {
-                "running".to_owned()
-            } else if upcoming(task) {
-                format!(
-                    "in {}",
-                    tasks::format_duration(task.at.unwrap_or(now) - now)
-                )
-            } else if task.is_missed(now) {
-                "missed".to_owned()
-            } else if task.is_pending(now) && !usage_allows(task) {
-                "waiting for usage".to_owned()
-            } else if task.is_pending(now) {
-                "starting".to_owned()
-            } else if let Some(status) = task.run_status {
-                match status {
-                    RunStatus::Done => format!("done{}", ago(task.run_updated)),
-                    RunStatus::Exited(Some(code)) if code != 0 => {
-                        format!("exit code {},{}", code, ago(task.run_updated))
-                    },
-                    _ => format!("exited{}", ago(task.run_updated)),
-                }
-            } else if let Some(last_run) = task.last_run {
-                format!(
-                    "ran {} ago",
-                    tasks::format_duration(now.saturating_sub(last_run))
-                )
-            } else {
-                "manual".to_owned()
-            };
-            let mut detail = vec![];
-            // (a task that waits for usage was set to run when it was saved)
-            let waits_for_usage = task.usage_below.is_some() && task.is_pending(now);
-            if let Some(at) = task.at.filter(|_| !waits_for_usage) {
-                detail.push(tasks::format_time(at, now, offset));
-            }
-            match task.usage_below {
-                Some(100) => detail.push("when usage is available".to_owned()),
-                Some(below) => detail.push(format!("when usage < {}%", below)),
-                None => {},
-            }
-            detail.push(task.agent.clone());
-            detail.push(short_path(&task.cwd));
-            Item {
-                label: task.prompt.split_whitespace().collect::<Vec<_>>().join(" "),
-                detail: detail.join(" · "),
-                badge,
-                target: Target::Task(task.id),
-            }
-        })
-        .collect()
+    // what the session of the run says, while it runs
+    let live_run = run.filter(|_| matches!(state, TaskState::Running | TaskState::Idle));
+    let badge = match live_run.map(|session| (&session.state, &session.activity)) {
+        Some((SessionState::NeedsInput, activity)) => {
+            state = TaskState::NeedsInput;
+            needs_input_badge(activity.as_deref())
+        },
+        Some((SessionState::Working, Some(tool))) if state == TaskState::Running => {
+            format!("running {}", tool)
+        },
+        _ if state == TaskState::Running => "running".to_owned(),
+        _ if upcoming && state != TaskState::Idle => format!(
+            "in {}",
+            tasks::format_duration(task.at.unwrap_or(now) - now)
+        ),
+        _ if task.is_missed(now) => "missed".to_owned(),
+        _ if task.is_pending(now) && !usage_allows(task) => "waiting for usage".to_owned(),
+        _ if task.is_pending(now) => "starting".to_owned(),
+        _ => match task.run_status {
+            Some(RunStatus::Done) => format!("done{}", ago(task.run_updated)),
+            Some(RunStatus::Exited(Some(code))) if code != 0 => {
+                format!("exit code {},{}", code, ago(task.run_updated))
+            },
+            Some(_) => format!("exited{}", ago(task.run_updated)),
+            None if task.last_run.is_some() => format!("ran{}", ago(task.last_run)),
+            None => "not started".to_owned(),
+        },
+    };
+    let mut info = vec![task.agent.clone()];
+    // (a task that waits for usage was set to run when it was saved)
+    let waits_for_usage = task.usage_below.is_some() && task.is_pending(now);
+    if let Some(at) = task.at.filter(|_| !waits_for_usage) {
+        info.push(tasks::format_time(at, now, offset));
+    }
+    match task.usage_below {
+        Some(100) => info.push("when usage is available".to_owned()),
+        Some(below) => info.push(format!("when usage < {}%", below)),
+        None => {},
+    }
+    let more = vec![info.join(" · "), task.cwd.clone()];
+    let item = Item {
+        label: task.prompt.split_whitespace().collect::<Vec<_>>().join(" "),
+        detail: String::new(),
+        badge,
+        target: Target::Task(task.id),
+        more,
+    };
+    (state, item)
+}
+
+fn needs_input_badge(activity: Option<&str>) -> String {
+    match activity {
+        Some(activity) => format!("needs {}", activity),
+        None => "needs input".to_owned(),
+    }
+}
+
+/// A Claude session, listed like a task: its first prompt, where it runs and what it does.
+fn session_task_item(
+    session: &Session,
+    current_session: Option<&str>,
+    now: u64,
+) -> (TaskState, Item) {
+    let ago = tasks::format_duration(now.saturating_sub(session.updated));
+    let (state, badge) = match &session.state {
+        SessionState::NeedsInput => (
+            TaskState::NeedsInput,
+            needs_input_badge(session.activity.as_deref()),
+        ),
+        SessionState::Working => (
+            TaskState::Running,
+            match &session.activity {
+                Some(tool) => format!("running {}", tool),
+                None => "running".to_owned(),
+            },
+        ),
+        SessionState::Idle if session.first_prompt.is_none() => (TaskState::Idle, "new".to_owned()),
+        SessionState::Idle => (TaskState::Idle, format!("done {} ago", ago)),
+        SessionState::Ended(_) => (TaskState::Ended, format!("ended {} ago", ago)),
+    };
+    let mut info = vec!["claude".to_owned()];
+    if session.is_live() {
+        info.push(match (&session.zellij_session, session.pane) {
+            (Some(name), Some(_)) if Some(name.as_str()) == current_session => {
+                "this session".to_owned()
+            },
+            (Some(name), _) => format!("session {}", name),
+            (None, _) => "outside Zellij".to_owned(),
+        });
+    }
+    if let SessionState::Ended(Some(reason)) = &session.state {
+        info.push(format!("ended: {}", reason));
+    }
+    let mut more = vec![info.join(" · "), session.cwd.clone()];
+    if let Some(last) = session
+        .last_prompt
+        .as_ref()
+        .filter(|last| session.first_prompt.as_ref() != Some(*last))
+    {
+        more.push(format!(
+            "last: {}",
+            last.split_whitespace().collect::<Vec<_>>().join(" ")
+        ));
+    }
+    let item = Item {
+        label: session.title(),
+        detail: String::new(),
+        badge,
+        target: Target::ClaudeSession(session.id.clone()),
+        more,
+    };
+    (state, item)
+}
+
+/// Offered at the end of the task list while Claude sessions are not tracked.
+pub fn track_sessions_item() -> Item {
+    Item {
+        label: "+ Track all Claude sessions on this machine".to_owned(),
+        detail: "installs hooks in Claude Code's settings".to_owned(),
+        badge: "install".to_owned(),
+        target: Target::InstallClaudeHooks,
+        more: vec![],
+    }
 }
 
 /// Offered at the end of the task list: a new task, with what was typed as its prompt.
@@ -389,19 +537,8 @@ pub fn new_task_item(typed: &str) -> Item {
         detail: String::new(),
         badge: "create".to_owned(),
         target: Target::NewTask(prompt.to_owned()),
+        more: vec![],
     }
-}
-
-/// The last two folders of a path, eg. "repos/zellij".
-fn short_path(path: &str) -> String {
-    let parts: Vec<&str> = path
-        .split(['/', '\\'])
-        .filter(|part| !part.is_empty())
-        .collect();
-    if parts.len() <= 2 {
-        return path.to_owned();
-    }
-    format!("…/{}", parts[parts.len() - 2..].join("/"))
 }
 
 /// Offered at the end of the session list when what was typed is not the name of a session.
@@ -415,6 +552,7 @@ pub fn new_session_item(typed: &str, items: &[Item]) -> Option<Item> {
         detail: "new session".to_owned(),
         badge: "create".to_owned(),
         target: Target::NewSession(name.to_owned()),
+        more: vec![],
     })
 }
 
@@ -470,8 +608,15 @@ mod tests {
         );
     }
 
+    fn task_items(tasks: &[Task], now: u64, usage_allows: fn(&Task) -> bool) -> Vec<Item> {
+        ai_task_items(tasks, &[], None, now, 0, usage_allows)
+            .into_iter()
+            .map(|(_, item)| item)
+            .collect()
+    }
+
     #[test]
-    fn upcoming_tasks_are_listed_first() {
+    fn tasks_are_listed_by_where_they_are_at() {
         let now = 1_000_000;
         let task = |id, at: Option<u64>, last_run: Option<u64>| Task {
             id,
@@ -491,7 +636,7 @@ mod tests {
             task(4, Some(now - 3600), None),
             task(5, Some(now + 60), None),
         ];
-        let items = task_items(&tasks, now, 0, |_| true);
+        let items = task_items(&tasks, now, |_| true);
         let badges: Vec<(String, String)> = items
             .iter()
             .map(|item| (item.label.clone(), item.badge.clone()))
@@ -500,7 +645,7 @@ mod tests {
             ("task 5", "in 1m"),
             ("task 3", "in 2h"),
             ("task 4", "missed"),
-            ("task 2", "manual"),
+            ("task 2", "not started"),
             ("task 1", "ran 2m ago"),
         ];
         assert_eq!(
@@ -510,15 +655,18 @@ mod tests {
                 .map(|(label, badge)| (label.to_string(), badge.to_string()))
                 .collect::<Vec<_>>()
         );
-        assert_eq!(items[3].detail, "claude · …/repos/app");
+        assert_eq!(
+            items[3].more,
+            ["claude", "C:\\Users\\me\\source\\repos\\app"]
+        );
         let waiting = Task {
             usage_below: Some(80),
             ..task(6, Some(now - 3600), None)
         };
-        let items = task_items(&[waiting.clone()], now, 0, |_| false);
+        let items = task_items(&[waiting.clone()], now, |_| false);
         assert_eq!(items[0].badge, "waiting for usage");
-        assert_eq!(items[0].detail, "when usage < 80% · claude · …/repos/app");
-        let items = task_items(&[waiting], now, 0, |_| true);
+        assert_eq!(items[0].more[0], "claude · when usage < 80%");
+        let items = task_items(&[waiting], now, |_| true);
         assert_eq!(items[0].badge, "starting");
         // runs: running ones first
         let run = |id, status| Task {
@@ -533,7 +681,6 @@ mod tests {
                 run(9, RunStatus::Running),
             ],
             now,
-            0,
             |_| true,
         );
         let badges: Vec<&str> = items.iter().map(|item| item.badge.as_str()).collect();
@@ -541,6 +688,105 @@ mod tests {
         assert_eq!(
             new_task_item(" fix it ").target,
             Target::NewTask("fix it".to_owned())
+        );
+    }
+
+    #[test]
+    fn claude_sessions_are_listed_as_tasks() {
+        let now = 1_000_000;
+        let session = |id: &str, state, pane| Session {
+            id: id.to_owned(),
+            cwd: "/home/me/repo".to_owned(),
+            zellij_session: Some("main".to_owned()),
+            pane,
+            state,
+            activity: None,
+            first_prompt: Some(format!("prompt {}", id)),
+            last_prompt: None,
+            started: now - 100,
+            updated: now - 60,
+            last_event: 0,
+            transcript: None,
+            task_run: None,
+        };
+        // the run of a task: shown as the task, which needs input like its session
+        let task = Task {
+            id: 1,
+            prompt: "the task".to_owned(),
+            agent: "claude".to_owned(),
+            last_run: Some(now - 110),
+            last_session: Some("main".to_owned()),
+            last_pane: Some(4),
+            run_status: Some(RunStatus::Running),
+            ..Default::default()
+        };
+        let sessions = vec![
+            Session {
+                activity: Some("permission for Bash".to_owned()),
+                // (told it is the run, though in another pane)
+                task_run: Some((1, now - 110)),
+                ..session("run", SessionState::NeedsInput, Some(9))
+            },
+            session(
+                "other",
+                SessionState::Ended(Some("exit".to_owned())),
+                Some(5),
+            ),
+            Session {
+                last_prompt: Some("and  the tests".to_owned()),
+                ..session("here", SessionState::Idle, Some(6))
+            },
+            Session {
+                zellij_session: None,
+                pane: None,
+                activity: Some("Edit".to_owned()),
+                ..session("outside", SessionState::Working, None)
+            },
+        ];
+        let items = ai_task_items(&[task], &sessions, Some("main"), now, 0, |_| true);
+        let rows: Vec<(TaskState, &str, &str, Vec<&str>)> = items
+            .iter()
+            .map(|(state, item)| {
+                (
+                    *state,
+                    item.label.as_str(),
+                    item.badge.as_str(),
+                    item.more.iter().map(String::as_str).collect(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (
+                    TaskState::NeedsInput,
+                    "the task",
+                    "needs permission for Bash",
+                    vec!["claude", ""]
+                ),
+                (
+                    TaskState::Running,
+                    "prompt outside",
+                    "running Edit",
+                    vec!["claude · outside Zellij", "/home/me/repo"]
+                ),
+                (
+                    TaskState::Idle,
+                    "prompt here",
+                    "done 1m ago",
+                    vec![
+                        "claude · this session",
+                        "/home/me/repo",
+                        "last: and the tests"
+                    ]
+                ),
+                (
+                    TaskState::Ended,
+                    "prompt other",
+                    "ended 1m ago",
+                    vec!["claude · ended: exit", "/home/me/repo"]
+                ),
+            ]
         );
     }
 

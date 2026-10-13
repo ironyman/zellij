@@ -158,6 +158,16 @@ pub const SETTINGS: &[Setting] = &[
         kind: SettingKind::Choice(zellij_utils::input::options::TASK_MANAGER_CHOICES),
     },
     Setting {
+        key: "command_output_pager",
+        label: "Set command output pager (opened by \"Open last command output\")",
+        kind: SettingKind::Choice(zellij_utils::input::options::COMMAND_OUTPUT_PAGER_CHOICES),
+    },
+    Setting {
+        key: "command_output_pager_placement",
+        label: "Set command output pager placement (pane, fullscreen or floating)",
+        kind: SettingKind::Choice(zellij_utils::input::options::COMMAND_OUTPUT_PAGER_PLACEMENTS),
+    },
+    Setting {
         key: "bottom_bar_style",
         label: "Set bottom bar style",
         kind: SettingKind::Choice(&["default", "hidden"]),

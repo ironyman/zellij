@@ -1,3 +1,4 @@
+mod claude_sessions;
 mod commands;
 mod notify;
 mod pickers;
@@ -14,10 +15,11 @@ use zellij_tile::prelude::*;
 use zellij_utils::input::command::RunCommandAction;
 use zellij_utils::input::layout::RunPluginOrAlias;
 
+use claude_sessions::{Session, SessionStats, SettingsOp, SettingsOutcome};
 use commands::{Command, CommandKind};
 use pickers::{Item, Picker, Target};
 use settings::{Detect, SettingKind, Suggestion, SETTINGS};
-use tasks::{Field, RunStatus, Task, TaskForm, When};
+use tasks::{Field, RunStatus, Task, TaskForm, TaskState, When};
 
 type Keybinds = [(InputMode, Vec<(KeyWithModifier, Vec<Action>)>)];
 
@@ -63,6 +65,17 @@ enum View {
     Pick(Picker),
     // creating or editing an AI task
     TaskForm(TaskForm),
+    // all about an AI task or a Claude session, and what its session used (from the task list,
+    // where it was at `selected`)
+    Details { of: Target, selected: usize },
+}
+
+/// What adding up the stats of a Claude session (see `claude_sessions::start_stats`) came to.
+#[derive(Debug)]
+enum StatsState {
+    Adding,
+    Done(SessionStats),
+    Failed(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,6 +115,10 @@ struct Panel {
     // opened right on a page (with its own keybinding), so going back closes the pane rather
     // than showing the commands
     close_on_back: bool,
+    // the AI tasks shown: all of them, or the ones in this state
+    task_filter: Option<TaskState>,
+    // the keys of the page are shown (F1), scrolled this far
+    keys_shown: Option<usize>,
 }
 
 impl Default for Panel {
@@ -114,6 +131,8 @@ impl Default for Panel {
             captured_key: None,
             client_id: None,
             close_on_back: false,
+            task_filter: None,
+            keys_shown: None,
         }
     }
 }
@@ -180,6 +199,12 @@ struct State {
     pending_notifications: Vec<(String, String)>,
     // where the hooks of a run write how it goes, once known
     host_cache_dir: Option<tasks::HostCacheDir>,
+    // the Claude sessions on this machine, as last read from disk (see `claude_sessions`)
+    claude_sessions: Vec<Session>,
+    // whether the hooks that track them are installed, once known
+    claude_hooks_installed: Option<bool>,
+    // the stats of sessions, by id, as last added up (when their details were shown)
+    session_stats: BTreeMap<String, StatsState>,
 }
 
 /// A run of an AI task started from this session: its tab, then (once it shows up) its pane.
@@ -231,6 +256,9 @@ impl Default for State {
             tracked_runs: BTreeMap::new(),
             pending_notifications: vec![],
             host_cache_dir: None,
+            claude_sessions: vec![],
+            claude_hooks_installed: None,
+            session_stats: BTreeMap::new(),
         }
     }
 }
@@ -261,6 +289,7 @@ impl ZellijSharedPlugin for State {
         tasks::start_offset_detection();
         tasks::start_cache_dir_detection();
         self.tasks = tasks::load();
+        self.claude_sessions = claude_sessions::load();
         set_timeout(TASK_CHECK_INTERVAL);
     }
     fn slot_added(&mut self, slot: Slot) {
@@ -346,10 +375,43 @@ impl ZellijSharedPlugin for State {
                 if let Some(cache_dir) =
                     tasks::handle_cache_dir_result(exit_code, &stdout, &context)
                 {
-                    if cache_dir.is_some() {
-                        self.host_cache_dir = cache_dir;
+                    if let Some(cache_dir) = cache_dir {
+                        // the hook script, kept up to date, and whether its hooks are installed
+                        claude_sessions::write_hook_script(cache_dir.windows);
+                        claude_sessions::start_settings_read(SettingsOp::Check, cache_dir.windows);
+                        self.host_cache_dir = Some(cache_dir);
                     }
                     return RenderResponse::Nothing;
+                }
+                if let Some((session_id, result)) =
+                    claude_sessions::handle_stats_result(exit_code, &stdout, &stderr, &context)
+                {
+                    let state = match result {
+                        Ok(stats) => StatsState::Done(stats),
+                        Err(e) => StatsState::Failed(e),
+                    };
+                    self.session_stats.insert(session_id, state);
+                    return self.render_details();
+                }
+                let settings_outcome = match &self.host_cache_dir {
+                    Some(cache_dir) => {
+                        claude_sessions::handle_read_result(exit_code, &stderr, &context, cache_dir)
+                    },
+                    None => None,
+                }
+                .or_else(|| claude_sessions::handle_write_result(exit_code, &stderr, &context));
+                if let Some(outcome) = settings_outcome {
+                    match outcome {
+                        SettingsOutcome::Done { installed, message } => {
+                            self.claude_hooks_installed = Some(installed);
+                            if let Some(message) = message {
+                                self.status = Some(Status::Done(message));
+                            }
+                        },
+                        SettingsOutcome::Pending => {},
+                        SettingsOutcome::Failed(e) => self.status = Some(Status::Error(e)),
+                    }
+                    return self.render_panels();
                 }
                 if let Some(result) = usage::handle_result(&stdout, &stderr, &context, tasks::now())
                 {
@@ -636,6 +698,22 @@ impl State {
         if !matches!(self.status, Some(Status::Saving(_))) {
             self.status = None;
         }
+        // the keys of the page: the arrows scroll them, any other key closes them
+        if let Some(scroll) = panel.keys_shown {
+            panel.keys_shown = match key.bare_key {
+                BareKey::Up if key.has_no_modifiers() => Some(scroll.saturating_sub(1)),
+                BareKey::Down if key.has_no_modifiers() => Some(scroll + 1),
+                _ => None,
+            };
+            return true;
+        }
+        if key.bare_key == BareKey::F(1)
+            && key.has_no_modifiers()
+            && !matches!(panel.view, View::CaptureKey(_))
+        {
+            panel.keys_shown = Some(0);
+            return true;
+        }
         if panel.view == View::Meters {
             if let Some(should_render) = self.handle_meters_key(panel, &key) {
                 return should_render;
@@ -643,6 +721,32 @@ impl State {
         }
         if matches!(panel.view, View::TaskForm(_)) {
             return self.handle_task_form_key(slot_id, panel, &key);
+        }
+        if let View::Details { of, selected } = panel.view.clone() {
+            match key.bare_key {
+                BareKey::Esc => {
+                    set_view(slot_id, panel, View::Pick(Picker::Tasks));
+                    panel.selected = selected;
+                },
+                BareKey::Char('c') if ctrl => close(slot_id),
+                BareKey::Char('r') if key.has_no_modifiers() => self.add_up_stats(&of),
+                BareKey::Enter if key.has_no_modifiers() => {
+                    close(slot_id);
+                    match of {
+                        Target::Task(id) => match self.open_run_pane(id) {
+                            Some(pane) => go_to(Target::Pane(PaneId::Terminal(pane))),
+                            None => self.run_task_now(id),
+                        },
+                        Target::ClaudeSession(id) => {
+                            let new_tab = false;
+                            self.open_claude_session(&id, new_tab);
+                        },
+                        _ => {},
+                    }
+                },
+                _ => return false,
+            }
+            return true;
         }
         match key.bare_key {
             // any modifiers: eg. Esc pressed while Alt is still held arrives as Alt Esc
@@ -654,6 +758,13 @@ impl State {
             BareKey::Char('x') if ctrl => self.remove_selected(panel),
             BareKey::Char('c') if ctrl => close(slot_id),
             BareKey::Enter if key.has_no_modifiers() => self.run_selected(slot_id, panel),
+            BareKey::Tab
+                if panel.view == View::Pick(Picker::Tasks)
+                    && (key.has_no_modifiers() || key.has_modifiers(&[KeyModifier::Shift])) =>
+            {
+                let step = if key.has_no_modifiers() { 1 } else { -1 };
+                self.cycle_task_filter(panel, step);
+            },
             BareKey::Tab if key.has_no_modifiers() => match panel.view {
                 View::Palette => {
                     self.ensure_help_rows();
@@ -665,6 +776,7 @@ impl State {
             },
             BareKey::Char('k') if ctrl => self.rebind_selected(slot_id, panel),
             BareKey::Char('e') if ctrl => self.edit_selected_task(slot_id, panel),
+            BareKey::Char('d') if ctrl => self.show_selected_details(slot_id, panel),
             BareKey::Char('r') if ctrl => self.rerun_selected_task(slot_id, panel),
             BareKey::Up if key.has_no_modifiers() => self.move_selection(panel, -1),
             BareKey::Char('p') if ctrl => self.move_selection(panel, -1),
@@ -702,7 +814,10 @@ impl State {
             View::Palette => self.palette_matches(&panel.input).len(),
             View::Help => self.help_matches(&panel.input).len(),
             View::SettingValue(index) => self.setting_value_matches(*index, &panel.input).len(),
-            View::CaptureKey(_) | View::RenameSession | View::TaskForm(_) => 0,
+            View::CaptureKey(_)
+            | View::RenameSession
+            | View::TaskForm(_)
+            | View::Details { .. } => 0,
             View::Meters => MeterRow::ALL.len(),
             View::Pick(picker) => self.picker_matches(*picker, panel).len(),
         };
@@ -765,6 +880,15 @@ impl State {
                     CommandKind::ShowClaudeUsage => {
                         close(slot_id);
                         self.show_claude_usage();
+                        return;
+                    },
+                    CommandKind::TrackClaudeSessions(track) => {
+                        let op = if *track {
+                            SettingsOp::Install
+                        } else {
+                            SettingsOp::Uninstall
+                        };
+                        self.change_claude_hooks(op);
                         return;
                     },
                     CommandKind::Pick(picker) => {
@@ -845,6 +969,12 @@ impl State {
                             None => self.run_task_now(id),
                         }
                     },
+                    Target::ClaudeSession(id) => {
+                        close(slot_id);
+                        let new_tab = false;
+                        self.open_claude_session(&id, new_tab);
+                    },
+                    Target::InstallClaudeHooks => self.change_claude_hooks(SettingsOp::Install),
                     target => {
                         // close first so that the palette does not stay behind in the tab we leave
                         close(slot_id);
@@ -853,7 +983,7 @@ impl State {
                 }
                 return;
             },
-            View::CaptureKey(_) | View::Meters | View::TaskForm(_) => return,
+            View::CaptureKey(_) | View::Meters | View::TaskForm(_) | View::Details { .. } => return,
         };
         // close first so that actions apply to the pane that was focused before we opened
         close(slot_id);
@@ -996,7 +1126,7 @@ impl State {
                     "-Command".to_owned(),
                     // one line: PowerShell does not take a command with line breaks as an argument
                     r#"[Console]::OutputEncoding = [Text.Encoding]::UTF8;
-claude -p /usage --no-session-persistence | ForEach-Object {
+claude -p /usage --no-session-persistence --settings '{\"disableAllHooks\":true}' | ForEach-Object {
     Write-Host $_;
     if ($_ -match ': (\d+)% used') {
         $p = [int]$Matches[1];
@@ -1020,7 +1150,7 @@ Write-Host 'Press any key to close' -NoNewline;
                 "sh",
                 vec![
                     "-c".to_owned(),
-                    r#"claude -p /usage --no-session-persistence | awk '{ print }
+                    r#"claude -p /usage --no-session-persistence --settings '{"disableAllHooks":true}' | awk '{ print }
 match($0, /: [0-9]+% used/) {
     p = substr($0, RSTART + 2, RLENGTH - 8) + 0
     f = int((p + 1) / 2); if (f > 50) f = 50
@@ -1272,7 +1402,8 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 | CommandKind::ToggleMeter(_)
                 | CommandKind::ConfigureMeters
                 | CommandKind::RenameSession
-                | CommandKind::LaunchTaskManager => None,
+                | CommandKind::LaunchTaskManager
+                | CommandKind::TrackClaudeSessions(_) => None,
             })
             .collect();
         self.help_rows_are_stale = true;
@@ -1400,6 +1531,10 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             self.render_capture(panel, target, rows, cols);
             return;
         }
+        if panel.keys_shown.is_some() {
+            render_page_keys(panel, rows, cols);
+            return;
+        }
         if panel.view == View::Meters {
             self.render_meters(panel, cols);
             self.render_footer(panel, rows, cols);
@@ -1407,6 +1542,11 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         }
         if let View::TaskForm(form) = &mut panel.view {
             self.render_task_form(form, rows, cols);
+            self.render_footer(panel, rows, cols);
+            return;
+        }
+        if let View::Details { of, .. } = &panel.view {
+            self.render_details_view(of, rows, cols);
             self.render_footer(panel, rows, cols);
             return;
         }
@@ -1428,13 +1568,17 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 print_text_with_coordinates(text, 0, 2, Some(cols), None);
             },
             View::Pick(picker) => self.render_picker(panel, picker, list_height, cols),
-            View::CaptureKey(_) | View::Meters | View::TaskForm(_) => {},
+            View::CaptureKey(_) | View::Meters | View::TaskForm(_) | View::Details { .. } => {},
         }
         self.render_footer(panel, rows, cols);
     }
     fn render_header(&self, panel: &Panel, cols: usize) {
         if let View::SettingValue(index) = panel.view {
             self.render_setting_header(index, cols);
+            return;
+        }
+        if panel.view == View::Pick(Picker::Tasks) {
+            self.render_tasks_header(panel, cols);
             return;
         }
         if let View::Pick(picker) = panel.view {
@@ -1473,6 +1617,40 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             .color_range(2, active)
             .dim_range(inactive)
             .dim_range(commands.len() + keybindings.len()..);
+        print_text_with_coordinates(text, 0, 0, Some(cols), None);
+    }
+    /// The title of the task list and its filters (<Tab> goes through them): all tasks, then the
+    /// states that some are in, with how many.
+    fn render_tasks_header(&self, panel: &Panel, cols: usize) {
+        let items = self.ai_task_items();
+        let title = " AI tasks ";
+        let mut line = title.to_owned();
+        let mut selected = 0..0;
+        let mut filters = vec![(None, "All", items.len())];
+        for state in TaskState::ALL {
+            let count = items.iter().filter(|(s, _)| *s == state).count();
+            if count > 0 || panel.task_filter == Some(state) {
+                filters.push((Some(state), state.label(), count));
+            }
+        }
+        for (filter, label, count) in filters {
+            let tab = format!(" {} {} ", label, count);
+            if filter == panel.task_filter {
+                selected = line.len()..line.len() + tab.len();
+            }
+            line.push_str(&tab);
+        }
+        let hint = "  <Tab> filter";
+        if line.len() + hint.len() <= cols {
+            line.push_str(hint);
+        }
+        // (the other filters dimmed around the selected one - dimming it too would wash its color
+        // out)
+        let text = Text::from(truncate(&line, cols))
+            .color_range(2, 0..title.len())
+            .dim_range(title.len()..selected.start)
+            .dim_range(selected.end..)
+            .color_range(3, selected);
         print_text_with_coordinates(text, 0, 0, Some(cols), None);
     }
     fn render_setting_header(&self, index: usize, cols: usize) {
@@ -1736,7 +1914,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                             if picker.can_peek() {
                                 "  <Tab> peek"
                             } else if picker == Picker::Tasks {
-                                "  <Ctrl r> run again  <Ctrl e> edit"
+                                "  <Ctrl d> details  <Tab> filter  <Ctrl r> run again/resume  <Ctrl e> edit"
                             } else {
                                 ""
                             },
@@ -1749,6 +1927,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                         pick_hints.as_str()
                     },
                     View::SettingValue(_) => "<↑↓> select  <Enter> save to config  <Esc> back",
+                    View::Details { .. } => "<Enter> open  <r> add up the stats again  <Esc> back",
                     View::RenameSession => "<Enter> rename  <Ctrl u> clear  <Esc> back",
                     View::TaskForm(ref form) => match form.field {
                         Field::Prompt => {
@@ -1771,7 +1950,16 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                     View::Help => "<↑↓> select  <Enter> run  <Tab> commands  <Esc> close",
                     _ => "<↑↓> select  <Enter> run  <Ctrl k> rebind  <Tab> keys  <Esc> close",
                 };
-                Text::from(truncate(line, cols))
+                let more = "<F1> keys";
+                let line = if cols > more.len() + 2 {
+                    let hints = truncate(line, cols - more.len() - 2);
+                    let gap = cols - hints.chars().count() - more.len();
+                    format!("{}{}{}", hints, " ".repeat(gap), more)
+                } else {
+                    truncate(line, cols)
+                };
+                Text::from(line)
+                    .color_substring(3, "<F1>")
                     .color_substring(3, "<↑↓>")
                     .color_substring(3, "<Space>")
                     .color_substring(3, "<←→>")
@@ -1782,6 +1970,8 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                     .color_substring(3, "<Ctrl s>")
                     .color_substring(3, "<0-9>")
                     .color_substring(3, "<Bksp>")
+                    .color_substring(3, "<r>")
+                    .color_substring(3, "<Ctrl d>")
                     .color_substring(3, "<Shift Tab>")
                     .color_substring(3, "<Ctrl u>")
                     .color_substring(3, "<Ctrl x>")
@@ -1858,7 +2048,9 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 .as_deref()
                 .or(value.as_deref())
                 .unwrap_or("");
-            let left = format!(" {:<name_width$}  {}", command.name, command.category);
+            // (cut short to its column, so that the category is where it is dimmed)
+            let name = truncate(command.name, name_width);
+            let left = format!(" {:<name_width$}  {}", name, command.category);
             let left_len = left.chars().count();
             let key_len = key.chars().count();
             let line = if left_len + key_len + 2 <= cols {
@@ -1959,11 +2151,12 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 pickers::session_items(&self.sessions, &self.resurrectable_sessions)
             },
             Picker::Layouts => pickers::layout_items(&self.sessions),
-            Picker::Tasks => {
-                let now = tasks::now();
-                let usage_allows = |task: &Task| self.usage_allows(task, now);
-                pickers::task_items(&self.tasks, now, self.utc_offset(), usage_allows)
-            },
+            Picker::Tasks => self
+                .ai_task_items()
+                .into_iter()
+                .filter(|(state, _)| panel.task_filter.map_or(true, |filter| filter == *state))
+                .map(|(_, item)| item)
+                .collect(),
         }
     }
     /// The items of a picker that match what was typed, best matches first.
@@ -1984,6 +2177,9 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         }
         if picker == Picker::Tasks {
             matches.push(pickers::new_task_item(&panel.input));
+            if self.claude_hooks_installed == Some(false) && panel.input.is_empty() {
+                matches.push(pickers::track_sessions_item());
+            }
         }
         matches
     }
@@ -2078,7 +2274,15 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             Target::Session { name, .. } => kill_sessions(&[name]),
             Target::DeadSession(name) => delete_dead_session(&name),
             Target::Task(id) => tasks::delete(id).map(|tasks| self.tasks = tasks),
-            Target::NewSession(_) | Target::Layout(_) | Target::NewTask(_) => return,
+            // forgets it (it is listed again on its next event)
+            Target::ClaudeSession(id) => {
+                claude_sessions::update(|sessions| sessions.retain(|s| s.id != id))
+                    .map(|sessions| self.claude_sessions = sessions)
+            },
+            Target::NewSession(_)
+            | Target::Layout(_)
+            | Target::NewTask(_)
+            | Target::InstallClaudeHooks => return,
         };
         if let Err(e) = result {
             self.status = Some(Status::Error(e));
@@ -2090,21 +2294,29 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             render_no_matches(cols);
             return;
         }
-        clamp_scroll(panel, matches.len(), height);
+        let heights: Vec<usize> = matches.iter().map(Item::height).collect();
+        clamp_scroll_rows(panel, &heights, height);
+        // (labels with details next to them line up; the others take the room there is)
         let label_width = matches
             .iter()
+            .filter(|item| !item.detail.is_empty())
             .map(|item| item.label.chars().count())
             .max()
             .unwrap_or(0)
             .min(cols / 2);
-        for (row, item) in matches
-            .iter()
-            .enumerate()
-            .skip(panel.scroll_offset)
-            .take(height)
-        {
-            let label = truncate(&item.label, label_width);
-            let left = format!(" {:<label_width$}  {}", label, item.detail);
+        let mut y = 0;
+        for (index, item) in matches.iter().enumerate().skip(panel.scroll_offset) {
+            if y >= height {
+                break;
+            }
+            let selected = index == panel.selected;
+            let left = if item.detail.is_empty() {
+                let room = cols.saturating_sub(item.badge.chars().count() + 4);
+                format!(" {}", truncate(&item.label, room))
+            } else {
+                let label = truncate(&item.label, label_width);
+                format!(" {:<label_width$}  {}", label, item.detail)
+            };
             let left_len = left.chars().count();
             let badge_len = item.badge.chars().count();
             let line = if badge_len > 0 && left_len + badge_len + 2 <= cols {
@@ -2117,16 +2329,33 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             } else {
                 truncate(&left, cols)
             };
-            let detail_start = label_width + 3;
-            let mut text = Text::from(line.as_str()).dim_range(detail_start..left_len.min(cols));
+            let mut text = Text::from(line.as_str());
+            if !item.detail.is_empty() {
+                let detail_start = label_width + 3;
+                text = text.dim_range(detail_start..left_len.min(cols));
+            }
             if badge_len > 0 && line.chars().count() > left_len {
                 let badge_start = line.chars().count() - badge_len - 1;
                 text = text.color_range(1, badge_start..badge_start + badge_len);
             }
-            if row == panel.selected {
+            if selected {
                 text = text.selected();
             }
-            print_text_with_coordinates(text, 0, 2 + row - panel.scroll_offset, Some(cols), None);
+            print_text_with_coordinates(text, 0, 2 + y, Some(cols), None);
+            y += 1;
+            // the rows under it
+            for more in item.more.iter() {
+                if y >= height {
+                    break;
+                }
+                let line = format!("{:<cols$}", truncate(&format!("   {}", more), cols));
+                let mut text = Text::from(line.as_str()).dim_all();
+                if selected {
+                    text = text.selected();
+                }
+                print_text_with_coordinates(text, 0, 2 + y, Some(cols), None);
+                y += 1;
+            }
         }
     }
     /// New floating panes are centered at half the size of the tab. We only resize when that is
@@ -2177,10 +2406,11 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         if self.task_checks % OFFSET_CHECK_EVERY == 0 {
             tasks::start_offset_detection();
         }
-        // what the hooks of runs reported since
+        // what the hooks of runs (and of Claude sessions) reported since
         for report in tasks::take_status_reports() {
             self.report_run(report.task_id, report.run, report.status);
         }
+        self.update_claude_sessions();
         self.flush_notifications();
         // other sessions may have added, changed or run tasks
         self.tasks = tasks::load();
@@ -2320,27 +2550,13 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 return;
             },
         };
-        let cwd = Some(std::path::PathBuf::from(&task.cwd));
-        let command = RunCommandAction {
-            command: program.into(),
+        run_in_new_tab(
+            program,
             args,
-            cwd: cwd.clone(),
-            // keep the pane when the agent exits, to read what it did
-            hold_on_close: true,
-            ..Default::default()
-        };
-        let action = Action::NewTab {
-            tiled_layout: None,
-            floating_layouts: vec![],
-            swap_tiled_layouts: None,
-            swap_floating_layouts: None,
-            tab_name: Some(task.tab_name()),
+            &task.cwd,
+            task.tab_name(),
             should_change_focus_to_new_tab,
-            cwd,
-            initial_panes: Some(vec![CommandOrPlugin::Command(command)]),
-            first_pane_unblock_condition: None,
-        };
-        run_action(action, BTreeMap::new());
+        );
         self.tracked_runs.insert(
             task.id,
             TrackedRun {
@@ -2355,6 +2571,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             if let Some(task) = tasks.iter_mut().find(|task| task.id == id) {
                 task.last_run = Some(run);
                 task.last_session = session;
+                task.last_pane = None;
                 task.run_status = Some(RunStatus::Running);
                 task.run_updated = Some(run);
                 task.finished_before = false;
@@ -2413,6 +2630,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             .collect();
         let tabs: Vec<TabInfo> = self.tabs.values().next().cloned().unwrap_or_default();
         let mut exited = vec![];
+        let mut found = vec![];
         for (task_id, tracked) in self.tracked_runs.iter_mut() {
             match tracked.pane {
                 None => {
@@ -2425,6 +2643,9 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                         .filter(|pane| !pane.is_plugin && !claimed.contains(&pane.id))
                         .map(|pane| pane.id)
                         .max();
+                    if let Some(pane) = tracked.pane {
+                        found.push((*task_id, tracked.run, pane));
+                    }
                 },
                 Some(id) => {
                     let pane = self
@@ -2444,6 +2665,22 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 },
             }
         }
+        // (so that its Claude session can be told apart, and its pane found again)
+        if !found.is_empty() {
+            match tasks::update(|tasks| {
+                for (task_id, run, pane) in &found {
+                    if let Some(task) = tasks
+                        .iter_mut()
+                        .find(|task| task.id == *task_id && task.last_run == Some(*run))
+                    {
+                        task.last_pane = Some(*pane);
+                    }
+                }
+            }) {
+                Ok(tasks) => self.tasks = tasks,
+                Err(e) => self.status = Some(Status::Error(e)),
+            }
+        }
         for (task_id, run, exit_status) in &exited {
             self.tracked_runs.remove(task_id);
             self.report_run(*task_id, *run, RunStatus::Exited(*exit_status));
@@ -2452,15 +2689,173 @@ dd bs=1 count=1 >/dev/null 2>&1"#
     }
     /// The pane of the task's last run, if it is still open in this session.
     fn open_run_pane(&self, task_id: u64) -> Option<u32> {
-        let pane = self.tracked_runs.get(&task_id)?.pane?;
+        let pane = match self.tracked_runs.get(&task_id).and_then(|run| run.pane) {
+            Some(pane) => pane,
+            // (eg. started before the palette was reloaded)
+            None => {
+                let task = self.tasks.iter().find(|task| task.id == task_id)?;
+                if task.last_session.is_none() || task.last_session != self.session_name {
+                    return None;
+                }
+                task.last_pane?
+            },
+        };
+        self.terminal_pane(pane).map(|_| pane)
+    }
+    /// A terminal pane of this session.
+    fn terminal_pane(&self, id: u32) -> Option<&PaneInfo> {
         self.pane_manifest
             .panes
             .values()
             .flatten()
-            .any(|p| !p.is_plugin && p.id == pane)
-            .then_some(pane)
+            .find(|pane| !pane.is_plugin && pane.id == id)
     }
-    /// Ctrl r on the task list: run the selected task again (rather than go to its last run).
+    /// The AI tasks and Claude sessions, with where each is at (see `pickers::ai_task_items`).
+    fn ai_task_items(&self) -> Vec<(TaskState, pickers::Item)> {
+        let now = tasks::now();
+        pickers::ai_task_items(
+            &self.tasks,
+            &self.claude_sessions,
+            self.session_name.as_deref(),
+            now,
+            self.utc_offset(),
+            |task: &Task| self.usage_allows(task, now),
+        )
+    }
+    /// Tab (`1`) or Shift Tab (`-1`) on the task list: the next filter - all tasks, or the ones
+    /// in a state (that some are in).
+    fn cycle_task_filter(&self, panel: &mut Panel, step: isize) {
+        let items = self.ai_task_items();
+        let mut filters = vec![None];
+        filters.extend(
+            TaskState::ALL
+                .iter()
+                .filter(|state| {
+                    panel.task_filter == Some(**state) || items.iter().any(|(s, _)| s == *state)
+                })
+                .map(|state| Some(*state)),
+        );
+        let index = filters
+            .iter()
+            .position(|filter| *filter == panel.task_filter)
+            .unwrap_or(0) as isize;
+        panel.task_filter = filters[(index + step).rem_euclid(filters.len() as isize) as usize];
+        panel.selected = 0;
+        panel.scroll_offset = 0;
+    }
+    /// Enter (or, with `new_tab`, Ctrl r) on a Claude session: goes to it if it runs in a pane we
+    /// can reach (in this Zellij session or another one), and otherwise continues it in a new tab -
+    /// as a fork if it may still be running somewhere.
+    fn open_claude_session(&mut self, id: &str, new_tab: bool) {
+        let Some(session) = self.claude_sessions.iter().find(|s| s.id == id).cloned() else {
+            return;
+        };
+        if let (false, true, Some(name), Some(pane)) = (
+            new_tab,
+            session.is_live(),
+            &session.zellij_session,
+            session.pane,
+        ) {
+            if Some(name) == self.session_name.as_ref() {
+                if self.terminal_pane(pane).map_or(false, |p| !p.exited) {
+                    go_to(Target::Pane(PaneId::Terminal(pane)));
+                    return;
+                }
+            } else if self.sessions.iter().any(|s| &s.name == name) {
+                let is_plugin = false;
+                switch_session_with_focus(name, None, Some((pane, is_plugin)));
+                return;
+            }
+        }
+        let fork = session.is_live();
+        let (program, args) = claude_sessions::resume_command(&session, fork);
+        let should_change_focus_to_new_tab = true;
+        run_in_new_tab(
+            program,
+            args,
+            &session.cwd,
+            session.tab_name(),
+            should_change_focus_to_new_tab,
+        );
+    }
+    /// Installs or removes the hooks that track Claude sessions (see `claude_sessions`).
+    fn change_claude_hooks(&mut self, op: SettingsOp) {
+        match &self.host_cache_dir {
+            Some(cache_dir) => {
+                self.status = Some(Status::Saving("Claude Code's settings".to_owned()));
+                claude_sessions::start_settings_read(op, cache_dir.windows);
+            },
+            None => {
+                self.status = Some(Status::Error(
+                    "the palette is still starting, try again in a moment".to_owned(),
+                ))
+            },
+        }
+    }
+    /// Reads what the hooks of Claude sessions reported since the last check, and ends the
+    /// sessions whose pane (or Zellij session) is gone - Claude does not always get to report
+    /// that (eg. its terminal was closed).
+    fn update_claude_sessions(&mut self) {
+        let events = claude_sessions::take_events();
+        let now = tasks::now();
+        let mut sessions = claude_sessions::load();
+        for event in &events {
+            claude_sessions::apply(&mut sessions, event);
+        }
+        let gone = self.gone_claude_sessions(&sessions);
+        if events.is_empty() && gone.is_empty() {
+            claude_sessions::prune(&mut sessions, now);
+            self.claude_sessions = sessions;
+            return;
+        }
+        match claude_sessions::update(|sessions| {
+            for event in &events {
+                claude_sessions::apply(sessions, event);
+            }
+            for (id, reason) in &gone {
+                claude_sessions::end(sessions, id, reason, now);
+            }
+            claude_sessions::prune(sessions, now);
+        }) {
+            Ok(sessions) => self.claude_sessions = sessions,
+            Err(e) => self.status = Some(Status::Error(e)),
+        }
+    }
+    /// The live Claude sessions whose pane is gone, and why. Only what we can see is checked:
+    /// panes of this Zellij session and of the others that are running, and Zellij sessions that
+    /// exited. (A Zellij session that is not listed may have been renamed - its panes still have
+    /// the old name.)
+    fn gone_claude_sessions(&self, sessions: &[Session]) -> Vec<(String, &'static str)> {
+        let mut gone = vec![];
+        for session in sessions.iter().filter(|s| s.is_live()) {
+            let (Some(name), Some(pane)) = (&session.zellij_session, session.pane) else {
+                continue;
+            };
+            let has_pane = |manifest: &PaneManifest| {
+                manifest
+                    .panes
+                    .values()
+                    .flatten()
+                    .any(|p| !p.is_plugin && p.id == pane && !p.exited)
+            };
+            let reason = if Some(name) == self.session_name.as_ref() {
+                (!self.pane_manifest.panes.is_empty() && !has_pane(&self.pane_manifest))
+                    .then_some("pane closed")
+            } else if let Some(info) = self.sessions.iter().find(|s| &s.name == name) {
+                (!info.panes.panes.is_empty() && !has_pane(&info.panes)).then_some("pane closed")
+            } else if self.resurrectable_sessions.iter().any(|(n, _)| n == name) {
+                Some("Zellij session exited")
+            } else {
+                None
+            };
+            if let Some(reason) = reason {
+                gone.push((session.id.clone(), reason));
+            }
+        }
+        gone
+    }
+    /// Ctrl r on the task list: run the selected task again (rather than go to its last run), or
+    /// continue the selected Claude session in a new tab.
     fn rerun_selected_task(&mut self, slot_id: SlotId, panel: &mut Panel) {
         if panel.view != View::Pick(Picker::Tasks) {
             return;
@@ -2472,9 +2867,263 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         else {
             return;
         };
-        if let Target::Task(id) = item.target {
-            close(slot_id);
-            self.run_task_now(id);
+        match item.target {
+            Target::Task(id) => {
+                close(slot_id);
+                self.run_task_now(id);
+            },
+            Target::ClaudeSession(id) => {
+                close(slot_id);
+                let new_tab = true;
+                self.open_claude_session(&id, new_tab);
+            },
+            _ => {},
+        }
+    }
+    /// Ctrl d on the task list: everything about the selected task or session, and what its Claude
+    /// session used (added up from its transcript now).
+    fn show_selected_details(&mut self, slot_id: SlotId, panel: &mut Panel) {
+        if panel.view != View::Pick(Picker::Tasks) {
+            return;
+        }
+        let Some(item) = self
+            .picker_matches(Picker::Tasks, panel)
+            .get(panel.selected)
+            .cloned()
+        else {
+            return;
+        };
+        if !matches!(item.target, Target::Task(_) | Target::ClaudeSession(_)) {
+            return;
+        }
+        self.add_up_stats(&item.target);
+        let selected = panel.selected;
+        set_view(
+            slot_id,
+            panel,
+            View::Details {
+                of: item.target,
+                selected,
+            },
+        );
+    }
+    /// The Claude session of a task (its last run's) or a session.
+    fn session_of(&self, target: &Target) -> Option<&Session> {
+        match target {
+            Target::Task(id) => {
+                let task = self.tasks.iter().find(|task| task.id == *id)?;
+                pickers::run_session(task, &self.claude_sessions)
+            },
+            Target::ClaudeSession(id) => self.claude_sessions.iter().find(|s| &s.id == id),
+            _ => None,
+        }
+    }
+    /// Starts adding up what the session of `target` used, from its transcript.
+    fn add_up_stats(&mut self, target: &Target) {
+        let Some(session) = self.session_of(target) else {
+            return;
+        };
+        let (id, transcript) = (session.id.clone(), session.transcript.clone());
+        let state = match &self.host_cache_dir {
+            Some(cache_dir) => {
+                claude_sessions::start_stats(&id, transcript.as_deref(), cache_dir.windows);
+                StatsState::Adding
+            },
+            None => StatsState::Failed("the palette is still starting, try again".to_owned()),
+        };
+        self.session_stats.insert(id, state);
+    }
+    /// Renders the panels showing details (whose stats may have come in).
+    fn render_details(&self) -> RenderResponse {
+        let slots: Vec<SlotId> = self
+            .panels
+            .iter()
+            .filter(|(_, panel)| matches!(panel.view, View::Details { .. }))
+            .map(|(slot_id, _)| *slot_id)
+            .collect();
+        if slots.is_empty() {
+            RenderResponse::Nothing
+        } else {
+            RenderResponse::Slots(slots)
+        }
+    }
+    fn render_details_view(&self, of: &Target, rows: usize, cols: usize) {
+        let now = tasks::now();
+        let offset = self.utc_offset();
+        let time = |at: u64| {
+            format!(
+                "{} ({} ago)",
+                tasks::format_time(at, now, offset),
+                tasks::format_duration(now.saturating_sub(at))
+            )
+        };
+        // where it is at, as the list says
+        let listed = self
+            .ai_task_items()
+            .into_iter()
+            .find(|(_, item)| &item.target == of);
+        let (title, prompt) = match of {
+            Target::Task(id) => (
+                " AI task ",
+                self.tasks
+                    .iter()
+                    .find(|t| t.id == *id)
+                    .map(|t| t.prompt.clone()),
+            ),
+            _ => (
+                " Claude session ",
+                self.session_of(of)
+                    .map(|s| s.first_prompt.clone().unwrap_or_default()),
+            ),
+        };
+        let Some(prompt) = prompt else {
+            let text = Text::from(truncate(" It is gone (deleted or forgotten)", cols)).dim_all();
+            print_text_with_coordinates(text, 0, 0, Some(cols), None);
+            return;
+        };
+        let header = match &listed {
+            Some((state, item)) => format!("{} {} · {}", title, state.label(), item.badge),
+            None => title.to_owned(),
+        };
+        let text = Text::from(truncate(&header, cols))
+            .color_range(2, 0..title.len())
+            .dim_range(title.len()..);
+        print_text_with_coordinates(text, 0, 0, Some(cols), None);
+
+        let mut lines: Vec<(&str, String)> = vec![];
+        // the prompt, on a few rows
+        let width = cols.saturating_sub(14).max(10);
+        let words = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
+        let chars: Vec<char> = words.chars().collect();
+        for (i, chunk) in chars.chunks(width).take(4).enumerate() {
+            lines.push((if i == 0 { "Prompt" } else { "" }, chunk.iter().collect()));
+        }
+        if let Target::Task(id) = of {
+            if let Some(task) = self.tasks.iter().find(|t| t.id == *id) {
+                lines.push(("Agent", task.agent.clone()));
+                lines.push(("Directory", task.cwd.clone()));
+                if let Some(at) = task.at.filter(|_| task.usage_below.is_none()) {
+                    lines.push(("Runs", tasks::format_time(at, now, offset)));
+                }
+                if let Some(below) = task.usage_below {
+                    lines.push((
+                        "Runs",
+                        format!("when the session usage is below {}%", below),
+                    ));
+                }
+                match task.last_run {
+                    Some(run) => {
+                        let mut ran = time(run);
+                        if let Some(session) = &task.last_session {
+                            ran.push_str(&format!(" in session {}", session));
+                        }
+                        lines.push(("Last run", ran));
+                    },
+                    None => lines.push(("Last run", "not run yet".to_owned())),
+                }
+            }
+        }
+        let session = self.session_of(of);
+        match session {
+            Some(session) => {
+                lines.push(("Session", session.id.clone()));
+                if let Target::ClaudeSession(_) = of {
+                    lines.push(("Directory", session.cwd.clone()));
+                }
+                let place = match (&session.zellij_session, session.pane) {
+                    (Some(name), Some(pane)) => format!("Zellij session {}, pane {}", name, pane),
+                    (Some(name), None) => format!("Zellij session {}", name),
+                    _ => "outside Zellij".to_owned(),
+                };
+                lines.push(("Runs in", place));
+                lines.push(("Started", time(session.started)));
+                lines.push(("Last event", time(session.updated)));
+                if let Some(last) = &session.last_prompt {
+                    let last = last.split_whitespace().collect::<Vec<_>>().join(" ");
+                    lines.push(("Last prompt", last));
+                }
+            },
+            None => lines.push((
+                "Session",
+                "no Claude session is known for it (only runs of claude since the session hooks \
+                 are tracked)"
+                    .to_owned(),
+            )),
+        }
+        // what the session used
+        if let Some(session) = session {
+            let stats = self.session_stats.get(&session.id);
+            let transcript = match stats {
+                Some(StatsState::Done(stats)) => stats.transcript.clone(),
+                _ => None,
+            }
+            .or_else(|| session.transcript.clone());
+            if let Some(transcript) = transcript {
+                lines.push(("Transcript", transcript));
+            }
+            match stats {
+                None => {},
+                Some(StatsState::Adding) => {
+                    lines.push(("Usage", "adding up the transcript…".to_owned()))
+                },
+                Some(StatsState::Failed(e)) => lines.push(("Usage", format!("✗ {}", e))),
+                Some(StatsState::Done(stats)) => {
+                    lines.push((
+                        "Tokens",
+                        format!(
+                            "{} in · {} out",
+                            claude_sessions::format_count(stats.tokens_in()),
+                            claude_sessions::format_count(stats.tokens_out())
+                        ),
+                    ));
+                    for m in &stats.models {
+                        let cost = m
+                            .cost()
+                            .map(|cost| format!(" · ${:.2}", cost))
+                            .unwrap_or_else(|| " · price unknown".to_owned());
+                        lines.push(("", format!("{}{}", m.model, cost)));
+                        lines.push((
+                            "",
+                            format!(
+                                "  {} new · {} cache writes · {} cache reads · {} out",
+                                claude_sessions::format_count(m.input),
+                                claude_sessions::format_count(m.cache_write_5m + m.cache_write_1h),
+                                claude_sessions::format_count(m.cache_read),
+                                claude_sessions::format_count(m.output)
+                            ),
+                        ));
+                    }
+                    let (cost, complete) = stats.cost();
+                    lines.push((
+                        "Cost",
+                        format!(
+                            "{}${:.2} at API prices",
+                            if complete { "≈" } else { "≥" },
+                            cost
+                        ),
+                    ));
+                    lines.push((
+                        "Lines",
+                        format!(
+                            "+{} -{} (by the Edit and Write tools)",
+                            stats.lines_added, stats.lines_removed
+                        ),
+                    ));
+                },
+            }
+        }
+        let height = rows.saturating_sub(3);
+        for (row, (label, value)) in lines.iter().take(height).enumerate() {
+            let line = format!(" {:<12} {}", label, value);
+            let line = if value.contains('/') || value.contains('\\') {
+                // (paths: their end says more)
+                let room = cols.saturating_sub(14);
+                format!(" {:<12} {}", label, truncate_start(value, room))
+            } else {
+                truncate(&line, cols)
+            };
+            let text = Text::from(line.as_str()).dim_range(0..13.min(line.chars().count()));
+            print_text_with_coordinates(text, 0, 2 + row, Some(cols), None);
         }
     }
     /// Ctrl e on the task list: edit the selected task.
@@ -3022,6 +3671,37 @@ fn focus_palette_pane(slot_id: SlotId) {
     );
 }
 
+/// Runs a command in a new tab (named `tab_name`), keeping its pane when it exits, to read what it
+/// did.
+fn run_in_new_tab(
+    program: String,
+    args: Vec<String>,
+    cwd: &str,
+    tab_name: String,
+    should_change_focus_to_new_tab: bool,
+) {
+    let cwd = Some(std::path::PathBuf::from(cwd));
+    let command = RunCommandAction {
+        command: program.into(),
+        args,
+        cwd: cwd.clone(),
+        hold_on_close: true,
+        ..Default::default()
+    };
+    let action = Action::NewTab {
+        tiled_layout: None,
+        floating_layouts: vec![],
+        swap_tiled_layouts: None,
+        swap_floating_layouts: None,
+        tab_name: Some(tab_name),
+        should_change_focus_to_new_tab,
+        cwd,
+        initial_panes: Some(vec![CommandOrPlugin::Command(command)]),
+        first_pane_unblock_condition: None,
+    };
+    run_action(action, BTreeMap::new());
+}
+
 /// Enter on an item of a picker page.
 fn go_to(target: Target) {
     match target {
@@ -3044,7 +3724,10 @@ fn go_to(target: Target) {
             new_tabs_with_layout_info(layout);
         },
         // handled by the palette, see `run_selected`
-        Target::Task(_) | Target::NewTask(_) => {},
+        Target::Task(_)
+        | Target::NewTask(_)
+        | Target::ClaudeSession(_)
+        | Target::InstallClaudeHooks => {},
     }
 }
 
@@ -3054,6 +3737,162 @@ fn close(slot_id: SlotId) {
     }
 }
 
+/// The keys of a page and what they do (all of them - the footer only has room for some).
+fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
+    let back = if panel.close_on_back { "close" } else { "back" };
+    let typing = |what: &str| ("<type>", format!("search {}", what));
+    let select = [
+        ("<↑↓> <Ctrl p/n>", "select".to_owned()),
+        ("<PgUp> <PgDn>", "move by 10".to_owned()),
+    ];
+    let edit_search = [
+        ("<Bksp>", "delete a character".to_owned()),
+        ("<Ctrl w>", "delete a word".to_owned()),
+        ("<Ctrl u>", "clear".to_owned()),
+    ];
+    let mut keys: Vec<(&'static str, String)> = vec![];
+    match &panel.view {
+        View::Palette => {
+            keys.push(typing("commands"));
+            keys.extend(select);
+            keys.push(("<Enter>", "run the command".to_owned()));
+            keys.push(("<Ctrl k>", "bind the command to a key".to_owned()));
+            keys.push(("<Tab>", "keybindings".to_owned()));
+            keys.extend(edit_search);
+            keys.push(("<Esc> <Ctrl c>", "close".to_owned()));
+        },
+        View::Help => {
+            keys.push(typing("keybindings"));
+            keys.extend(select);
+            keys.push(("<Enter>", "run what the key does".to_owned()));
+            keys.push(("<Tab>", "commands".to_owned()));
+            keys.extend(edit_search);
+            keys.push(("<Esc> <Ctrl c>", "close".to_owned()));
+        },
+        View::SettingValue(_) => {
+            keys.push(("<type>", "a value, or search the suggestions".to_owned()));
+            keys.extend(select);
+            keys.push(("<Enter>", "save to the config file".to_owned()));
+            keys.extend(edit_search);
+            keys.push(("<Esc>", "back".to_owned()));
+            keys.push(("<Ctrl c>", "close".to_owned()));
+        },
+        View::RenameSession => {
+            keys.push(("<type>", "the new name".to_owned()));
+            keys.push(("<Enter>", "rename".to_owned()));
+            keys.extend(edit_search);
+            keys.push(("<Esc>", "back".to_owned()));
+            keys.push(("<Ctrl c>", "close".to_owned()));
+        },
+        View::Meters => {
+            keys.push(("<↑↓>", "move".to_owned()));
+            keys.push(("<Space>", "show or hide the meter".to_owned()));
+            keys.push(("<←→>", "change".to_owned()));
+            keys.push(("<Esc>", "back".to_owned()));
+        },
+        View::Pick(picker) => {
+            if *picker == Picker::Tasks {
+                keys.push((
+                    "<type>",
+                    "search tasks, or the prompt of a new one".to_owned(),
+                ));
+            } else {
+                keys.push(typing(picker.noun()));
+            }
+            keys.extend(select);
+            keys.push(("<Enter>", picker.enter_hint().to_owned()));
+            if picker.can_peek() {
+                keys.push(("<Tab>", "go there, keeping the palette open".to_owned()));
+            }
+            if *picker == Picker::Tasks {
+                keys.push((
+                    "<Ctrl d>",
+                    "details, and what its Claude session used (tokens, cost, lines)".to_owned(),
+                ));
+                keys.push(("<Tab> <Shift Tab>", "filter by state".to_owned()));
+                keys.push((
+                    "<Ctrl r>",
+                    "run the task again / continue the session in a new tab".to_owned(),
+                ));
+                keys.push(("<Ctrl e>", "edit the task".to_owned()));
+                keys.push((
+                    "<Ctrl x>",
+                    "delete the task / forget the session".to_owned(),
+                ));
+            } else if let Some(hint) = picker.remove_hint() {
+                keys.push(("<Ctrl x>", hint.to_owned()));
+            }
+            keys.extend(edit_search);
+            keys.push(("<Esc>", back.to_owned()));
+            keys.push(("<Ctrl c>", "close".to_owned()));
+        },
+        View::TaskForm(_) => {
+            keys.extend([
+                ("<Tab> <Shift Tab>", "next / previous field".to_owned()),
+                ("<↑↓>", "move between lines and fields".to_owned()),
+                ("<Enter>", "new line (prompt), next field".to_owned()),
+                ("<←→> <Home> <End>", "move the cursor".to_owned()),
+                ("<Ctrl ←→> <Alt ←→>", "move by word".to_owned()),
+                ("<Ctrl a> <Ctrl e>", "start / end of the line".to_owned()),
+                ("<Ctrl u>", "delete to the start of the line".to_owned()),
+                ("<Ctrl w> <Alt Bksp>", "delete the word before".to_owned()),
+                ("<←→>", "when, usage, notify: change".to_owned()),
+                ("<PgUp> <PgDn>", "when: a week later / earlier".to_owned()),
+                ("<0-9>", "when: type the time, usage: the %".to_owned()),
+                ("<Bksp>", "when: run by hand, usage: any left".to_owned()),
+                ("<Space>", "notify: change".to_owned()),
+                ("<Ctrl s>", "save".to_owned()),
+                ("<Ctrl r>", "save and run now".to_owned()),
+                ("<Esc>", back.to_owned()),
+                ("<Ctrl c>", "close".to_owned()),
+            ]);
+        },
+        View::Details { .. } => {
+            keys.push(("<Enter>", "go to it, or run / continue it".to_owned()));
+            keys.push(("<r>", "add up the stats again".to_owned()));
+            keys.push(("<Esc>", "back to the list".to_owned()));
+            keys.push(("<Ctrl c>", "close".to_owned()));
+        },
+        View::CaptureKey(_) => {},
+    }
+    keys.push(("<F1>", "these keys (any key closes them)".to_owned()));
+    keys
+}
+
+/// The keys of the page (F1), in place of the page.
+fn render_page_keys(panel: &mut Panel, rows: usize, cols: usize) {
+    let keys = page_keys(panel);
+    let title = format!(" Keys: {} ", title_of(&panel.view));
+    let text = Text::from(truncate(&title, cols)).color_range(2, 0..title.chars().count());
+    print_text_with_coordinates(text, 0, 0, Some(cols), None);
+    let height = rows.saturating_sub(3);
+    let scroll = panel
+        .keys_shown
+        .unwrap_or(0)
+        .min(keys.len().saturating_sub(height));
+    panel.keys_shown = Some(scroll);
+    let key_width = keys
+        .iter()
+        .map(|(key, _)| key.chars().count())
+        .max()
+        .unwrap_or(0)
+        .min(cols / 2);
+    for (row, (key, what)) in keys.iter().skip(scroll).take(height).enumerate() {
+        let line = format!(" {:<key_width$}  {}", truncate(key, key_width), what);
+        let text = Text::from(truncate(&line, cols)).color_range(3, 1..1 + key_width);
+        print_text_with_coordinates(text, 0, 2 + row, Some(cols), None);
+    }
+    let footer = if keys.len() > height {
+        "<↑↓> scroll  <any key> close"
+    } else {
+        "<any key> close"
+    };
+    let text = Text::from(truncate(footer, cols))
+        .color_substring(3, "<↑↓>")
+        .color_substring(3, "<any key>");
+    print_text_with_coordinates(text, 0, rows.saturating_sub(1), Some(cols), None);
+}
+
 fn set_view(slot_id: SlotId, panel: &mut Panel, view: View) {
     let title_changed = title_of(&panel.view) != title_of(&view);
     panel.view = view;
@@ -3061,6 +3900,7 @@ fn set_view(slot_id: SlotId, panel: &mut Panel, view: View) {
     panel.selected = 0;
     panel.scroll_offset = 0;
     panel.captured_key = None;
+    panel.keys_shown = None;
     if title_changed {
         update_title(slot_id, &panel.view);
     }
@@ -3166,7 +4006,7 @@ fn title_of(view: &View) -> &'static str {
     match view {
         View::Help => "Keybindings",
         View::Pick(picker) => picker.title(),
-        View::TaskForm(_) => "AI task",
+        View::TaskForm(_) | View::Details { .. } => "AI task",
         _ => "Command Palette",
     }
 }
@@ -3208,6 +4048,22 @@ fn render_input(panel: &Panel, cols: usize) {
 fn render_no_matches(cols: usize) {
     let text = Text::from(truncate(" No matches", cols)).dim_all();
     print_text_with_coordinates(text, 0, 2, Some(cols), None);
+}
+
+/// Like `clamp_scroll`, for items of several rows (`heights`): the selected one is shown whole if
+/// it fits, and there are no empty rows at the end while scrolled.
+fn clamp_scroll_rows(panel: &mut Panel, heights: &[usize], height: usize) {
+    let rows = |range: &[usize]| range.iter().sum::<usize>();
+    panel.selected = panel.selected.min(heights.len().saturating_sub(1));
+    panel.scroll_offset = panel.scroll_offset.min(panel.selected);
+    while panel.scroll_offset < panel.selected
+        && rows(&heights[panel.scroll_offset..=panel.selected]) > height
+    {
+        panel.scroll_offset += 1;
+    }
+    while panel.scroll_offset > 0 && rows(&heights[panel.scroll_offset - 1..]) <= height {
+        panel.scroll_offset -= 1;
+    }
 }
 
 fn clamp_scroll(panel: &mut Panel, len: usize, height: usize) {

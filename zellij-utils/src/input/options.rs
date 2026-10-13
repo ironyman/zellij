@@ -239,6 +239,13 @@ impl FromStr for TopBarStyle {
 /// The values of the `task_manager` option ("auto" picks the first one installed, in this order).
 pub const TASK_MANAGER_CHOICES: &[&str] = &["auto", "btop", "htop", "bottom", "top"];
 
+/// The pagers the `command_output_pager` option's "auto" value tries, in this order.
+pub const COMMAND_OUTPUT_PAGERS: &[&str] = &["more", "nvim", "edit"];
+/// The values offered for the `command_output_pager` option (any other pager command works too).
+pub const COMMAND_OUTPUT_PAGER_CHOICES: &[&str] = &["auto", "more", "nvim", "edit"];
+/// The values of the `command_output_pager_placement` option.
+pub const COMMAND_OUTPUT_PAGER_PLACEMENTS: &[&str] = &["pane", "fullscreen", "floating"];
+
 #[derive(ValueEnum, Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BottomBarStyle {
@@ -385,6 +392,17 @@ pub struct Options {
     #[clap(long, value_parser)]
     #[serde(default)]
     pub task_manager: Option<String>,
+    /// The pager that opens the last command's output: "auto" (the first one installed of more,
+    /// nvim and edit), one of these, or any other pager command (eg. "less -R")
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub command_output_pager: Option<String>,
+    /// Where the command output pager opens: "pane" (in place of the focused pane, the default),
+    /// "fullscreen" (in place of the focused pane, made fullscreen in the tab until it closes) or
+    /// "floating" (a floating pane over most of the tab, the focused pane stays as it is)
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub command_output_pager_placement: Option<String>,
     /// Set the style of the bottom bar: "default" always shows it, "hidden" shows it only while
     /// a mode other than normal or locked is active
     #[clap(long, value_enum, hide_possible_values = true, value_parser)]
@@ -871,6 +889,12 @@ impl Options {
         let top_bar_style = other.top_bar_style.or(self.top_bar_style);
         let compact_tabs = other.compact_tabs.or(self.compact_tabs);
         let task_manager = other.task_manager.or(self.task_manager.clone());
+        let command_output_pager = other
+            .command_output_pager
+            .or(self.command_output_pager.clone());
+        let command_output_pager_placement = other
+            .command_output_pager_placement
+            .or(self.command_output_pager_placement.clone());
         let bottom_bar_style = other.bottom_bar_style.or(self.bottom_bar_style);
         let auto_layout = other.auto_layout.or(self.auto_layout);
         let mirror_session = other.mirror_session.or(self.mirror_session);
@@ -1041,6 +1065,8 @@ impl Options {
             top_bar_style,
             compact_tabs,
             task_manager,
+            command_output_pager,
+            command_output_pager_placement,
             bottom_bar_style,
             mirror_session,
             on_force_close,
@@ -1130,6 +1156,12 @@ impl Options {
         let top_bar_style = other.top_bar_style.or(self.top_bar_style);
         let compact_tabs = merge_bool(other.compact_tabs, self.compact_tabs);
         let task_manager = other.task_manager.or(self.task_manager.clone());
+        let command_output_pager = other
+            .command_output_pager
+            .or(self.command_output_pager.clone());
+        let command_output_pager_placement = other
+            .command_output_pager_placement
+            .or(self.command_output_pager_placement.clone());
         let bottom_bar_style = other.bottom_bar_style.or(self.bottom_bar_style);
         let auto_layout = merge_bool(other.auto_layout, self.auto_layout);
         let mirror_session = merge_bool(other.mirror_session, self.mirror_session);
@@ -1303,6 +1335,8 @@ impl Options {
             top_bar_style,
             compact_tabs,
             task_manager,
+            command_output_pager,
+            command_output_pager_placement,
             bottom_bar_style,
             mirror_session,
             on_force_close,

@@ -132,6 +132,43 @@ pub fn rerun_segments(is_first_run: bool, tier: HintTier) -> Vec<HintSegment> {
     }
 }
 
+/// The hints shown under a pane that views the last command's output in `pager`. Once the
+/// pager has exited (and the pane is held), any of the listed keys closes the pane.
+pub fn output_viewer_segments(pager: &str, pager_exited: bool) -> Vec<HintSegment> {
+    let mut segments = vec![HintSegment::emphasis_2(" LAST COMMAND OUTPUT ")];
+    let keys: &[(&str, &str)] = if pager_exited {
+        &[("q", "close"), ("ENTER", "close"), ("ESC", "close")]
+    } else {
+        match pager {
+            "more" => &[
+                ("SPACE", "next page"),
+                ("ENTER", "next line"),
+                ("q", "close"),
+            ],
+            "less" => &[
+                ("SPACE", "next page"),
+                ("b", "previous page"),
+                ("/", "search"),
+                ("q", "close"),
+            ],
+            "nvim" | "vim" | "vi" => &[
+                ("Ctrl-d/u", "page down/up"),
+                ("/", "search"),
+                (":q ENTER", "close"),
+            ],
+            "edit" => &[("Ctrl-f", "find"), ("Ctrl-q", "close")],
+            _ => &[],
+        }
+    };
+    for (key, description) in keys {
+        segments.push(HintSegment::plain(" <"));
+        segments.push(HintSegment::emphasis(key));
+        segments.push(HintSegment::plain("> "));
+        segments.push(HintSegment::plain(description));
+    }
+    segments
+}
+
 pub fn exit_code_segments(exit_status: HintExitStatus) -> Vec<HintSegment> {
     match exit_status {
         HintExitStatus::Code(exit_code) => {

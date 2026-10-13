@@ -7,7 +7,10 @@ use crate::panes::LinkHandler;
 use crate::panes::{
     grid::{Grid, PendingNotification},
     nested_session_modal::GuestModalShortcuts,
-    terminal_character::{render_first_run_banner, TerminalCharacter, EMPTY_TERMINAL_CHARACTER},
+    terminal_character::{
+        render_first_run_banner, AnsiCode, RcCharacterStyles, TerminalCharacter,
+        EMPTY_TERMINAL_CHARACTER,
+    },
 };
 use crate::pty::VteBytes;
 use crate::route::NotificationEnd;
@@ -37,7 +40,9 @@ use zellij_utils::{
     shared::make_terminal_title,
 };
 
+use crate::ui::hint_text::{output_viewer_segments, HintLevel};
 use crate::ui::pane_boundaries_frame::{FrameParams, PaneFrame};
+use unicode_width::UnicodeWidthChar;
 
 pub const SELECTION_SCROLL_INTERVAL_MS: u64 = 10;
 
@@ -152,6 +157,9 @@ pub struct TerminalPane {
     search_term: String,
     is_held: Option<(Option<i32>, IsFirstRun, RunCommand)>, // a "held" pane means that its command has either exited and the pane is waiting for a
     // possible user instruction to be re-run, or that the command has not yet been run
+    // set when this pane views the last command's output in a pager (the name of the pager); the
+    // bottom row then shows the pager's keys instead of terminal content
+    output_viewer: Option<String>,
     banner: Option<String>, // a banner to be rendered inside this TerminalPane, used for panes
     // held on startup and can possibly be used to display some errors
     pane_frame_color_override: Option<(PaletteColor, Option<String>)>,
@@ -214,8 +222,10 @@ impl Pane for TerminalPane {
     fn get_content_rows(&self) -> usize {
         // content rows might differ from the pane's rows if the pane has a frame
         // in that case they would be 2 less
-        self.get_rows()
-            .saturating_sub(self.content_offset.top + self.content_offset.bottom)
+        let output_viewer_hints_rows = if self.output_viewer.is_some() { 1 } else { 0 };
+        self.get_rows().saturating_sub(
+            self.content_offset.top + self.content_offset.bottom + output_viewer_hints_rows,
+        )
     }
     fn reset_size_and_position_override(&mut self) {
         self.geom_override = None;
@@ -460,6 +470,27 @@ impl Pane for TerminalPane {
             } else {
                 None
             }
+        } else if self.output_viewer.is_some() && self.is_held.is_some() {
+            // the pager exited, close the viewer with any of the keys its hints list (or Ctrl-c)
+            let closes_viewer = is_q_key(key_with_modifier, &raw_input_bytes)
+                || match key_with_modifier {
+                    Some(key) => {
+                        key.is_key_without_modifier(BareKey::Enter)
+                            || key.is_key_without_modifier(BareKey::Esc)
+                            || key.is_key_with_ctrl_modifier(BareKey::Char('c'))
+                    },
+                    None => matches!(
+                        raw_input_bytes.as_slice(),
+                        ENTER_CARRIAGE_RETURN | ENTER_NEWLINE | ESC | CTRL_C
+                    ),
+                };
+            closes_viewer.then_some(AdjustedInput::CloseThisPane)
+        } else if self.output_viewer.as_deref() == Some("more")
+            && is_q_key(key_with_modifier, &raw_input_bytes)
+        {
+            // more is held open after it exits (it also exits by itself at the end of its input),
+            // so quitting it would take a second q to close the pane: close it right away instead
+            Some(AdjustedInput::CloseThisPane)
         } else if self.is_held.is_some() {
             if key_with_modifier
                 .as_ref()
@@ -488,6 +519,18 @@ impl Pane for TerminalPane {
                 }
             }
         } else {
+            let is_enter = key_with_modifier
+                .as_ref()
+                .map(|k| k.is_key_without_modifier(BareKey::Enter))
+                .unwrap_or_else(|| {
+                    matches!(
+                        raw_input_bytes.as_slice(),
+                        ENTER_CARRIAGE_RETURN | ENTER_NEWLINE
+                    )
+                });
+            if is_enter {
+                self.grid.mark_command_entered();
+            }
             if self.grid.supports_kitty_keyboard_protocol {
                 self.adjust_input_to_terminal_with_kitty_keyboard_protocol(
                     key_with_modifier,
@@ -561,7 +604,13 @@ impl Pane for TerminalPane {
             }
             let full_redraw = self.grid.will_render_all_lines();
             match self.grid.render(content_x, content_y, &self.style) {
-                Ok(rendered_assets) => {
+                Ok(mut rendered_assets) => {
+                    if let Some(hints) = self.render_output_viewer_hints() {
+                        rendered_assets
+                            .get_or_insert_with(|| (vec![], None, vec![], vec![]))
+                            .0
+                            .push(hints);
+                    }
                     if rendered_assets.is_some() {
                         self.set_should_render(false);
                     }
@@ -666,10 +715,14 @@ impl Pane for TerminalPane {
             frame.set_attention_marker(self.frame_attention_marker());
         }
         if let Some((exit_status, is_first_run, _run_command)) = &self.is_held {
-            if *is_first_run {
-                frame.indicate_first_run();
-            } else {
-                frame.add_exit_status(exit_status.as_ref().copied());
+            // an output viewer shows its own hints, re-running it or dropping to a shell would
+            // make no sense
+            if self.output_viewer.is_none() {
+                if *is_first_run {
+                    frame.indicate_first_run();
+                } else {
+                    frame.add_exit_status(exit_status.as_ref().copied());
+                }
             }
         }
         if let Some((frame_color_override, _text)) = self.pane_frame_color_override.as_ref() {
@@ -843,6 +896,15 @@ impl Pane for TerminalPane {
         if self.grid.select_command_at_scroll_position() {
             self.set_should_render(true);
         }
+    }
+    fn set_output_viewer(&mut self, pager: String) {
+        self.output_viewer = Some(pager);
+        self.reflow_lines();
+    }
+    fn last_command_output(&self) -> Option<String> {
+        self.grid
+            .last_completed_command_output()
+            .map(|(output, _start, _end)| output)
     }
     fn copy_last_command_output(&mut self) -> Option<String> {
         let (output, start, end) = self.grid.last_completed_command_output()?;
@@ -1702,6 +1764,7 @@ impl TerminalPane {
             fake_cursor_locations: HashSet::new(),
             search_term: String::new(),
             is_held: None,
+            output_viewer: None,
             banner: None,
             pane_frame_color_override: None,
             has_bell_notification: false,
@@ -1798,6 +1861,57 @@ impl TerminalPane {
             self.grid.height,
             full_redraw,
         )
+    }
+    fn render_output_viewer_hints(&self) -> Option<CharacterChunk> {
+        let pager = self.output_viewer.as_ref()?;
+        let columns = self.get_content_columns();
+        if columns == 0 || self.get_rows() <= self.content_offset.top + self.content_offset.bottom {
+            return None;
+        }
+        let colors = self.style.colors.text_unselected;
+        let mut characters = vec![];
+        let mut width = 0;
+        'segments: for segment in output_viewer_segments(pager, self.is_held.is_some()) {
+            let (color, bold) = match segment.level {
+                HintLevel::Emphasis => (colors.emphasis_0, true),
+                HintLevel::Emphasis2 => (colors.emphasis_2, true),
+                _ => (colors.base, false),
+            };
+            for character in segment.text.chars() {
+                let character_width = character.width().unwrap_or(0);
+                if width + character_width > columns {
+                    break 'segments;
+                }
+                width += character_width;
+                characters.push(self.output_viewer_hint_character(character, color, bold));
+            }
+        }
+        while width < columns {
+            characters.push(self.output_viewer_hint_character(' ', colors.base, false));
+            width += 1;
+        }
+        Some(CharacterChunk::new(
+            characters,
+            self.get_content_x(),
+            self.get_content_y() + self.get_content_rows(),
+        ))
+    }
+    fn output_viewer_hint_character(
+        &self,
+        character: char,
+        color: PaletteColor,
+        bold: bool,
+    ) -> TerminalCharacter {
+        let background = self.style.colors.text_unselected.background;
+        let mut styles = RcCharacterStyles::reset();
+        styles.update(|styles| {
+            styles.foreground = Some(AnsiCode::from(color));
+            styles.background = Some(AnsiCode::from(background));
+            if bold {
+                styles.bold = Some(AnsiCode::On);
+            }
+        });
+        TerminalCharacter::new_styled(character, styles)
     }
     fn render_first_run_banner(&mut self) {
         let columns = self.get_content_columns();
@@ -2006,3 +2120,10 @@ mod grid_tests;
 #[cfg(test)]
 #[path = "./unit/search_in_pane_tests.rs"]
 mod search_tests;
+
+fn is_q_key(key_with_modifier: &Option<KeyWithModifier>, raw_input_bytes: &[u8]) -> bool {
+    match key_with_modifier {
+        Some(key) => key.is_key_without_modifier(BareKey::Char('q')),
+        None => raw_input_bytes == b"q",
+    }
+}

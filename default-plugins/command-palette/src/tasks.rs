@@ -37,8 +37,9 @@ pub struct Task {
     pub usage_below: Option<u8>,
     // when it last ran, which identifies the run
     pub last_run: Option<u64>,
-    // the session that last ran it
+    // the session that last ran it, and the pane it ran in (once known)
     pub last_session: Option<String>,
+    pub last_pane: Option<u32>,
     // how the last run is going, and since when
     pub run_status: Option<RunStatus>,
     pub run_updated: Option<u64>,
@@ -84,18 +85,19 @@ pub struct HostCacheDir {
 }
 
 impl HostCacheDir {
-    fn status_file(&self, task_id: u64, run: u64) -> String {
-        let separator = if self.windows { '\\' } else { '/' };
-        let dir = STATUS_DIR.trim_start_matches("/cache/");
+    /// A path in the cache folder (eg. "ai_task_status/7-42"), as the system sees it.
+    pub fn file(&self, relative: &str) -> String {
+        let separator = if self.windows { "\\" } else { "/" };
         format!(
-            "{}{}{}{}{}-{}",
+            "{}{}{}",
             self.path.trim_end_matches(['/', '\\']),
             separator,
-            dir,
-            separator,
-            task_id,
-            run
+            relative.replace('/', separator)
         )
+    }
+    fn status_file(&self, task_id: u64, run: u64) -> String {
+        let dir = STATUS_DIR.trim_start_matches("/cache/");
+        self.file(&format!("{}/{}-{}", dir, task_id, run))
     }
 }
 
@@ -197,11 +199,32 @@ fn claude_hooks(cache_dir: &HostCacheDir, task_id: u64, run: u64) -> String {
             args.join(",")
         )
     };
-    format!(
-        r#"{{"hooks":{{"Stop":[{}],"UserPromptSubmit":[{}]}}}}"#,
-        hook("done"),
-        hook("running")
-    )
+    // and the hook that tracks Claude sessions (see `claude_sessions`), told which run this is: so
+    // that the task is linked to its session (and shows what it does) even if those hooks are not
+    // installed (if they are, the run is reported twice, which changes nothing)
+    let session_hook = format!(
+        r#""hooks":[{{"type":"command","command":{},"async":true}}]"#,
+        json_string(&crate::claude_sessions::hook_command_for_run(
+            cache_dir, task_id, run
+        ))
+    );
+    let events: Vec<String> = crate::claude_sessions::HOOK_EVENTS
+        .iter()
+        .map(|event| {
+            let mut groups = match *event {
+                "Stop" => vec![hook("done")],
+                "UserPromptSubmit" => vec![hook("running")],
+                _ => vec![],
+            };
+            groups.push(if event.ends_with("ToolUse") {
+                format!(r#"{{"matcher":"*",{}}}"#, session_hook)
+            } else {
+                format!("{{{}}}", session_hook)
+            });
+            format!("{}:[{}]", json_string(event), groups.join(","))
+        })
+        .collect();
+    format!(r#"{{"hooks":{{{}}}}}"#, events.join(","))
 }
 
 /// Finds out where the cache folder is (see `HostCacheDir`), by running a command in it. The
@@ -311,16 +334,69 @@ impl Task {
         first_finish || turn_finished
     }
     pub fn tab_name(&self) -> String {
-        const MAX: usize = 24;
-        let prompt = self.prompt.split_whitespace().collect::<Vec<_>>().join(" ");
-        let name = if prompt.chars().count() > MAX {
-            let mut short: String = prompt.chars().take(MAX - 1).collect();
-            short.push('…');
-            short
-        } else {
-            prompt
-        };
-        format!("AI: {}", name)
+        tab_name_for(&self.prompt)
+    }
+    /// How far it got, to filter the list by.
+    pub fn state(&self, now: u64) -> TaskState {
+        match self.run_status {
+            Some(RunStatus::Running) => TaskState::Running,
+            Some(RunStatus::Done) => TaskState::Idle,
+            // (to run again later)
+            _ if self.is_pending(now) || self.at.map_or(false, |at| at > now) => {
+                TaskState::NotStarted
+            },
+            Some(RunStatus::Exited(_)) => TaskState::Ended,
+            // (run before its status was recorded)
+            None if self.last_run.is_some() => TaskState::Ended,
+            None => TaskState::NotStarted,
+        }
+    }
+}
+
+/// The name of the tab an AI task (or a Claude session) runs in: "AI: <the start of the prompt>".
+pub fn tab_name_for(prompt: &str) -> String {
+    const MAX: usize = 24;
+    let prompt = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
+    let name = if prompt.chars().count() > MAX {
+        let mut short: String = prompt.chars().take(MAX - 1).collect();
+        short.push('…');
+        short
+    } else {
+        prompt
+    };
+    format!("AI: {}", name)
+}
+
+/// Where an AI task (or a Claude session listed with them) is at, in the order they are listed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum TaskState {
+    // waiting for the user (a permission, a question)
+    NeedsInput,
+    Running,
+    // Claude finished its turn, its session is open for more
+    Idle,
+    // not run yet (by hand, at a time, or when there is usage)
+    NotStarted,
+    // exited, or the session ended
+    Ended,
+}
+
+impl TaskState {
+    pub const ALL: [TaskState; 5] = [
+        TaskState::NeedsInput,
+        TaskState::Running,
+        TaskState::Idle,
+        TaskState::NotStarted,
+        TaskState::Ended,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            TaskState::NeedsInput => "Needs input",
+            TaskState::Running => "Running",
+            TaskState::Idle => "Idle",
+            TaskState::NotStarted => "Not started",
+            TaskState::Ended => "Ended",
+        }
     }
 }
 
@@ -722,6 +798,7 @@ pub fn upsert(tasks: &mut Vec<Task>, task: Task) {
             *existing = Task {
                 last_run: existing.last_run,
                 last_session: existing.last_session.take(),
+                last_pane: existing.last_pane,
                 run_status: existing.run_status,
                 run_updated: existing.run_updated,
                 finished_before: existing.finished_before,
@@ -838,6 +915,9 @@ pub fn to_kdl(tasks: &[Task]) -> String {
         if let Some(session) = &task.last_session {
             kdl.push_str(&format!("    last_session {}\n", string(session)));
         }
+        if let Some(pane) = task.last_pane {
+            kdl.push_str(&format!("    last_pane {}\n", pane));
+        }
         if let Some(status) = task.run_status {
             kdl.push_str(&format!("    run_status {}\n", string(status.name())));
             if let RunStatus::Exited(Some(code)) = status {
@@ -894,6 +974,7 @@ pub fn from_kdl(kdl: &str) -> Result<Vec<Task>, String> {
             usage_below: number("usage_below").map(|n| n.min(100) as u8),
             last_run: number("last_run"),
             last_session: text("last_session"),
+            last_pane: number("last_pane").map(|pane| pane as u32),
             run_status: match text("run_status").as_deref() {
                 Some("running") => Some(RunStatus::Running),
                 Some("done") => Some(RunStatus::Done),
@@ -1377,6 +1458,7 @@ mod tests {
                 usage_below: Some(80),
                 last_run: Some(NOW + 5),
                 last_session: Some("main".to_owned()),
+                last_pane: Some(3),
                 run_status: Some(RunStatus::Exited(Some(-1))),
                 run_updated: Some(NOW + 60),
                 finished_before: true,
@@ -1456,6 +1538,14 @@ mod tests {
             r#""command":"powershell.exe","args":["-NoProfile","-NonInteractive","-Command","Set-Content -LiteralPath 'C:\\Users\\O''Brien\\cache\\ai_task_status\\7-42' -Value 'done'"],"async":true"#
         ), "{}", args[1]);
         assert!(args[1].contains(r#""UserPromptSubmit""#));
+        // with the hook that tracks the session
+        let settings: serde_json::Value = serde_json::from_str(&args[1]).unwrap();
+        assert_eq!(settings["hooks"]["Stop"].as_array().unwrap().len(), 2);
+        assert_eq!(settings["hooks"]["PreToolUse"][0]["matcher"], "*");
+        assert!(settings["hooks"]["SessionEnd"][0]["hooks"][0]["command"]
+            .as_str()
+            .unwrap()
+            .ends_with("C:\\Users\\O'Brien\\cache\\zellij_claude_session_hook.ps1\" 7-42"));
         assert_eq!(&args[2..], ["--model", "opus", "fix it"]);
         let unix = HostCacheDir {
             path: "/home/me/.cache/zellij/zellij_command-palette/plugin_cache".to_owned(),

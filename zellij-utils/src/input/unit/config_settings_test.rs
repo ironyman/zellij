@@ -105,6 +105,8 @@ fn every_option_set() -> Options {
         compact_tabs: Some(true),
         bottom_bar_style: Some(crate::input::options::BottomBarStyle::Hidden),
         task_manager: Some("htop".to_owned()),
+        command_output_pager: Some("less -R".to_owned()),
+        command_output_pager_placement: Some("floating".to_owned()),
     }
 }
 
