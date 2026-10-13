@@ -35,9 +35,9 @@ mod session_layout_metadata;
 pub mod session_link;
 mod session_previews;
 pub mod session_suggestions;
+mod shell_integration;
 mod socket_folder_watcher;
 pub mod styled_snapshot;
-mod shell_integration;
 mod system_stats;
 mod terminal_bytes;
 mod thread_bus;
@@ -1351,6 +1351,10 @@ impl SessionMetaData {
                 new_config.options.shell_integration_args.clone(),
             );
             crate::git_tracking::configure(new_config.options.git_tracking.unwrap_or(true));
+            crate::panes::detected_paths::configure(
+                new_config.options.path_detection.as_deref(),
+                new_config.options.path_editor.clone(),
+            );
             let shared_keybinds = match converted_keybinds
                 .iter()
                 .find(|(keybinds, _)| Arc::ptr_eq(keybinds, &new_config.keybinds))
@@ -5835,6 +5839,10 @@ fn init_session(
         config_options.shell_integration_args.clone(),
     );
     git_tracking::configure(config_options.git_tracking.unwrap_or(true));
+    panes::detected_paths::configure(
+        config_options.path_detection.as_deref(),
+        config_options.path_editor.clone(),
+    );
 
     let pty_thread = thread::Builder::new()
         .name("pty".to_string())

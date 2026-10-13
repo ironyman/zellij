@@ -5,7 +5,7 @@ use crate::data::{
     LayoutInfo, LayoutMetadata, LineStyle, NewPanePlacement, OriginatingPlugin, PaneId, PluginTag,
     Resize, WebSharing,
 };
-use crate::input::actions::{Action, SearchDirection, SearchOption};
+use crate::input::actions::{Action, DetectedPathAction, SearchDirection, SearchOption};
 use crate::input::cli_assets::CliAssets;
 use crate::input::command::{OpenFilePayload, RunCommand, RunCommandAction};
 use crate::input::layout::{
@@ -580,6 +580,8 @@ fn test_client_messages() {
                 git_tracking: Some(false),
                 tmux_keybind: Some(true),
                 lock_indicator: Some("badge".to_owned()),
+                path_detection: Some("scroll".to_owned()),
+                path_editor: Some("zed".to_owned()),
                 bottom_bar_style: Some(crate::input::options::BottomBarStyle::Hidden),
                 focus_follows_mouse: Some(false),
                 mouse_click_through: Some(false),
@@ -2860,6 +2862,62 @@ fn test_client_messages() {
     test_client_roundtrip!(ClientToServerMsg::Action {
         action: Action::SearchToggleOption {
             option: SearchOption::Wrap,
+        },
+        terminal_id: Some(1),
+        client_id: Some(100),
+        is_cli_client: true,
+    });
+    test_client_roundtrip!(ClientToServerMsg::Action {
+        action: Action::DetectedPath {
+            action: DetectedPathAction::Next,
+        },
+        terminal_id: Some(1),
+        client_id: Some(100),
+        is_cli_client: true,
+    });
+    test_client_roundtrip!(ClientToServerMsg::Action {
+        action: Action::DetectedPath {
+            action: DetectedPathAction::Previous,
+        },
+        terminal_id: Some(1),
+        client_id: Some(100),
+        is_cli_client: true,
+    });
+    test_client_roundtrip!(ClientToServerMsg::Action {
+        action: Action::DetectedPath {
+            action: DetectedPathAction::Open,
+        },
+        terminal_id: Some(1),
+        client_id: Some(100),
+        is_cli_client: true,
+    });
+    test_client_roundtrip!(ClientToServerMsg::Action {
+        action: Action::DetectedPath {
+            action: DetectedPathAction::Cd,
+        },
+        terminal_id: Some(1),
+        client_id: Some(100),
+        is_cli_client: true,
+    });
+    test_client_roundtrip!(ClientToServerMsg::Action {
+        action: Action::DetectedPath {
+            action: DetectedPathAction::Copy,
+        },
+        terminal_id: Some(1),
+        client_id: Some(100),
+        is_cli_client: true,
+    });
+    test_client_roundtrip!(ClientToServerMsg::Action {
+        action: Action::DetectedPath {
+            action: DetectedPathAction::Insert,
+        },
+        terminal_id: Some(1),
+        client_id: Some(100),
+        is_cli_client: true,
+    });
+    test_client_roundtrip!(ClientToServerMsg::Action {
+        action: Action::DetectedPath {
+            action: DetectedPathAction::Menu,
         },
         terminal_id: Some(1),
         client_id: Some(100),

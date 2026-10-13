@@ -54,6 +54,13 @@ pub const SHOW_CLAUDE_USAGE_MESSAGE: &str = "show_claude_usage";
 /// The name of the message that opens yazi in the working directory of the focused pane (eg.
 /// when the disk meter is clicked).
 pub const OPEN_YAZI_MESSAGE: &str = "open_yazi";
+/// The name of the message that shows the keybindings, of the input mode in its payload (eg.
+/// "scroll") if it has one. The palette leaves that mode while it is open (so that keys reach
+/// it), and goes back to it when it is closed.
+pub const SHOW_KEYBINDINGS_MESSAGE: &str = "show_keybindings";
+/// The name of the message from the server that shows the menu of a detected path (see
+/// `detected_paths`).
+pub const DETECTED_PATH_MENU_MESSAGE: &str = "detected_path_menu";
 
 /// What the keybinding that opens the palette runs (see the default config): it asks the instance
 /// that is already running in the background to open its pane, so that the pane can be created at
@@ -145,6 +152,29 @@ const COMMANDS: &[(&str, &str, &str)] = &[
         "Search scrollback",
         "pane",
         r#"SwitchToMode "EnterSearch"; SearchInput 0"#,
+    ),
+    (
+        "Jump to previous detected path",
+        "pane",
+        r#"DetectedPath "Previous""#,
+    ),
+    (
+        "Jump to next detected path",
+        "pane",
+        r#"DetectedPath "Next""#,
+    ),
+    ("Open detected path", "pane", r#"DetectedPath "Open""#),
+    ("Cd into detected folder", "pane", r#"DetectedPath "Cd""#),
+    ("Copy detected path", "pane", r#"DetectedPath "Copy""#),
+    (
+        "Type detected path into command line",
+        "pane",
+        r#"DetectedPath "Insert""#,
+    ),
+    (
+        "Show what can be done with the detected path",
+        "pane",
+        r#"DetectedPath "Menu""#,
     ),
     ("Clear screen", "pane", "Clear"),
     ("Toggle pane in group", "pane", "TogglePaneInGroup"),

@@ -61,7 +61,7 @@ use zellij_utils::data::{
     ThemeHue, WebSharing,
 };
 use zellij_utils::errors::prelude::*;
-use zellij_utils::input::actions::Action;
+use zellij_utils::input::actions::{Action, DetectedPathAction, SearchDirection};
 use zellij_utils::input::command::RunCommand;
 use zellij_utils::input::config::Config;
 use zellij_utils::input::context_menu::ContextMenuConfig;
@@ -69,9 +69,8 @@ use zellij_utils::input::keybinds::{shortcut_for_action, Keybinds};
 use zellij_utils::input::mouse::{MouseEvent, MouseEventType};
 use zellij_utils::input::mousebinds::Mousebinds;
 use zellij_utils::input::options::{
-    Clipboard, HostNotificationProtocol, NestedSessionHandling, PaneFrameStyle,
-    StackListOrientation, TopBarStyle, BottomBarStyle, DEFAULT_SHELL_INTEGRATION_ARGS,
-    DEFAULT_WORD_SEPARATORS,
+    BottomBarStyle, Clipboard, HostNotificationProtocol, NestedSessionHandling, PaneFrameStyle,
+    StackListOrientation, TopBarStyle, DEFAULT_SHELL_INTEGRATION_ARGS, DEFAULT_WORD_SEPARATORS,
 };
 use zellij_utils::ipc::{
     ExitReason, MobileActivePanePayload, MobilePanePayload, MobileSessionPayload,
@@ -95,6 +94,7 @@ use crate::notifications::NotificationProtocol;
 use crate::os_input_output::ResizeCache;
 use crate::pane_groups::PaneGroups;
 use crate::panes::alacritty_functions::xparse_color;
+use crate::panes::detected_paths::{self, OpenCommand};
 use crate::panes::grid::{namespace_notification_id, Osc99PayloadType, PendingNotification};
 use crate::panes::nested_session_modal::GuestModalShortcuts;
 use crate::panes::terminal_character::AnsiCode;
@@ -706,6 +706,7 @@ pub enum ScreenInstruction {
     SearchToggleCaseSensitivity(ClientId, Option<NotificationEnd>),
     SearchToggleWholeWord(ClientId, Option<NotificationEnd>),
     SearchToggleWrap(ClientId, Option<NotificationEnd>),
+    DetectedPath(DetectedPathAction, ClientId, Option<NotificationEnd>),
     AddRedPaneFrameColorOverride(Vec<PaneId>, Option<String>), // Option<String> => optional error text
     ClearPaneFrameColorOverride(Vec<PaneId>),
     SetTabBellFlash(usize, bool), // tab_id, is_flashing
@@ -1485,6 +1486,7 @@ impl From<&ScreenInstruction> for ScreenContext {
             },
             ScreenInstruction::SearchToggleWholeWord(..) => ScreenContext::SearchToggleWholeWord,
             ScreenInstruction::SearchToggleWrap(..) => ScreenContext::SearchToggleWrap,
+            ScreenInstruction::DetectedPath(..) => ScreenContext::DetectedPath,
             ScreenInstruction::AddRedPaneFrameColorOverride(..) => {
                 ScreenContext::AddRedPaneFrameColorOverride
             },
@@ -8283,6 +8285,13 @@ impl Screen {
         {
             active_tab!(self, client_id, |tab: &mut Tab| tab.clear_search(client_id));
         }
+        // (and paths are detected while scrolling, see the `path_detection` option)
+        if !search_related_modes.contains(&previous_mode)
+            && search_related_modes.contains(&mode_info.mode)
+        {
+            active_tab!(self, client_id, |tab: &mut Tab| tab
+                .set_in_scroll_mode(client_id, true));
+        }
 
         if mode_info.mode != InputMode::RenameTab {
             self.rename_tab_targets.remove(&client_id);
@@ -8476,6 +8485,99 @@ impl Screen {
         self.update_mode_hints(client_id);
         self.report_mode_to_event_subscribers(client_id);
         Ok(())
+    }
+
+    /// Acts on the paths detected in the focused pane of `client_id` (see the `path_detection`
+    /// option).
+    fn act_on_detected_path(
+        &mut self,
+        action: DetectedPathAction,
+        client_id: ClientId,
+    ) -> Result<()> {
+        let err_context = || format!("failed to act on a detected path for client {client_id}");
+        // (a CLI client acts in the focused pane of the first client)
+        let client_id = if self.get_active_tab(client_id).is_ok() {
+            client_id
+        } else {
+            match self.get_first_client_id() {
+                Some(client_id) => client_id,
+                None => return Ok(()),
+            }
+        };
+        let was_scrolled = self.active_pane_is_scrolled(client_id);
+        let tab = self
+            .get_active_tab_mut(client_id)
+            .with_context(err_context)?;
+        match action {
+            DetectedPathAction::Next => tab.move_to_detected_path(client_id, SearchDirection::Down),
+            DetectedPathAction::Previous => {
+                tab.move_to_detected_path(client_id, SearchDirection::Up)
+            },
+            DetectedPathAction::Open => {
+                let Some(path) = tab.detected_path(client_id) else {
+                    return Ok(());
+                };
+                match detected_paths::open_command(&path) {
+                    OpenCommand::Pane(run_command, title) => {
+                        self.bus
+                            .senders
+                            .send_to_pty(PtyInstruction::SpawnTerminal(
+                                Some(TerminalAction::RunCommand(run_command)),
+                                Some(title),
+                                // most of the tab, centered (a plain floating pane gets about half)
+                                NewPanePlacement::Floating(FloatingPaneCoordinates::new(
+                                    Some("5%".to_owned()),
+                                    Some("5%".to_owned()),
+                                    Some("90%".to_owned()),
+                                    Some("90%".to_owned()),
+                                    None,
+                                    None,
+                                )),
+                                false,
+                                ClientTabIndexOrPaneId::ClientId(client_id),
+                                None,
+                                false,
+                                None,
+                            ))
+                            .with_context(err_context)?;
+                    },
+                    OpenCommand::Detached(run_command) => {
+                        detected_paths::spawn_detached(&run_command)
+                    },
+                }
+            },
+            DetectedPathAction::Copy => {
+                if let Some(path) = tab.detected_path(client_id) {
+                    tab.copy_text_to_clipboard(&path.path.display().to_string())
+                        .with_context(err_context)?;
+                }
+            },
+            DetectedPathAction::Cd | DetectedPathAction::Insert => {
+                let Some(path) = tab.detected_path(client_id) else {
+                    return Ok(());
+                };
+                let text = match action {
+                    // (a file: the folder it is in)
+                    DetectedPathAction::Cd => match detected_paths::cd_folder(&path) {
+                        Some(folder) => {
+                            format!("cd {}\r", detected_paths::shell_argument(&folder))
+                        },
+                        None => return Ok(()),
+                    },
+                    _ => detected_paths::shell_argument(&path.path),
+                };
+                // the shell's command line is at the bottom
+                tab.clear_active_terminal_scroll(client_id)
+                    .with_context(err_context)?;
+                tab.write_to_active_terminal(&None, text.into_bytes(), false, client_id)
+                    .with_context(err_context)?;
+            },
+            DetectedPathAction::Menu => {
+                tab.show_detected_path_menu(client_id)
+                    .with_context(err_context)?;
+            },
+        }
+        self.sync_scroll_mode_if_scroll_changed(client_id, was_scrolled)
     }
 
     fn current_mode_for_client(&self, client_id: ClientId) -> (InputMode, Option<InputMode>) {
@@ -13740,6 +13842,15 @@ pub(crate) fn screen_thread_main(
                     |tab: &mut Tab, client_id: ClientId| tab
                         .toggle_search_case_sensitivity(client_id)
                 );
+                screen.render(None)?;
+            },
+            ScreenInstruction::DetectedPath(
+                action,
+                client_id,
+                _completion_tx, // the action ends here, dropping this will release anything
+                                // waiting for it
+            ) => {
+                screen.act_on_detected_path(action, client_id)?;
                 screen.render(None)?;
             },
             ScreenInstruction::SearchToggleWrap(

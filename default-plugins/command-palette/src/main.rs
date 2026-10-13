@@ -1,5 +1,6 @@
 mod claude_sessions;
 mod commands;
+mod detected_paths;
 mod notify;
 mod pickers;
 mod projects;
@@ -10,6 +11,7 @@ mod usage;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::str::FromStr;
 use std::time::Duration;
 
 use zellij_tile::prelude::actions::Action;
@@ -19,6 +21,7 @@ use zellij_utils::input::layout::RunPluginOrAlias;
 
 use claude_sessions::{Session, SessionStats, SettingsOp, SettingsOutcome};
 use commands::{Command, CommandKind};
+use detected_paths::{PathAction, PathMenu};
 use pickers::{Item, Picker, Target};
 use settings::{Detect, SettingKind, Suggestion, SETTINGS};
 use tasks::{Field, RunStatus, Task, TaskForm, TaskState, When};
@@ -91,6 +94,8 @@ enum MenuOf {
     // index into `State::commands`
     Command(usize),
     Item(Target),
+    // a path detected in a terminal pane
+    Path(PathMenu),
 }
 
 /// An entry of a secondary menu.
@@ -101,6 +106,7 @@ enum MenuAction {
     OpenProject(ProjectApp),
     ProjectDetails,
     ForgetProject,
+    Path(PathAction),
 }
 
 /// Editing the value of a `SettingKind::TextWithDefault` setting.
@@ -164,6 +170,11 @@ struct Panel {
     keys_shown: Option<usize>,
     // how the git projects are listed
     project_sort: projects::Sort,
+    // the keybindings shown: of this mode only, or all of them
+    help_mode: Option<InputMode>,
+    // the input mode the client was in when the palette opened (eg. scroll mode, whose keys
+    // would not reach the palette), to go back to when it is closed without doing anything
+    return_mode: Option<InputMode>,
 }
 
 impl Default for Panel {
@@ -179,6 +190,8 @@ impl Default for Panel {
             task_filter: None,
             keys_shown: None,
             project_sort: projects::Sort::default(),
+            help_mode: None,
+            return_mode: None,
         }
     }
 }
@@ -197,6 +210,8 @@ struct State {
     // (seconds in the plugin interpreter)
     help_rows: Vec<HelpRow>,
     help_rows_are_stale: bool,
+    // the mode `help_rows` were built for, or None for all of them
+    help_rows_mode: Option<InputMode>,
     keybinds: Vec<(InputMode, Vec<(KeyWithModifier, Vec<Action>)>)>,
     base_mode: InputMode,
     // the panel that currently receives all key presses to capture a new keybinding
@@ -211,6 +226,8 @@ struct State {
     resurrectable_sessions: Vec<(String, Duration)>,
     // the page the next palette pane opens on, and whether going back from it closes the pane
     pending_view: Option<(View, bool)>,
+    // and its `Panel::help_mode` and `Panel::return_mode`
+    pending_modes: (Option<InputMode>, Option<InputMode>),
     detected: BTreeMap<Detect, Vec<Suggestion>>,
     // a task manager was asked for before the detection finished
     launch_task_manager_when_detected: bool,
@@ -281,6 +298,7 @@ impl Default for State {
             command_keys,
             help_rows: vec![],
             help_rows_are_stale: true,
+            help_rows_mode: None,
             keybinds: vec![],
             base_mode: InputMode::Normal,
             capturing_slot: None,
@@ -291,6 +309,7 @@ impl Default for State {
             sessions: vec![],
             resurrectable_sessions: vec![],
             pending_view: None,
+            pending_modes: (None, None),
             detected: BTreeMap::new(),
             launch_task_manager_when_detected: false,
             current_shell: None,
@@ -364,6 +383,7 @@ impl ZellijSharedPlugin for State {
             if let Some((view, close_on_back)) = self.pending_view.take() {
                 panel.view = view;
                 panel.close_on_back = close_on_back;
+                (panel.help_mode, panel.return_mode) = std::mem::take(&mut self.pending_modes);
             }
             self.panels.insert(slot.id, panel);
         }
@@ -437,6 +457,28 @@ impl State {
             self.show_claude_usage();
         } else if pipe_message.name == commands::OPEN_YAZI_MESSAGE {
             self.open_yazi(None);
+        } else if pipe_message.name == commands::SHOW_KEYBINDINGS_MESSAGE {
+            let mode = pipe_message
+                .payload
+                .as_deref()
+                .and_then(|mode| InputMode::from_str(mode.trim()).ok());
+            self.ensure_help_rows(mode);
+            return self.open_from_mode(View::Help, mode, mode);
+        } else if pipe_message.name == commands::DETECTED_PATH_MENU_MESSAGE {
+            let Some(path_menu) = PathMenu::from_args(&pipe_message.args) else {
+                return RenderResponse::Nothing;
+            };
+            let return_mode = pipe_message
+                .args
+                .get("return_mode")
+                .and_then(|mode| InputMode::from_str(mode).ok());
+            let menu = Menu {
+                of: MenuOf::Path(path_menu),
+                back: Box::new(View::Palette),
+                back_input: String::new(),
+                back_selected: 0,
+            };
+            return self.open_from_mode(View::Menu(menu), None, return_mode);
         }
         RenderResponse::Nothing
     }
@@ -721,6 +763,48 @@ impl State {
         self.open_pane(view, true);
         RenderResponse::Nothing
     }
+    /// Shows the palette on a page (see `open_on`) to a client that is in `from_mode`: leaving it
+    /// for the base mode (the keys of eg. scroll mode would not reach the palette), to go back to
+    /// it when the palette is closed without doing anything. `help_mode` limits the keybindings
+    /// shown to that mode.
+    fn open_from_mode(
+        &mut self,
+        view: View,
+        help_mode: Option<InputMode>,
+        from_mode: Option<InputMode>,
+    ) -> RenderResponse {
+        let return_mode = from_mode.filter(|mode| *mode != self.base_mode);
+        if return_mode.is_some() {
+            switch_to_input_mode(&self.base_mode);
+        }
+        match self.panels.keys().next().copied() {
+            Some(slot_id) => {
+                let response = self.open_on(view.clone());
+                if let Some(panel) = self.panels.get_mut(&slot_id) {
+                    if panel.view != view {
+                        // (eg. the same menu)
+                        set_view(slot_id, panel, view);
+                    }
+                    panel.help_mode = help_mode;
+                    if return_mode.is_some() {
+                        panel.return_mode = return_mode;
+                    }
+                }
+                response
+            },
+            None => {
+                self.pending_modes = (help_mode, return_mode);
+                self.open_on(view)
+            },
+        }
+    }
+    /// Closes the pane of `panel`, going back to the mode the client was in when it opened.
+    fn close_panel(&self, slot_id: SlotId, panel: &mut Panel) {
+        close(slot_id);
+        if let Some(mode) = panel.return_mode.take() {
+            switch_to_input_mode(&mode);
+        }
+    }
     fn open_pane(&mut self, view: View, close_on_back: bool) {
         let plugin = match RunPluginOrAlias::from_url(commands::PALETTE_URL, &None, None, None) {
             Ok(plugin) => plugin,
@@ -915,12 +999,12 @@ impl State {
         match key.bare_key {
             // any modifiers: eg. Esc pressed while Alt is still held arrives as Alt Esc
             BareKey::Esc => match panel.view {
-                View::Palette | View::Help => close(slot_id),
-                View::Pick(_) if panel.close_on_back => close(slot_id),
+                View::Palette | View::Help => self.close_panel(slot_id, panel),
+                View::Pick(_) if panel.close_on_back => self.close_panel(slot_id, panel),
                 _ => set_view(slot_id, panel, View::Palette),
             },
             BareKey::Char('x') if ctrl => self.remove_selected(panel),
-            BareKey::Char('c') if ctrl => close(slot_id),
+            BareKey::Char('c') if ctrl => self.close_panel(slot_id, panel),
             BareKey::Enter if key.has_no_modifiers() => self.run_selected(slot_id, panel),
             BareKey::Tab
                 if panel.view == View::Pick(Picker::Tasks)
@@ -931,7 +1015,7 @@ impl State {
             },
             BareKey::Tab if key.has_no_modifiers() => match panel.view {
                 View::Palette => {
-                    self.ensure_help_rows();
+                    self.ensure_help_rows(None);
                     set_view(slot_id, panel, View::Help)
                 },
                 View::Help => set_view(slot_id, panel, View::Palette),
@@ -987,7 +1071,7 @@ impl State {
     fn move_selection(&self, panel: &mut Panel, delta: isize) {
         let len = match &panel.view {
             View::Palette => self.palette_matches(&panel.input).len(),
-            View::Help => self.help_matches(&panel.input).len(),
+            View::Help => self.help_matches(&panel.input, panel.help_mode).len(),
             View::SettingValue(index) => self.setting_value_matches(*index, &panel.input).len(),
             View::CaptureKey(_)
             | View::RenameSession
@@ -1014,7 +1098,7 @@ impl State {
                 let command = &self.commands[index];
                 match &command.kind {
                     CommandKind::ShowKeybindings => {
-                        self.ensure_help_rows();
+                        self.ensure_help_rows(None);
                         set_view(slot_id, panel, View::Help);
                         return;
                     },
@@ -1118,7 +1202,10 @@ impl State {
                 }
             },
             View::Help => {
-                let Some(&index) = self.help_matches(&panel.input).get(panel.selected) else {
+                let Some(&index) = self
+                    .help_matches(&panel.input, panel.help_mode)
+                    .get(panel.selected)
+                else {
                     return;
                 };
                 self.help_rows[index].actions.clone()
@@ -1188,8 +1275,9 @@ impl State {
             | View::Details { .. }
             | View::Menu(_) => return,
         };
-        // close first so that actions apply to the pane that was focused before we opened
-        close(slot_id);
+        // close first so that actions apply to the pane that was focused before we opened (and
+        // in the mode it was in, eg. the keys of scroll mode)
+        self.close_panel(slot_id, panel);
         for action in actions {
             run_action(action, BTreeMap::new());
         }
@@ -1226,8 +1314,15 @@ impl State {
         set_view(slot_id, panel, View::Menu(menu));
     }
     /// The entries of a secondary menu: (what it does, the key that does it from the page).
-    fn menu_entries(&self, of: &MenuOf) -> Vec<(&'static str, &'static str, MenuAction)> {
-        match of {
+    fn menu_entries(&self, of: &MenuOf) -> Vec<(String, &'static str, MenuAction)> {
+        let entries = match of {
+            MenuOf::Path(path_menu) => {
+                return path_menu
+                    .entries()
+                    .into_iter()
+                    .map(|(label, key, action)| (label, key, MenuAction::Path(action)))
+                    .collect()
+            },
             MenuOf::Command(_) => vec![
                 ("Run", "Enter", MenuAction::Run),
                 ("Bind to a key…", "Ctrl Alt k", MenuAction::Rebind),
@@ -1257,7 +1352,11 @@ impl State {
                 ("Forget", "Ctrl x", MenuAction::ForgetProject),
             ],
             MenuOf::Item(_) => vec![],
-        }
+        };
+        entries
+            .into_iter()
+            .map(|(label, key, action)| (label.to_owned(), key, action))
+            .collect()
     }
     /// Back to the page the menu was opened from, as it was.
     fn leave_menu(&self, slot_id: SlotId, panel: &mut Panel, menu: &Menu) {
@@ -1279,14 +1378,31 @@ impl State {
             panel.selected = selected.clamp(0, len.saturating_sub(1) as isize) as usize;
         };
         match key.bare_key {
+            // (a path's menu was opened on its own)
+            BareKey::Esc if matches!(menu.of, MenuOf::Path(_)) => self.close_panel(slot_id, panel),
             BareKey::Esc => self.leave_menu(slot_id, panel, &menu),
-            BareKey::Char('c') if ctrl => close(slot_id),
+            BareKey::Char('c') if ctrl => self.close_panel(slot_id, panel),
             BareKey::Up if key.has_no_modifiers() => step(panel, -1),
             BareKey::Char('p') if ctrl => step(panel, -1),
             BareKey::Down if key.has_no_modifiers() => step(panel, 1),
             BareKey::Char('n') if ctrl => step(panel, 1),
             BareKey::Enter if key.has_no_modifiers() => {
-                let Some((_, _, action)) = self.menu_entries(&menu.of).get(panel.selected).copied()
+                let Some(action) = self
+                    .menu_entries(&menu.of)
+                    .get(panel.selected)
+                    .map(|(_, _, action)| *action)
+                else {
+                    return false;
+                };
+                self.run_menu_action(slot_id, panel, menu, action);
+            },
+            // the key next to an entry
+            BareKey::Char(c) if key.has_no_modifiers() => {
+                let Some(action) = self
+                    .menu_entries(&menu.of)
+                    .iter()
+                    .find(|(_, key, _)| key.len() == 1 && key.starts_with(c))
+                    .map(|(_, _, action)| *action)
                 else {
                     return false;
                 };
@@ -1307,6 +1423,12 @@ impl State {
             MenuOf::Item(Target::Project(path)) => Some(path.clone()),
             _ => None,
         };
+        if let (MenuAction::Path(action), MenuOf::Path(path_menu)) = (action, &menu.of) {
+            // (the mode stays the base mode, like after the keys of scroll mode that do these)
+            close(slot_id);
+            path_menu.run(action, self.large_pane_coordinates());
+            return;
+        }
         match (action, project) {
             // the command is selected again on the page it was on
             (MenuAction::Run, _) => {
@@ -1350,8 +1472,11 @@ impl State {
                 .map(|p| p.name().to_owned())
                 .unwrap_or_else(|| path.clone()),
             MenuOf::Item(_) => String::new(),
+            MenuOf::Path(path_menu) => path_menu.name(),
         };
         let title = " More ";
+        // (the end of a long path, which has its name)
+        let name = truncate_start(&name, cols.saturating_sub(title.len() + 1));
         let header = format!("{} {}", title, name);
         let text = Text::from(truncate(&header, cols))
             .color_range(2, 0..title.len())
@@ -1365,7 +1490,13 @@ impl State {
             .max()
             .unwrap_or(0);
         let height = rows.saturating_sub(3);
-        for (row, (label, key, _)) in entries.iter().enumerate().take(height) {
+        clamp_scroll(panel, entries.len(), height);
+        for (row, (label, key, _)) in entries
+            .iter()
+            .enumerate()
+            .skip(panel.scroll_offset)
+            .take(height)
+        {
             let line = format!(" {:<label_width$}  {}", label, key);
             let line = format!("{:<cols$}", truncate(&line, cols));
             let key_start = 1 + label_width + 2;
@@ -1841,20 +1972,40 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             })
             .collect();
         self.help_rows_are_stale = true;
-        if self.panels.values().any(|panel| panel.view == View::Help) {
-            self.ensure_help_rows();
+        let shown_modes: Vec<Option<InputMode>> = self
+            .panels
+            .values()
+            .filter(|panel| panel.view == View::Help)
+            .map(|panel| panel.help_mode)
+            .collect();
+        if let Some(first) = shown_modes.first() {
+            let mode = if shown_modes.iter().all(|mode| mode == first) {
+                *first
+            } else {
+                None
+            };
+            self.ensure_help_rows(mode);
         }
     }
-    fn ensure_help_rows(&mut self) {
-        if self.help_rows_are_stale {
-            self.help_rows = self.build_help_rows();
+    /// Builds the keybinding help of `mode` (or of all modes) if it is not built yet.
+    fn ensure_help_rows(&mut self, mode: Option<InputMode>) {
+        let is_built = !self.help_rows_are_stale
+            && (self.help_rows_mode.is_none() || self.help_rows_mode == mode);
+        if !is_built {
+            self.help_rows = self.build_help_rows(mode);
+            self.help_rows_mode = mode;
             self.help_rows_are_stale = false;
         }
     }
-    fn build_help_rows(&self) -> Vec<HelpRow> {
+    fn build_help_rows(&self, mode: Option<InputMode>) -> Vec<HelpRow> {
         let base_mode = self.base_mode;
-        let mut modes: Vec<InputMode> = vec![base_mode];
-        modes.extend(MODE_ORDER.iter().copied().filter(|m| *m != base_mode));
+        let modes: Vec<InputMode> = match mode {
+            // (all of them take seconds to describe)
+            Some(mode) => vec![mode],
+            None => std::iter::once(base_mode)
+                .chain(MODE_ORDER.iter().copied().filter(|m| *m != base_mode))
+                .collect(),
+        };
         let mut rows = vec![];
         for mode in modes {
             let Some((_, binds)) = self.keybinds.iter().find(|(m, _)| *m == mode) else {
@@ -1947,11 +2098,12 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         matches.sort_by_key(|i| std::cmp::Reverse(match_score(self.commands[*i].name, input)));
         matches
     }
-    fn help_matches(&self, input: &str) -> Vec<usize> {
+    fn help_matches(&self, input: &str, mode: Option<InputMode>) -> Vec<usize> {
         let words = query_words(input);
         self.help_rows
             .iter()
             .enumerate()
+            .filter(|(_, row)| mode.map_or(true, |mode| row.mode == mode))
             .filter(|(_, row)| {
                 let haystack =
                     format!("{:?} {} {}", row.mode, row.keys, row.description).to_lowercase();
@@ -2539,6 +2691,10 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                         "<Ctrl s> save to config  <Ctrl r> default  <Enter> new line  <Esc> back"
                     },
                     View::Help => "<↑↓> select  <Enter> run  <Tab> commands  <Esc> close",
+                    View::Menu(Menu {
+                        of: MenuOf::Path(_),
+                        ..
+                    }) => "<↑↓> select  <Enter> run  <f g y i…> the key next to it  <Esc> close",
                     View::Menu(_) => "<↑↓> select  <Enter> run  <Esc> back",
                     _ => "<↑↓> select  <Enter> run  <Ctrl k> more  <Ctrl Alt k> rebind  <Tab> keys  <Esc> close",
                 };
@@ -2706,7 +2862,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         }
     }
     fn render_help(&self, panel: &mut Panel, height: usize, cols: usize) {
-        let matches = self.help_matches(&panel.input);
+        let matches = self.help_matches(&panel.input, panel.help_mode);
         if matches.is_empty() {
             render_no_matches(cols);
             return;
@@ -4717,6 +4873,15 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
             keys.push(("<Esc>", "back to the list".to_owned()));
             keys.push(("<Ctrl c>", "close".to_owned()));
         },
+        View::Menu(Menu {
+            of: MenuOf::Path(_),
+            ..
+        }) => {
+            keys.extend(select);
+            keys.push(("<Enter>", "do it".to_owned()));
+            keys.push(("<f g y l i 2…>", "do what the key is next to".to_owned()));
+            keys.push(("<Esc> <Ctrl c>", "close".to_owned()));
+        },
         View::Menu(_) => {
             keys.extend(select);
             keys.push(("<Enter>", "do it".to_owned()));
@@ -4771,6 +4936,7 @@ fn set_view(slot_id: SlotId, panel: &mut Panel, view: View) {
     panel.scroll_offset = 0;
     panel.captured_key = None;
     panel.keys_shown = None;
+    panel.help_mode = None;
     if title_changed {
         update_title(slot_id, &panel.view);
     }
@@ -4875,6 +5041,10 @@ fn meter_preview(settings: &MeterSettings) -> String {
 fn title_of(view: &View) -> &'static str {
     match view {
         View::Help => "Keybindings",
+        View::Menu(Menu {
+            of: MenuOf::Path(_),
+            ..
+        }) => "Path",
         View::Pick(picker) => picker.title(),
         View::Details {
             of: Target::Project(_),

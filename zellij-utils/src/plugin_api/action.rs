@@ -91,7 +91,7 @@ use crate::data::{
 };
 use crate::errors::prelude::*;
 use crate::input::actions::Action;
-use crate::input::actions::{SearchDirection, SearchOption};
+use crate::input::actions::{DetectedPathAction, SearchDirection, SearchOption};
 use crate::input::command::{OpenFilePayload, RunCommandAction};
 use crate::input::layout::SplitSize;
 use crate::input::layout::{
@@ -101,6 +101,7 @@ use crate::input::layout::{
 };
 use crate::input::mouse::{MouseEvent, MouseEventType};
 use crate::position::Position;
+use std::str::FromStr;
 
 use std::collections::BTreeMap;
 use std::convert::TryFrom;
@@ -1072,6 +1073,13 @@ impl TryFrom<ProtobufAction> for Action {
                     },
                     _ => Err("Wrong payload for Action::SearchToggleOption"),
                 }
+            },
+            Some(ProtobufActionName::DetectedPath) => match protobuf_action.optional_payload {
+                Some(OptionalPayload::DetectedPathPayload(action)) => Ok(Action::DetectedPath {
+                    action: DetectedPathAction::from_str(&action)
+                        .map_err(|_| "Malformed payload for Action::DetectedPath")?,
+                }),
+                _ => Err("Wrong payload for Action::DetectedPath"),
             },
             Some(ProtobufActionName::ToggleMouseMode) => match protobuf_action.optional_payload {
                 Some(_) => Err("ToggleMouseMode should not have a payload"),
@@ -2426,6 +2434,13 @@ impl TryFrom<Action> for ProtobufAction {
                     )),
                 })
             },
+            Action::DetectedPath { action } => Ok(ProtobufAction {
+                name: ProtobufActionName::DetectedPath as i32,
+                optional_payload: Some(OptionalPayload::DetectedPathPayload(format!(
+                    "{:?}",
+                    action
+                ))),
+            }),
             Action::ToggleMouseMode => Ok(ProtobufAction {
                 name: ProtobufActionName::ToggleMouseMode as i32,
                 optional_payload: None,

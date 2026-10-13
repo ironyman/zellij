@@ -202,6 +202,16 @@ pub const SETTINGS: &[Setting] = &[
         kind: SettingKind::Choice(zellij_utils::input::options::LOCK_INDICATOR_CHOICES),
     },
     Setting {
+        key: "path_detection",
+        label: "Set path detection (find the files and folders in panes, to jump to and open)",
+        kind: SettingKind::Choice(zellij_utils::input::options::PATH_DETECTION_CHOICES),
+    },
+    Setting {
+        key: "path_editor",
+        label: "Set the editor that opens detected files",
+        kind: SettingKind::Choice(zellij_utils::input::options::PATH_EDITOR_CHOICES),
+    },
+    Setting {
         key: "simplified_ui",
         label: "Set simplified UI (no arrow fonts)",
         kind: SettingKind::Bool,

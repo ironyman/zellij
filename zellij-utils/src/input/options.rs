@@ -242,6 +242,15 @@ pub const TASK_MANAGER_CHOICES: &[&str] = &["auto", "btop", "htop", "bottom", "t
 /// The values of the `lock_indicator` option.
 pub const LOCK_INDICATOR_CHOICES: &[&str] = &["button", "badge"];
 
+/// The values of the `path_detection` option.
+pub const PATH_DETECTION_CHOICES: &[&str] = &["off", "scroll", "buffer"];
+/// The editors the `path_editor` option's "auto" value tries, in this order.
+pub const PATH_EDITORS: &[&str] = &["nvim", "edit", "code"];
+/// The values offered for the `path_editor` option (any other editor command works too).
+pub const PATH_EDITOR_CHOICES: &[&str] = &[
+    "auto", "nvim", "vim", "edit", "code", "zed", "hx", "micro", "nano", "notepad",
+];
+
 /// The pagers the `command_output_pager` option's "auto" value tries, in this order.
 pub const COMMAND_OUTPUT_PAGERS: &[&str] = &["more", "nvim", "edit"];
 /// The values offered for the `command_output_pager` option (any other pager command works too).
@@ -462,6 +471,19 @@ pub struct Options {
     #[clap(long, value_parser)]
     #[serde(default)]
     pub lock_indicator: Option<String>,
+    /// Detect the paths of files and folders that exist in the text of terminal panes, so they
+    /// can be jumped to and opened (see the `DetectedPath` action): "off", "scroll" (while
+    /// scrolled back or in scroll mode) or "buffer" (always)
+    /// default is "scroll"
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub path_detection: Option<String>,
+    /// The editor that opens detected files: "auto" (the first one installed of nvim, edit and
+    /// code), or any editor command (eg. "nvim", "edit", "code", "zed", "hx")
+    /// default is "auto"
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub path_editor: Option<String>,
     /// Set the style of the bottom bar: "default" always shows it, "hidden" shows it only while
     /// a mode other than normal or locked is active
     #[clap(long, value_enum, hide_possible_values = true, value_parser)]
@@ -961,6 +983,8 @@ impl Options {
         let git_tracking = other.git_tracking.or(self.git_tracking);
         let tmux_keybind = other.tmux_keybind.or(self.tmux_keybind);
         let lock_indicator = other.lock_indicator.or(self.lock_indicator.clone());
+        let path_detection = other.path_detection.or(self.path_detection.clone());
+        let path_editor = other.path_editor.or(self.path_editor.clone());
         let bottom_bar_style = other.bottom_bar_style.or(self.bottom_bar_style);
         let auto_layout = other.auto_layout.or(self.auto_layout);
         let mirror_session = other.mirror_session.or(self.mirror_session);
@@ -1138,6 +1162,8 @@ impl Options {
             git_tracking,
             tmux_keybind,
             lock_indicator,
+            path_detection,
+            path_editor,
             bottom_bar_style,
             mirror_session,
             on_force_close,
@@ -1240,6 +1266,8 @@ impl Options {
         let git_tracking = other.git_tracking.or(self.git_tracking);
         let tmux_keybind = other.tmux_keybind.or(self.tmux_keybind);
         let lock_indicator = other.lock_indicator.or(self.lock_indicator.clone());
+        let path_detection = other.path_detection.or(self.path_detection.clone());
+        let path_editor = other.path_editor.or(self.path_editor.clone());
         let bottom_bar_style = other.bottom_bar_style.or(self.bottom_bar_style);
         let auto_layout = merge_bool(other.auto_layout, self.auto_layout);
         let mirror_session = merge_bool(other.mirror_session, self.mirror_session);
@@ -1420,6 +1448,8 @@ impl Options {
             git_tracking,
             tmux_keybind,
             lock_indicator,
+            path_detection,
+            path_editor,
             bottom_bar_style,
             mirror_session,
             on_force_close,

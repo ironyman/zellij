@@ -148,6 +148,53 @@ impl FromStr for SearchOption {
     }
 }
 
+/// What to do with the file paths detected in a pane (see the `path_detection` option).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub enum DetectedPathAction {
+    /// Select the next detected path below the selected one (or the top of the viewport),
+    /// scrolling to it
+    Next,
+    /// Select the previous detected path above the selected one (or the bottom of the
+    /// viewport), scrolling to it
+    Previous,
+    /// Open the selected path (or the last one on screen): a file in the `path_editor`, a folder
+    /// in yazi
+    Open,
+    /// `cd` into the selected folder (or the folder of the selected file) in the pane's shell
+    Cd,
+    /// Copy the selected path to the clipboard
+    Copy,
+    /// Type the selected path into the pane's command line
+    Insert,
+    /// Show a menu of what can be done with the selected path (in the command palette)
+    Menu,
+}
+
+impl FromStr for DetectedPathAction {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "Next" | "next" => Ok(DetectedPathAction::Next),
+            "Previous" | "previous" => Ok(DetectedPathAction::Previous),
+            "Open" | "open" => Ok(DetectedPathAction::Open),
+            "Cd" | "cd" => Ok(DetectedPathAction::Cd),
+            "Copy" | "copy" => Ok(DetectedPathAction::Copy),
+            "Insert" | "insert" => Ok(DetectedPathAction::Insert),
+            "Menu" | "menu" => Ok(DetectedPathAction::Menu),
+            _ => Err(format!(
+                "Failed to parse DetectedPathAction. Unknown DetectedPathAction: {}",
+                s
+            )),
+        }
+    }
+}
+
+impl Default for DetectedPathAction {
+    fn default() -> Self {
+        DetectedPathAction::Next
+    }
+}
+
 // As these actions are bound to the default config, please
 // do take care when refactoring - or renaming.
 // They might need to be adjusted in the default config
@@ -500,6 +547,10 @@ pub enum Action {
     /// Toggle case sensitivity of search
     SearchToggleOption {
         option: SearchOption,
+    },
+    /// Act on the file paths detected in the focused pane
+    DetectedPath {
+        action: DetectedPathAction,
     },
     ToggleMouseMode,
     PreviousSwapLayout,

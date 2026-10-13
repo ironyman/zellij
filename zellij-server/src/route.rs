@@ -1885,6 +1885,15 @@ fn route_action_with_origin(
                 .send_to_screen(instruction)
                 .with_context(err_context)?;
         },
+        Action::DetectedPath { action } => {
+            senders
+                .send_to_screen(ScreenInstruction::DetectedPath(
+                    action,
+                    client_id,
+                    Some(NotificationEnd::new(completion_tx)),
+                ))
+                .with_context(err_context)?;
+        },
         Action::SearchToggleOption { option } => {
             let notification_end = Some(NotificationEnd::new(completion_tx));
 

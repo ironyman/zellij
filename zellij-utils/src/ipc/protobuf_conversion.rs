@@ -1270,6 +1270,8 @@ impl From<crate::input::options::Options>
             git_tracking: options.git_tracking,
             tmux_keybind: options.tmux_keybind,
             lock_indicator: options.lock_indicator,
+            path_detection: options.path_detection,
+            path_editor: options.path_editor,
             bottom_bar_style: options.bottom_bar_style.map(|s| s.name().to_owned()),
             focus_follows_mouse: options.focus_follows_mouse,
             mouse_click_through: options.mouse_click_through,
@@ -1473,6 +1475,8 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Options>
             git_tracking: options.git_tracking,
             tmux_keybind: options.tmux_keybind,
             lock_indicator: options.lock_indicator,
+            path_detection: options.path_detection,
+            path_editor: options.path_editor,
             bottom_bar_style: options
                 .bottom_bar_style
                 .as_deref()
@@ -1555,6 +1559,7 @@ impl From<crate::input::actions::Action>
             DetachAction,
             DismissInfoPopupsAction,
             DumpDiagnosticsAction,
+            DetectedPathAction,
             DumpLayoutAction,
             DumpScreenAction,
             EditFileAction,
@@ -2344,6 +2349,11 @@ impl From<crate::input::actions::Action>
             crate::input::actions::Action::SearchToggleOption { option } => {
                 ActionType::SearchToggleOption(SearchToggleOptionAction {
                     option: search_option_to_proto_i32(option),
+                })
+            },
+            crate::input::actions::Action::DetectedPath { action } => {
+                ActionType::DetectedPath(DetectedPathAction {
+                    action: format!("{:?}", action),
                 })
             },
             crate::input::actions::Action::ToggleMouseMode => {
@@ -3463,6 +3473,14 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Action>
             ActionType::SearchToggleOption(search_toggle_action) => {
                 Ok(crate::input::actions::Action::SearchToggleOption {
                     option: proto_i32_to_search_option(search_toggle_action.option)?,
+                })
+            },
+            ActionType::DetectedPath(detected_path_action) => {
+                Ok(crate::input::actions::Action::DetectedPath {
+                    action: detected_path_action
+                        .action
+                        .parse()
+                        .map_err(|e: String| anyhow!(e))?,
                 })
             },
             ActionType::ToggleMouseMode(_) => Ok(crate::input::actions::Action::ToggleMouseMode),

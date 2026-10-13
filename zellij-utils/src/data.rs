@@ -6135,6 +6135,8 @@ setting_keys! {
     GitTracking => (TopLevel, "git_tracking", false, Flag),
     TmuxKeybind => (TopLevel, "tmux_keybind", false, Flag),
     LockIndicator => (TopLevel, "lock_indicator", false, Text),
+    PathDetection => (TopLevel, "path_detection", false, Text),
+    PathEditor => (TopLevel, "path_editor", false, Text),
     FrameRoundedCorners => (PaneFrames, "rounded_corners", false, Flag),
     FrameHideSessionName => (PaneFrames, "hide_session_name", false, Flag),
     FrameBorderStyle => (PaneFrames, "border_style", false, Text),

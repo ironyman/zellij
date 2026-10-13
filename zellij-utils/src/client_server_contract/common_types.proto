@@ -362,6 +362,7 @@ message Action {
     DumpDiagnosticsAction dump_diagnostics = 196;
     OpenLastCommandOutputAction open_last_command_output = 277;
     ToggleDebugLoggingAction toggle_debug_logging = 278;
+    DetectedPathAction detected_path = 279;
   }
 }
 
@@ -393,6 +394,10 @@ message SelectCommandAtScrollPositionAction {}
 message CopyLastCommandOutputAction {}
 message OpenLastCommandOutputAction {}
 message ToggleDebugLoggingAction {}
+
+message DetectedPathAction {
+  string action = 1;
+}
 message PageScrollUpAction {}
 message PageScrollDownAction {}
 message HalfPageScrollUpAction {}
@@ -1411,6 +1416,8 @@ message Options {
   optional bool git_tracking = 213;
   optional bool tmux_keybind = 214;
   optional string lock_indicator = 215;
+  optional string path_detection = 216;
+  optional string path_editor = 217;
 }
 
 enum OnForceClose {

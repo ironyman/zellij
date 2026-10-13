@@ -1,5 +1,6 @@
 pub mod alacritty_functions;
 pub mod cluster_table;
+pub mod detected_paths;
 pub mod grapheme_join;
 pub mod grid;
 pub mod hyperlink_tracker;

@@ -2120,6 +2120,7 @@ impl Pty {
                 }
                 self.pane_activity_flags.remove(&id);
                 self.terminal_cwds.remove(&id);
+                crate::panes::detected_paths::terminal_closed(id);
                 self.terminal_cmds.remove(&id);
                 self.terminal_foreground_cmds.remove(&id);
                 self.terminals_with_shell_cwd.remove(&id);
@@ -2421,6 +2422,7 @@ impl Pty {
     fn capture_initial_cwd(&mut self, terminal_id: u32, child_pid: u32) {
         if let Some(os_input) = self.bus.os_input.as_ref() {
             if let Some(cwd) = os_input.get_cwd(child_pid) {
+                crate::panes::detected_paths::cwd_changed(terminal_id, cwd.clone());
                 self.terminal_cwds.insert(terminal_id, cwd);
             }
         }
@@ -2461,8 +2463,7 @@ impl Pty {
         for terminal_id in &active_terminal_ids {
             let process_id = self.id_to_child_pid.get(terminal_id);
             // OSC 7 keeps these up to date, and the cwd of the process can be stale
-            let cwd = process_id
-                .and_then(|pid| pids_to_cwds.get(pid));
+            let cwd = process_id.and_then(|pid| pids_to_cwds.get(pid));
 
             let cwd = cwd.filter(|_| !self.terminals_with_shell_cwd.contains(terminal_id));
             if let Some(cwd) = cwd {
@@ -2484,6 +2485,7 @@ impl Pty {
                         )]));
                     self.notify_event_subscribers_of_cwd(pane_id, cwd);
                     crate::git_tracking::cwd_changed(*terminal_id, cwd.clone());
+                    crate::panes::detected_paths::cwd_changed(*terminal_id, cwd.clone());
                     self.terminal_cwds.insert(*terminal_id, cwd.clone());
                     if self.session_context_pane == Some(pane_id) {
                         self.report_session_context(ContextTrigger::FolderChanged);
@@ -2685,6 +2687,7 @@ impl Pty {
                 )]));
             self.notify_event_subscribers_of_cwd(pane_id, &path);
             crate::git_tracking::cwd_changed(terminal_id, path.clone());
+            crate::panes::detected_paths::cwd_changed(terminal_id, path.clone());
             self.terminal_cwds.insert(terminal_id, path);
             if self.session_context_pane == Some(pane_id) {
                 self.report_session_context(ContextTrigger::FolderChanged);

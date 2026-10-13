@@ -18,6 +18,7 @@ use zellij_utils::position::Position;
 
 use crate::background_jobs::BackgroundJob;
 use crate::output::CharacterChunk;
+use crate::panes::detected_paths::{self, PathDetectionMode};
 use crate::panes::terminal_character::{AnsiCode, RcCharacterStyles, TerminalCharacter};
 use crate::panes::PaneId;
 use crate::plugins::PluginInstruction;
@@ -374,6 +375,13 @@ enum MouseAction {
     SendToTerminal {
         pane_id: PaneId,
         event: MouseEvent,
+    },
+    // a right click: the menu of the detected path there (see the `path_detection` option), if
+    // there is one, otherwise `otherwise` (the context menu, or the click sent to the terminal)
+    DetectedPathMenuOr {
+        pane_id: PaneId,
+        position: Position,
+        otherwise: Box<MouseAction>,
     },
     FrameIntercepted {
         pane_id: PaneId,
@@ -1452,6 +1460,26 @@ impl MouseHandler {
             },
             MouseAction::SendToTerminal { pane_id, event } => {
                 Self::execute_send_to_terminal(tab, pane_id, event, client_id)
+            },
+            MouseAction::DetectedPathMenuOr {
+                pane_id,
+                position,
+                otherwise,
+            } => {
+                // (an app that handles the mouse gets its right clicks)
+                let app_wants_mouse = tab
+                    .get_pane_with_id(pane_id)
+                    .map_or(true, |pane| pane.terminal_emulator_wants_mouse());
+                if !app_wants_mouse
+                    && tab
+                        .show_menu_of_detected_path_at(pane_id, &position, client_id)
+                        .with_context(|| {
+                            format!("failed to show the detected path menu for client {client_id}")
+                        })?
+                {
+                    return Ok(MouseEffect::state_changed());
+                }
+                Self::execute_mouse_action(tab, *otherwise, event, client_id)
             },
             MouseAction::FrameIntercepted { pane_id } => {
                 if let Some(pane) = tab.get_pane_with_id_mut(pane_id) {
@@ -2626,6 +2654,29 @@ impl MouseHandler {
     }
 
     fn determine_right_button_action(event: &MouseEvent, ctx: &MouseEventContext) -> MouseAction {
+        let action = Self::determine_right_button_action_ignoring_paths(event, ctx);
+        let on_terminal_content = ctx.clicked_pane.as_ref().map_or(false, |details| {
+            !details.on_frame && matches!(details.pane_id, PaneId::Terminal(_))
+        });
+        if event.event_type == MouseEventType::Press
+            && on_terminal_content
+            && detected_paths::mode() != PathDetectionMode::Off
+        {
+            if let Some(pane_id) = ctx.pane_id_at_position {
+                return MouseAction::DetectedPathMenuOr {
+                    pane_id,
+                    position: event.position,
+                    otherwise: Box::new(action),
+                };
+            }
+        }
+        action
+    }
+
+    fn determine_right_button_action_ignoring_paths(
+        event: &MouseEvent,
+        ctx: &MouseEventContext,
+    ) -> MouseAction {
         if !ctx.context_menu_enabled {
             return match ctx.pane_id_at_position {
                 Some(pane_id) if Some(pane_id) == ctx.active_pane_id => {
@@ -3278,6 +3329,14 @@ mod tests {
         context
     }
 
+    // right clicks on terminal content first look for a detected path there
+    fn without_path_menu(action: MouseAction) -> MouseAction {
+        match action {
+            MouseAction::DetectedPathMenuOr { otherwise, .. } => *otherwise,
+            action => action,
+        }
+    }
+
     fn open_menu(kind: ContextMenuKind, pane_id: PaneId, position: Position) -> MouseAction {
         MouseAction::OpenContextMenu {
             kind,
@@ -3294,7 +3353,7 @@ mod tests {
         let context = context_with(clicked(PaneId::Terminal(1)));
         let event = MouseEvent::new_right_press_event(position);
         assert_eq!(
-            MouseHandler::determine_mouse_action(&event, &context).unwrap(),
+            without_path_menu(MouseHandler::determine_mouse_action(&event, &context).unwrap()),
             open_menu(ContextMenuKind::Pane, PaneId::Terminal(1), position)
         );
     }
@@ -3341,7 +3400,7 @@ mod tests {
         let context = context_with(clicked(PaneId::Terminal(2)));
         let event = MouseEvent::new_right_press_event(position);
         assert_eq!(
-            MouseHandler::determine_mouse_action(&event, &context).unwrap(),
+            without_path_menu(MouseHandler::determine_mouse_action(&event, &context).unwrap()),
             open_menu(ContextMenuKind::Pane, PaneId::Terminal(2), position)
         );
     }
@@ -3448,7 +3507,7 @@ mod tests {
         let context = menu_off(clicked(PaneId::Terminal(1)));
         let event = MouseEvent::new_right_press_event(position);
         assert_eq!(
-            MouseHandler::determine_mouse_action(&event, &context).unwrap(),
+            without_path_menu(MouseHandler::determine_mouse_action(&event, &context).unwrap()),
             MouseAction::SendToTerminal {
                 pane_id: PaneId::Terminal(1),
                 event,
@@ -3478,7 +3537,7 @@ mod tests {
         let context = menu_off(clicked(PaneId::Terminal(2)));
         let event = MouseEvent::new_right_press_event(position);
         assert_eq!(
-            MouseHandler::determine_mouse_action(&event, &context).unwrap(),
+            without_path_menu(MouseHandler::determine_mouse_action(&event, &context).unwrap()),
             MouseAction::NoAction
         );
     }

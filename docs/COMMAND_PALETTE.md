@@ -22,6 +22,22 @@ Secondary menus:
 to a key; on a git project, open it with VS Code, nvim or yazi, show its details or forget it. <Esc>
 goes back to the list as it was. <Ctrl Alt k> binds the selected command to a key right away.
 
+Keybindings of one mode:
+The `show_keybindings` message shows the keybindings, only those of the input mode in its payload
+if it has one (F1 in scroll mode does this, see the default config). The palette leaves that mode
+while it is open, so that the keys reach it, and goes back to it when it is closed (or before
+running what <Enter> picked):
+bind "F1" {
+    MessagePlugin "zellij:command-palette" {
+        name "show_keybindings"
+        payload "scroll"
+    };
+}
+
+Detected paths:
+The server shows the menu of a path detected in a pane (Ctrl k in scroll mode, or a right click on
+the path) with the `detected_path_menu` message - see docs/PATH_DETECTION.md.
+
 Claude usage meters:
 Besides cpu, ram, disk and net, the system meters can show how much of the Claude subscription's
 usage limits is used: `ai` (labelled AI) for the current session (5-hour) limit and `ai7` (AI7) for

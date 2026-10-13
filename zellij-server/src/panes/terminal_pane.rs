@@ -1,4 +1,5 @@
 use crate::output::{CharacterChunk, KittyImageChunk, SixelImageChunk};
+use crate::panes::detected_paths::{self, DetectedPath, PathDetectionMode};
 use crate::panes::kitty_graphics::{
     InterceptorResult, KittyApcInterceptor, KittyHostSupport, KittyImageStore,
 };
@@ -23,6 +24,7 @@ use std::fmt::Debug;
 use std::rc::Rc;
 use std::time::{self, Instant};
 use zellij_utils::data::PaneContents;
+use zellij_utils::input::actions::SearchDirection;
 use zellij_utils::input::command::RunCommand;
 use zellij_utils::input::mouse::{MouseEvent, MouseEventType};
 use zellij_utils::pane_size::Offset;
@@ -603,6 +605,7 @@ impl Pane for TerminalPane {
                 return Ok(None);
             }
             let full_redraw = self.grid.will_render_all_lines();
+            self.update_path_detection_cwd();
             match self.grid.render(content_x, content_y, &self.style) {
                 Ok(mut rendered_assets) => {
                     if let Some(hints) = self.render_output_viewer_hints() {
@@ -1287,7 +1290,28 @@ impl Pane for TerminalPane {
     }
     fn clear_search(&mut self) {
         self.grid.clear_search();
+        self.grid.clear_detected_paths();
         self.search_term.clear();
+    }
+    fn move_to_detected_path(&mut self, direction: SearchDirection) -> bool {
+        self.update_path_detection_cwd();
+        let moved = self.grid.move_to_detected_path(direction);
+        self.set_should_render(true);
+        moved
+    }
+    fn detected_path(&mut self) -> Option<DetectedPath> {
+        self.update_path_detection_cwd();
+        let path = self.grid.detected_path();
+        self.set_should_render(true);
+        path
+    }
+    fn set_in_scroll_mode(&mut self, in_scroll_mode: bool) {
+        self.grid.set_in_scroll_mode(in_scroll_mode);
+        self.set_should_render(true);
+    }
+    fn detected_path_at(&mut self, position: &Position) -> Option<DetectedPath> {
+        self.update_path_detection_cwd();
+        self.grid.detected_path_at(position)
     }
     fn is_alternate_mode_active(&self) -> bool {
         self.grid.is_alternate_mode_active()
@@ -1652,6 +1676,13 @@ impl Pane for TerminalPane {
 }
 
 impl TerminalPane {
+    /// Relative paths are detected in the working directory of the pane's shell.
+    fn update_path_detection_cwd(&mut self) {
+        if detected_paths::mode() != PathDetectionMode::Off {
+            self.grid
+                .set_path_detection_cwd(detected_paths::terminal_cwd(self.pid));
+        }
+    }
     fn title_with_bell_indicator(&self, title: String) -> String {
         if self.has_bell_notification && !self.attention_markers_enabled {
             format!("{} [!]", title)

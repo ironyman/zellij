@@ -263,8 +263,10 @@ use zellij_utils::{consts::VERSION, shared::version_number};
 
 use crate::output::{CharacterChunk, HighlightSelection, OutputBuffer, SixelImageChunk};
 use crate::panes::alacritty_functions::{parse_number, xparse_color};
+use crate::panes::detected_paths::PathDetector;
 use crate::panes::grapheme_join;
 use crate::panes::hyperlink_tracker;
+
 use crate::panes::link_handler::LinkHandler;
 use crate::panes::search::SearchResult;
 use crate::panes::terminal_character::{
@@ -1081,6 +1083,7 @@ pub struct Grid {
     /// `pending_messages_to_pty` for this pane.
     pub color_palette_notification_enabled: bool,
     pub search_results: SearchResult,
+    pub(crate) detected_paths: PathDetector,
     pub pending_clipboard_update: Option<String>,
     pub pending_osc7_cwd: Option<std::path::PathBuf>,
     pub pending_prompt_return: bool,
@@ -1476,6 +1479,7 @@ impl Grid {
             color_palette_notification_enabled: false,
             character_cell_size,
             search_results: Default::default(),
+            detected_paths: Default::default(),
             sixel_grid,
             kitty_grid,
             kitty_parser: KittyCommandParser::new(),
@@ -1859,6 +1863,7 @@ impl Grid {
             self.kitty_reanchor_all_from_pixels();
 
             self.selection.move_down(1);
+            self.detected_paths.move_down(1);
             if let Some(command_output_flash) = self.command_output_flash.as_mut() {
                 command_output_flash.move_down(1);
             }
@@ -1909,6 +1914,7 @@ impl Grid {
             self.kitty_reanchor_all_from_pixels();
 
             self.selection.move_up(1);
+            self.detected_paths.move_up(1);
             if let Some(command_output_flash) = self.command_output_flash.as_mut() {
                 command_output_flash.move_up(1);
             }
@@ -2413,6 +2419,7 @@ impl Grid {
             self.read_changes(content_x, content_y);
 
         let plugin_highlight_selections = self.compute_plugin_highlight_selections();
+        let detected_path_highlights = self.detected_path_highlights(style);
 
         for character_chunk in character_chunks.iter_mut() {
             character_chunk.add_changed_colors(self.changed_colors);
@@ -2509,6 +2516,14 @@ impl Grid {
                         content_x,
                         content_y,
                     );
+                }
+            }
+            for hs in &detected_path_highlights {
+                if hs
+                    .selection
+                    .contains_row(character_chunk.y.saturating_sub(content_y))
+                {
+                    character_chunk.add_selection_and_colors(*hs, content_x, content_y);
                 }
             }
             // Apply pre-computed plugin highlight selections to this chunk.
@@ -2717,6 +2732,7 @@ impl Grid {
         {
             self.transfer_rows_to_lines_above(1);
             self.selection.move_up(1);
+            self.detected_paths.move_up(1);
             RegionRowsScrolled::IntoScrollback
         } else if at < self.viewport.len() {
             self.viewport.remove(at);
@@ -2795,6 +2811,7 @@ impl Grid {
             }
             self.viewport.push_back(new_row);
             self.selection.move_up(1);
+            self.detected_paths.move_up(1);
         } else {
             self.scroll_region_content_up(
                 scroll_region_top,

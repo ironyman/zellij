@@ -226,6 +226,25 @@ context_menu {
 //
 // pane_frame_style "titles"
 
+// Detect the paths of files and folders that exist in the text of terminal panes (relative ones
+// in the working directory of the pane's shell), to jump to and act on them with the
+// DetectedPath action (in scroll mode: p/n jump to the previous/next one, f opens it, g cds into
+// it, y copies it, i types it into the command line and Ctrl k shows a menu of all of these;
+// right clicking a path shows that menu too)
+// Options:
+//   - scroll (default - while scrolled back or in scroll mode)
+//   - buffer (always, also while not scrolled back)
+//   - off
+//
+// path_detection "scroll"
+
+// The editor that opens detected files (folders open in yazi, if it is installed)
+// Options:
+//   - auto (default - the first one installed of nvim, edit and code)
+//   - any other editor command, eg. "vim", "zed", "hx"
+//
+// path_editor "auto"
+
 // System resource meters to show in place of the right side of a bar, in order, separated by
 // spaces (they can also be toggled from the command palette)
 // Options: cpu, ram, disk, net, ai (Claude session usage), ai7 (Claude weekly usage)

@@ -8,6 +8,7 @@ mod mouse_handler;
 mod popup;
 mod swap_layouts;
 
+use crate::panes::detected_paths::{self, DetectedPath};
 use crate::plugins::PluginId;
 use copy_command::CopyCommand;
 pub use mouse_handler::{ContextMenuRequest, MouseEffect, MouseHandler, PaneEdge, PaneResizeState};
@@ -24,6 +25,7 @@ use zellij_utils::data::{
     WebSharing,
 };
 use zellij_utils::errors::prelude::*;
+use zellij_utils::input::actions::SearchDirection;
 use zellij_utils::input::command::RunCommand;
 use zellij_utils::input::mouse::MouseEvent;
 use zellij_utils::input::mousebinds::Mousebinds;
@@ -1004,6 +1006,21 @@ pub trait Pane {
     }
     fn clear_search(&mut self) {
         // No-op by default (only terminal-panes currently have search capability)
+    }
+    fn move_to_detected_path(&mut self, _direction: SearchDirection) -> bool {
+        // No-op by default (only terminal-panes detect paths)
+        false
+    }
+    fn detected_path(&mut self) -> Option<DetectedPath> {
+        // None by default (only terminal-panes detect paths)
+        None
+    }
+    fn set_in_scroll_mode(&mut self, _in_scroll_mode: bool) {
+        // No-op by default (only terminal-panes detect paths)
+    }
+    fn detected_path_at(&mut self, _position: &Position) -> Option<DetectedPath> {
+        // None by default (only terminal-panes detect paths)
+        None
     }
     fn is_alternate_mode_active(&self) -> bool {
         // False by default (only terminal-panes support alternate mode)
@@ -8545,6 +8562,96 @@ impl Tab {
         if let Some(active_pane) = self.get_active_pane_or_floating_pane_mut(client_id) {
             active_pane.clear_search();
         }
+    }
+
+    pub fn move_to_detected_path(&mut self, client_id: ClientId, direction: SearchDirection) {
+        if let Some(active_pane) = self.get_active_pane_or_floating_pane_mut(client_id) {
+            active_pane.move_to_detected_path(direction);
+        }
+    }
+
+    pub fn detected_path(&mut self, client_id: ClientId) -> Option<DetectedPath> {
+        self.get_active_pane_or_floating_pane_mut(client_id)
+            .and_then(|active_pane| active_pane.detected_path())
+    }
+
+    pub fn set_in_scroll_mode(&mut self, client_id: ClientId, in_scroll_mode: bool) {
+        if let Some(active_pane) = self.get_active_pane_or_floating_pane_mut(client_id) {
+            active_pane.set_in_scroll_mode(in_scroll_mode);
+        }
+    }
+
+    /// Shows the menu of the selected detected path (or the last one on screen) in the active
+    /// pane in the command palette. Returns whether there was one.
+    pub fn show_detected_path_menu(&mut self, client_id: ClientId) -> Result<bool> {
+        let Some(active_pane) = self.get_active_pane_or_floating_pane_mut(client_id) else {
+            return Ok(false);
+        };
+        let PaneId::Terminal(terminal_id) = active_pane.pid() else {
+            return Ok(false);
+        };
+        let Some(path) = active_pane.detected_path() else {
+            return Ok(false);
+        };
+        // the menu has the path, and leaving it goes back to scroll mode (which highlights the
+        // paths again)
+        active_pane.clear_search();
+        self.send_detected_path_menu(&path, terminal_id, client_id)?;
+        Ok(true)
+    }
+
+    /// Shows the menu of the detected path at `position` (in the tab) in the command palette.
+    /// Returns whether there was one there.
+    pub fn show_menu_of_detected_path_at(
+        &mut self,
+        pane_id: PaneId,
+        position: &Position,
+        client_id: ClientId,
+    ) -> Result<bool> {
+        let PaneId::Terminal(terminal_id) = pane_id else {
+            return Ok(false);
+        };
+        let Some(pane) = self.get_pane_with_id_mut(pane_id) else {
+            return Ok(false);
+        };
+        let relative_position = pane.relative_position(position);
+        let Some(path) = pane.detected_path_at(&relative_position) else {
+            return Ok(false);
+        };
+        self.send_detected_path_menu(&path, terminal_id, client_id)?;
+        Ok(true)
+    }
+
+    fn send_detected_path_menu(
+        &self,
+        path: &DetectedPath,
+        terminal_id: u32,
+        client_id: ClientId,
+    ) -> Result<()> {
+        let mode = self
+            .mode_info
+            .borrow()
+            .get(&client_id)
+            .map(|mode_info| mode_info.mode)
+            .unwrap_or(self.default_mode_info.mode);
+        let args = detected_paths::menu_args(path, terminal_id, Some(mode));
+        self.senders
+            .send_to_plugin(PluginInstruction::KeybindPipe {
+                name: detected_paths::MENU_MESSAGE.to_owned(),
+                payload: None,
+                plugin: Some(detected_paths::PALETTE_URL.to_owned()),
+                args: Some(args),
+                configuration: None,
+                floating: Some(false),
+                pane_id_to_replace: None,
+                pane_title: None,
+                cwd: None,
+                skip_cache: false,
+                cli_client_id: client_id,
+                plugin_and_client_id: None,
+                notification_end: None,
+            })
+            .context("failed to show the menu of a detected path")
     }
 
     pub fn is_pending(&self) -> bool {

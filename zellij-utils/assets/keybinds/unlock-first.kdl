@@ -114,6 +114,21 @@ keybinds {
         bind "m" { SelectCommandAtScrollPosition; }
         bind "c" { CopyLastCommandOutput; SwitchToMode "Locked"; }
         bind "o" { OpenLastCommandOutput; SwitchToMode "Locked"; }
+        // the paths detected with the path_detection option
+        bind "p" { DetectedPath "Previous"; }
+        bind "n" { DetectedPath "Next"; }
+        bind "g" { DetectedPath "Cd"; SwitchToMode "Locked"; }
+        bind "y" { DetectedPath "Copy"; SwitchToMode "Locked"; }
+        bind "i" { DetectedPath "Insert"; SwitchToMode "Locked"; }
+        // a menu of all that can be done with the path (also on right clicking a path)
+        bind "Ctrl k" { DetectedPath "Menu"; }
+        // the keys of scroll mode, in the command palette
+        bind "F1" {
+            MessagePlugin "zellij:command-palette" {
+                name "show_keybindings"
+                payload "scroll"
+            };
+        }
     }
     search {
         bind "Ctrl c" { ScrollToBottom; SwitchToMode "Locked"; }

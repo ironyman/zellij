@@ -1,0 +1,420 @@
+use super::*;
+use std::fs;
+
+/// Held by the tests that turn path detection on (it is a global setting).
+static MODE_LOCK: Mutex<()> = Mutex::new(());
+
+/// A folder with `src/main.rs`, `my dir/notes.txt` and `Cargo.toml` in it.
+fn project() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("src")).unwrap();
+    fs::write(dir.path().join("src").join("main.rs"), "").unwrap();
+    fs::create_dir_all(dir.path().join("my dir")).unwrap();
+    fs::write(dir.path().join("my dir").join("notes.txt"), "").unwrap();
+    fs::write(dir.path().join("Cargo.toml"), "").unwrap();
+    dir
+}
+
+/// (matched text, path relative to `cwd`, is_dir, line, column) of each path in `text`
+fn scan(text: &str, cwd: &Path) -> Vec<(String, PathBuf, bool, Option<usize>, Option<usize>)> {
+    let mut candidates = HashMap::new();
+    scan_line(text, Some(cwd), &mut candidates)
+        .into_iter()
+        .map(|hit| {
+            (
+                text[hit.start..hit.end].to_owned(),
+                hit.path
+                    .path
+                    .strip_prefix(cwd)
+                    .map(Path::to_path_buf)
+                    .unwrap_or(hit.path.path.clone()),
+                hit.path.is_dir,
+                hit.path.line,
+                hit.path.column,
+            )
+        })
+        .collect()
+}
+
+fn normalized(path: &Path) -> PathBuf {
+    resolve(&path.display().to_string(), None).unwrap()
+}
+
+#[test]
+fn finds_relative_file_with_line_and_column() {
+    let project = project();
+    let cwd = normalized(project.path());
+    assert_eq!(
+        scan("error: --> src/main.rs:12:5", &cwd),
+        vec![(
+            "src/main.rs:12:5".to_owned(),
+            PathBuf::from("src").join("main.rs"),
+            false,
+            Some(12),
+            Some(5)
+        )]
+    );
+}
+
+#[test]
+fn finds_folders_and_bare_file_names() {
+    let project = project();
+    let cwd = normalized(project.path());
+    assert_eq!(
+        scan("Cargo.toml  src  target", &cwd),
+        vec![
+            (
+                "Cargo.toml".to_owned(),
+                PathBuf::from("Cargo.toml"),
+                false,
+                None,
+                None
+            ),
+            ("src".to_owned(), PathBuf::from("src"), true, None, None),
+        ]
+    );
+}
+
+#[test]
+fn leaves_out_surrounding_punctuation() {
+    let project = project();
+    let cwd = normalized(project.path());
+    let found = scan("(see [src/main.rs]), or ./Cargo.toml.", &cwd);
+    let texts: Vec<&str> = found.iter().map(|f| f.0.as_str()).collect();
+    assert_eq!(texts, vec!["src/main.rs", "./Cargo.toml"]);
+    assert_eq!(found[1].1, PathBuf::from("Cargo.toml"));
+}
+
+#[test]
+fn grep_output_keeps_only_the_line_number() {
+    let project = project();
+    let cwd = normalized(project.path());
+    assert_eq!(
+        scan("src/main.rs:3:fn main() {", &cwd),
+        vec![(
+            "src/main.rs:3".to_owned(),
+            PathBuf::from("src").join("main.rs"),
+            false,
+            Some(3),
+            None
+        )]
+    );
+}
+
+#[test]
+fn msvc_style_location() {
+    let project = project();
+    let cwd = normalized(project.path());
+    assert_eq!(
+        scan("src\\main.rs(7,2): error C2065", &cwd)
+            .into_iter()
+            .map(|f| (f.0, f.3, f.4))
+            .collect::<Vec<_>>(),
+        if cfg!(windows) {
+            vec![("src\\main.rs(7,2)".to_owned(), Some(7), Some(2))]
+        } else {
+            // a backslash is part of a file name elsewhere
+            vec![]
+        }
+    );
+}
+
+#[test]
+fn quoted_path_with_spaces() {
+    let project = project();
+    let cwd = normalized(project.path());
+    assert_eq!(
+        scan("wrote 'my dir/notes.txt' ok", &cwd),
+        vec![(
+            "my dir/notes.txt".to_owned(),
+            PathBuf::from("my dir").join("notes.txt"),
+            false,
+            None,
+            None
+        )]
+    );
+}
+
+#[test]
+fn absolute_paths_and_parent_folders() {
+    let project = project();
+    let cwd = normalized(project.path());
+    let src = cwd.join("src");
+    let absolute = cwd.join("Cargo.toml").display().to_string();
+    let found = scan(&format!("{} ../Cargo.toml", absolute), &src);
+    let paths: Vec<PathBuf> = found.into_iter().map(|f| f.1).collect();
+    assert_eq!(paths, vec![cwd.join("Cargo.toml"), cwd.join("Cargo.toml")]);
+}
+
+#[test]
+fn ignores_what_is_not_a_path_that_exists() {
+    let project = project();
+    let cwd = normalized(project.path());
+    assert!(scan(
+        "missing.rs https://example.com/src --src -rw-r--r-- 1.2.3 42 . .. nul CON aux.txt",
+        &cwd
+    )
+    .is_empty());
+}
+
+#[test]
+fn relative_paths_need_a_working_directory() {
+    let mut candidates = HashMap::new();
+    assert!(scan_line("Cargo.toml src/main.rs", None, &mut candidates).is_empty());
+}
+
+#[test]
+fn shell_arguments_are_quoted_when_needed() {
+    assert_eq!(
+        shell_argument(Path::new("/home/me/src")),
+        "/home/me/src".to_owned()
+    );
+    assert_eq!(
+        shell_argument(Path::new("/home/me/my dir")),
+        "'/home/me/my dir'".to_owned()
+    );
+    assert_eq!(
+        shell_argument(Path::new("/home/me/it's")),
+        "\"/home/me/it's\"".to_owned()
+    );
+}
+
+#[test]
+fn locations_are_split_from_paths() {
+    assert_eq!(split_location("a.rs"), (4, None, None, 0));
+    assert_eq!(split_location("a.rs:10"), (4, Some(10), None, 3));
+    assert_eq!(split_location("a.rs:10:3"), (4, Some(10), Some(3), 5));
+    assert_eq!(split_location("C:\\a.rs:10"), (7, Some(10), None, 3));
+    assert_eq!(split_location("a.rs(10,3)"), (4, Some(10), Some(3), 6));
+    assert_eq!(split_location("a.rs:x"), (4, None, None, 0));
+}
+
+#[test]
+fn editors_open_at_the_line() {
+    *EDITOR.lock().unwrap() = Some("nvim".to_owned());
+    let path = DetectedPath {
+        path: PathBuf::from("/p/src/main.rs"),
+        is_dir: false,
+        line: Some(12),
+        column: Some(5),
+    };
+    match open_command(&path) {
+        OpenCommand::Pane(command, title) => {
+            assert_eq!(command.command, PathBuf::from("nvim"));
+            assert_eq!(
+                command.args,
+                vec![
+                    "+call cursor(12, 5)".to_owned(),
+                    PathBuf::from("/p/src/main.rs").display().to_string()
+                ]
+            );
+            assert_eq!(command.cwd, Some(PathBuf::from("/p/src")));
+            assert_eq!(title, "main.rs");
+        },
+        other => panic!("nvim should open in a pane, got {:?}", other),
+    }
+    *EDITOR.lock().unwrap() = Some("code --reuse-window".to_owned());
+    match open_command(&path) {
+        OpenCommand::Detached(command) => {
+            assert_eq!(command.command, PathBuf::from("code"));
+            assert_eq!(
+                command.args,
+                vec![
+                    "--reuse-window".to_owned(),
+                    "--goto".to_owned(),
+                    format!("{}:12:5", PathBuf::from("/p/src/main.rs").display())
+                ]
+            );
+        },
+        other => panic!("code should open detached, got {:?}", other),
+    }
+    *EDITOR.lock().unwrap() = None;
+}
+
+fn terminal_pane(terminal_id: u32, rows: usize) -> crate::panes::TerminalPane {
+    use crate::panes::kitty_graphics::KittyImageStore;
+    use crate::panes::sixel::SixelImageStore;
+    use crate::panes::LinkHandler;
+    use std::cell::RefCell;
+    use zellij_utils::data::{Palette, Style};
+    use zellij_utils::pane_size::PaneGeom;
+
+    let mut size = PaneGeom::default();
+    size.cols.set_inner(80);
+    size.rows.set_inner(rows);
+    crate::panes::TerminalPane::new(
+        terminal_id,
+        size,
+        Style::default(),
+        0,
+        String::new(),
+        Rc::new(RefCell::new(LinkHandler::new())),
+        Rc::new(RefCell::new(None)),
+        Rc::new(RefCell::new(SixelImageStore::default())),
+        Rc::new(RefCell::new(KittyImageStore::default())),
+        Rc::new(RefCell::new(Palette::default())),
+        Rc::new(RefCell::new(HashMap::new())),
+        None,
+        None,
+        false,
+        true,
+        true,
+        true,
+        false,
+        None,
+    )
+}
+
+#[test]
+fn jumps_through_the_scrollback() {
+    use crate::tab::Pane;
+
+    let project = project();
+    let cwd = normalized(project.path());
+    let terminal_id = 990_001;
+    cwd_changed(terminal_id, cwd.clone());
+    let _mode_lock = MODE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let previous_mode = MODE.swap(1, Ordering::Relaxed);
+
+    let mut pane = terminal_pane(terminal_id, 10);
+    let mut output = String::new();
+    for i in 1..=30 {
+        if i == 3 || i == 24 || i == 29 {
+            output.push_str(&format!("warning at src/main.rs:{}:1\r\n", i));
+        } else {
+            output.push_str(&format!("line {}\r\n", i));
+        }
+    }
+    pane.handle_pty_bytes(output.into_bytes());
+    let line_of_selected =
+        |pane: &mut crate::panes::TerminalPane| pane.detected_path().and_then(|path| path.line);
+
+    // without a selection, the last path on screen is the one that is acted on
+    assert_eq!(line_of_selected(&mut pane), Some(29));
+    assert!(pane.move_to_detected_path(SearchDirection::Up));
+    assert_eq!(line_of_selected(&mut pane), Some(29));
+    assert!(!pane.is_scrolled());
+    assert!(pane.move_to_detected_path(SearchDirection::Up));
+    assert_eq!(line_of_selected(&mut pane), Some(24));
+    assert!(!pane.is_scrolled());
+    // the next one up is in the scrollback
+    assert!(pane.move_to_detected_path(SearchDirection::Up));
+    assert_eq!(line_of_selected(&mut pane), Some(3));
+    assert!(pane.is_scrolled());
+    // nothing further up: the selection stays
+    assert!(!pane.move_to_detected_path(SearchDirection::Up));
+    assert_eq!(line_of_selected(&mut pane), Some(3));
+    // and back down
+    assert!(pane.move_to_detected_path(SearchDirection::Down));
+    assert_eq!(line_of_selected(&mut pane), Some(24));
+    assert!(pane.move_to_detected_path(SearchDirection::Down));
+    assert_eq!(line_of_selected(&mut pane), Some(29));
+    assert!(!pane.move_to_detected_path(SearchDirection::Down));
+
+    pane.clear_search();
+    MODE.store(previous_mode, Ordering::Relaxed);
+    terminal_closed(terminal_id);
+}
+
+#[test]
+fn the_prompt_line_is_not_the_last_path() {
+    use crate::tab::Pane;
+
+    let project = project();
+    let cwd = normalized(project.path());
+    let terminal_id = 990_002;
+    cwd_changed(terminal_id, cwd.clone());
+    let _mode_lock = MODE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let previous_mode = MODE.swap(1, Ordering::Relaxed);
+
+    let mut pane = terminal_pane(terminal_id, 10);
+    // the prompt shows the working directory, and the cursor is after it
+    pane.handle_pty_bytes(format!("wrote Cargo.toml\r\nPS {}> ", cwd.display()).into_bytes());
+    assert_eq!(
+        pane.detected_path().map(|path| path.path),
+        Some(cwd.join("Cargo.toml"))
+    );
+    assert!(pane.move_to_detected_path(SearchDirection::Up));
+    assert_eq!(
+        pane.detected_path().map(|path| path.path),
+        Some(cwd.join("Cargo.toml"))
+    );
+    // going down from the top still reaches it
+    assert!(pane.move_to_detected_path(SearchDirection::Down));
+    assert_eq!(
+        pane.detected_path().map(|path| path.path),
+        Some(cwd.clone())
+    );
+
+    pane.clear_search();
+    MODE.store(previous_mode, Ordering::Relaxed);
+    terminal_closed(terminal_id);
+}
+
+#[test]
+fn right_clicks_find_the_path_under_them() {
+    use crate::tab::Pane;
+
+    let project = project();
+    let cwd = normalized(project.path());
+    let terminal_id = 990_003;
+    cwd_changed(terminal_id, cwd.clone());
+    let _mode_lock = MODE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let previous_mode = MODE.swap(1, Ordering::Relaxed);
+
+    let mut pane = terminal_pane(terminal_id, 10);
+    pane.handle_pty_bytes(b"see src/main.rs:12:5 and Cargo.toml\r\n".to_vec());
+    // (not scrolled back: paths are found where they are clicked all the same)
+    let at = |pane: &mut crate::panes::TerminalPane, column: u16| {
+        pane.detected_path_at(&Position::new(0, column))
+            .map(|path| (path.path, path.line))
+    };
+    let main_rs = cwd.join("src").join("main.rs");
+    assert_eq!(at(&mut pane, 0), None);
+    assert_eq!(at(&mut pane, 4), Some((main_rs.clone(), Some(12))));
+    assert_eq!(at(&mut pane, 19), Some((main_rs, Some(12))));
+    assert_eq!(at(&mut pane, 20), None);
+    assert_eq!(at(&mut pane, 25), Some((cwd.join("Cargo.toml"), None)));
+    assert_eq!(pane.detected_path_at(&Position::new(1, 4)), None);
+    // (not with path detection off)
+    MODE.store(0, Ordering::Relaxed);
+    assert_eq!(at(&mut pane, 4), None);
+
+    MODE.store(previous_mode, Ordering::Relaxed);
+    terminal_closed(terminal_id);
+}
+
+#[test]
+fn the_menu_has_the_path_and_how_to_act_on_it() {
+    let _mode_lock = MODE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    *EDITOR.lock().unwrap() = Some("nvim".to_owned());
+    let file = PathBuf::from("/p/my dir/main.rs");
+    let path = DetectedPath {
+        path: file.clone(),
+        is_dir: false,
+        line: Some(12),
+        column: Some(5),
+    };
+    let args = menu_args(&path, 7, Some(InputMode::Scroll));
+    let folder = PathBuf::from("/p/my dir");
+    assert_eq!(args["path"], file.display().to_string());
+    assert_eq!(args["location"], ":12:5");
+    assert_eq!(args["is_dir"], "false");
+    assert_eq!(args["pane_id"], "7");
+    assert_eq!(args["cd_folder"], folder.display().to_string());
+    assert_eq!(args["cd_text"], format!("cd '{}'\r", folder.display()));
+    assert_eq!(args["insert_text"], format!("'{}'", file.display()));
+    assert_eq!(args["return_mode"], "Scroll");
+    assert_eq!(args["opener_0_label"], "Open in nvim");
+    assert_eq!(
+        args["opener_0_command"],
+        format!("nvim\u{1f}+call cursor(12, 5)\u{1f}{}", file.display())
+    );
+    assert_eq!(args["opener_0_title"], "main.rs");
+    let openers: usize = args["openers"].parse().unwrap();
+    // (the others are the ones installed here)
+    for index in 1..openers {
+        assert_ne!(args[&format!("opener_{}_label", index)], "Open in nvim");
+    }
+    *EDITOR.lock().unwrap() = None;
+}

@@ -51,7 +51,7 @@ use std::path::PathBuf;
 use std::str::FromStr;
 use std::time::Duration;
 
-use crate::input::actions::{Action, SearchDirection, SearchOption};
+use crate::input::actions::{Action, DetectedPathAction, SearchDirection, SearchOption};
 use crate::input::command::RunCommandAction;
 
 #[macro_export]
@@ -674,6 +674,16 @@ impl Action {
                 Ok(Action::SearchToggleOption {
                     option: toggle_option,
                 })
+            },
+            "DetectedPath" => {
+                let action = DetectedPathAction::from_str(string.as_str()).map_err(|_| {
+                    ConfigError::new_kdl_error(
+                        format!("Invalid detected path action: '{}'", string),
+                        action_node.span().offset(),
+                        action_node.span().len(),
+                    )
+                })?;
+                Ok(Action::DetectedPath { action })
             },
             "Search" => {
                 let search_direction =
@@ -1395,6 +1405,11 @@ impl Action {
             } => {
                 let mut node = KdlNode::new("SearchToggleOption");
                 node.push(format!("{:?}", search_toggle_option));
+                Some(node)
+            },
+            Action::DetectedPath { action } => {
+                let mut node = KdlNode::new("DetectedPath");
+                node.push(format!("{:?}", action));
                 Some(node)
             },
             Action::ToggleMouseMode => Some(KdlNode::new("ToggleMouseMode")),
@@ -2380,6 +2395,11 @@ impl TryFrom<(&KdlNode, &Options)> for Action {
                 parse_kdl_action_u8_arguments!(action_name, action_arguments, kdl_action)
             },
             "SearchToggleOption" => parse_kdl_action_char_or_string_arguments!(
+                action_name,
+                action_arguments,
+                kdl_action
+            ),
+            "DetectedPath" => parse_kdl_action_char_or_string_arguments!(
                 action_name,
                 action_arguments,
                 kdl_action
@@ -3383,6 +3403,25 @@ impl Options {
                 },
                 None => None,
             };
+        let path_detection =
+            match kdl_property_first_arg_as_string_or_error!(kdl_options, "path_detection") {
+                Some((string, entry)) => {
+                    if !crate::input::options::PATH_DETECTION_CHOICES.contains(&string) {
+                        return Err(kdl_parsing_error!(
+                            format!(
+                                "Invalid value for path_detection: '{}' (expected one of: {})",
+                                string,
+                                crate::input::options::PATH_DETECTION_CHOICES.join(", ")
+                            ),
+                            entry
+                        ));
+                    }
+                    Some(string.to_owned())
+                },
+                None => None,
+            };
+        let path_editor = kdl_property_first_arg_as_string_or_error!(kdl_options, "path_editor")
+            .map(|(string, _entry)| string.to_string());
         let bottom_bar_style =
             match kdl_property_first_arg_as_string_or_error!(kdl_options, "bottom_bar_style") {
                 Some((string, entry)) => Some(BottomBarStyle::from_str(string).map_err(|_| {
@@ -3778,6 +3817,8 @@ impl Options {
             git_tracking,
             tmux_keybind,
             lock_indicator,
+            path_detection,
+            path_editor,
             bottom_bar_style,
             mirror_session,
             on_force_close,
@@ -4405,6 +4446,66 @@ impl Options {
             Some(node)
         } else if add_comments {
             let mut node = create_node("badge");
+            node.set_leading(format!("{}\n// ", comment_text));
+            Some(node)
+        } else {
+            None
+        }
+    }
+    fn path_detection_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}\n{}\n{}\n{}\n{}\n{}\n{}",
+            " ",
+            "// Detect the paths of files and folders that exist in the text of terminal panes",
+            "// (relative ones in the working directory of the pane's shell), to jump to and open",
+            "// them with the DetectedPath action (see the scroll mode keybindings)",
+            "// Options:",
+            "//   - scroll (default - while scrolled back or in scroll mode), off",
+            "//   - buffer (always, also while not scrolled back)",
+        );
+
+        let create_node = |node_value: &str| -> KdlNode {
+            let mut node = KdlNode::new("path_detection");
+            node.push(node_value.to_owned());
+            node
+        };
+        if let Some(path_detection) = &self.path_detection {
+            let mut node = create_node(path_detection);
+            if add_comments {
+                node.set_leading(format!("{}\n", comment_text));
+            }
+            Some(node)
+        } else if add_comments {
+            let mut node = create_node("scroll");
+            node.set_leading(format!("{}\n// ", comment_text));
+            Some(node)
+        } else {
+            None
+        }
+    }
+    fn path_editor_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}\n{}\n{}\n{}\n{}",
+            " ",
+            "// The editor that opens detected files (folders open in yazi)",
+            "// Options:",
+            "//   - auto (the first one installed of nvim, edit and code)",
+            "//   - any other editor command, eg. \"vim\", \"zed\", \"hx\"",
+        );
+
+        let create_node = |node_value: &str| -> KdlNode {
+            let mut node = KdlNode::new("path_editor");
+            node.push(node_value.to_owned());
+            node
+        };
+        if let Some(path_editor) = &self.path_editor {
+            let mut node = create_node(path_editor);
+            if add_comments {
+                node.set_leading(format!("{}\n", comment_text));
+            }
+            Some(node)
+        } else if add_comments {
+            let mut node = create_node("auto");
             node.set_leading(format!("{}\n// ", comment_text));
             Some(node)
         } else {
@@ -6513,6 +6614,12 @@ impl Options {
         }
         if let Some(lock_indicator) = self.lock_indicator_to_kdl(add_comments) {
             nodes.push(lock_indicator);
+        }
+        if let Some(path_detection) = self.path_detection_to_kdl(add_comments) {
+            nodes.push(path_detection);
+        }
+        if let Some(path_editor) = self.path_editor_to_kdl(add_comments) {
+            nodes.push(path_editor);
         }
         if let Some(bottom_bar_style) = self.bottom_bar_style_to_kdl(add_comments) {
             nodes.push(bottom_bar_style);

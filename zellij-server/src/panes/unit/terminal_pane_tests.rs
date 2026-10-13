@@ -1486,7 +1486,6 @@ pub fn program_output_drops_the_cursor_column_a_resize_pulled_back() {
     assert_eq!(pane.grid.cursor_coordinates(), Some((22, 1, true)));
 }
 
-
 fn press_on_pane(
     terminal_pane: &mut TerminalPane,
     key: zellij_utils::data::BareKey,

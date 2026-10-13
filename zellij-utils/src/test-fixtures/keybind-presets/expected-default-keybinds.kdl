@@ -96,6 +96,22 @@ keybinds {
         bind "m" { SelectCommandAtScrollPosition; }
         bind "c" { CopyLastCommandOutput; SwitchToMode "Normal"; }
         bind "o" { OpenLastCommandOutput; SwitchToMode "Normal"; }
+        // the paths detected with the path_detection option
+        bind "p" { DetectedPath "Previous"; }
+        bind "n" { DetectedPath "Next"; }
+        bind "f" { DetectedPath "Open"; SwitchToMode "Normal"; }
+        bind "g" { DetectedPath "Cd"; SwitchToMode "Normal"; }
+        bind "y" { DetectedPath "Copy"; SwitchToMode "Normal"; }
+        bind "i" { DetectedPath "Insert"; SwitchToMode "Normal"; }
+        // a menu of all that can be done with the path (also on right clicking a path)
+        bind "Ctrl k" { DetectedPath "Menu"; }
+        // the keys of scroll mode, in the command palette
+        bind "F1" {
+            MessagePlugin "zellij:command-palette" {
+                name "show_keybindings"
+                payload "scroll"
+            };
+        }
         // uncomment this and adjust key if using copy_on_select=false
         // bind "Alt c" { Copy; }
     }

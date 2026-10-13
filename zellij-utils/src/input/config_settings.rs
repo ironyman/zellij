@@ -188,6 +188,8 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         git_tracking,
         tmux_keybind,
         lock_indicator,
+        path_detection,
+        path_editor,
         client_async_worker_tasks,
         nested_session_handling,
         dangerously_enable_paste_buffer_read,
@@ -393,6 +395,8 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         (SettingKey::GitTracking, display_text(git_tracking)),
         (SettingKey::TmuxKeybind, display_text(tmux_keybind)),
         (SettingKey::LockIndicator, lock_indicator.clone()),
+        (SettingKey::PathDetection, path_detection.clone()),
+        (SettingKey::PathEditor, path_editor.clone()),
         (
             SettingKey::ClientAsyncWorkerTasks,
             display_text(client_async_worker_tasks),
@@ -1093,6 +1097,8 @@ pub fn copy_setting(target: &mut Config, source: &Config, key: SettingKey) {
         },
         SettingKey::GitTracking => options.git_tracking = from.git_tracking,
         SettingKey::LockIndicator => options.lock_indicator = from.lock_indicator.clone(),
+        SettingKey::PathDetection => options.path_detection = from.path_detection.clone(),
+        SettingKey::PathEditor => options.path_editor = from.path_editor.clone(),
         SettingKey::ClientAsyncWorkerTasks => {
             options.client_async_worker_tasks = from.client_async_worker_tasks
         },

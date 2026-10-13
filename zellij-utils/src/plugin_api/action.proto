@@ -262,6 +262,7 @@ message Action {
     bytes session_name_input_payload = 70;
     BarNamesPayload bar_names_payload = 71;
     KeybindPipePayload keybind_pipe_payload = 185;
+    string detected_path_payload = 186;
   }
 }
 
@@ -627,6 +628,7 @@ enum ActionName {
     ToggleStackListOrientationByPaneId = 156;
     OpenLastCommandOutput = 237;
     ToggleDebugLogging = 238;
+    DetectedPath = 239;
 }
 
 message Position {

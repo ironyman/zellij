@@ -473,6 +473,7 @@ pub enum ScreenContext {
     SearchUp,
     SearchToggleCaseSensitivity,
     SearchToggleWholeWord,
+    DetectedPath,
     SearchToggleWrap,
     AddRedPaneFrameColorOverride,
     ClearPaneFrameColorOverride,
