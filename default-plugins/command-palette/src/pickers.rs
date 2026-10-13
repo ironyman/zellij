@@ -18,16 +18,19 @@ pub enum Picker {
     Layouts,
     // AI tasks, see `tasks`
     Tasks,
+    // the git projects panes went to, see `projects`
+    Projects,
 }
 
 impl Picker {
-    pub const ALL: [Picker; 6] = [
+    pub const ALL: [Picker; 7] = [
         Picker::Tabs,
         Picker::Panes,
         Picker::TabPanes,
         Picker::Sessions,
         Picker::Layouts,
         Picker::Tasks,
+        Picker::Projects,
     ];
     pub fn title(self) -> &'static str {
         match self {
@@ -37,6 +40,7 @@ impl Picker {
             Picker::Sessions => "Sessions",
             Picker::Layouts => "Layouts",
             Picker::Tasks => "AI tasks",
+            Picker::Projects => "Git projects",
         }
     }
     /// The name of the message that opens the palette on this page, so that it can be bound to a
@@ -49,6 +53,7 @@ impl Picker {
             Picker::Sessions => "show_sessions",
             Picker::Layouts => "show_layouts",
             Picker::Tasks => "show_ai_tasks",
+            Picker::Projects => "show_git_projects",
         }
     }
     pub fn from_message(name: &str) -> Option<Picker> {
@@ -61,6 +66,7 @@ impl Picker {
             Picker::Sessions => "sessions",
             Picker::Layouts => "layouts",
             Picker::Tasks => "tasks",
+            Picker::Projects => "projects",
         }
     }
     pub fn enter_hint(self) -> &'static str {
@@ -69,6 +75,7 @@ impl Picker {
             Picker::Sessions => "switch",
             Picker::Layouts => "open in new tab",
             Picker::Tasks => "open/run/resume",
+            Picker::Projects => "new tab",
         }
     }
     /// Whether Tab goes to the selected item while keeping the palette open.
@@ -82,6 +89,7 @@ impl Picker {
             Picker::Sessions => Some("kill"),
             Picker::Layouts => None,
             Picker::Tasks => Some("delete"),
+            Picker::Projects => Some("forget"),
         }
     }
 }
@@ -102,6 +110,8 @@ pub enum Target {
     ClaudeSession(String),
     // install the hooks that track Claude sessions
     InstallClaudeHooks,
+    // a git project, by path
+    Project(String),
 }
 
 #[derive(Debug, Clone)]

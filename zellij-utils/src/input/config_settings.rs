@@ -185,6 +185,7 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         command_output_pager_placement,
         shell_integration,
         shell_integration_args,
+        git_tracking,
         client_async_worker_tasks,
         nested_session_handling,
         dangerously_enable_paste_buffer_read,
@@ -387,6 +388,7 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
             SettingKey::ShellIntegrationArgs,
             shell_integration_args.clone(),
         ),
+        (SettingKey::GitTracking, display_text(git_tracking)),
         (
             SettingKey::ClientAsyncWorkerTasks,
             display_text(client_async_worker_tasks),
@@ -1085,6 +1087,7 @@ pub fn copy_setting(target: &mut Config, source: &Config, key: SettingKey) {
         SettingKey::ShellIntegrationArgs => {
             options.shell_integration_args = from.shell_integration_args.clone()
         },
+        SettingKey::GitTracking => options.git_tracking = from.git_tracking,
         SettingKey::ClientAsyncWorkerTasks => {
             options.client_async_worker_tasks = from.client_async_worker_tasks
         },

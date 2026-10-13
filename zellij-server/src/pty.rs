@@ -2483,6 +2483,7 @@ impl Pty {
                             Event::CwdChanged(pane_id.into(), cwd.clone(), focused_client_ids),
                         )]));
                     self.notify_event_subscribers_of_cwd(pane_id, cwd);
+                    crate::git_tracking::cwd_changed(*terminal_id, cwd.clone());
                     self.terminal_cwds.insert(*terminal_id, cwd.clone());
                     if self.session_context_pane == Some(pane_id) {
                         self.report_session_context(ContextTrigger::FolderChanged);
@@ -2683,6 +2684,7 @@ impl Pty {
                     Event::CwdChanged(pane_id.into(), path.clone(), focused_client_ids),
                 )]));
             self.notify_event_subscribers_of_cwd(pane_id, &path);
+            crate::git_tracking::cwd_changed(terminal_id, path.clone());
             self.terminal_cwds.insert(terminal_id, path);
             if self.session_context_pane == Some(pane_id) {
                 self.report_session_context(ContextTrigger::FolderChanged);

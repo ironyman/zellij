@@ -182,6 +182,11 @@ pub const SETTINGS: &[Setting] = &[
         ),
     },
     Setting {
+        key: "git_tracking",
+        label: "Set git project tracking (records the git projects panes go to)",
+        kind: SettingKind::Bool,
+    },
+    Setting {
         key: "bottom_bar_style",
         label: "Set bottom bar style",
         kind: SettingKind::Choice(&["default", "hidden"]),

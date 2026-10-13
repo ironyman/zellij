@@ -79,6 +79,7 @@ mod not_wasm {
             bottom_bar_style: None,
             shell_integration: None,
             shell_integration_args: None,
+            git_tracking: None,
         }
     }
 

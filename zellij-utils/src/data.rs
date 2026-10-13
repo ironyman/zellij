@@ -3273,6 +3273,7 @@ pub struct ModeInfo {
     pub bottom_bar_style: Option<BottomBarStyle>,
     pub shell_integration: Option<bool>,
     pub shell_integration_args: Option<String>,
+    pub git_tracking: Option<bool>,
 }
 
 pub const ALL_BARS: &str = "all";
@@ -3424,6 +3425,9 @@ impl ModeInfo {
     pub fn update_shell_integration(&mut self, enabled: bool, args: String) {
         self.shell_integration = Some(enabled);
         self.shell_integration_args = Some(args);
+    }
+    pub fn update_git_tracking(&mut self, enabled: bool) {
+        self.git_tracking = Some(enabled);
     }
     pub fn update_hide_session_name(&mut self, hide_session_name: bool) {
         self.style.hide_session_name = hide_session_name;
@@ -6124,6 +6128,7 @@ setting_keys! {
     BarsHiddenOnStart => (TopLevel, "bars_hidden_on_start", false, Text),
     HiddenBarsNotification => (TopLevel, "hidden_bars_notification", false, Flag),
     ModeHintsWhenBarsHidden => (TopLevel, "mode_hints_when_bars_hidden", false, Flag),
+    GitTracking => (TopLevel, "git_tracking", false, Flag),
     FrameRoundedCorners => (PaneFrames, "rounded_corners", false, Flag),
     FrameHideSessionName => (PaneFrames, "hide_session_name", false, Flag),
     FrameBorderStyle => (PaneFrames, "border_style", false, Text),

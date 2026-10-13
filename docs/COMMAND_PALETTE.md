@@ -17,6 +17,11 @@ bind "Ctrl l" {
 }
 This sends an "open" message to the palette that's already running in the background. The palette then opens its own pane at its final size and title, or focuses the pane if it's already open.
 
+Secondary menus:
+<Ctrl k> on an entry shows a menu of what else can be done with it: on a command, run it or bind it
+to a key; on a git project, open it with VS Code, nvim or yazi, show its details or forget it. <Esc>
+goes back to the list as it was. <Ctrl Alt k> binds the selected command to a key right away.
+
 Claude usage meters:
 Besides cpu, ram, disk and net, the system meters can show how much of the Claude subscription's
 usage limits is used: `ai` (labelled AI) for the current session (5-hour) limit and `ai7` (AI7) for
@@ -46,13 +51,28 @@ switches to the session (resurrecting an exited one, or creating a new one from 
 opens the layout in a new tab. On the tabs and panes pages, <Tab> "peeks": it goes to the tab or
 pane but keeps the palette open (moving it along to that tab), so <↓> <Tab> <↓> <Tab>... looks
 through them quickly. <Ctrl x> closes the tab or pane, or kills the session (deletes an
-exited one). Each page has a message so it can be bound to a key (or with <Ctrl k> in the palette):
+exited one). Each page has a message so it can be bound to a key (or with <Ctrl Alt k> in the palette):
 bind "Alt w" {
     MessagePlugin "zellij:command-palette" {
         name "show_panes"  // or show_tabs, show_tab_panes, show_sessions, show_layouts
     };
 }
 Opened this way, <Esc> closes the palette instead of going back to the commands.
+
+Git projects:
+Each time the working directory of a pane changes (reported by the shell with OSC 7, or read from
+its process), the server looks for the git repository it is in (the closest folder up with a
+`.git`) and records its root with when it was last opened, in the cache folder
+(`zellij_command-palette/plugin_cache/git_projects.kdl`, shared by every session; the 500 opened
+most recently are kept). Moving around inside the project a pane is already in does not count as
+opening it again. Turn it off with `git_tracking false` (or "Set git project tracking").
+"Show git projects" lists them; <Tab> sorts them by when they were opened last or by name.
+<Enter> opens a new tab in the project, <Ctrl k> shows a menu of what else can be done with it (open with VS Code, nvim or yazi, details, forget), and as shortcuts <Ctrl r> opens it in VS Code (`code`), <Ctrl e> in nvim and
+<Ctrl y> in yazi (each in a new tab, closed when it exits), and <Ctrl x> forgets it (until a pane
+goes there again). <Ctrl d> shows its details: the branch, the last commit, the uncommitted changes
+(`git diff HEAD`), and the lines added and removed and commits made over the last 24 hours, 7, 30
+and 90 days (on all branches, merges left out), also only by you (`git config user.email`).
+<r> reads them again. Its message is `show_git_projects`.
 
 AI tasks:
 An AI task is a prompt for an agent CLI, run in a new tab in a working directory: `claude "<prompt>"`

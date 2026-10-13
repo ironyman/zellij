@@ -123,7 +123,11 @@ const COMMANDS: &[(&str, &str, &str)] = &[
     ("Next swap layout", "pane", "NextSwapLayout"),
     ("Previous swap layout", "pane", "PreviousSwapLayout"),
     ("Edit scrollback in editor", "pane", "EditScrollback"),
-    ("Scroll to previous command", "pane", "ScrollToPreviousPrompt"),
+    (
+        "Scroll to previous command",
+        "pane",
+        "ScrollToPreviousPrompt",
+    ),
     ("Scroll to next command", "pane", "ScrollToNextPrompt"),
     ("Copy last command output", "pane", "CopyLastCommandOutput"),
     (
@@ -226,12 +230,14 @@ pub fn all() -> Vec<Command> {
             Picker::Sessions => "Show sessions",
             Picker::Layouts => "New tab from layout",
             Picker::Tasks => "Show AI tasks",
+            Picker::Projects => "Show git projects",
         },
         category: match picker {
             Picker::Tabs | Picker::Layouts => "tab",
             Picker::Panes | Picker::TabPanes => "pane",
             Picker::Sessions => "session",
             Picker::Tasks => "ai",
+            Picker::Projects => "git",
         },
         kind: CommandKind::Pick(*picker),
     }));

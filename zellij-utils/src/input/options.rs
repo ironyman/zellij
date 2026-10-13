@@ -440,6 +440,12 @@ pub struct Options {
     #[clap(long, value_parser)]
     #[serde(default)]
     pub shell_integration_args: Option<String>,
+    /// Whether to record the git projects panes go to (the root of the repository their working
+    /// directory is in), to list them in the command palette ("Show git projects")
+    /// default is true
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub git_tracking: Option<bool>,
     /// Set the style of the bottom bar: "default" always shows it, "hidden" shows it only while
     /// a mode other than normal or locked is active
     #[clap(long, value_enum, hide_possible_values = true, value_parser)]
@@ -936,6 +942,7 @@ impl Options {
         let shell_integration_args = other
             .shell_integration_args
             .or(self.shell_integration_args.clone());
+        let git_tracking = other.git_tracking.or(self.git_tracking);
         let bottom_bar_style = other.bottom_bar_style.or(self.bottom_bar_style);
         let auto_layout = other.auto_layout.or(self.auto_layout);
         let mirror_session = other.mirror_session.or(self.mirror_session);
@@ -1110,6 +1117,7 @@ impl Options {
             command_output_pager_placement,
             shell_integration,
             shell_integration_args,
+            git_tracking,
             bottom_bar_style,
             mirror_session,
             on_force_close,
@@ -1209,6 +1217,7 @@ impl Options {
         let shell_integration_args = other
             .shell_integration_args
             .or(self.shell_integration_args.clone());
+        let git_tracking = other.git_tracking.or(self.git_tracking);
         let bottom_bar_style = other.bottom_bar_style.or(self.bottom_bar_style);
         let auto_layout = merge_bool(other.auto_layout, self.auto_layout);
         let mirror_session = merge_bool(other.mirror_session, self.mirror_session);
@@ -1386,6 +1395,7 @@ impl Options {
             command_output_pager_placement,
             shell_integration,
             shell_integration_args,
+            git_tracking,
             bottom_bar_style,
             mirror_session,
             on_force_close,

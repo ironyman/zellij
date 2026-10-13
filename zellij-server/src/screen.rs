@@ -892,6 +892,7 @@ pub enum ScreenInstruction {
         task_manager: String,
         shell_integration: bool,
         shell_integration_args: String,
+        git_tracking: bool,
         bottom_bar_style: BottomBarStyle,
         border_style: BorderStyle,
         floating_border_style: BorderStyle,
@@ -9626,6 +9627,7 @@ impl Screen {
         task_manager: String,
         shell_integration: bool,
         shell_integration_args: String,
+        git_tracking: bool,
         bottom_bar_style: BottomBarStyle,
         border_style: BorderStyle,
         floating_border_style: BorderStyle,
@@ -9695,6 +9697,7 @@ impl Screen {
             .update_task_manager(task_manager.clone());
         self.default_mode_info
             .update_shell_integration(shell_integration, shell_integration_args.clone());
+        self.default_mode_info.update_git_tracking(git_tracking);
         self.default_mode_info
             .update_bottom_bar_style(bottom_bar_style);
         {
@@ -9747,6 +9750,7 @@ impl Screen {
             mode_info.update_compact_tabs(compact_tabs);
             mode_info.update_task_manager(task_manager.clone());
             mode_info.update_shell_integration(shell_integration, shell_integration_args.clone());
+            mode_info.update_git_tracking(git_tracking);
             mode_info.update_bottom_bar_style(bottom_bar_style);
             for tab in self.tabs.values_mut() {
                 tab.change_mode_info(mode_info.clone(), client_id);
@@ -11193,6 +11197,9 @@ pub(crate) fn screen_thread_main(
             .clone()
             .unwrap_or_else(|| DEFAULT_SHELL_INTEGRATION_ARGS.to_owned()),
     );
+    screen
+        .default_mode_info
+        .update_git_tracking(config_options.git_tracking.unwrap_or(true));
     screen
         .default_mode_info
         .update_bottom_bar_style(bottom_bar_style);
@@ -15076,6 +15083,7 @@ pub(crate) fn screen_thread_main(
                 task_manager,
                 shell_integration,
                 shell_integration_args,
+                git_tracking,
                 bottom_bar_style,
                 border_style,
                 floating_border_style,
@@ -15119,6 +15127,7 @@ pub(crate) fn screen_thread_main(
                         task_manager,
                         shell_integration,
                         shell_integration_args,
+                        git_tracking,
                         bottom_bar_style,
                         border_style,
                         floating_border_style,

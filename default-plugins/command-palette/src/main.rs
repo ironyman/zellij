@@ -2,6 +2,7 @@ mod claude_sessions;
 mod commands;
 mod notify;
 mod pickers;
+mod projects;
 mod settings;
 mod tasks;
 mod text_edit;
@@ -71,6 +72,34 @@ enum View {
     // all about an AI task or a Claude session, and what its session used (from the task list,
     // where it was at `selected`)
     Details { of: Target, selected: usize },
+    // the secondary menu of an entry (Ctrl k): more that can be done with it
+    Menu(Menu),
+}
+
+/// The secondary menu of an entry, and the page it was opened from (to go back to it as it was).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Menu {
+    of: MenuOf,
+    back: Box<View>,
+    back_input: String,
+    back_selected: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum MenuOf {
+    // index into `State::commands`
+    Command(usize),
+    Item(Target),
+}
+
+/// An entry of a secondary menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MenuAction {
+    Run,
+    Rebind,
+    OpenProject(ProjectApp),
+    ProjectDetails,
+    ForgetProject,
 }
 
 /// Editing the value of a `SettingKind::TextWithDefault` setting.
@@ -132,6 +161,8 @@ struct Panel {
     task_filter: Option<TaskState>,
     // the keys of the page are shown (F1), scrolled this far
     keys_shown: Option<usize>,
+    // how the git projects are listed
+    project_sort: projects::Sort,
 }
 
 impl Default for Panel {
@@ -146,6 +177,7 @@ impl Default for Panel {
             close_on_back: false,
             task_filter: None,
             keys_shown: None,
+            project_sort: projects::Sort::default(),
         }
     }
 }
@@ -189,6 +221,7 @@ struct State {
     bottom_bar_style: Option<BottomBarStyle>,
     shell_integration: Option<bool>,
     shell_integration_args: Option<String>,
+    git_tracking: Option<bool>,
     // the meter settings, as last reported by the server
     meters: Option<SystemStats>,
     // values saved from the palette in this session, by setting key (they cannot be read back
@@ -222,6 +255,10 @@ struct State {
     claude_hooks_installed: Option<bool>,
     // the stats of sessions, by id, as last added up (when their details were shown)
     session_stats: BTreeMap<String, StatsState>,
+    // the git projects, as last read from disk (the sessions record them, see `projects`)
+    projects: Vec<zellij_utils::git_projects::GitProject>,
+    // what is known about projects, by path, from when their details were shown
+    project_stats: BTreeMap<String, projects::Stats>,
 }
 
 /// A run of an AI task started from this session: its tab, then (once it shows up) its pane.
@@ -262,6 +299,7 @@ impl Default for State {
             bottom_bar_style: None,
             shell_integration: None,
             shell_integration_args: None,
+            git_tracking: None,
             meters: None,
             saved_values: BTreeMap::new(),
             saving: None,
@@ -279,6 +317,8 @@ impl Default for State {
             claude_sessions: vec![],
             claude_hooks_installed: None,
             session_stats: BTreeMap::new(),
+            projects: vec![],
+            project_stats: BTreeMap::new(),
         }
     }
 }
@@ -310,6 +350,7 @@ impl ZellijSharedPlugin for State {
         tasks::start_cache_dir_detection();
         self.tasks = tasks::load();
         self.claude_sessions = claude_sessions::load();
+        self.projects = projects::load();
         set_timeout(TASK_CHECK_INTERVAL);
     }
     fn slot_added(&mut self, slot: Slot) {
@@ -349,6 +390,10 @@ impl ZellijSharedPlugin for State {
         let Some(mut panel) = self.panels.remove(&slot_id) else {
             return;
         };
+        if panel.view == View::Pick(Picker::Projects) {
+            // (the sessions record projects as their panes go to them)
+            self.projects = projects::load();
+        }
         panel.client_id = Some(client_id);
         self.render_panel(&mut panel, rows, cols);
         self.panels.insert(slot_id, panel);
@@ -433,11 +478,27 @@ impl State {
                 self.bottom_bar_style = mode_info.bottom_bar_style;
                 self.shell_integration = mode_info.shell_integration;
                 self.shell_integration_args = mode_info.shell_integration_args;
+                self.git_tracking = mode_info.git_tracking;
                 self.render_panels()
             },
             Event::RunCommandResult(exit_code, stdout, stderr, context) => {
                 if notify::handle_result(exit_code, &context) {
                     return RenderResponse::Nothing;
+                }
+                if let Some(outcome) = projects::handle_result(
+                    exit_code,
+                    &stdout,
+                    &stderr,
+                    &context,
+                    &mut self.project_stats,
+                ) {
+                    return match outcome {
+                        projects::Outcome::Stats => self.render_details(),
+                        projects::Outcome::CodeFailed(e) => {
+                            self.status = Some(Status::Error(e));
+                            self.render_panels()
+                        },
+                    };
                 }
                 if let Some(cache_dir) =
                     tasks::handle_cache_dir_result(exit_code, &stdout, &context)
@@ -751,6 +812,7 @@ impl State {
     }
     fn handle_key(&mut self, slot_id: SlotId, panel: &mut Panel, key: KeyWithModifier) -> bool {
         let ctrl = key.has_modifiers(&[KeyModifier::Ctrl]);
+        let alt = key.has_modifiers(&[KeyModifier::Alt]);
         if !matches!(self.status, Some(Status::Saving(_))) {
             self.status = None;
         }
@@ -781,10 +843,21 @@ impl State {
         if matches!(panel.view, View::SettingEditor(_)) {
             return self.handle_setting_editor_key(slot_id, panel, &key);
         }
+        if let View::Menu(menu) = panel.view.clone() {
+            return self.handle_menu_key(slot_id, panel, menu, &key);
+        }
         if let View::Details { of, selected } = panel.view.clone() {
             match key.bare_key {
+                BareKey::Char('k') if ctrl && !alt => {
+                    let of = MenuOf::Item(of);
+                    self.open_menu(slot_id, panel, of);
+                },
                 BareKey::Esc => {
-                    set_view(slot_id, panel, View::Pick(Picker::Tasks));
+                    let picker = match of {
+                        Target::Project(_) => Picker::Projects,
+                        _ => Picker::Tasks,
+                    };
+                    set_view(slot_id, panel, View::Pick(picker));
                     panel.selected = selected;
                 },
                 BareKey::Char('c') if ctrl => close(slot_id),
@@ -800,12 +873,37 @@ impl State {
                             let new_tab = false;
                             self.open_claude_session(&id, new_tab);
                         },
+                        Target::Project(path) => open_project(&path, ProjectApp::Tab),
                         _ => {},
                     }
+                },
+                BareKey::Char(c) if ctrl => match (&of, ProjectApp::for_key(c)) {
+                    (Target::Project(path), Some(app)) => {
+                        close(slot_id);
+                        open_project(path, app);
+                    },
+                    _ => return false,
                 },
                 _ => return false,
             }
             return true;
+        }
+        if panel.view == View::Pick(Picker::Projects) {
+            match key.bare_key {
+                BareKey::Tab if key.has_no_modifiers() => {
+                    panel.project_sort = panel.project_sort.next();
+                    panel.selected = 0;
+                    panel.scroll_offset = 0;
+                    return true;
+                },
+                BareKey::Char(c) if ctrl => {
+                    if let Some(app) = ProjectApp::for_key(c) {
+                        self.open_selected_project(slot_id, panel, app);
+                        return true;
+                    }
+                },
+                _ => {},
+            }
         }
         match key.bare_key {
             // any modifiers: eg. Esc pressed while Alt is still held arrives as Alt Esc
@@ -843,7 +941,8 @@ impl State {
                 },
                 _ => {},
             },
-            BareKey::Char('k') if ctrl => self.rebind_selected(slot_id, panel),
+            BareKey::Char('k') if ctrl && alt => self.rebind_selected(slot_id, panel),
+            BareKey::Char('k') if ctrl => self.open_selected_menu(slot_id, panel),
             BareKey::Char('e') if ctrl => self.edit_selected_task(slot_id, panel),
             BareKey::Char('d') if ctrl => self.show_selected_details(slot_id, panel),
             BareKey::Char('r') if ctrl => self.rerun_selected_task(slot_id, panel),
@@ -887,7 +986,8 @@ impl State {
             | View::RenameSession
             | View::TaskForm(_)
             | View::SettingEditor(_)
-            | View::Details { .. } => 0,
+            | View::Details { .. }
+            | View::Menu(_) => 0,
             View::Meters => MeterRow::ALL.len(),
             View::Pick(picker) => self.picker_matches(*picker, panel).len(),
         };
@@ -1056,6 +1156,10 @@ impl State {
                         self.open_claude_session(&id, new_tab);
                     },
                     Target::InstallClaudeHooks => self.change_claude_hooks(SettingsOp::Install),
+                    Target::Project(path) => {
+                        close(slot_id);
+                        open_project(&path, ProjectApp::Tab);
+                    },
                     target => {
                         // close first so that the palette does not stay behind in the tab we leave
                         close(slot_id);
@@ -1068,7 +1172,8 @@ impl State {
             | View::Meters
             | View::TaskForm(_)
             | View::SettingEditor(_)
-            | View::Details { .. } => return,
+            | View::Details { .. }
+            | View::Menu(_) => return,
         };
         // close first so that actions apply to the pane that was focused before we opened
         close(slot_id);
@@ -1076,7 +1181,190 @@ impl State {
             run_action(action, BTreeMap::new());
         }
     }
-    /// Ctrl k on a command in the palette: choose a new key for it.
+    /// Ctrl k: the secondary menu of the selected entry, if it has one.
+    fn open_selected_menu(&mut self, slot_id: SlotId, panel: &mut Panel) {
+        let of = match panel.view {
+            View::Palette => self
+                .palette_matches(&panel.input)
+                .get(panel.selected)
+                .map(|index| MenuOf::Command(*index)),
+            View::Pick(picker) => self
+                .picker_matches(picker, panel)
+                .get(panel.selected)
+                .map(|item| MenuOf::Item(item.target.clone())),
+            _ => None,
+        };
+        let Some(of) = of else {
+            return;
+        };
+        self.open_menu(slot_id, panel, of);
+    }
+    fn open_menu(&mut self, slot_id: SlotId, panel: &mut Panel, of: MenuOf) {
+        if self.menu_entries(&of).is_empty() {
+            self.status = Some(Status::Error("nothing more to do with it".to_owned()));
+            return;
+        }
+        let menu = Menu {
+            of,
+            back: Box::new(panel.view.clone()),
+            back_input: panel.input.clone(),
+            back_selected: panel.selected,
+        };
+        set_view(slot_id, panel, View::Menu(menu));
+    }
+    /// The entries of a secondary menu: (what it does, the key that does it from the page).
+    fn menu_entries(&self, of: &MenuOf) -> Vec<(&'static str, &'static str, MenuAction)> {
+        match of {
+            MenuOf::Command(_) => vec![
+                ("Run", "Enter", MenuAction::Run),
+                ("Bind to a key…", "Ctrl Alt k", MenuAction::Rebind),
+            ],
+            MenuOf::Item(Target::Project(_)) => vec![
+                (
+                    "Open in a new tab",
+                    "Enter",
+                    MenuAction::OpenProject(ProjectApp::Tab),
+                ),
+                (
+                    "Open in VS Code",
+                    "Ctrl r",
+                    MenuAction::OpenProject(ProjectApp::Code),
+                ),
+                (
+                    "Open in nvim",
+                    "Ctrl e",
+                    MenuAction::OpenProject(ProjectApp::Nvim),
+                ),
+                (
+                    "Open in yazi",
+                    "Ctrl y",
+                    MenuAction::OpenProject(ProjectApp::Yazi),
+                ),
+                ("Details", "Ctrl d", MenuAction::ProjectDetails),
+                ("Forget", "Ctrl x", MenuAction::ForgetProject),
+            ],
+            MenuOf::Item(_) => vec![],
+        }
+    }
+    /// Back to the page the menu was opened from, as it was.
+    fn leave_menu(&self, slot_id: SlotId, panel: &mut Panel, menu: &Menu) {
+        set_view(slot_id, panel, (*menu.back).clone());
+        panel.input = menu.back_input.clone();
+        panel.selected = menu.back_selected;
+    }
+    fn handle_menu_key(
+        &mut self,
+        slot_id: SlotId,
+        panel: &mut Panel,
+        menu: Menu,
+        key: &KeyWithModifier,
+    ) -> bool {
+        let ctrl = key.has_modifiers(&[KeyModifier::Ctrl]);
+        let len = self.menu_entries(&menu.of).len();
+        let step = |panel: &mut Panel, delta: isize| {
+            let selected = panel.selected as isize + delta;
+            panel.selected = selected.clamp(0, len.saturating_sub(1) as isize) as usize;
+        };
+        match key.bare_key {
+            BareKey::Esc => self.leave_menu(slot_id, panel, &menu),
+            BareKey::Char('c') if ctrl => close(slot_id),
+            BareKey::Up if key.has_no_modifiers() => step(panel, -1),
+            BareKey::Char('p') if ctrl => step(panel, -1),
+            BareKey::Down if key.has_no_modifiers() => step(panel, 1),
+            BareKey::Char('n') if ctrl => step(panel, 1),
+            BareKey::Enter if key.has_no_modifiers() => {
+                let Some((_, _, action)) = self.menu_entries(&menu.of).get(panel.selected).copied()
+                else {
+                    return false;
+                };
+                self.run_menu_action(slot_id, panel, menu, action);
+            },
+            _ => return false,
+        }
+        true
+    }
+    fn run_menu_action(
+        &mut self,
+        slot_id: SlotId,
+        panel: &mut Panel,
+        menu: Menu,
+        action: MenuAction,
+    ) {
+        let project = match &menu.of {
+            MenuOf::Item(Target::Project(path)) => Some(path.clone()),
+            _ => None,
+        };
+        match (action, project) {
+            // the command is selected again on the page it was on
+            (MenuAction::Run, _) => {
+                self.leave_menu(slot_id, panel, &menu);
+                self.run_selected(slot_id, panel);
+            },
+            (MenuAction::Rebind, _) => {
+                self.leave_menu(slot_id, panel, &menu);
+                self.rebind_selected(slot_id, panel);
+            },
+            (MenuAction::OpenProject(app), Some(path)) => {
+                close(slot_id);
+                open_project(&path, app);
+            },
+            (MenuAction::ProjectDetails, Some(path)) => {
+                let of = Target::Project(path);
+                self.add_up_stats(&of);
+                let selected = match *menu.back {
+                    View::Details { selected, .. } => selected,
+                    _ => menu.back_selected,
+                };
+                set_view(slot_id, panel, View::Details { of, selected });
+            },
+            (MenuAction::ForgetProject, Some(path)) => {
+                match projects::forget(&path) {
+                    Ok(projects) => self.projects = projects,
+                    Err(e) => self.status = Some(Status::Error(e)),
+                }
+                set_view(slot_id, panel, View::Pick(Picker::Projects));
+            },
+            _ => {},
+        }
+    }
+    fn render_menu(&self, panel: &mut Panel, menu: &Menu, rows: usize, cols: usize) {
+        let name = match &menu.of {
+            MenuOf::Command(index) => self.commands[*index].name.to_owned(),
+            MenuOf::Item(Target::Project(path)) => self
+                .projects
+                .iter()
+                .find(|p| &p.path == path)
+                .map(|p| p.name().to_owned())
+                .unwrap_or_else(|| path.clone()),
+            MenuOf::Item(_) => String::new(),
+        };
+        let title = " More ";
+        let header = format!("{} {}", title, name);
+        let text = Text::from(truncate(&header, cols))
+            .color_range(2, 0..title.len())
+            .dim_range(title.len()..);
+        print_text_with_coordinates(text, 0, 0, Some(cols), None);
+        let entries = self.menu_entries(&menu.of);
+        panel.selected = panel.selected.min(entries.len().saturating_sub(1));
+        let label_width = entries
+            .iter()
+            .map(|(label, _, _)| label.chars().count())
+            .max()
+            .unwrap_or(0);
+        let height = rows.saturating_sub(3);
+        for (row, (label, key, _)) in entries.iter().enumerate().take(height) {
+            let line = format!(" {:<label_width$}  {}", label, key);
+            let line = format!("{:<cols$}", truncate(&line, cols));
+            let key_start = 1 + label_width + 2;
+            let mut text = Text::from(line.as_str())
+                .dim_range(key_start..(key_start + key.chars().count()).min(cols));
+            if row == panel.selected {
+                text = text.selected();
+            }
+            print_text_with_coordinates(text, 0, 2 + row, Some(cols), None);
+        }
+    }
+    /// Ctrl Alt k on a command in the palette: choose a new key for it.
     fn rebind_selected(&mut self, slot_id: SlotId, panel: &mut Panel) {
         if panel.view != View::Palette {
             return;
@@ -1396,6 +1684,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             "bottom_bar_style" => self.bottom_bar_style.map(|style| style.name().to_owned()),
             "shell_integration" => self.shell_integration.map(|enabled| enabled.to_string()),
             "shell_integration_args" => self.shell_integration_args.clone(),
+            "git_tracking" => self.git_tracking.map(|enabled| enabled.to_string()),
             _ => None,
         };
         from_session.or_else(|| self.saved_values.get(key).cloned())
@@ -1661,6 +1950,11 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             self.render_footer(panel, rows, cols);
             return;
         }
+        if let View::Menu(menu) = panel.view.clone() {
+            self.render_menu(panel, &menu, rows, cols);
+            self.render_footer(panel, rows, cols);
+            return;
+        }
         self.render_header(panel, cols);
         render_input(panel, cols);
         let list_height = rows.saturating_sub(4);
@@ -1683,7 +1977,8 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             | View::Meters
             | View::TaskForm(_)
             | View::SettingEditor(_)
-            | View::Details { .. } => {},
+            | View::Details { .. }
+            | View::Menu(_) => {},
         }
         self.render_footer(panel, rows, cols);
     }
@@ -1694,6 +1989,10 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         }
         if panel.view == View::Pick(Picker::Tasks) {
             self.render_tasks_header(panel, cols);
+            return;
+        }
+        if panel.view == View::Pick(Picker::Projects) {
+            self.render_projects_header(panel, cols);
             return;
         }
         if let View::Pick(picker) = panel.view {
@@ -1767,6 +2066,135 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             .dim_range(selected.end..)
             .color_range(3, selected);
         print_text_with_coordinates(text, 0, 0, Some(cols), None);
+    }
+    /// The title of the git projects and how they are sorted (<Tab> changes it).
+    fn render_projects_header(&self, panel: &Panel, cols: usize) {
+        let title = format!(" {} ", Picker::Projects.title());
+        let mut line = format!("{} {} ", title, self.projects.len());
+        let mut selected = 0..0;
+        for sort in projects::Sort::ALL {
+            let tab = format!(" {} ", sort.label());
+            if sort == panel.project_sort {
+                selected = line.len()..line.len() + tab.len();
+            }
+            line.push_str(&tab);
+        }
+        let hint = "  <Tab> sort";
+        if line.chars().count() + hint.len() <= cols {
+            line.push_str(hint);
+        }
+        if self.git_tracking == Some(false) {
+            line.push_str("  (git_tracking is off)");
+        }
+        let text = Text::from(truncate(&line, cols))
+            .color_range(2, 0..title.len())
+            .dim_range(title.len()..selected.start)
+            .dim_range(selected.end..)
+            .color_range(3, selected);
+        print_text_with_coordinates(text, 0, 0, Some(cols), None);
+    }
+    /// Ctrl r, Ctrl e or Ctrl y on the git projects: opens the selected one with that app.
+    fn open_selected_project(&mut self, slot_id: SlotId, panel: &mut Panel, app: ProjectApp) {
+        let Some(item) = self
+            .picker_matches(Picker::Projects, panel)
+            .get(panel.selected)
+            .cloned()
+        else {
+            return;
+        };
+        if let Target::Project(path) = item.target {
+            close(slot_id);
+            open_project(&path, app);
+        }
+    }
+    fn render_project_details(&self, path: &str, rows: usize, cols: usize) {
+        let now = tasks::now();
+        let offset = self.utc_offset();
+        let time = |at: u64| {
+            format!(
+                "{} ({} ago)",
+                tasks::format_time(at, now, offset),
+                tasks::format_duration(now.saturating_sub(at))
+            )
+        };
+        let project = self.projects.iter().find(|p| p.path == path);
+        let title = " Git project ";
+        let name = project.map(|p| p.name()).unwrap_or(path);
+        let header = format!("{} {}", title, name);
+        let text = Text::from(truncate(&header, cols))
+            .color_range(2, 0..title.len())
+            .dim_range(title.len()..);
+        print_text_with_coordinates(text, 0, 0, Some(cols), None);
+
+        let reading = "reading…".to_owned();
+        let failed = |e: &String| format!("✗ {}", e);
+        let stats = self.project_stats.get(path);
+        let mut lines: Vec<(String, String)> = vec![("Path".to_owned(), path.to_owned())];
+        if let Some(project) = project {
+            lines.push(("Last opened".to_owned(), time(project.last_opened)));
+            lines.push(("Opened".to_owned(), plural(project.times_opened, "time")));
+        }
+        let branch = match stats.and_then(|s| s.branch.as_ref()) {
+            None => reading.clone(),
+            Some(Ok(branch)) => branch.clone(),
+            Some(Err(e)) => failed(e),
+        };
+        lines.push(("Branch".to_owned(), branch));
+        let last_commit = match stats.and_then(|s| s.last_commit.as_ref()) {
+            None => reading.clone(),
+            Some(Ok(Some((at, subject)))) => format!("{} · {}", time(*at), subject),
+            Some(Ok(None)) => "none yet".to_owned(),
+            Some(Err(e)) => failed(e),
+        };
+        lines.push(("Last commit".to_owned(), last_commit));
+        let uncommitted = match stats.and_then(|s| s.uncommitted.as_ref()) {
+            None => reading.clone(),
+            Some(Ok((0, _, _))) => "nothing".to_owned(),
+            Some(Ok((files, added, removed))) => {
+                format!("+{} -{} in {}", added, removed, plural(*files, "file"))
+            },
+            Some(Err(e)) => failed(e),
+        };
+        lines.push(("Uncommitted".to_owned(), uncommitted));
+        let email = stats.and_then(|s| s.email.clone()).flatten();
+        match stats.and_then(|s| s.changes(now)) {
+            None => lines.push(("Changed".to_owned(), reading)),
+            Some(Err(e)) => lines.push(("Changed".to_owned(), failed(&e))),
+            Some(Ok(changes)) => {
+                let header = match &email {
+                    Some(email) => format!("lines and commits, all branches (yours: {})", email),
+                    None => "lines and commits, all branches".to_owned(),
+                };
+                lines.push(("Changed".to_owned(), header));
+                for ((label, _), (all, own)) in
+                    zellij_utils::git_projects::PERIODS.iter().zip(changes)
+                {
+                    let mut line = format!(
+                        "+{:<7} -{:<7} {:>4} commits",
+                        all.added, all.removed, all.commits
+                    );
+                    if email.is_some() {
+                        line.push_str(&format!(
+                            "   yours +{} -{} in {}",
+                            own.added, own.removed, own.commits
+                        ));
+                    }
+                    lines.push((format!("  {}", label), line));
+                }
+            },
+        }
+        let height = rows.saturating_sub(3);
+        for (row, (label, value)) in lines.iter().take(height).enumerate() {
+            let line = if label == "Path" {
+                // (paths: their end says more)
+                let room = cols.saturating_sub(14);
+                format!(" {:<12} {}", label, truncate_start(value, room))
+            } else {
+                truncate(&format!(" {:<12} {}", label, value), cols)
+            };
+            let text = Text::from(line.as_str()).dim_range(0..13.min(line.chars().count()));
+            print_text_with_coordinates(text, 0, 2 + row, Some(cols), None);
+        }
     }
     fn render_setting_header(&self, index: usize, cols: usize) {
         let setting = &SETTINGS[index];
@@ -2027,6 +2455,8 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                                 "  <Tab> peek"
                             } else if picker == Picker::Tasks {
                                 "  <Ctrl d> details  <Tab> filter  <Ctrl r> run again/resume  <Ctrl e> edit"
+                            } else if picker == Picker::Projects {
+                                "  <Tab> sort  <Ctrl k> open with…  <Ctrl d> details"
                             } else {
                                 ""
                             },
@@ -2042,6 +2472,10 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                         "<↑↓> select  <Tab> edit  <Enter> save to config  <Esc> back"
                     },
                     View::SettingValue(_) => "<↑↓> select  <Enter> save to config  <Esc> back",
+                    View::Details {
+                        of: Target::Project(_),
+                        ..
+                    } => "<Enter> new tab  <Ctrl k> open with…  <r> refresh  <Esc> back",
                     View::Details { .. } => "<Enter> open  <r> add up the stats again  <Esc> back",
                     View::RenameSession => "<Enter> rename  <Ctrl u> clear  <Esc> back",
                     View::TaskForm(ref form) => match form.field {
@@ -2066,7 +2500,8 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                         "<Ctrl s> save to config  <Ctrl r> default  <Enter> new line  <Esc> back"
                     },
                     View::Help => "<↑↓> select  <Enter> run  <Tab> commands  <Esc> close",
-                    _ => "<↑↓> select  <Enter> run  <Ctrl k> rebind  <Tab> keys  <Esc> close",
+                    View::Menu(_) => "<↑↓> select  <Enter> run  <Esc> back",
+                    _ => "<↑↓> select  <Enter> run  <Ctrl k> more  <Ctrl Alt k> rebind  <Tab> keys  <Esc> close",
                 };
                 let more = "<F1> keys";
                 let line = if cols > more.len() + 2 {
@@ -2083,6 +2518,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                     .color_substring(3, "<←→>")
                     .color_substring(3, "<Enter>")
                     .color_substring(3, "<Ctrl k>")
+                    .color_substring(3, "<Ctrl Alt k>")
                     .color_substring(3, "<Ctrl e>")
                     .color_substring(3, "<Ctrl r>")
                     .color_substring(3, "<Ctrl s>")
@@ -2090,6 +2526,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                     .color_substring(3, "<Bksp>")
                     .color_substring(3, "<r>")
                     .color_substring(3, "<Ctrl d>")
+                    .color_substring(3, "<Ctrl y>")
                     .color_substring(3, "<Shift Tab>")
                     .color_substring(3, "<Ctrl u>")
                     .color_substring(3, "<Ctrl x>")
@@ -2308,6 +2745,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 .filter(|(state, _)| panel.task_filter.map_or(true, |filter| filter == *state))
                 .map(|(_, item)| item)
                 .collect(),
+            Picker::Projects => projects::items(&self.projects, panel.project_sort, tasks::now()),
         }
     }
     /// The items of a picker that match what was typed, best matches first.
@@ -2429,6 +2867,9 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             Target::ClaudeSession(id) => {
                 claude_sessions::update(|sessions| sessions.retain(|s| s.id != id))
                     .map(|sessions| self.claude_sessions = sessions)
+            },
+            Target::Project(path) => {
+                projects::forget(&path).map(|projects| self.projects = projects)
             },
             Target::NewSession(_)
             | Target::Layout(_)
@@ -3034,17 +3475,20 @@ dd bs=1 count=1 >/dev/null 2>&1"#
     /// Ctrl d on the task list: everything about the selected task or session, and what its Claude
     /// session used (added up from its transcript now).
     fn show_selected_details(&mut self, slot_id: SlotId, panel: &mut Panel) {
-        if panel.view != View::Pick(Picker::Tasks) {
+        let View::Pick(picker @ (Picker::Tasks | Picker::Projects)) = panel.view else {
             return;
-        }
+        };
         let Some(item) = self
-            .picker_matches(Picker::Tasks, panel)
+            .picker_matches(picker, panel)
             .get(panel.selected)
             .cloned()
         else {
             return;
         };
-        if !matches!(item.target, Target::Task(_) | Target::ClaudeSession(_)) {
+        if !matches!(
+            item.target,
+            Target::Task(_) | Target::ClaudeSession(_) | Target::Project(_)
+        ) {
             return;
         }
         self.add_up_stats(&item.target);
@@ -3071,6 +3515,11 @@ dd bs=1 count=1 >/dev/null 2>&1"#
     }
     /// Starts adding up what the session of `target` used, from its transcript.
     fn add_up_stats(&mut self, target: &Target) {
+        if let Target::Project(path) = target {
+            self.project_stats.remove(path);
+            projects::start_stats(path);
+            return;
+        }
         let Some(session) = self.session_of(target) else {
             return;
         };
@@ -3099,6 +3548,10 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         }
     }
     fn render_details_view(&self, of: &Target, rows: usize, cols: usize) {
+        if let Target::Project(path) = of {
+            self.render_project_details(path, rows, cols);
+            return;
+        }
         let now = tasks::now();
         let offset = self.utc_offset();
         let time = |at: u64| {
@@ -3973,6 +4426,60 @@ fn run_in_new_tab(
     run_action(action, BTreeMap::new());
 }
 
+/// What a git project is opened with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ProjectApp {
+    // a new tab with the default shell
+    Tab,
+    Code,
+    Nvim,
+    Yazi,
+}
+
+impl ProjectApp {
+    /// The app Ctrl `c` opens a project with.
+    fn for_key(c: char) -> Option<ProjectApp> {
+        match c {
+            'r' => Some(ProjectApp::Code),
+            'e' => Some(ProjectApp::Nvim),
+            'y' => Some(ProjectApp::Yazi),
+            _ => None,
+        }
+    }
+}
+
+fn open_project(path: &str, app: ProjectApp) {
+    let project = zellij_utils::git_projects::GitProject {
+        path: path.to_owned(),
+        last_opened: 0,
+        times_opened: 0,
+    };
+    let name = project.name();
+    match app {
+        ProjectApp::Tab => projects::open_in_tab(path, name),
+        ProjectApp::Code => projects::open_in_code(path),
+        ProjectApp::Nvim => projects::open_with("nvim", &["."], path, name),
+        ProjectApp::Yazi => projects::open_with("yazi", &[], path, name),
+    }
+}
+
+/// The keys that open a git project, on its list and its details.
+fn project_keys() -> [(&'static str, String); 3] {
+    [
+        ("<Ctrl r>", "open in VS Code".to_owned()),
+        ("<Ctrl e>", "open in nvim, in a new tab".to_owned()),
+        ("<Ctrl y>", "open in yazi, in a new tab".to_owned()),
+    ]
+}
+
+fn plural(count: u64, noun: &str) -> String {
+    if count == 1 {
+        format!("1 {}", noun)
+    } else {
+        format!("{} {}s", count, noun)
+    }
+}
+
 /// Enter on an item of a picker page.
 fn go_to(target: Target) {
     match target {
@@ -3998,7 +4505,8 @@ fn go_to(target: Target) {
         Target::Task(_)
         | Target::NewTask(_)
         | Target::ClaudeSession(_)
-        | Target::InstallClaudeHooks => {},
+        | Target::InstallClaudeHooks
+        | Target::Project(_) => {},
     }
 }
 
@@ -4027,7 +4535,11 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
             keys.push(typing("commands"));
             keys.extend(select);
             keys.push(("<Enter>", "run the command".to_owned()));
-            keys.push(("<Ctrl k>", "bind the command to a key".to_owned()));
+            keys.push((
+                "<Ctrl k>",
+                "more for the command (run, bind to a key)".to_owned(),
+            ));
+            keys.push(("<Ctrl Alt k>", "bind the command to a key".to_owned()));
             keys.push(("<Tab>", "keybindings".to_owned()));
             keys.extend(edit_search);
             keys.push(("<Esc> <Ctrl c>", "close".to_owned()));
@@ -4093,6 +4605,18 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
                     "<Ctrl x>",
                     "delete the task / forget the session".to_owned(),
                 ));
+            } else if *picker == Picker::Projects {
+                keys.push(("<Tab>", "sort by recently opened / name".to_owned()));
+                keys.push(("<Ctrl k>", "open with… (VS Code, nvim, yazi)".to_owned()));
+                keys.extend(project_keys());
+                keys.push((
+                    "<Ctrl d>",
+                    "details: branch, uncommitted changes, lines changed lately".to_owned(),
+                ));
+                keys.push((
+                    "<Ctrl x>",
+                    "forget the project (until a pane goes there again)".to_owned(),
+                ));
             } else if let Some(hint) = picker.remove_hint() {
                 keys.push(("<Ctrl x>", hint.to_owned()));
             }
@@ -4137,10 +4661,27 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
                 ("<Ctrl c>", "close".to_owned()),
             ]);
         },
+        View::Details {
+            of: Target::Project(_),
+            ..
+        } => {
+            keys.push(("<Enter>", "open in a new tab".to_owned()));
+            keys.push(("<Ctrl k>", "open with… (VS Code, nvim, yazi)".to_owned()));
+            keys.extend(project_keys());
+            keys.push(("<r>", "read the stats again".to_owned()));
+            keys.push(("<Esc>", "back to the list".to_owned()));
+            keys.push(("<Ctrl c>", "close".to_owned()));
+        },
         View::Details { .. } => {
             keys.push(("<Enter>", "go to it, or run / continue it".to_owned()));
             keys.push(("<r>", "add up the stats again".to_owned()));
             keys.push(("<Esc>", "back to the list".to_owned()));
+            keys.push(("<Ctrl c>", "close".to_owned()));
+        },
+        View::Menu(_) => {
+            keys.extend(select);
+            keys.push(("<Enter>", "do it".to_owned()));
+            keys.push(("<Esc>", "back".to_owned()));
             keys.push(("<Ctrl c>", "close".to_owned()));
         },
         View::CaptureKey(_) => {},
@@ -4296,6 +4837,10 @@ fn title_of(view: &View) -> &'static str {
     match view {
         View::Help => "Keybindings",
         View::Pick(picker) => picker.title(),
+        View::Details {
+            of: Target::Project(_),
+            ..
+        } => "Git project",
         View::TaskForm(_) | View::Details { .. } => "AI task",
         _ => "Command Palette",
     }

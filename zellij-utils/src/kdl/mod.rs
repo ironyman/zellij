@@ -3362,6 +3362,8 @@ impl Options {
         let shell_integration_args =
             kdl_property_first_arg_as_string_or_error!(kdl_options, "shell_integration_args")
                 .map(|(v, _)| v.to_owned());
+        let git_tracking =
+            kdl_property_first_arg_as_bool_or_error!(kdl_options, "git_tracking").map(|(v, _)| v);
         let bottom_bar_style =
             match kdl_property_first_arg_as_string_or_error!(kdl_options, "bottom_bar_style") {
                 Some((string, entry)) => Some(BottomBarStyle::from_str(string).map_err(|_| {
@@ -3754,6 +3756,7 @@ impl Options {
             command_output_pager_placement,
             shell_integration,
             shell_integration_args,
+            git_tracking,
             bottom_bar_style,
             mirror_session,
             on_force_close,
@@ -4494,6 +4497,45 @@ impl Options {
             }
             node
         })
+    }
+    fn git_tracking_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}
+{}
+{}
+{}",
+            " ",
+            "// Whether to record the git projects panes go to (the root of the repository their working",
+            "// directory is in), to list them in the command palette (\"Show git projects\")",
+            "// default is true",
+        );
+
+        let create_node = |node_value: bool| -> KdlNode {
+            let mut node = KdlNode::new("git_tracking");
+            node.push(KdlValue::Bool(node_value));
+            node
+        };
+        if let Some(git_tracking) = self.git_tracking {
+            let mut node = create_node(git_tracking);
+            if add_comments {
+                node.set_leading(format!(
+                    "{}
+",
+                    comment_text
+                ));
+            }
+            Some(node)
+        } else if add_comments {
+            let mut node = create_node(true);
+            node.set_leading(format!(
+                "{}
+// ",
+                comment_text
+            ));
+            Some(node)
+        } else {
+            None
+        }
     }
     fn bottom_bar_style_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
         let comment_text = format!(
@@ -6372,6 +6414,9 @@ impl Options {
         }
         if let Some(args) = self.shell_integration_args_to_kdl(add_comments) {
             nodes.push(args);
+        }
+        if let Some(git_tracking) = self.git_tracking_to_kdl(add_comments) {
+            nodes.push(git_tracking);
         }
         if let Some(bottom_bar_style) = self.bottom_bar_style_to_kdl(add_comments) {
             nodes.push(bottom_bar_style);

@@ -109,6 +109,7 @@ fn every_option_set() -> Options {
         command_output_pager_placement: Some("floating".to_owned()),
         shell_integration: Some(false),
         shell_integration_args: Some("-NoLogo".to_owned()),
+        git_tracking: Some(false),
     }
 }
 

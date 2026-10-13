@@ -17,6 +17,7 @@ pub mod background_jobs;
 mod desktop_app;
 mod diagnostics;
 pub use desktop_app::{set_app_starter, AppStarter};
+mod git_tracking;
 mod global_async_runtime;
 mod logging_pipe;
 mod mobile_web;
@@ -1349,6 +1350,7 @@ impl SessionMetaData {
                 new_config.options.shell_integration.unwrap_or(true),
                 new_config.options.shell_integration_args.clone(),
             );
+            crate::git_tracking::configure(new_config.options.git_tracking.unwrap_or(true));
             let shared_keybinds = match converted_keybinds
                 .iter()
                 .find(|(keybinds, _)| Arc::ptr_eq(keybinds, &new_config.keybinds))
@@ -1414,6 +1416,7 @@ impl SessionMetaData {
                         .unwrap_or_else(|| {
                             zellij_utils::input::options::DEFAULT_SHELL_INTEGRATION_ARGS.to_owned()
                         }),
+                    git_tracking: new_config.options.git_tracking.unwrap_or(true),
                     bottom_bar_style: new_config.options.bottom_bar_style.unwrap_or_default(),
                     border_style: new_config.ui.pane_frames.resolved_border_style(),
                     floating_border_style: new_config
@@ -5820,6 +5823,7 @@ fn init_session(
         config_options.shell_integration.unwrap_or(true),
         config_options.shell_integration_args.clone(),
     );
+    git_tracking::configure(config_options.git_tracking.unwrap_or(true));
 
     let pty_thread = thread::Builder::new()
         .name("pty".to_string())
