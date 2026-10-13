@@ -1389,7 +1389,7 @@ impl SessionMetaData {
                     host_theme_dark,
                     host_theme_light,
                     explicit_theme_hue: new_config.options.explicit_theme_hue,
-                    simplified_ui: new_config.options.simplified_ui.unwrap_or(false),
+                    simplified_ui: new_config.options.simplified_ui.unwrap_or(true),
                     default_shell: new_config
                         .options
                         .default_shell
@@ -1401,7 +1401,10 @@ impl SessionMetaData {
                     auto_layout: new_config.options.auto_layout.unwrap_or(true),
                     rounded_corners: new_config.ui.pane_frames.rounded_corners,
                     hide_session_name: new_config.ui.pane_frames.hide_session_name,
-                    top_bar_style: new_config.options.top_bar_style.unwrap_or_default(),
+                    top_bar_style: new_config
+                        .options
+                        .top_bar_style
+                        .unwrap_or(zellij_utils::input::options::TopBarStyle::Simplified),
                     compact_tabs: new_config.options.compact_tabs.unwrap_or(false),
                     task_manager: new_config
                         .options
@@ -1422,7 +1425,10 @@ impl SessionMetaData {
                         .lock_indicator
                         .clone()
                         .unwrap_or_else(|| "button".to_owned()),
-                    bottom_bar_style: new_config.options.bottom_bar_style.unwrap_or_default(),
+                    bottom_bar_style: new_config
+                        .options
+                        .bottom_bar_style
+                        .unwrap_or(zellij_utils::input::options::BottomBarStyle::Hidden),
                     border_style: new_config.ui.pane_frames.resolved_border_style(),
                     floating_border_style: new_config
                         .ui

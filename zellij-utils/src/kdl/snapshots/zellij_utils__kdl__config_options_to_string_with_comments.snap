@@ -6,8 +6,8 @@ expression: fake_document.to_string()
  
 // Use a simplified UI without special fonts (arrow glyphs)
 // Options:
-//   - true
-//   - false (Default)
+//   - true (Default)
+//   - false
 // 
 simplified_ui true
  
@@ -98,9 +98,9 @@ pane_frames false
 // Set the style of the top bar
 // Options:
 //   - default (shows "Zellij (session-name)" before the tabs)
-//   - simplified (shows only the tabs)
+//   - simplified (default - shows only the tabs)
 // 
-// top_bar_style "default"
+// top_bar_style "simplified"
  
 // Show only the number of the tabs that are not active in the tab bar
 // default is false
@@ -115,7 +115,7 @@ pane_frames false
 // Set the style of the bottom bar
 // Options:
 //   - default (always shown)
-//   - hidden (shown only while a mode other than normal or locked is active, unless
+//   - hidden (default - shown only while a mode other than normal or locked is active, unless
 //     the system meters are shown in it)
 // 
 // bottom_bar_style "hidden"
@@ -434,26 +434,26 @@ web_sharing "disabled"
  
 // System resource meters to show in the tab or status bar, in order, separated by spaces
 // Options: cpu, ram, disk, net, ai (Claude session usage), ai7 (Claude weekly usage)
-// Default: "" (no meters)
-// system_meters "cpu ram disk net"
+// Default: "cpu ram disk net ai"
+// system_meters "cpu ram disk net ai"
  
 // Which bar the system meters replace the right side of
 // Options:
-//   - top (the tab bar)
-//   - bottom (default - the status bar or the compact bar)
+//   - top (default - the tab bar)
+//   - bottom (the status bar or the compact bar)
 // system_meters_position "top"
  
 // How the system meters are drawn
 // Options:
-//   - bars (default - a one column bar per meter, eg. c ▅)
+//   - bars (a one column bar per meter, eg. c ▅)
 //   - braille (the last two samples of a meter in one column, eg. c ⣰)
-//   - text (percentages and rates, eg. c  42%)
-// system_meters_style "braille"
+//   - text (default - percentages and rates, eg. c  42%)
+// system_meters_style "text"
  
 // What the system meters are labelled with
 // Options:
-//   - letters (default - c m d n)
-//   - ascii (CPU RAM DSK NET)
+//   - letters (c m d n)
+//   - ascii (default - CPU RAM DSK NET)
 //   - emoji (▣ ▤ ▮ ⇅)
 //   - none
 // system_meters_labels "ascii"

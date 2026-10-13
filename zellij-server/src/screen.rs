@@ -11048,15 +11048,19 @@ pub(crate) fn screen_thread_main(
     let host_notification_protocol = config_options
         .host_notification_protocol
         .unwrap_or_default();
-    let arrow_fonts = !config_options.simplified_ui.unwrap_or_default();
+    let arrow_fonts = !config_options.simplified_ui.unwrap_or(true);
     let pane_frame_style = PaneFrameStyle::from_options(&config_options);
-    let top_bar_style = config_options.top_bar_style.unwrap_or_default();
+    let top_bar_style = config_options
+        .top_bar_style
+        .unwrap_or(TopBarStyle::Simplified);
     let compact_tabs = config_options.compact_tabs.unwrap_or(false);
     let task_manager = config_options
         .task_manager
         .clone()
         .unwrap_or_else(|| "auto".to_owned());
-    let bottom_bar_style = config_options.bottom_bar_style.unwrap_or_default();
+    let bottom_bar_style = config_options
+        .bottom_bar_style
+        .unwrap_or(BottomBarStyle::Hidden);
     let auto_layout = config_options.auto_layout.unwrap_or(true);
     let session_serialization = config_options.session_serialization.unwrap_or(true);
     let serialize_pane_viewport = config_options.serialize_pane_viewport.unwrap_or(false);

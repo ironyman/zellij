@@ -34,6 +34,9 @@ pub struct MeterSettings {
     pub labels: SystemMetersLabels,
 }
 
+// used when the corresponding option is unset (or invalid)
+const DEFAULT_SYSTEM_METERS: &str = "cpu ram disk net ai";
+
 impl MeterSettings {
     pub fn from_options(options: &Options) -> Self {
         MeterSettings {
@@ -41,22 +44,24 @@ impl MeterSettings {
                 .system_meters
                 .as_deref()
                 .and_then(|meters| SystemMeter::parse_list(meters).ok())
-                .unwrap_or_default(),
+                .unwrap_or_else(|| {
+                    SystemMeter::parse_list(DEFAULT_SYSTEM_METERS).unwrap_or_default()
+                }),
             position: options
                 .system_meters_position
                 .as_deref()
                 .and_then(|position| position.parse().ok())
-                .unwrap_or_default(),
+                .unwrap_or(SystemMetersPosition::Top),
             style: options
                 .system_meters_style
                 .as_deref()
                 .and_then(|style| style.parse().ok())
-                .unwrap_or_default(),
+                .unwrap_or(SystemMetersStyle::Text),
             labels: options
                 .system_meters_labels
                 .as_deref()
                 .and_then(|labels| labels.parse().ok())
-                .unwrap_or_default(),
+                .unwrap_or(SystemMetersLabels::Ascii),
         }
     }
 }
@@ -510,13 +515,32 @@ mod tests {
             MeterSettings {
                 meters: vec![SystemMeter::Net, SystemMeter::Cpu],
                 position: SystemMetersPosition::Top,
-                style: SystemMetersStyle::Bars,
+                style: SystemMetersStyle::Text,
                 labels: SystemMetersLabels::Ascii,
             }
         );
         assert_eq!(
             MeterSettings::from_options(&Options::default()),
-            MeterSettings::default()
+            MeterSettings {
+                meters: vec![
+                    SystemMeter::Cpu,
+                    SystemMeter::Ram,
+                    SystemMeter::Disk,
+                    SystemMeter::Net,
+                    SystemMeter::ClaudeSession,
+                ],
+                position: SystemMetersPosition::Top,
+                style: SystemMetersStyle::Text,
+                labels: SystemMetersLabels::Ascii,
+            }
+        );
+        assert_eq!(
+            MeterSettings::from_options(&Options {
+                system_meters: Some(String::new()),
+                ..Default::default()
+            })
+            .meters,
+            vec![]
         );
     }
 

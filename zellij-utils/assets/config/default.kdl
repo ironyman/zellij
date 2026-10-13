@@ -197,8 +197,8 @@ context_menu {
 
 //  Send a request for a simplified ui (without arrow fonts) to plugins
 //  Options:
-//    - true
-//    - false (Default)
+//    - true (Default)
+//    - false
 //
 // simplified_ui true
 
@@ -229,33 +229,33 @@ context_menu {
 // System resource meters to show in place of the right side of a bar, in order, separated by
 // spaces (they can also be toggled from the command palette)
 // Options: cpu, ram, disk, net, ai (Claude session usage), ai7 (Claude weekly usage)
-// Default: "" (no meters)
+// Default: "cpu ram disk net ai"
 //
-// system_meters "cpu ram disk net"
+// system_meters "cpu ram disk net ai"
 
 // Which bar the system meters are shown in
 // Options:
-//   - bottom (default - the status bar or the compact bar)
-//   - top (the tab bar)
+//   - bottom (the status bar or the compact bar)
+//   - top (default - the tab bar)
 //
-// system_meters_position "bottom"
+// system_meters_position "top"
 
 // How the system meters are drawn
 // Options:
-//   - bars (default - a one column bar per meter, eg. c ▅)
+//   - bars (a one column bar per meter, eg. c ▅)
 //   - braille (the last two samples of a meter in one column, eg. c ⣰)
-//   - text (percentages and rates, eg. c  42%)
+//   - text (default - percentages and rates, eg. c  42%)
 //
-// system_meters_style "bars"
+// system_meters_style "text"
 
 // What the system meters are labelled with
 // Options:
-//   - letters (default - c m d n)
-//   - ascii (CPU RAM DSK NET)
+//   - letters (c m d n)
+//   - ascii (default - CPU RAM DSK NET)
 //   - emoji (▣ ▤ ▮ ⇅)
 //   - none
 //
-// system_meters_labels "letters"
+// system_meters_labels "ascii"
 
 // Configure the look of the pane frame borders
 //

@@ -3855,8 +3855,8 @@ impl Options {
             " ",
             "// Use a simplified UI without special fonts (arrow glyphs)",
             "// Options:",
-            "//   - true",
-            "//   - false (Default)",
+            "//   - true (Default)",
+            "//   - false",
             "// ",
         );
 
@@ -4323,7 +4323,7 @@ impl Options {
             "// Set the style of the top bar",
             "// Options:",
             "//   - default (shows \"Zellij (session-name)\" before the tabs)",
-            "//   - simplified (shows only the tabs)",
+            "//   - simplified (default - shows only the tabs)",
             "// ",
         );
 
@@ -4343,7 +4343,7 @@ impl Options {
             }
             Some(node)
         } else if add_comments {
-            let mut node = create_node("default");
+            let mut node = create_node("simplified");
             node.set_leading(format!(
                 "{}
 // ",
@@ -4634,7 +4634,7 @@ impl Options {
             "// Set the style of the bottom bar",
             "// Options:",
             "//   - default (always shown)",
-            "//   - hidden (shown only while a mode other than normal or locked is active, unless",
+            "//   - hidden (default - shown only while a mode other than normal or locked is active, unless",
             "//     the system meters are shown in it)",
             "// ",
         );
@@ -6063,12 +6063,12 @@ impl Options {
             " ",
             "// System resource meters to show in the tab or status bar, in order, separated by spaces",
             "// Options: cpu, ram, disk, net, ai (Claude session usage), ai7 (Claude weekly usage)",
-            "// Default: \"\" (no meters)",
+            "// Default: \"cpu ram disk net ai\"",
         );
         string_option_to_kdl(
             "system_meters",
             &self.system_meters,
-            "cpu ram disk net",
+            "cpu ram disk net ai",
             comment_text,
             add_comments,
         )
@@ -6079,8 +6079,8 @@ impl Options {
             " ",
             "// Which bar the system meters replace the right side of",
             "// Options:",
-            "//   - top (the tab bar)",
-            "//   - bottom (default - the status bar or the compact bar)",
+            "//   - top (default - the tab bar)",
+            "//   - bottom (the status bar or the compact bar)",
         );
         string_option_to_kdl(
             "system_meters_position",
@@ -6096,14 +6096,14 @@ impl Options {
             " ",
             "// How the system meters are drawn",
             "// Options:",
-            "//   - bars (default - a one column bar per meter, eg. c ▅)",
+            "//   - bars (a one column bar per meter, eg. c ▅)",
             "//   - braille (the last two samples of a meter in one column, eg. c ⣰)",
-            "//   - text (percentages and rates, eg. c  42%)",
+            "//   - text (default - percentages and rates, eg. c  42%)",
         );
         string_option_to_kdl(
             "system_meters_style",
             &self.system_meters_style,
-            "braille",
+            "text",
             comment_text,
             add_comments,
         )
@@ -6114,8 +6114,8 @@ impl Options {
             " ",
             "// What the system meters are labelled with",
             "// Options:",
-            "//   - letters (default - c m d n)",
-            "//   - ascii (CPU RAM DSK NET)",
+            "//   - letters (c m d n)",
+            "//   - ascii (default - CPU RAM DSK NET)",
             "//   - emoji (▣ ▤ ▮ ⇅)",
             "//   - none",
         );

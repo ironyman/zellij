@@ -222,7 +222,7 @@ keybinds {
     }
     shared_except "locked" {
         bind "Ctrl g" { SwitchToMode "Locked"; }
-        bind "Ctrl q" { Quit; }
+        bind "Ctrl Alt q" { Quit; }
         bind "Ctrl l" {
             MessagePlugin "zellij:command-palette" {
                 name "open"

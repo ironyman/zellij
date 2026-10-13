@@ -335,6 +335,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 Quit,
@@ -889,6 +890,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 Quit,
@@ -1474,6 +1476,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 Quit,
@@ -2211,6 +2214,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 Quit,
@@ -2785,6 +2789,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 Quit,
@@ -3195,6 +3200,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 Quit,
@@ -3731,6 +3737,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 Quit,
@@ -4136,6 +4143,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 Quit,
@@ -4524,6 +4532,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 Quit,
@@ -5105,6 +5114,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 Quit,
@@ -5715,6 +5725,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 Quit,
@@ -6098,6 +6109,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 Quit,
@@ -6697,6 +6709,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 Quit,
