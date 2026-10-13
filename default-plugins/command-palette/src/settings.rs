@@ -187,6 +187,11 @@ pub const SETTINGS: &[Setting] = &[
         kind: SettingKind::Bool,
     },
     Setting {
+        key: "tmux_keybind",
+        label: "Set tmux keybind (Ctrl b switches to tmux mode)",
+        kind: SettingKind::Bool,
+    },
+    Setting {
         key: "bottom_bar_style",
         label: "Set bottom bar style",
         kind: SettingKind::Choice(&["default", "hidden"]),

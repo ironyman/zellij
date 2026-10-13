@@ -2404,6 +2404,8 @@ pub struct Options {
     pub shell_integration_args: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(bool, optional, tag="213")]
     pub git_tracking: ::core::option::Option<bool>,
+    #[prost(bool, optional, tag="214")]
+    pub tmux_keybind: ::core::option::Option<bool>,
 }
 /// Pane-targeting action messages
 #[allow(clippy::derive_partial_eq_without_eq)]

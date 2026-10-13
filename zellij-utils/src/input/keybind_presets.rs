@@ -1049,6 +1049,12 @@ impl Config {
         let command_line = self.command_line_keybinds();
         let resolved = self.resolved_keybind_preset();
         let mut keybinds = resolved.keybinds;
+        // the tmux_keybind option adds or removes the preset's Ctrl b -> Tmux bindings; the
+        // user's own binds are applied after it, so they still win
+        let tmux_keybind = self.options.tmux_keybind.unwrap_or(false);
+        if !keybinds.tmux_keybind_is(tmux_keybind) {
+            keybinds.set_tmux_keybind(tmux_keybind);
+        }
         let preset_given_on_command_line = command_line.preset.is_some();
         for changes in [
             &self.keybinds_layers.user.changes,

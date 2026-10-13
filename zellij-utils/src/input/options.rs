@@ -446,6 +446,12 @@ pub struct Options {
     #[clap(long, value_parser)]
     #[serde(default)]
     pub git_tracking: Option<bool>,
+    /// Whether Ctrl b switches to tmux mode (as in tmux, for those used to it). When off, Ctrl b
+    /// reaches the terminal instead
+    /// default is false
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub tmux_keybind: Option<bool>,
     /// Set the style of the bottom bar: "default" always shows it, "hidden" shows it only while
     /// a mode other than normal or locked is active
     #[clap(long, value_enum, hide_possible_values = true, value_parser)]
@@ -943,6 +949,7 @@ impl Options {
             .shell_integration_args
             .or(self.shell_integration_args.clone());
         let git_tracking = other.git_tracking.or(self.git_tracking);
+        let tmux_keybind = other.tmux_keybind.or(self.tmux_keybind);
         let bottom_bar_style = other.bottom_bar_style.or(self.bottom_bar_style);
         let auto_layout = other.auto_layout.or(self.auto_layout);
         let mirror_session = other.mirror_session.or(self.mirror_session);
@@ -1118,6 +1125,7 @@ impl Options {
             shell_integration,
             shell_integration_args,
             git_tracking,
+            tmux_keybind,
             bottom_bar_style,
             mirror_session,
             on_force_close,
@@ -1218,6 +1226,7 @@ impl Options {
             .shell_integration_args
             .or(self.shell_integration_args.clone());
         let git_tracking = other.git_tracking.or(self.git_tracking);
+        let tmux_keybind = other.tmux_keybind.or(self.tmux_keybind);
         let bottom_bar_style = other.bottom_bar_style.or(self.bottom_bar_style);
         let auto_layout = merge_bool(other.auto_layout, self.auto_layout);
         let mirror_session = merge_bool(other.mirror_session, self.mirror_session);
@@ -1396,6 +1405,7 @@ impl Options {
             shell_integration,
             shell_integration_args,
             git_tracking,
+            tmux_keybind,
             bottom_bar_style,
             mirror_session,
             on_force_close,

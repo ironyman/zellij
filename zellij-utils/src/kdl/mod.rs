@@ -3364,6 +3364,8 @@ impl Options {
                 .map(|(v, _)| v.to_owned());
         let git_tracking =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "git_tracking").map(|(v, _)| v);
+        let tmux_keybind =
+            kdl_property_first_arg_as_bool_or_error!(kdl_options, "tmux_keybind").map(|(v, _)| v);
         let bottom_bar_style =
             match kdl_property_first_arg_as_string_or_error!(kdl_options, "bottom_bar_style") {
                 Some((string, entry)) => Some(BottomBarStyle::from_str(string).map_err(|_| {
@@ -3757,6 +3759,7 @@ impl Options {
             shell_integration,
             shell_integration_args,
             git_tracking,
+            tmux_keybind,
             bottom_bar_style,
             mirror_session,
             on_force_close,
@@ -4517,6 +4520,45 @@ impl Options {
         };
         if let Some(git_tracking) = self.git_tracking {
             let mut node = create_node(git_tracking);
+            if add_comments {
+                node.set_leading(format!(
+                    "{}
+",
+                    comment_text
+                ));
+            }
+            Some(node)
+        } else if add_comments {
+            let mut node = create_node(true);
+            node.set_leading(format!(
+                "{}
+// ",
+                comment_text
+            ));
+            Some(node)
+        } else {
+            None
+        }
+    }
+    fn tmux_keybind_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}
+{}
+{}
+{}",
+            " ",
+            "// Whether Ctrl b switches to tmux mode (as in tmux, for those used to it). When off, Ctrl b",
+            "// reaches the terminal instead",
+            "// default is false",
+        );
+
+        let create_node = |node_value: bool| -> KdlNode {
+            let mut node = KdlNode::new("tmux_keybind");
+            node.push(KdlValue::Bool(node_value));
+            node
+        };
+        if let Some(tmux_keybind) = self.tmux_keybind {
+            let mut node = create_node(tmux_keybind);
             if add_comments {
                 node.set_leading(format!(
                     "{}
@@ -6418,6 +6460,9 @@ impl Options {
         if let Some(git_tracking) = self.git_tracking_to_kdl(add_comments) {
             nodes.push(git_tracking);
         }
+        if let Some(tmux_keybind) = self.tmux_keybind_to_kdl(add_comments) {
+            nodes.push(tmux_keybind);
+        }
         if let Some(bottom_bar_style) = self.bottom_bar_style_to_kdl(add_comments) {
             nodes.push(bottom_bar_style);
         }
@@ -7683,13 +7728,15 @@ impl Config {
         let kdl_config: KdlDocument = kdl_config.parse()?;
 
         let previous_keybinds_dir = config.options.keybinds_dir.clone();
+        let previous_tmux_keybind = config.options.tmux_keybind;
         let config_options = Options::from_kdl(&kdl_config)?;
         if let Some(default_mode) = config_options.default_mode {
             config.keybinds_layers.config_default_mode = Some(default_mode);
         }
         config.options = config.options.merge(config_options);
-        let mut should_resolve_keybinds =
-            !base_was_given || config.options.keybinds_dir != previous_keybinds_dir;
+        let mut should_resolve_keybinds = !base_was_given
+            || config.options.keybinds_dir != previous_keybinds_dir
+            || config.options.tmux_keybind != previous_tmux_keybind;
 
         if let Some(kdl_keybinds) = kdl_config.get("keybinds") {
             let selection = KeybindsSelection::from_kdl(&kdl_keybinds, &config.options)?;

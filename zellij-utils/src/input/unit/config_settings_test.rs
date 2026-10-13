@@ -110,6 +110,7 @@ fn every_option_set() -> Options {
         shell_integration: Some(false),
         shell_integration_args: Some("-NoLogo".to_owned()),
         git_tracking: Some(false),
+        tmux_keybind: Some(true),
     }
 }
 
@@ -510,10 +511,11 @@ fn unsetting_a_setting_restores_its_default() {
         unset_setting(&mut config, key);
         if key == SettingKey::Keybinds {
             assert!(config.keybinds_layers.user.is_empty());
-            assert_eq!(
-                config.keybinds,
-                Config::from_default_assets().unwrap().keybinds
-            );
+            // the default keys, adjusted by the (still set) tmux_keybind option
+            let mut expected = Config::from_default_assets().unwrap();
+            expected.options.tmux_keybind = config.options.tmux_keybind;
+            expected.resolve_keybinds();
+            assert_eq!(config.keybinds, expected.keybinds);
         } else if key == SettingKey::Mousebinds {
             assert!(config.keybinds_layers.user_mouse.is_empty());
             assert_eq!(

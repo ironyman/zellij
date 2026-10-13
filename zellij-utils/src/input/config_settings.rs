@@ -186,6 +186,7 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         shell_integration,
         shell_integration_args,
         git_tracking,
+        tmux_keybind,
         client_async_worker_tasks,
         nested_session_handling,
         dangerously_enable_paste_buffer_read,
@@ -389,6 +390,7 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
             shell_integration_args.clone(),
         ),
         (SettingKey::GitTracking, display_text(git_tracking)),
+        (SettingKey::TmuxKeybind, display_text(tmux_keybind)),
         (
             SettingKey::ClientAsyncWorkerTasks,
             display_text(client_async_worker_tasks),
@@ -1180,6 +1182,10 @@ pub fn copy_setting(target: &mut Config, source: &Config, key: SettingKey) {
         },
         SettingKey::Mousebinds => {
             target.keybinds_layers.user_mouse = source.keybinds_layers.user_mouse.clone();
+            target.resolve_keybinds();
+        },
+        SettingKey::TmuxKeybind => {
+            target.options.tmux_keybind = source.options.tmux_keybind;
             target.resolve_keybinds();
         },
         SettingKey::PluginAliases => target.plugins = source.plugins.clone(),

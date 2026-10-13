@@ -578,6 +578,7 @@ fn test_client_messages() {
                 shell_integration: Some(false),
                 shell_integration_args: Some("-NoExit -Command \"x\"".to_owned()),
                 git_tracking: Some(false),
+                tmux_keybind: Some(true),
                 bottom_bar_style: Some(crate::input::options::BottomBarStyle::Hidden),
                 focus_follows_mouse: Some(false),
                 mouse_click_through: Some(false),

@@ -1268,6 +1268,7 @@ impl From<crate::input::options::Options>
             shell_integration: options.shell_integration,
             shell_integration_args: options.shell_integration_args,
             git_tracking: options.git_tracking,
+            tmux_keybind: options.tmux_keybind,
             bottom_bar_style: options.bottom_bar_style.map(|s| s.name().to_owned()),
             focus_follows_mouse: options.focus_follows_mouse,
             mouse_click_through: options.mouse_click_through,
@@ -1469,6 +1470,7 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Options>
             shell_integration: options.shell_integration,
             shell_integration_args: options.shell_integration_args,
             git_tracking: options.git_tracking,
+            tmux_keybind: options.tmux_keybind,
             bottom_bar_style: options
                 .bottom_bar_style
                 .as_deref()

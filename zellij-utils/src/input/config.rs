@@ -1955,4 +1955,46 @@ mod config_test {
             Some("-NoExit -Command \"\n    Write-Host 'hi'\n\"")
         );
     }
+
+    #[test]
+    fn tmux_keybind_option_binds_ctrl_b() {
+        use crate::data::{BareKey, InputMode, KeyWithModifier};
+        use crate::input::actions::Action;
+        let ctrl_b = KeyWithModifier::new(BareKey::Char('b')).with_ctrl_modifier();
+        let to_tmux = vec![Action::SwitchToMode {
+            input_mode: InputMode::Tmux,
+        }];
+        let actions = |config: &Config, mode| {
+            config
+                .keybinds
+                .get_actions_for_key_in_mode(&mode, &ctrl_b)
+                .cloned()
+        };
+
+        let default = Config::from_default_assets().unwrap();
+        assert_eq!(actions(&default, InputMode::Normal), None);
+        assert_eq!(actions(&default, InputMode::Pane), None);
+        // other uses of Ctrl b are left alone
+        assert_eq!(
+            actions(&default, InputMode::Scroll),
+            Some(vec![Action::PageScrollUp])
+        );
+
+        let enabled = Config::from_kdl("tmux_keybind true", Some(default.clone())).unwrap();
+        assert_eq!(actions(&enabled, InputMode::Normal), Some(to_tmux.clone()));
+        assert_eq!(actions(&enabled, InputMode::Pane), Some(to_tmux.clone()));
+        assert_eq!(actions(&enabled, InputMode::Locked), None);
+        assert_eq!(
+            actions(&enabled, InputMode::Scroll),
+            Some(vec![Action::PageScrollUp])
+        );
+
+        // eg. turned off again while the session runs
+        let disabled = Config::from_kdl("tmux_keybind false", Some(enabled)).unwrap();
+        assert_eq!(disabled.keybinds, default.keybinds);
+
+        // unchanged keybinds are not copied
+        let reloaded = Config::from_kdl("pane_frames false", Some(default.clone())).unwrap();
+        assert!(Arc::ptr_eq(&reloaded.keybinds, &default.keybinds));
+    }
 }

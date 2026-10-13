@@ -1409,6 +1409,7 @@ message Options {
   optional bool shell_integration = 211;
   optional string shell_integration_args = 212;
   optional bool git_tracking = 213;
+  optional bool tmux_keybind = 214;
 }
 
 enum OnForceClose {

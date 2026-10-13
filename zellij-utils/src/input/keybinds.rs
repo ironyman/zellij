@@ -5,6 +5,7 @@ use crate::data::{BareKey, InputMode, KeyWithModifier, KeybindsVec};
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use strum::IntoEnumIterator;
 
 /// Used in the config struct
 #[derive(Clone, PartialEq, Deserialize, Serialize, Default)]
@@ -115,6 +116,47 @@ impl Keybinds {
             }
         }
     }
+    /// Whether these keybinds match the `tmux_keybind` option: when it's off no mode binds
+    /// Ctrl b to tmux mode, when it's on every mode but tmux and locked does (unless Ctrl b
+    /// does something else there).
+    pub fn tmux_keybind_is(&self, enabled: bool) -> bool {
+        self.tmux_keybind_changes(enabled).is_empty()
+    }
+    /// Binds Ctrl b to tmux mode in every mode but tmux and locked (`enabled`), or removes those
+    /// bindings. Bindings of Ctrl b to anything else stay as they are.
+    pub fn set_tmux_keybind(&mut self, enabled: bool) {
+        for mode in self.tmux_keybind_changes(enabled) {
+            let mode_keybinds = self.get_input_mode_mut(&mode);
+            if enabled {
+                mode_keybinds.insert(tmux_key(), switch_to_tmux());
+            } else {
+                mode_keybinds.remove(&tmux_key());
+            }
+        }
+    }
+    fn tmux_keybind_changes(&self, enabled: bool) -> Vec<InputMode> {
+        let tmux_key = tmux_key();
+        InputMode::iter()
+            .filter(|mode| {
+                let bound = self.0.get(mode).and_then(|binds| binds.get(&tmux_key));
+                if enabled {
+                    !matches!(mode, InputMode::Tmux | InputMode::Locked) && bound.is_none()
+                } else {
+                    bound == Some(&switch_to_tmux())
+                }
+            })
+            .collect()
+    }
+}
+
+fn tmux_key() -> KeyWithModifier {
+    KeyWithModifier::new(BareKey::Char('b')).with_ctrl_modifier()
+}
+
+fn switch_to_tmux() -> Vec<Action> {
+    vec![Action::SwitchToMode {
+        input_mode: InputMode::Tmux,
+    }]
 }
 
 const MAX_SHORTCUT_SEARCH_DEPTH: usize = 4;
