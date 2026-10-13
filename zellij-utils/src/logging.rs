@@ -4,6 +4,7 @@ use std::{
     fs,
     io::{self, prelude::*},
     path::{Path, PathBuf},
+    sync::Mutex,
 };
 
 use log::LevelFilter;
@@ -22,11 +23,40 @@ use crate::shared::set_permissions;
 
 const LOG_MAX_BYTES: u64 = 1024 * 1024 * 16; // 16 MiB per log
 
+lazy_static::lazy_static! {
+    // set by configure_logger, so that the log level can be changed at runtime
+    static ref LOGGER_HANDLE: Mutex<Option<log4rs::Handle>> = Mutex::new(None);
+    static ref DEBUG_LOGGING: Mutex<bool> = Mutex::new(false);
+}
+
 pub fn configure_logger() {
     atomic_create_dir(&*ZELLIJ_TMP_DIR).unwrap();
     atomic_create_dir(&*ZELLIJ_TMP_LOG_DIR).unwrap();
     atomic_create_file(&*ZELLIJ_TMP_LOG_FILE).unwrap();
 
+    let handle = log4rs::init_config(logger_config(LevelFilter::Info)).unwrap();
+    if let Ok(mut logger_handle) = LOGGER_HANDLE.lock() {
+        *logger_handle = Some(handle);
+    }
+}
+
+/// Turn debug logging (of zellij's own modules) on or off in this process. Returns whether it is
+/// now on, or None if the logger was not configured in this process.
+pub fn toggle_debug_logging() -> Option<bool> {
+    let handle = LOGGER_HANDLE.lock().ok()?;
+    let handle = handle.as_ref()?;
+    let mut debug_logging = DEBUG_LOGGING.lock().ok()?;
+    *debug_logging = !*debug_logging;
+    let level = if *debug_logging {
+        LevelFilter::Debug
+    } else {
+        LevelFilter::Info
+    };
+    handle.set_config(logger_config(level));
+    Some(*debug_logging)
+}
+
+fn logger_config(level: LevelFilter) -> Config {
     let trigger = SizeTrigger::new(LOG_MAX_BYTES);
     let roller = FixedWindowRoller::builder()
         .build(
@@ -69,7 +99,7 @@ pub fn configure_logger() {
     // Set the default logging level to "info" and log it to zellij.log file
     // Decrease verbosity for `wasmtime_wasi` module because it has a lot of useless info logs
     // For `zellij_server::logging_pipe`, we use custom format as we use logging macros to forward stderr output from plugins
-    let config = Config::builder()
+    Config::builder()
         .appender(Appender::builder().build("logFile", Box::new(log_file)))
         .appender(Appender::builder().build("logPlugin", Box::new(log_plugin)))
         // reduce the verbosity of isahc, otherwise it logs on every failed web request
@@ -90,10 +120,15 @@ pub fn configure_logger() {
                 .additive(false)
                 .build("zellij_server::logging_pipe", LevelFilter::Trace),
         )
+        // zellij's own modules log at `level`, the libraries it uses stay at "info" (eg. wasmtime
+        // logs a lot at "debug")
+        .loggers(
+            ["zellij", "zellij_server", "zellij_client", "zellij_utils"]
+                .into_iter()
+                .map(|module| Logger::builder().build(module, level)),
+        )
         .build(Root::builder().appender("logFile").build(LevelFilter::Info))
-        .unwrap();
-
-    let _ = log4rs::init_config(config).unwrap();
+        .unwrap()
 }
 
 pub fn atomic_create_file(file_name: &Path) -> io::Result<()> {

@@ -786,6 +786,11 @@ fn route_action_with_origin(
                 ))
                 .with_context(err_context)?;
         },
+        Action::ToggleDebugLogging => match zellij_utils::logging::toggle_debug_logging() {
+            Some(true) => log::warn!("Debug logging turned on"),
+            Some(false) => log::warn!("Debug logging turned off"),
+            None => log::error!("Failed to toggle debug logging: the logger is not configured"),
+        },
         Action::ScrollUpAt { position } => {
             senders
                 .send_to_screen(ScreenInstruction::ScrollUpAt(
@@ -3160,6 +3165,9 @@ pub(crate) fn route_thread_main(
                                         in_key_passthrough,
                                         has_focused_popup,
                                         popup_takes_all_keys,
+                                    );
+                                    log::debug!(
+                                        "key {key:?} from client {client_id} in mode {im:?}: {key_actions:?}"
                                     );
                                     Some((
                                         s.senders.clone(),

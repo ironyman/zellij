@@ -315,6 +315,12 @@ impl TryFrom<ProtobufAction> for Action {
                     None => Ok(Action::OpenLastCommandOutput),
                 }
             },
+            Some(ProtobufActionName::ToggleDebugLogging) => {
+                match protobuf_action.optional_payload {
+                    Some(_) => Err("ToggleDebugLogging should not have a payload"),
+                    None => Ok(Action::ToggleDebugLogging),
+                }
+            },
             Some(ProtobufActionName::PageScrollUp) => match protobuf_action.optional_payload {
                 Some(_) => Err("PageScrollUp should not have a payload"),
                 None => Ok(Action::PageScrollUp),
@@ -1796,6 +1802,10 @@ impl TryFrom<Action> for ProtobufAction {
             }),
             Action::OpenLastCommandOutput => Ok(ProtobufAction {
                 name: ProtobufActionName::OpenLastCommandOutput as i32,
+                optional_payload: None,
+            }),
+            Action::ToggleDebugLogging => Ok(ProtobufAction {
+                name: ProtobufActionName::ToggleDebugLogging as i32,
                 optional_payload: None,
             }),
             Action::ScrollUpAt { position } => {
@@ -4463,6 +4473,7 @@ mod tests {
             Action::SelectCommandAtScrollPosition,
             Action::CopyLastCommandOutput,
             Action::OpenLastCommandOutput,
+            Action::ToggleDebugLogging,
         ] {
             let protobuf: ProtobufAction = original.clone().try_into().expect("encode");
             let decoded: Action = protobuf.try_into().expect("decode");

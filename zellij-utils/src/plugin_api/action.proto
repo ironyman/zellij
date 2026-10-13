@@ -626,6 +626,7 @@ enum ActionName {
     ToggleStackListOrientation = 155;
     ToggleStackListOrientationByPaneId = 156;
     OpenLastCommandOutput = 237;
+    ToggleDebugLogging = 238;
 }
 
 message Position {

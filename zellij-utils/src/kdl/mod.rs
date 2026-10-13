@@ -97,6 +97,7 @@ pub fn action_without_arguments(
         "SelectCommandAtScrollPosition" => Ok(Action::SelectCommandAtScrollPosition),
         "CopyLastCommandOutput" => Ok(Action::CopyLastCommandOutput),
         "OpenLastCommandOutput" => Ok(Action::OpenLastCommandOutput),
+        "ToggleDebugLogging" => Ok(Action::ToggleDebugLogging),
         "PageScrollUp" => Ok(Action::PageScrollUp),
         "PageScrollDown" => Ok(Action::PageScrollDown),
         "HalfPageScrollUp" => Ok(Action::HalfPageScrollUp),
@@ -817,6 +818,7 @@ impl Action {
             },
             Action::CopyLastCommandOutput => Some(KdlNode::new("CopyLastCommandOutput")),
             Action::OpenLastCommandOutput => Some(KdlNode::new("OpenLastCommandOutput")),
+            Action::ToggleDebugLogging => Some(KdlNode::new("ToggleDebugLogging")),
             Action::PageScrollUp => Some(KdlNode::new("PageScrollUp")),
             Action::PageScrollDown => Some(KdlNode::new("PageScrollDown")),
             Action::HalfPageScrollUp => Some(KdlNode::new("HalfPageScrollUp")),
@@ -1901,6 +1903,9 @@ impl TryFrom<(&KdlNode, &Options)> for Action {
                 parse_kdl_action_arguments!(action_name, action_arguments, kdl_action)
             },
             "OpenLastCommandOutput" => {
+                parse_kdl_action_arguments!(action_name, action_arguments, kdl_action)
+            },
+            "ToggleDebugLogging" => {
                 parse_kdl_action_arguments!(action_name, action_arguments, kdl_action)
             },
             "PageScrollUp" => {

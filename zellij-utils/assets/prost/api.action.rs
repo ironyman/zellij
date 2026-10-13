@@ -1325,6 +1325,7 @@ pub enum ActionName {
     ToggleStackListOrientation = 155,
     ToggleStackListOrientationByPaneId = 156,
     OpenLastCommandOutput = 237,
+    ToggleDebugLogging = 238,
 }
 impl ActionName {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -1488,6 +1489,7 @@ impl ActionName {
             ActionName::ToggleStackListOrientation => "ToggleStackListOrientation",
             ActionName::ToggleStackListOrientationByPaneId => "ToggleStackListOrientationByPaneId",
             ActionName::OpenLastCommandOutput => "OpenLastCommandOutput",
+            ActionName::ToggleDebugLogging => "ToggleDebugLogging",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -1648,6 +1650,7 @@ impl ActionName {
             "ToggleStackListOrientation" => Some(Self::ToggleStackListOrientation),
             "ToggleStackListOrientationByPaneId" => Some(Self::ToggleStackListOrientationByPaneId),
             "OpenLastCommandOutput" => Some(Self::OpenLastCommandOutput),
+            "ToggleDebugLogging" => Some(Self::ToggleDebugLogging),
             _ => None,
         }
     }

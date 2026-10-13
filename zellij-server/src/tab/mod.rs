@@ -5234,7 +5234,11 @@ impl Tab {
         {
             // If the pane is scrolled buffer the vte events
             if terminal_output.is_scrolled() {
-                self.pending_vte_events.entry(pid).or_default().push(bytes);
+                let pending_vte_events = self.pending_vte_events.entry(pid).or_default();
+                if pending_vte_events.is_empty() {
+                    log::debug!("pane {pid} is scrolled, holding back its output until it is not");
+                }
+                pending_vte_events.push(bytes);
                 if let Some(evs) = self.pending_vte_events.get(&pid) {
                     // Reset scroll - and process all pending events for this pane
                     if evs.len() >= MAX_PENDING_VTE_EVENTS {
@@ -5279,6 +5283,12 @@ impl Tab {
     }
     pub fn process_pending_vte_events(&mut self, pid: u32) -> Result<()> {
         if let Some(pending_vte_events) = self.pending_vte_events.get_mut(&pid) {
+            if !pending_vte_events.is_empty() {
+                log::debug!(
+                    "pane {pid}: processing {} held back output events",
+                    pending_vte_events.len()
+                );
+            }
             let vte_events: Vec<VteBytes> = pending_vte_events.drain(..).collect();
             for vte_event in vte_events {
                 self.process_pty_bytes(pid, vte_event)
@@ -5672,6 +5682,11 @@ impl Tab {
         // check if the terminal should receive input or not (depending on its
         // 'exclude_from_sync' configuration).
         let should_not_write_to_terminal = is_sync_panes_active && active_pane.exclude_from_sync();
+        log::debug!(
+            "write to pane {pane_id:?}: key {key_with_modifier:?}, {} bytes, scrolled: {}, synced and excluded: {should_not_write_to_terminal}",
+            raw_input_bytes.len(),
+            active_pane.is_scrolled()
+        );
 
         if should_not_write_to_terminal {
             return Ok(should_update_ui);
@@ -5776,7 +5791,9 @@ impl Tab {
                         }
                     },
                     Some(_) => {},
-                    None => {},
+                    None => {
+                        log::debug!("pane {pane_id:?} did not take the input");
+                    },
                 }
             },
             PaneId::Plugin(pid) => match active_pane.adjust_input_to_terminal(

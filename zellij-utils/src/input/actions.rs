@@ -259,6 +259,8 @@ pub enum Action {
     CopyLastCommandOutput,
     /// Open the output of the last command in the focused pane in the `command_output_pager`
     OpenLastCommandOutput,
+    /// Turn debug logging (to the zellij log file) on or off in the server
+    ToggleDebugLogging,
     /// Scroll down to bottom in focus pane.
     ScrollToBottom,
     /// Scroll up to top in focus pane.

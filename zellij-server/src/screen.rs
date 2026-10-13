@@ -8533,6 +8533,9 @@ impl Screen {
             (InputMode::Scroll, false) => default_mode,
             _ => return Ok(()),
         };
+        log::debug!(
+            "scroll mode sync: client {client_id} {current_mode:?} -> {new_mode:?} (active pane scrolled: {active_pane_is_scrolled})"
+        );
         // Route through the server like SwitchToMode does, so the client's authoritative
         // input mode (current_input_modes, used for keybind resolution) is updated and not
         // just the mode_info used for rendering. A direct change_mode() would desync the

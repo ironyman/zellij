@@ -187,6 +187,7 @@ const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("Toggle theme", "session", "ToggleTheme"),
     ("Toggle mouse mode", "session", "ToggleMouseMode"),
+    ("Toggle debug logging", "session", "ToggleDebugLogging"),
     ("Detach", "session", "Detach"),
     ("Quit", "session", "Quit"),
     (

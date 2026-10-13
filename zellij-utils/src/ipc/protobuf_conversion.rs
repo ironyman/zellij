@@ -1677,6 +1677,7 @@ impl From<crate::input::actions::Action>
             ToggleActiveSyncTabAction,
             ToggleActiveSyncTabByTabIdAction,
             ToggleBarsAction,
+            ToggleDebugLoggingAction,
             ToggleFloatingPanesAction,
             ToggleFloatingPanesByTabIdAction,
             ToggleFocusFullscreenAction,
@@ -1864,6 +1865,9 @@ impl From<crate::input::actions::Action>
             },
             crate::input::actions::Action::OpenLastCommandOutput => {
                 ActionType::OpenLastCommandOutput(OpenLastCommandOutputAction {})
+            },
+            crate::input::actions::Action::ToggleDebugLogging => {
+                ActionType::ToggleDebugLogging(ToggleDebugLoggingAction {})
             },
             crate::input::actions::Action::PageScrollUp => {
                 ActionType::PageScrollUp(PageScrollUpAction {})
@@ -2964,6 +2968,9 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Action>
             },
             ActionType::OpenLastCommandOutput(_) => {
                 Ok(crate::input::actions::Action::OpenLastCommandOutput)
+            },
+            ActionType::ToggleDebugLogging(_) => {
+                Ok(crate::input::actions::Action::ToggleDebugLogging)
             },
             ActionType::ScrollUpAt(scroll_action) => {
                 Ok(crate::input::actions::Action::ScrollUpAt {
