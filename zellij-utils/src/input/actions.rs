@@ -168,6 +168,8 @@ pub enum DetectedPathAction {
     Insert,
     /// Show a menu of what can be done with the selected path (in the command palette)
     Menu,
+    /// Show a tag on each path on screen, and select the one whose tag is typed
+    Hint,
 }
 
 impl FromStr for DetectedPathAction {
@@ -181,6 +183,7 @@ impl FromStr for DetectedPathAction {
             "Copy" | "copy" => Ok(DetectedPathAction::Copy),
             "Insert" | "insert" => Ok(DetectedPathAction::Insert),
             "Menu" | "menu" => Ok(DetectedPathAction::Menu),
+            "Hint" | "hint" => Ok(DetectedPathAction::Hint),
             _ => Err(format!(
                 "Failed to parse DetectedPathAction. Unknown DetectedPathAction: {}",
                 s

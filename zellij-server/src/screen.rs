@@ -94,7 +94,7 @@ use crate::notifications::NotificationProtocol;
 use crate::os_input_output::ResizeCache;
 use crate::pane_groups::PaneGroups;
 use crate::panes::alacritty_functions::xparse_color;
-use crate::panes::detected_paths::{self, OpenCommand};
+use crate::panes::detected_paths::{self, HintOutcome, OpenCommand};
 use crate::panes::grid::{namespace_notification_id, Osc99PayloadType, PendingNotification};
 use crate::panes::nested_session_modal::GuestModalShortcuts;
 use crate::panes::terminal_character::AnsiCode;
@@ -707,6 +707,8 @@ pub enum ScreenInstruction {
     SearchToggleWholeWord(ClientId, Option<NotificationEnd>),
     SearchToggleWrap(ClientId, Option<NotificationEnd>),
     DetectedPath(DetectedPathAction, ClientId, Option<NotificationEnd>),
+    /// a key typed while choosing a detected path by its tag (see `DetectedPathAction::Hint`)
+    DetectedPathHintKey(KeyWithModifier, ClientId),
     AddRedPaneFrameColorOverride(Vec<PaneId>, Option<String>), // Option<String> => optional error text
     ClearPaneFrameColorOverride(Vec<PaneId>),
     SetTabBellFlash(usize, bool), // tab_id, is_flashing
@@ -1487,6 +1489,7 @@ impl From<&ScreenInstruction> for ScreenContext {
             ScreenInstruction::SearchToggleWholeWord(..) => ScreenContext::SearchToggleWholeWord,
             ScreenInstruction::SearchToggleWrap(..) => ScreenContext::SearchToggleWrap,
             ScreenInstruction::DetectedPath(..) => ScreenContext::DetectedPath,
+            ScreenInstruction::DetectedPathHintKey(..) => ScreenContext::DetectedPathHintKey,
             ScreenInstruction::AddRedPaneFrameColorOverride(..) => {
                 ScreenContext::AddRedPaneFrameColorOverride
             },
@@ -8284,6 +8287,8 @@ impl Screen {
             && !search_related_modes.contains(&mode_info.mode)
         {
             active_tab!(self, client_id, |tab: &mut Tab| tab.clear_search(client_id));
+            // (which clears the tags of the paths too)
+            detected_paths::set_hinting(client_id, None);
         }
         // (and paths are detected while scrolling, see the `path_detection` option)
         if !search_related_modes.contains(&previous_mode)
@@ -8575,6 +8580,11 @@ impl Screen {
             DetectedPathAction::Menu => {
                 tab.show_detected_path_menu(client_id)
                     .with_context(err_context)?;
+            },
+            DetectedPathAction::Hint => {
+                // (the keys of the client go to the tags until one is chosen)
+                let terminal_id = tab.start_path_hints(client_id);
+                detected_paths::set_hinting(client_id, terminal_id);
             },
         }
         self.sync_scroll_mode_if_scroll_changed(client_id, was_scrolled)
@@ -13851,6 +13861,18 @@ pub(crate) fn screen_thread_main(
                                 // waiting for it
             ) => {
                 screen.act_on_detected_path(action, client_id)?;
+                screen.render(None)?;
+            },
+            ScreenInstruction::DetectedPathHintKey(key, client_id) => {
+                let outcome = detected_paths::hinting_in(client_id).and_then(|terminal_id| {
+                    screen
+                        .tabs
+                        .values_mut()
+                        .find_map(|tab| tab.path_hint_key(terminal_id, &key))
+                });
+                if outcome != Some(HintOutcome::Hinting) {
+                    detected_paths::set_hinting(client_id, None);
+                }
                 screen.render(None)?;
             },
             ScreenInstruction::SearchToggleWrap(

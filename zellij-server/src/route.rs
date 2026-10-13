@@ -4,6 +4,7 @@ use tokio::sync::oneshot;
 
 use crate::background_jobs::BackgroundJob;
 use crate::global_async_runtime::get_tokio_runtime;
+use crate::panes::detected_paths;
 use crate::thread_bus::ThreadSenders;
 use crate::{
     os_input_output::ServerOsApi,
@@ -3162,6 +3163,19 @@ pub(crate) fn route_thread_main(
                                         && s.popup_clients.contains(&client_id);
                                     let popup_takes_all_keys = !live_view_capture
                                         && s.modal_popup_clients.contains(&client_id);
+                                    // choosing a detected path by its tag: the keys type
+                                    // the tag (keys passed through still go to the pane)
+                                    if !s.key_passthrough_clients.contains_key(&client_id)
+                                        && detected_paths::hinting_in(client_id).is_some()
+                                    {
+                                        let _ = s.senders.send_to_screen(
+                                            ScreenInstruction::DetectedPathHintKey(
+                                                key.clone(),
+                                                client_id,
+                                            ),
+                                        );
+                                        return None;
+                                    }
                                     let (kb, im, dim) =
                                         s.get_client_keybinds_and_mode(&client_id)?;
                                     let key_actions = popup_keys::key_dispatch(

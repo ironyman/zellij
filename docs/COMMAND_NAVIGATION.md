@@ -25,7 +25,7 @@ command output" means the output of the most recent command that printed somethi
 | `ScrollToPreviousPrompt` | `[`                       | Scroll so the previous command is at the top       |
 | `ScrollToNextPrompt`     | `]`                       | Scroll so the next command is at the top           |
 | `CopyLastCommandOutput`  | `c`                       | Copy the last command's output to the clipboard    |
-| `OpenLastCommandOutput`  | `o`                       | Open the last command's output in a pager in place |
+| `OpenLastCommandOutput`  | `P`                       | Open the last command's output in a pager in place |
 
 All four are also in the command palette ("Scroll to previous command", "Scroll to next command",
 "Copy last command output", "Open last command output in pager").

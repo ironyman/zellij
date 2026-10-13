@@ -228,9 +228,10 @@ context_menu {
 
 // Detect the paths of files and folders that exist in the text of terminal panes (relative ones
 // in the working directory of the pane's shell), to jump to and act on them with the
-// DetectedPath action (in scroll mode: p/n jump to the previous/next one, f opens it, g cds into
-// it, y copies it, i types it into the command line and Ctrl k shows a menu of all of these;
-// right clicking a path shows that menu too)
+// DetectedPath action (in scroll mode: p/n jump to the previous/next one, f tags each one on
+// screen to select it by typing its tag, o opens it, g cds into it, y copies it, i types it into
+// the command line and Ctrl k shows a menu of all of these; right clicking a path shows that menu
+// too)
 // Options:
 //   - scroll (default - while scrolled back or in scroll mode)
 //   - buffer (always, also while not scrolled back)

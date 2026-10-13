@@ -2694,7 +2694,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                     View::Menu(Menu {
                         of: MenuOf::Path(_),
                         ..
-                    }) => "<↑↓> select  <Enter> run  <f g y i…> the key next to it  <Esc> close",
+                    }) => "<↑↓> select  <Enter> run  <o g y i…> the key next to it  <Esc> close",
                     View::Menu(_) => "<↑↓> select  <Enter> run  <Esc> back",
                     _ => "<↑↓> select  <Enter> run  <Ctrl k> more  <Ctrl Alt k> rebind  <Tab> keys  <Esc> close",
                 };
@@ -4879,7 +4879,7 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
         }) => {
             keys.extend(select);
             keys.push(("<Enter>", "do it".to_owned()));
-            keys.push(("<f g y l i 2…>", "do what the key is next to".to_owned()));
+            keys.push(("<o g y l i 2…>", "do what the key is next to".to_owned()));
             keys.push(("<Esc> <Ctrl c>", "close".to_owned()));
         },
         View::Menu(_) => {

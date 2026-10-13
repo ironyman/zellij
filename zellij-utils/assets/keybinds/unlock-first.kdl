@@ -113,10 +113,11 @@ keybinds {
         bind "]" { ScrollToNextPrompt; }
         bind "m" { SelectCommandAtScrollPosition; }
         bind "c" { CopyLastCommandOutput; SwitchToMode "Locked"; }
-        bind "o" { OpenLastCommandOutput; SwitchToMode "Locked"; }
+        bind "P" { OpenLastCommandOutput; SwitchToMode "Locked"; }
         // the paths detected with the path_detection option
         bind "p" { DetectedPath "Previous"; }
         bind "n" { DetectedPath "Next"; }
+        bind "o" { DetectedPath "Open"; SwitchToMode "Locked"; }
         bind "g" { DetectedPath "Cd"; SwitchToMode "Locked"; }
         bind "y" { DetectedPath "Copy"; SwitchToMode "Locked"; }
         bind "i" { DetectedPath "Insert"; SwitchToMode "Locked"; }

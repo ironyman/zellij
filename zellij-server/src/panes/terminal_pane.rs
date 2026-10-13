@@ -1,5 +1,5 @@
 use crate::output::{CharacterChunk, KittyImageChunk, SixelImageChunk};
-use crate::panes::detected_paths::{self, DetectedPath, PathDetectionMode};
+use crate::panes::detected_paths::{self, DetectedPath, HintOutcome, PathDetectionMode};
 use crate::panes::kitty_graphics::{
     InterceptorResult, KittyApcInterceptor, KittyHostSupport, KittyImageStore,
 };
@@ -1312,6 +1312,15 @@ impl Pane for TerminalPane {
     fn detected_path_at(&mut self, position: &Position) -> Option<DetectedPath> {
         self.update_path_detection_cwd();
         self.grid.detected_path_at(position)
+    }
+    fn start_path_hints(&mut self) -> bool {
+        self.update_path_detection_cwd();
+        self.set_should_render(true);
+        self.grid.start_path_hints()
+    }
+    fn path_hint_key(&mut self, key: &KeyWithModifier) -> HintOutcome {
+        self.set_should_render(true);
+        self.grid.path_hint_key(key)
     }
     fn is_alternate_mode_active(&self) -> bool {
         self.grid.is_alternate_mode_active()

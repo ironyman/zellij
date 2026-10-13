@@ -12,7 +12,7 @@ use zellij_utils::input::command::RunCommandAction;
 /// Separates the arguments of the command line of an opener (as in zellij-server).
 const ARGUMENT_SEPARATOR: char = '\u{1f}';
 /// The keys of the openers on the menu, in order.
-const OPENER_KEYS: &[&str] = &["f", "2", "3", "4", "5", "6", "7", "8", "9"];
+const OPENER_KEYS: &[&str] = &["o", "2", "3", "4", "5", "6", "7", "8", "9"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PathMenu {
@@ -246,7 +246,7 @@ mod tests {
         assert_eq!(
             entries,
             vec![
-                ("Open in nvim".to_owned(), "f"),
+                ("Open in nvim".to_owned(), "o"),
                 ("Open in VS Code".to_owned(), "2"),
                 ("Cd into its folder (/src)".to_owned(), "g"),
                 ("Copy the path".to_owned(), "y"),

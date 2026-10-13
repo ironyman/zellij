@@ -418,3 +418,78 @@ fn the_menu_has_the_path_and_how_to_act_on_it() {
     }
     *EDITOR.lock().unwrap() = None;
 }
+
+#[test]
+fn tags_are_short_and_unique() {
+    assert_eq!(hint_tags(3), vec!["a", "s", "d"]);
+    let tags = hint_tags(36);
+    assert!(tags.iter().all(|tag| tag.len() == 1));
+    let tags = hint_tags(40);
+    assert!(tags.iter().all(|tag| tag.len() == 2));
+    // (the first character tells most of them apart)
+    assert_eq!(&tags[..3], &["aa", "sa", "da"]);
+    let unique: std::collections::HashSet<&String> = tags.iter().collect();
+    assert_eq!(unique.len(), 40);
+}
+
+#[test]
+fn typing_a_tag_selects_its_path() {
+    use crate::tab::Pane;
+
+    let project = project();
+    let cwd = normalized(project.path());
+    let terminal_id = 990_004;
+    cwd_changed(terminal_id, cwd.clone());
+    let _mode_lock = MODE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let previous_mode = MODE.swap(1, Ordering::Relaxed);
+    let key = |c: char| KeyWithModifier::new(BareKey::Char(c));
+
+    let mut pane = terminal_pane(terminal_id, 10);
+    pane.handle_pty_bytes(b"Cargo.toml\r\nsrc/main.rs:3\r\nsrc\r\n".to_vec());
+    assert!(pane.start_path_hints());
+    let tags = pane.grid.path_hint_tags();
+    assert_eq!(
+        tags.iter().map(|(_, tag)| tag.as_str()).collect::<Vec<_>>(),
+        vec!["a", "s", "d"]
+    );
+    assert_eq!(tags[1].0, Position::new(1, 0));
+    // a character no tag starts with is ignored
+    assert_eq!(pane.path_hint_key(&key('z')), HintOutcome::Hinting);
+    assert_eq!(pane.path_hint_key(&key('s')), HintOutcome::Chosen);
+    assert!(!pane.grid.is_hinting());
+    let selected = pane.detected_path().unwrap();
+    assert_eq!(selected.path, cwd.join("src").join("main.rs"));
+    assert_eq!(selected.line, Some(3));
+
+    // Esc takes the tags away, keeping the selection
+    assert!(pane.start_path_hints());
+    assert_eq!(
+        pane.path_hint_key(&KeyWithModifier::new(BareKey::Esc)),
+        HintOutcome::Cancelled
+    );
+    assert!(pane.grid.path_hint_tags().is_empty());
+
+    pane.clear_search();
+    MODE.store(previous_mode, Ordering::Relaxed);
+    terminal_closed(terminal_id);
+}
+
+#[test]
+fn tags_cover_the_start_of_their_paths() {
+    let mut chunk = CharacterChunk::new(
+        "ab\u{4e2d}cd".chars().map(TerminalCharacter::new).collect(),
+        10,
+        0,
+    );
+    // over "b" and the first half of the wide character
+    overlay_tag(&mut chunk, 11, "xy");
+    let text: String = chunk
+        .terminal_characters
+        .iter()
+        .map(|c| c.character)
+        .collect();
+    assert_eq!(text, "axy cd");
+    let width: usize = chunk.terminal_characters.iter().map(|c| c.width()).sum();
+    // (as wide as before)
+    assert_eq!(width, 6);
+}

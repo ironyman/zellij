@@ -263,7 +263,7 @@ use zellij_utils::{consts::VERSION, shared::version_number};
 
 use crate::output::{CharacterChunk, HighlightSelection, OutputBuffer, SixelImageChunk};
 use crate::panes::alacritty_functions::{parse_number, xparse_color};
-use crate::panes::detected_paths::PathDetector;
+use crate::panes::detected_paths::{self, PathDetector};
 use crate::panes::grapheme_join;
 use crate::panes::hyperlink_tracker;
 
@@ -2420,6 +2420,11 @@ impl Grid {
 
         let plugin_highlight_selections = self.compute_plugin_highlight_selections();
         let detected_path_highlights = self.detected_path_highlights(style);
+        let path_hint_tags = self.path_hint_tags();
+        let path_hint_color = |color: PaletteColor| match color {
+            PaletteColor::Rgb(rgb) => AnsiCode::RgbCode(rgb),
+            PaletteColor::EightBit(col) => AnsiCode::ColorIndex(col),
+        };
 
         for character_chunk in character_chunks.iter_mut() {
             character_chunk.add_changed_colors(self.changed_colors);
@@ -2517,6 +2522,28 @@ impl Grid {
                         content_y,
                     );
                 }
+            }
+            // the tags to choose a path by (over the start of each path)
+            let row = character_chunk.y.saturating_sub(content_y) as isize;
+            for (position, tag) in path_hint_tags.iter().filter(|(p, _)| p.line() == row) {
+                let column = position.column();
+                detected_paths::overlay_tag(character_chunk, content_x + column, tag);
+                let mut selection = Selection::default();
+                selection.start(*position);
+                selection.end(Position::new(row as i32, (column + tag.len()) as u16));
+                character_chunk.add_selection_and_colors(
+                    HighlightSelection {
+                        selection,
+                        bg: Some(path_hint_color(style.colors.text_unselected.emphasis_1)),
+                        fg: Some(path_hint_color(style.colors.text_unselected.background)),
+                        bold: true,
+                        italic: false,
+                        underline: false,
+                        layer: HighlightLayer::ActionFeedback,
+                    },
+                    content_x,
+                    content_y,
+                );
             }
             for hs in &detected_path_highlights {
                 if hs

@@ -172,6 +172,11 @@ const COMMANDS: &[(&str, &str, &str)] = &[
         r#"DetectedPath "Insert""#,
     ),
     (
+        "Choose a detected path by its tag",
+        "pane",
+        r#"DetectedPath "Hint""#,
+    ),
+    (
         "Show what can be done with the detected path",
         "pane",
         r#"DetectedPath "Menu""#,

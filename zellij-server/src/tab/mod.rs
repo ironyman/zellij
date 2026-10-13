@@ -8,7 +8,7 @@ mod mouse_handler;
 mod popup;
 mod swap_layouts;
 
-use crate::panes::detected_paths::{self, DetectedPath};
+use crate::panes::detected_paths::{self, DetectedPath, HintOutcome};
 use crate::plugins::PluginId;
 use copy_command::CopyCommand;
 pub use mouse_handler::{ContextMenuRequest, MouseEffect, MouseHandler, PaneEdge, PaneResizeState};
@@ -1021,6 +1021,14 @@ pub trait Pane {
     fn detected_path_at(&mut self, _position: &Position) -> Option<DetectedPath> {
         // None by default (only terminal-panes detect paths)
         None
+    }
+    fn start_path_hints(&mut self) -> bool {
+        // No-op by default (only terminal-panes detect paths)
+        false
+    }
+    fn path_hint_key(&mut self, _key: &KeyWithModifier) -> HintOutcome {
+        // Nothing to choose by default (only terminal-panes detect paths)
+        HintOutcome::Cancelled
     }
     fn is_alternate_mode_active(&self) -> bool {
         // False by default (only terminal-panes support alternate mode)
@@ -8579,6 +8587,27 @@ impl Tab {
         if let Some(active_pane) = self.get_active_pane_or_floating_pane_mut(client_id) {
             active_pane.set_in_scroll_mode(in_scroll_mode);
         }
+    }
+
+    /// Shows a tag on each detected path in the active pane, to choose one by typing its tag.
+    /// Returns the terminal pane they are shown in, if there are any.
+    pub fn start_path_hints(&mut self, client_id: ClientId) -> Option<u32> {
+        let active_pane = self.get_active_pane_or_floating_pane_mut(client_id)?;
+        let PaneId::Terminal(terminal_id) = active_pane.pid() else {
+            return None;
+        };
+        active_pane.start_path_hints().then_some(terminal_id)
+    }
+
+    /// A key typed to choose a detected path by its tag in the terminal pane `terminal_id`, if
+    /// it is in this tab.
+    pub fn path_hint_key(
+        &mut self,
+        terminal_id: u32,
+        key: &KeyWithModifier,
+    ) -> Option<HintOutcome> {
+        self.get_pane_with_id_mut(PaneId::Terminal(terminal_id))
+            .map(|pane| pane.path_hint_key(key))
     }
 
     /// Shows the menu of the selected detected path (or the last one on screen) in the active

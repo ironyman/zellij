@@ -9,9 +9,9 @@
 //! or deleted later are noticed).
 
 use crate::os_input_output::{resolve_command, separate_command_arguments};
-use crate::output::HighlightSelection;
+use crate::output::{CharacterChunk, HighlightSelection};
 use crate::panes::selection::Selection;
-use crate::panes::terminal_character::AnsiCode;
+use crate::panes::terminal_character::{AnsiCode, TerminalCharacter};
 use crate::panes::{Grid, Row};
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -21,7 +21,9 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use zellij_utils::data::{HighlightLayer, InputMode, PaletteColor, Style};
+use zellij_utils::data::{
+    BareKey, ClientId, HighlightLayer, InputMode, KeyModifier, KeyWithModifier, PaletteColor, Style,
+};
 use zellij_utils::input::actions::SearchDirection;
 use zellij_utils::input::command::RunCommand;
 use zellij_utils::input::options::PATH_EDITORS;
@@ -62,6 +64,11 @@ pub enum PathDetectionMode {
 static MODE: AtomicU8 = AtomicU8::new(1);
 /// Mirrors the `path_editor` option. Set from the server thread.
 static EDITOR: Mutex<Option<String>> = Mutex::new(None);
+/// The clients choosing a path by its tag (see `Grid::start_path_hints`), and the terminal pane
+/// they choose in: their keys go to that pane rather than to their keybindings.
+static HINTING: Mutex<BTreeMap<ClientId, u32>> = Mutex::new(BTreeMap::new());
+/// What tags are made of, the easiest to type first.
+const HINT_CHARACTERS: &str = "asdfghjklqwertyuiopzxcvbnm1234567890";
 /// The working directory of the shell of each terminal pane, kept by the pty thread.
 static CWDS: OnceLock<Mutex<HashMap<u32, PathBuf>>> = OnceLock::new();
 
@@ -107,6 +114,94 @@ pub fn terminal_cwd(terminal_id: u32) -> Option<PathBuf> {
     cwds().lock().ok()?.get(&terminal_id).cloned()
 }
 
+/// `client_id` chooses a path by its tag in the terminal pane `terminal_id` (or not anymore,
+/// with None).
+pub fn set_hinting(client_id: ClientId, terminal_id: Option<u32>) {
+    if let Ok(mut hinting) = HINTING.lock() {
+        match terminal_id {
+            Some(terminal_id) => hinting.insert(client_id, terminal_id),
+            None => hinting.remove(&client_id),
+        };
+    }
+}
+
+/// The terminal pane `client_id` chooses a path in by its tag, if it does.
+pub fn hinting_in(client_id: ClientId) -> Option<u32> {
+    HINTING.lock().ok()?.get(&client_id).copied()
+}
+
+/// What a key did while choosing a path by its tag.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HintOutcome {
+    /// still choosing
+    Hinting,
+    /// the path whose tag was typed is selected
+    Chosen,
+    /// the tags are gone
+    Cancelled,
+}
+
+/// The tags of `count` paths: as short as they can be, all of the same length (so that none is
+/// the start of another), and starting with different characters as far as they go.
+fn hint_tags(count: usize) -> Vec<String> {
+    let symbols: Vec<char> = HINT_CHARACTERS.chars().collect();
+    let mut length = 1;
+    let mut capacity = symbols.len();
+    while capacity < count {
+        length += 1;
+        capacity *= symbols.len();
+    }
+    (0..count)
+        .map(|index| {
+            let mut rest = index;
+            (0..length)
+                .map(|_| {
+                    let symbol = symbols[rest % symbols.len()];
+                    rest /= symbols.len();
+                    symbol
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Puts `tag` over the characters of `chunk` (part of a row of a pane) from the column (of the
+/// whole screen) `column` on, keeping their styles. A wide character it covers part of is
+/// replaced by spaces, so that the rest of the row stays where it is.
+pub(crate) fn overlay_tag(chunk: &mut CharacterChunk, column: usize, tag: &str) {
+    let tag: Vec<char> = tag.chars().collect();
+    let (start, end) = (column, column + tag.len());
+    let mut x = chunk.x;
+    let mut characters = Vec::with_capacity(chunk.terminal_characters.len() + tag.len());
+    for character in chunk.terminal_characters.drain(..) {
+        let width = character.width();
+        if width == 0 {
+            // (a combining character, of the one before it)
+            if !(start <= x && x < end) {
+                characters.push(character);
+            }
+            continue;
+        }
+        if x < end && start < x + width {
+            for column in x..x + width {
+                let c = if start <= column && column < end {
+                    tag[column - start]
+                } else {
+                    ' '
+                };
+                characters.push(TerminalCharacter::new_singlewidth_styled(
+                    c,
+                    character.styles.clone(),
+                ));
+            }
+        } else {
+            characters.push(character);
+        }
+        x += width;
+    }
+    chunk.terminal_characters = characters;
+}
+
 /// A file or folder that exists, found in the text of a pane.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DetectedPath {
@@ -116,6 +211,14 @@ pub struct DetectedPath {
     /// from a `path:line:column` (or `path(line,column)`) suffix
     pub line: Option<usize>,
     pub column: Option<usize>,
+}
+
+/// Choosing a path by its tag: the paths in the viewport with their tags, and what was typed of
+/// a tag so far.
+#[derive(Clone, Debug)]
+struct Hints {
+    paths: Vec<(String, Selection, DetectedPath)>,
+    typed: String,
 }
 
 /// A detected path in the text of a logical line, by byte offsets (the end is exclusive).
@@ -137,6 +240,7 @@ pub struct PathDetector {
     in_scroll_mode: bool,
     /// the path jumped to, in viewport coordinates
     selected: Option<(Selection, DetectedPath)>,
+    hints: Option<Hints>,
 }
 
 impl Default for PathDetector {
@@ -148,6 +252,7 @@ impl Default for PathDetector {
             caches_created_at: Instant::now(),
             in_scroll_mode: false,
             selected: None,
+            hints: None,
         }
     }
 }
@@ -171,13 +276,31 @@ impl PathDetector {
     }
     /// The viewport moved `lines` rows down (eg. scrolling up).
     pub fn move_down(&mut self, lines: usize) {
-        if let Some((selection, _)) = self.selected.as_mut() {
+        let hints = self
+            .hints
+            .iter_mut()
+            .flat_map(|hints| hints.paths.iter_mut());
+        for selection in self
+            .selected
+            .iter_mut()
+            .map(|(selection, _)| selection)
+            .chain(hints.map(|(_, selection, _)| selection))
+        {
             selection.move_down(lines);
         }
     }
     /// The viewport moved `lines` rows up (eg. scrolling down).
     pub fn move_up(&mut self, lines: usize) {
-        if let Some((selection, _)) = self.selected.as_mut() {
+        let hints = self
+            .hints
+            .iter_mut()
+            .flat_map(|hints| hints.paths.iter_mut());
+        for selection in self
+            .selected
+            .iter_mut()
+            .map(|(selection, _)| selection)
+            .chain(hints.map(|(_, selection, _)| selection))
+        {
             selection.move_up(lines);
         }
     }
@@ -188,7 +311,8 @@ impl Grid {
     pub fn path_detection_is_active(&self) -> bool {
         let scrolling = self.is_scrolled
             || self.detected_paths.in_scroll_mode
-            || self.detected_paths.selected.is_some();
+            || self.detected_paths.selected.is_some()
+            || self.detected_paths.hints.is_some();
         match mode() {
             PathDetectionMode::Off => false,
             PathDetectionMode::Scroll => scrolling,
@@ -214,11 +338,12 @@ impl Grid {
         self.detected_paths.in_scroll_mode = in_scroll_mode;
         self.output_buffer.update_all_lines();
     }
-    /// Forgets the path jumped to, and that the client is in scroll mode.
+    /// Forgets the path jumped to, the tags of the paths, and that the client is in scroll mode.
     pub fn clear_detected_paths(&mut self) {
         let had_selection = self.detected_paths.selected.take().is_some();
+        let had_hints = self.detected_paths.hints.take().is_some();
         let was_in_scroll_mode = std::mem::take(&mut self.detected_paths.in_scroll_mode);
-        if had_selection || was_in_scroll_mode {
+        if had_selection || had_hints || was_in_scroll_mode {
             self.output_buffer.update_all_lines();
         }
     }
@@ -281,6 +406,96 @@ impl Grid {
                     .find(|(selection, _)| !self.is_on_prompt_line(selection))
                     .map(|(_, path)| path.clone())
             })
+    }
+    /// Shows a tag on each path in the viewport, to choose one by typing its tag (see
+    /// `path_hint_key`). Returns whether there are any.
+    pub fn start_path_hints(&mut self) -> bool {
+        if mode() == PathDetectionMode::Off {
+            return false;
+        }
+        let visible = self.visible_detected_paths();
+        self.detected_paths.hints = None;
+        if visible.is_empty() {
+            self.output_buffer.update_all_lines();
+            return false;
+        }
+        let tags = hint_tags(visible.len());
+        self.detected_paths.selected = None;
+        self.detected_paths.hints = Some(Hints {
+            paths: tags
+                .into_iter()
+                .zip(visible)
+                .map(|(tag, (selection, path))| (tag, selection, path))
+                .collect(),
+            typed: String::new(),
+        });
+        self.output_buffer.update_all_lines();
+        true
+    }
+    pub fn is_hinting(&self) -> bool {
+        self.detected_paths.hints.is_some()
+    }
+    pub fn cancel_path_hints(&mut self) {
+        if self.detected_paths.hints.take().is_some() {
+            self.output_buffer.update_all_lines();
+        }
+    }
+    /// A key typed while choosing a path by its tag: a character of a tag (others are ignored),
+    /// Backspace, Enter (the first path whose tag starts with what was typed) or anything else,
+    /// which cancels.
+    pub fn path_hint_key(&mut self, key: &KeyWithModifier) -> HintOutcome {
+        let Some(hints) = self.detected_paths.hints.as_mut() else {
+            return HintOutcome::Cancelled;
+        };
+        let is_plain = key.has_no_modifiers() || key.has_modifiers(&[KeyModifier::Shift]);
+        let chosen = match key.bare_key {
+            BareKey::Backspace if key.has_no_modifiers() => {
+                hints.typed.pop();
+                None
+            },
+            BareKey::Char(c) if is_plain => {
+                let typed = format!("{}{}", hints.typed, c.to_ascii_lowercase());
+                if hints
+                    .paths
+                    .iter()
+                    .any(|(tag, _, _)| tag.starts_with(&typed))
+                {
+                    hints.typed = typed;
+                }
+                hints.paths.iter().find(|(tag, _, _)| *tag == hints.typed)
+            },
+            BareKey::Enter if key.has_no_modifiers() => hints
+                .paths
+                .iter()
+                .find(|(tag, _, _)| tag.starts_with(&hints.typed)),
+            _ => {
+                self.cancel_path_hints();
+                return HintOutcome::Cancelled;
+            },
+        };
+        let outcome = match chosen {
+            Some((_, selection, path)) => {
+                self.detected_paths.selected = Some((*selection, path.clone()));
+                self.detected_paths.hints = None;
+                HintOutcome::Chosen
+            },
+            None => HintOutcome::Hinting,
+        };
+        self.output_buffer.update_all_lines();
+        outcome
+    }
+    /// The tags to show while choosing a path by its tag: the rest of the ones that start with
+    /// what was typed, where their paths start.
+    pub(crate) fn path_hint_tags(&self) -> Vec<(Position, String)> {
+        let Some(hints) = &self.detected_paths.hints else {
+            return vec![];
+        };
+        hints
+            .paths
+            .iter()
+            .filter(|(tag, _, _)| tag.starts_with(&hints.typed))
+            .map(|(tag, selection, _)| (selection.start, tag[hints.typed.len()..].to_owned()))
+            .collect()
     }
     /// The detected path at `position` (in the viewport), if there is one there.
     pub fn detected_path_at(&mut self, position: &Position) -> Option<DetectedPath> {
