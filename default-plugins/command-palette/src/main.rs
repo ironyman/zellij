@@ -214,6 +214,8 @@ struct State {
     help_rows_mode: Option<InputMode>,
     keybinds: Vec<(InputMode, Vec<(KeyWithModifier, Vec<Action>)>)>,
     base_mode: InputMode,
+    // the input mode the client is in (eg. scroll mode, whose keys would not reach the palette)
+    input_mode: InputMode,
     // the panel that currently receives all key presses to capture a new keybinding
     capturing_slot: Option<SlotId>,
     // the input mode is locked because text is being edited, see `sync_editing_lock`
@@ -301,6 +303,7 @@ impl Default for State {
             help_rows_mode: None,
             keybinds: vec![],
             base_mode: InputMode::Normal,
+            input_mode: InputMode::Normal,
             capturing_slot: None,
             editing_lock: false,
             tab_size: None,
@@ -447,12 +450,12 @@ impl State {
         if pipe_message.name == commands::OPEN_MESSAGE {
             self.open();
         } else if let Some(picker) = Picker::from_message(&pipe_message.name) {
-            return self.open_on(View::Pick(picker));
+            return self.open_from_mode(View::Pick(picker), None, Some(self.input_mode));
         } else if pipe_message.name == commands::LAUNCH_TASK_MANAGER_MESSAGE {
             return self.launch_task_manager();
         } else if pipe_message.name == commands::NEW_TASK_MESSAGE {
             let form = TaskForm::new("", self.default_task_cwd(None), false);
-            return self.open_on(View::TaskForm(form));
+            return self.open_from_mode(View::TaskForm(form), None, Some(self.input_mode));
         } else if pipe_message.name == commands::SHOW_CLAUDE_USAGE_MESSAGE {
             self.show_claude_usage();
         } else if pipe_message.name == commands::OPEN_YAZI_MESSAGE {
@@ -514,6 +517,7 @@ impl State {
                 let base_mode = mode_info.base_mode.unwrap_or(InputMode::Normal);
                 let base_mode_changed = base_mode != self.base_mode;
                 self.base_mode = base_mode;
+                self.input_mode = mode_info.mode;
                 if base_mode_changed {
                     self.update_keybind_descriptions();
                 }
@@ -740,12 +744,33 @@ impl State {
     }
     /// Shows the palette: focuses its pane if it is already open, otherwise opens one at its final
     /// size and with its final title, so that nothing changes after it appears.
+    ///
+    /// Like `open_from_mode`, it leaves the mode the client is in for the base mode, so that eg.
+    /// the keys of scroll mode reach the palette rather than scrolling.
     fn open(&mut self) {
+        let return_mode = self.leave_mode(Some(self.input_mode));
         if let Some(slot_id) = self.panels.keys().next().copied() {
             focus_palette_pane(slot_id);
+            if let Some(panel) = self.panels.get_mut(&slot_id) {
+                if return_mode.is_some() {
+                    panel.return_mode = return_mode;
+                }
+            }
             return;
         }
+        self.pending_modes = (None, return_mode);
         self.open_pane(View::Palette, false);
+    }
+    /// Switches to the base mode if `from_mode` is another one, returning the mode to go back to
+    /// when the palette is closed without doing anything. (Not the mode the palette itself
+    /// locked, see `sync_editing_lock` and `start_capturing`.)
+    fn leave_mode(&self, from_mode: Option<InputMode>) -> Option<InputMode> {
+        let locked_by_palette = self.editing_lock || self.capturing_slot.is_some();
+        let return_mode = from_mode.filter(|mode| *mode != self.base_mode && !locked_by_palette);
+        if return_mode.is_some() {
+            switch_to_input_mode(&self.base_mode);
+        }
+        return_mode
     }
     /// Shows the palette on a page (eg. its keybinding was pressed): in the open pane if there is
     /// one, otherwise in a new pane that closes when going back from that page.
@@ -773,10 +798,7 @@ impl State {
         help_mode: Option<InputMode>,
         from_mode: Option<InputMode>,
     ) -> RenderResponse {
-        let return_mode = from_mode.filter(|mode| *mode != self.base_mode);
-        if return_mode.is_some() {
-            switch_to_input_mode(&self.base_mode);
-        }
+        let return_mode = self.leave_mode(from_mode);
         match self.panels.keys().next().copied() {
             Some(slot_id) => {
                 let response = self.open_on(view.clone());
