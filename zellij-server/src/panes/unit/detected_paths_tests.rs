@@ -18,7 +18,7 @@ fn project() -> tempfile::TempDir {
 /// (matched text, path relative to `cwd`, is_dir, line, column) of each path in `text`
 fn scan(text: &str, cwd: &Path) -> Vec<(String, PathBuf, bool, Option<usize>, Option<usize>)> {
     let mut candidates = HashMap::new();
-    scan_line(text, Some(cwd), &mut candidates)
+    scan_line(text, &[cwd.to_path_buf()], &mut candidates)
         .into_iter()
         .map(|hit| {
             (
@@ -160,7 +160,7 @@ fn ignores_what_is_not_a_path_that_exists() {
 #[test]
 fn relative_paths_need_a_working_directory() {
     let mut candidates = HashMap::new();
-    assert!(scan_line("Cargo.toml src/main.rs", None, &mut candidates).is_empty());
+    assert!(scan_line("Cargo.toml src/main.rs", &[], &mut candidates).is_empty());
 }
 
 #[test]
@@ -492,4 +492,184 @@ fn tags_cover_the_start_of_their_paths() {
     let width: usize = chunk.terminal_characters.iter().map(|c| c.width()).sum();
     // (as wide as before)
     assert_eq!(width, 6);
+}
+
+/// A `file://` URI of `path`, as OSC 7 and OSC 8 carry it.
+fn file_uri(path: &Path) -> String {
+    let path = path.display().to_string().replace('\\', "/");
+    format!(
+        "file://localhost/{}",
+        path.trim_start_matches('/').replace(' ', "%20")
+    )
+}
+
+/// What a shell with OSC 7 and OSC 133 integration prints before a command line.
+fn prompt_in(dir: &Path) -> String {
+    format!(
+        "\u{1b}]7;{}\u{7}\u{1b}]133;A\u{7}$ \u{1b}]133;B\u{7}",
+        file_uri(dir)
+    )
+}
+
+/// What a shell prints after the command line `command` until its output `output`, and after
+/// that.
+fn command_with_output(command: &str, output: &str) -> String {
+    format!(
+        "{}\r\n\u{1b}]133;C\u{7}{}\u{1b}]133;D;0\u{7}",
+        command, output
+    )
+}
+
+#[test]
+fn paths_are_looked_up_where_their_command_ran() {
+    use crate::tab::Pane;
+
+    let project = project();
+    let cwd = normalized(project.path());
+    let elsewhere = tempfile::tempdir().unwrap();
+    let elsewhere = normalized(elsewhere.path());
+    let terminal_id = 990_005;
+    // the shell is somewhere else by now
+    cwd_changed(terminal_id, elsewhere.clone());
+    let _mode_lock = MODE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let previous_mode = MODE.swap(1, Ordering::Relaxed);
+
+    let mut pane = terminal_pane(terminal_id, 10);
+    let output = [
+        prompt_in(&cwd),
+        command_with_output("ls", "Cargo.toml  src\r\n"),
+        prompt_in(&cwd),
+        command_with_output("ls src", "main.rs\r\n"),
+        prompt_in(&elsewhere),
+    ]
+    .concat();
+    pane.handle_pty_bytes(output.into_bytes());
+    let at = |pane: &mut crate::panes::TerminalPane, line: isize, column: u16| {
+        pane.detected_path_at(&Position::new(line as i32, column))
+            .map(|path| path.path)
+    };
+    // in the working directory of the command
+    assert_eq!(at(&mut pane, 1, 0), Some(cwd.join("Cargo.toml")));
+    assert_eq!(at(&mut pane, 1, 12), Some(cwd.join("src")));
+    // in the folder in the command line
+    assert_eq!(at(&mut pane, 3, 0), Some(cwd.join("src").join("main.rs")));
+    // and in the command line itself
+    assert_eq!(at(&mut pane, 2, 5), Some(cwd.join("src")));
+
+    MODE.store(previous_mode, Ordering::Relaxed);
+    terminal_closed(terminal_id);
+}
+
+#[test]
+fn paths_are_looked_up_in_the_folder_of_their_header() {
+    use crate::tab::Pane;
+
+    let project = project();
+    let cwd = normalized(project.path());
+    let elsewhere = tempfile::tempdir().unwrap();
+    let elsewhere = normalized(elsewhere.path());
+    let terminal_id = 990_006;
+    let _mode_lock = MODE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let previous_mode = MODE.swap(1, Ordering::Relaxed);
+
+    // ls -R (without shell integration)
+    cwd_changed(terminal_id, cwd.clone());
+    let mut pane = terminal_pane(terminal_id, 10);
+    pane.handle_pty_bytes(b".:\r\nCargo.toml  src\r\n\r\n./src:\r\nmain.rs\r\n".to_vec());
+    let at = |pane: &mut crate::panes::TerminalPane, line: isize, column: u16| {
+        pane.detected_path_at(&Position::new(line as i32, column))
+            .map(|path| path.path)
+    };
+    assert_eq!(at(&mut pane, 1, 0), Some(cwd.join("Cargo.toml")));
+    assert_eq!(at(&mut pane, 4, 0), Some(cwd.join("src").join("main.rs")));
+
+    // Get-ChildItem, with an absolute folder in its header
+    cwd_changed(terminal_id, elsewhere.clone());
+    let mut pane = terminal_pane(terminal_id, 10);
+    let src = cwd.join("src");
+    pane.handle_pty_bytes(
+        format!(
+            "\r\n    Directory: {}\r\n\r\nMode    Length Name\r\n----    ------ ----\r\n-a---        0 main.rs\r\n",
+            src.display()
+        )
+        .into_bytes(),
+    );
+    assert_eq!(at(&mut pane, 5, 15), Some(src.join("main.rs")));
+
+    MODE.store(previous_mode, Ordering::Relaxed);
+    terminal_closed(terminal_id);
+}
+
+#[test]
+fn file_hyperlinks_are_the_path_they_link_to() {
+    use crate::tab::Pane;
+
+    let project = project();
+    let cwd = normalized(project.path());
+    let elsewhere = tempfile::tempdir().unwrap();
+    let elsewhere = normalized(elsewhere.path());
+    let terminal_id = 990_007;
+    cwd_changed(terminal_id, elsewhere.clone());
+    let _mode_lock = MODE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let previous_mode = MODE.swap(1, Ordering::Relaxed);
+
+    let mut pane = terminal_pane(terminal_id, 10);
+    let main_rs = cwd.join("src").join("main.rs");
+    pane.handle_pty_bytes(
+        format!(
+            "\u{1b}]8;;{}\u{1b}\\main.rs\u{1b}]8;;\u{1b}\\  \u{1b}]8;;https://example.com\u{1b}\\Cargo.toml\u{1b}]8;;\u{1b}\\\r\n",
+            file_uri(&main_rs)
+        )
+        .into_bytes(),
+    );
+    let at = |pane: &mut crate::panes::TerminalPane, column: u16| {
+        pane.detected_path_at(&Position::new(0, column))
+            .map(|path| path.path)
+    };
+    assert_eq!(at(&mut pane, 0), Some(main_rs.clone()));
+    assert_eq!(at(&mut pane, 6), Some(main_rs));
+    // (not other links, nor a name that is not in the working directory)
+    assert_eq!(at(&mut pane, 9), None);
+
+    MODE.store(previous_mode, Ordering::Relaxed);
+    terminal_closed(terminal_id);
+}
+
+#[test]
+fn the_words_of_a_command_line_that_can_be_folders() {
+    assert_eq!(
+        command_words("ls -la \"my dir\" src/*.rs --color=auto ~/x; cd foo && gci -Path bar *.md"),
+        vec!["ls", "my dir", "src/", "auto", "~/x", "cd", "foo", "gci", "bar"]
+    );
+}
+
+#[test]
+fn what_is_a_folder_header() {
+    assert_eq!(directory_header("./src/foo:"), Some("./src/foo"));
+    assert_eq!(directory_header("my dir:"), Some("my dir"));
+    assert_eq!(
+        directory_header("    Directory: C:\\src  "),
+        Some("C:\\src")
+    );
+    assert_eq!(directory_header(" Directory of C:\\src"), Some("C:\\src"));
+    assert_eq!(directory_header("error: expected one of:"), None);
+    assert_eq!(directory_header("::"), None);
+    assert_eq!(directory_header("src"), None);
+}
+
+#[test]
+fn relative_paths_are_in_the_first_folder_they_exist_in() {
+    let project = project();
+    let cwd = normalized(project.path());
+    let src = cwd.join("src");
+    let mut candidates = HashMap::new();
+    let bases = [src.clone(), cwd.clone()];
+    let found: Vec<PathBuf> = scan_line("main.rs Cargo.toml src", &bases, &mut candidates)
+        .into_iter()
+        .map(|hit| hit.path.path)
+        .collect();
+    assert_eq!(
+        found,
+        vec![src.join("main.rs"), cwd.join("Cargo.toml"), src.clone()]
+    );
 }

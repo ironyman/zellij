@@ -1122,7 +1122,7 @@ pub struct Grid {
     // key: plugin_id (u32), inner vec: (pattern, compiled) pairs
     pub hover_position: Option<Position>, // pane-relative cursor cell; None when outside pane
     pub cached_hover_tooltip: Option<String>,
-    osc133_markers_seen: bool,
+    pub(crate) osc133_markers_seen: bool,
     style_cache: StyleCache,
     command_entered_markers_seen: bool,
     osc133_command_selection: bool,
@@ -4061,7 +4061,7 @@ impl Grid {
         Some((position_start, position_end))
     }
 
-    fn row_at(&self, line: isize) -> Option<&Row> {
+    pub(crate) fn row_at(&self, line: isize) -> Option<&Row> {
         if line < 0 {
             let offset_from_end = line.unsigned_abs();
             if self.lines_above.len() >= offset_from_end {
@@ -4423,7 +4423,9 @@ impl Grid {
     fn handle_reported_cwd(&mut self, cwd: zellij_utils::attention::ReportedCwd) {
         if cwd.is_local {
             if let Some(path) = crate::attention::shell::usable_local_path(&cwd.path) {
-                self.pending_osc7_cwd = Some(std::path::PathBuf::from(path));
+                let path = std::path::PathBuf::from(path);
+                self.detected_paths.shell_reported_cwd(&path);
+                self.pending_osc7_cwd = Some(path);
             }
         }
         self.shell_reports
@@ -4516,8 +4518,9 @@ impl Grid {
                 self.handle_reported_cwd(cwd.clone());
             },
         }
+        let cwd = self.detected_paths.shell_cwd();
         if let (Some(marker), Some(row)) = (marker, self.viewport.get_mut(self.cursor.y)) {
-            row.add_osc133_marker(self.cursor.x, marker);
+            row.add_osc133_marker(self.cursor.x, marker, cwd);
             self.osc133_markers_seen = true;
         }
         if marker.is_some() {
@@ -7128,17 +7131,19 @@ impl Osc133Markers {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Osc133MarkerKind {
+pub(crate) enum Osc133MarkerKind {
     Prompt,
     Input,
     Output,
     End(Option<i32>),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Osc133Marker {
-    column: usize,
-    kind: Osc133MarkerKind,
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Osc133Marker {
+    pub(crate) column: usize,
+    pub(crate) kind: Osc133MarkerKind,
+    /// the working directory of the shell when the marker was written (for path detection)
+    pub(crate) cwd: Option<Rc<std::path::PathBuf>>,
 }
 
 impl Debug for Row {
@@ -7768,9 +7773,17 @@ impl Row {
         }
         parts
     }
-    fn add_osc133_marker(&mut self, column: usize, kind: Osc133MarkerKind) {
-        self.osc133_markers.push(Osc133Marker { column, kind });
+    fn add_osc133_marker(
+        &mut self,
+        column: usize,
+        kind: Osc133MarkerKind,
+        cwd: Option<Rc<std::path::PathBuf>>,
+    ) {
+        self.osc133_markers.push(Osc133Marker { column, kind, cwd });
         self.osc133_markers.sort_by_key(|marker| marker.column);
+    }
+    pub(crate) fn osc133_markers(&self) -> &[Osc133Marker] {
+        self.osc133_markers.as_slice()
     }
     pub fn last_index_in_line(&self) -> usize {
         self.columns.len()

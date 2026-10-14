@@ -4,14 +4,23 @@
 //!
 //! Only the lines that are looked at are scanned: the visible ones when a pane renders, and the
 //! ones a jump scrolls past. A logical line (a line of output and the rows it wraps into) is
-//! scanned again only when its text or the working directory of the pane's shell changes, and a
-//! candidate is looked up on the file system once until the caches expire (so that files created
-//! or deleted later are noticed).
+//! scanned again only when its text or the folders its relative paths are looked up in change,
+//! and a candidate is looked up on the file system once until the caches expire (so that files
+//! created or deleted later are noticed).
+//!
+//! A relative path is looked up in the folders it may be relative to, the most likely first (see
+//! `LineOrigin`): the folder of the header above it in the output of `ls -R`, `Get-ChildItem` or
+//! `dir`, the folders in the command line that printed it, the working directory of the shell
+//! when that command ran (from the OSC 133 markers around the output, which carry the working
+//! directory reported with OSC 7) and the working directory of the shell now. A `file://` OSC 8
+//! hyperlink is the path it links to.
 
 use crate::os_input_output::{resolve_command, separate_command_arguments};
 use crate::output::{CharacterChunk, HighlightSelection};
+use crate::panes::grid::{parse_osc7_path, Osc133MarkerKind};
+use crate::panes::link_handler::LinkHandler;
 use crate::panes::selection::Selection;
-use crate::panes::terminal_character::{AnsiCode, TerminalCharacter};
+use crate::panes::terminal_character::{AnsiCode, LinkAnchor, TerminalCharacter};
 use crate::panes::{Grid, Row};
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -35,6 +44,14 @@ const MAX_CACHED_LINES: usize = 4096;
 const MAX_CACHED_CANDIDATES: usize = 16384;
 /// Longer "paths" are not looked up.
 const MAX_PATH_LENGTH: usize = 1024;
+/// How many rows up from a line the command that printed it (and the folder headers above it)
+/// are looked for.
+const MAX_ORIGIN_ROWS: usize = 2000;
+/// How many folder headers above a line are looked up, the nearest first.
+const MAX_HEADERS: usize = 8;
+/// How many words of a command line are looked up as folders, and how many of them are kept.
+const MAX_COMMAND_WORDS: usize = 64;
+const MAX_COMMAND_FOLDERS: usize = 8;
 /// Editors that open a window of their own rather than run in a pane.
 const GUI_EDITORS: &[&str] = &[
     "code",
@@ -231,11 +248,18 @@ struct Hit {
 
 #[derive(Clone, Debug)]
 pub struct PathDetector {
-    cwd: Option<PathBuf>,
+    /// the working directory of the pane's shell now (see `terminal_cwd`)
+    cwd: Option<Rc<PathBuf>>,
+    /// the last working directory the shell reported with OSC 7, which the OSC 133 markers
+    /// written after it carry
+    reported_cwd: Option<Rc<PathBuf>>,
     /// absolute path -> whether it is a folder, None if it does not exist
     candidates: HashMap<PathBuf, Option<bool>>,
-    /// the text of a logical line -> the paths in it
-    lines: HashMap<String, Rc<Vec<Hit>>>,
+    /// the folders relative paths are looked up in -> the text of a logical line -> the paths in
+    /// it
+    lines: HashMap<Rc<[PathBuf]>, HashMap<String, Rc<Vec<Hit>>>>,
+    /// how many logical lines `lines` has
+    cached_lines: usize,
     caches_created_at: Instant,
     in_scroll_mode: bool,
     /// the path jumped to, in viewport coordinates
@@ -247,8 +271,10 @@ impl Default for PathDetector {
     fn default() -> Self {
         PathDetector {
             cwd: None,
+            reported_cwd: None,
             candidates: HashMap::new(),
             lines: HashMap::new(),
+            cached_lines: 0,
             caches_created_at: Instant::now(),
             in_scroll_mode: false,
             selected: None,
@@ -258,21 +284,42 @@ impl Default for PathDetector {
 }
 
 impl PathDetector {
-    fn hits_in(&mut self, text: &str) -> Rc<Vec<Hit>> {
+    fn expire_caches(&mut self) {
         if self.caches_created_at.elapsed() > CACHE_LIFETIME {
             self.candidates.clear();
             self.lines.clear();
+            self.cached_lines = 0;
             self.caches_created_at = Instant::now();
         }
-        if let Some(hits) = self.lines.get(text) {
+    }
+    /// The paths in `text`, relative ones looked up in `bases`.
+    fn hits_in(&mut self, text: &str, bases: &[PathBuf]) -> Rc<Vec<Hit>> {
+        self.expire_caches();
+        if let Some(hits) = self.lines.get(bases).and_then(|lines| lines.get(text)) {
             return hits.clone();
         }
-        let hits = Rc::new(scan_line(text, self.cwd.as_deref(), &mut self.candidates));
-        if self.lines.len() >= MAX_CACHED_LINES {
+        let hits = Rc::new(scan_line(text, bases, &mut self.candidates));
+        if self.cached_lines >= MAX_CACHED_LINES {
             self.lines.clear();
+            self.cached_lines = 0;
         }
-        self.lines.insert(text.to_owned(), hits.clone());
+        self.lines
+            .entry(Rc::from(bases))
+            .or_default()
+            .insert(text.to_owned(), hits.clone());
+        self.cached_lines += 1;
         hits
+    }
+    /// The shell reported its working directory with OSC 7.
+    pub(crate) fn shell_reported_cwd(&mut self, cwd: &Path) {
+        // (eg. /c/Users from Git Bash)
+        if let Some(cwd) = resolve(&cwd.to_string_lossy(), None) {
+            self.reported_cwd = Some(Rc::new(cwd));
+        }
+    }
+    /// The working directory of the shell, for an OSC 133 marker written now.
+    pub(crate) fn shell_cwd(&self) -> Option<Rc<PathBuf>> {
+        self.reported_cwd.clone().or_else(|| self.cwd.clone())
     }
     /// The viewport moved `lines` rows down (eg. scrolling up).
     pub fn move_down(&mut self, lines: usize) {
@@ -321,10 +368,9 @@ impl Grid {
         }
     }
     pub fn set_path_detection_cwd(&mut self, cwd: Option<PathBuf>) {
-        if self.detected_paths.cwd != cwd {
-            self.detected_paths.cwd = cwd;
+        if self.detected_paths.cwd.as_deref() != cwd.as_ref() {
+            self.detected_paths.cwd = cwd.map(Rc::new);
             // relative paths can now be other files
-            self.detected_paths.lines.clear();
             if self.path_detection_is_active() {
                 self.output_buffer.update_all_lines();
             }
@@ -643,33 +689,298 @@ impl Grid {
         let mut paths = vec![];
         let mut row = 0;
         while row < self.viewport.len() {
-            let Some((first_row, rows)) = logical_line_rows(&self.viewport, &self.lines_below, row)
+            let Some((first_row, row_count, line_paths)) = self.detected_paths_in_line_of(row)
             else {
                 break;
             };
-            let row_count = rows.len();
-            paths.extend(detected_paths_in(
-                &mut self.detected_paths,
-                first_row,
-                &rows,
-                self.viewport.len(),
-            ));
+            paths.extend(line_paths);
             row = first_row + row_count;
         }
         paths
     }
     /// The detected paths that start in the viewport, in the logical line `row` is part of.
     fn detected_paths_in_logical_line(&mut self, row: usize) -> Vec<(Selection, DetectedPath)> {
-        match logical_line_rows(&self.viewport, &self.lines_below, row) {
-            Some((first_row, rows)) => detected_paths_in(
-                &mut self.detected_paths,
-                first_row,
-                &rows,
-                self.viewport.len(),
-            ),
-            None => vec![],
+        self.detected_paths_in_line_of(row)
+            .map(|(_, _, paths)| paths)
+            .unwrap_or_default()
+    }
+    /// The first viewport row of the logical line `row` is part of, how many rows it has, and
+    /// the detected paths that start in the viewport in it.
+    fn detected_paths_in_line_of(
+        &mut self,
+        row: usize,
+    ) -> Option<(usize, usize, Vec<(Selection, DetectedPath)>)> {
+        let (first_row, row_count) = logical_line_rows(&self.viewport, &self.lines_below, row)
+            .map(|(first_row, rows)| (first_row, rows.len()))?;
+        let bases = self.path_bases(first_row, row_count);
+        let (_, rows) = logical_line_rows(&self.viewport, &self.lines_below, row)?;
+        let paths = detected_paths_in(
+            &mut self.detected_paths,
+            &self.link_handler.borrow(),
+            &bases,
+            first_row,
+            &rows,
+            self.viewport.len(),
+        );
+        Some((first_row, row_count, paths))
+    }
+    /// The folders relative paths in the logical line that starts at viewport row `first_row`
+    /// (and has `row_count` rows) are looked up in, the most likely first.
+    fn path_bases(&mut self, first_row: usize, row_count: usize) -> Vec<PathBuf> {
+        let origin = self.line_origin(first_row as isize, row_count);
+        let cwd = self.detected_paths.cwd.clone();
+        self.detected_paths.expire_caches();
+        origin.bases(cwd.as_deref(), &mut self.detected_paths.candidates)
+    }
+    /// What is known of where the logical line that starts at `first_line` (and has
+    /// `row_count` rows) came from, found by going up from it to the OSC 133 markers of the
+    /// command that printed it (past the folder headers on the way).
+    fn line_origin(&self, first_line: isize, row_count: usize) -> LineOrigin {
+        let mut origin = LineOrigin::default();
+        let last_line = first_line + row_count.max(1) as isize - 1;
+        let top_line = -(self.lines_above.len() as isize);
+        let lowest_line = (last_line - MAX_ORIGIN_ROWS as isize).max(top_line);
+        // the line can start above the viewport: its rows there are its own too
+        let mut in_own_line_above = self
+            .row_at(first_line)
+            .map_or(false, |row| !row.is_canonical);
+        // where the output of the command starts (its OSC 133 C marker)
+        let mut output_start: Option<(isize, usize)> = None;
+        let mut line = last_line;
+        while line >= lowest_line {
+            let Some(row) = self.row_at(line) else {
+                line -= 1;
+                continue;
+            };
+            let is_own_line = line >= first_line || in_own_line_above;
+            if line < first_line && in_own_line_above && row.is_canonical {
+                in_own_line_above = false;
+            }
+            if !is_own_line && output_start.is_none() && row.is_canonical {
+                if origin.headers.len() < MAX_HEADERS && may_be_directory_header(row) {
+                    if let Some(header) = directory_header(&self.logical_line_text(line)) {
+                        origin.headers.push(header.to_owned());
+                    }
+                }
+                if !self.osc133_markers_seen && origin.headers.len() >= MAX_HEADERS {
+                    break;
+                }
+            }
+            for marker in row.osc133_markers().iter().rev() {
+                match (output_start, marker.kind) {
+                    (None, Osc133MarkerKind::Output) => {
+                        output_start = Some((line, marker.column));
+                        origin.cwd = marker.cwd.clone();
+                    },
+                    (None, Osc133MarkerKind::Input) => {
+                        origin.cwd = marker.cwd.clone();
+                        if is_own_line {
+                            // the line is the command line: it was typed in the cwd only
+                            origin.headers.clear();
+                        } else {
+                            // the output of a shell that does not mark where it starts
+                            let end_line = self.last_line_of_logical_line(line);
+                            origin.command = Some(
+                                self.text_between((line, marker.column), (end_line, usize::MAX)),
+                            );
+                        }
+                        return origin;
+                    },
+                    (None, _) => {
+                        origin.cwd = marker.cwd.clone();
+                        return origin;
+                    },
+                    (Some(output_start), Osc133MarkerKind::Input) => {
+                        origin.command =
+                            Some(self.text_between((line, marker.column), output_start));
+                        return origin;
+                    },
+                    // a command line that was not marked
+                    (Some(_), _) => return origin,
+                }
+            }
+            line -= 1;
+        }
+        origin
+    }
+    /// The text of the logical line that starts at `line`.
+    fn logical_line_text(&self, line: isize) -> String {
+        self.text_between(
+            (line, 0),
+            (self.last_line_of_logical_line(line), usize::MAX),
+        )
+    }
+    fn last_line_of_logical_line(&self, line: isize) -> isize {
+        let mut last_line = line;
+        while self
+            .row_at(last_line + 1)
+            .map_or(false, |row| !row.is_canonical)
+        {
+            last_line += 1;
+        }
+        last_line
+    }
+    /// The text from `from` to `to` (line and column, the end excluded), with a newline
+    /// between logical lines.
+    fn text_between(&self, from: (isize, usize), to: (isize, usize)) -> String {
+        let mut text = String::new();
+        for line in from.0..=to.0 {
+            let Some(row) = self.row_at(line) else {
+                continue;
+            };
+            if line > from.0 && row.is_canonical {
+                text.push('\n');
+            }
+            let mut column = 0;
+            for character in row.columns.iter() {
+                let after_start = line > from.0 || column >= from.1;
+                let before_end = line < to.0 || column < to.1;
+                if after_start && before_end {
+                    text.push(character.character);
+                }
+                column += character.width();
+            }
+        }
+        text
+    }
+}
+
+/// What is known of where a line of a pane came from, to look up the relative paths in it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct LineOrigin {
+    /// the working directory of the shell when the command that printed the line ran
+    cwd: Option<Rc<PathBuf>>,
+    /// that command line
+    command: Option<String>,
+    /// the folders of the headers above the line in the output of the command, the nearest
+    /// first: `src:` (`ls -R`, or `ls` of several folders), `Directory: C:\src`
+    /// (`Get-ChildItem`) or `Directory of C:\src` (`dir`)
+    headers: Vec<String>,
+}
+
+impl LineOrigin {
+    /// The folders relative paths in the line are looked up in, the most likely first: the
+    /// folder of the nearest header, the folders in the command line, the working directory
+    /// of the command and the working directory `cwd` of the shell now.
+    fn bases(
+        &self,
+        cwd: Option<&PathBuf>,
+        candidates: &mut HashMap<PathBuf, Option<bool>>,
+    ) -> Vec<PathBuf> {
+        let command_cwd = self.cwd.as_deref().or(cwd).map(PathBuf::as_path);
+        let mut bases: Vec<PathBuf> = vec![];
+        if let Some(header) = self
+            .headers
+            .iter()
+            .find_map(|header| existing_folder(header, command_cwd, candidates))
+        {
+            bases.push(header);
+        }
+        if let Some(command) = &self.command {
+            let folders = command_words(command)
+                .iter()
+                .take(MAX_COMMAND_WORDS)
+                .filter_map(|word| existing_folder(word, command_cwd, candidates))
+                .take(MAX_COMMAND_FOLDERS)
+                .collect::<Vec<_>>();
+            bases.extend(folders);
+        }
+        bases.extend(command_cwd.map(Path::to_path_buf));
+        bases.extend(cwd.cloned());
+        let mut seen = Vec::with_capacity(bases.len());
+        bases.retain(|base| {
+            let is_new = !seen.contains(base);
+            seen.push(base.clone());
+            is_new
+        });
+        bases
+    }
+}
+
+/// The folder `text` is in `cwd`, if it is one that exists.
+fn existing_folder(
+    text: &str,
+    cwd: Option<&Path>,
+    candidates: &mut HashMap<PathBuf, Option<bool>>,
+) -> Option<PathBuf> {
+    // (network paths can take long to look up)
+    if text.is_empty()
+        || text.len() > MAX_PATH_LENGTH
+        || text.contains("://")
+        || text.starts_with("\\\\")
+        || text.starts_with("//")
+    {
+        return None;
+    }
+    let folder = resolve(text, cwd)?;
+    (exists(&folder, candidates) == Some(true)).then_some(folder)
+}
+
+/// The words of a command line that can be folders: its words without their quotes, the
+/// value of `--option=value`, and the folder of a glob (`src/` of `src/*.rs`), but no options.
+fn command_words(command: &str) -> Vec<String> {
+    let mut words = vec![];
+    let mut word = String::new();
+    let mut quote: Option<char> = None;
+    for c in command.chars() {
+        match quote {
+            Some(open) if c == open => quote = None,
+            Some(_) => word.push(c),
+            None if c == '"' || c == '\'' => quote = Some(c),
+            None if c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')' | '<' | '>') => {
+                if !word.is_empty() {
+                    words.push(std::mem::take(&mut word));
+                }
+            },
+            None => word.push(c),
         }
     }
+    if !word.is_empty() {
+        words.push(word);
+    }
+    words
+        .into_iter()
+        .filter_map(|word| {
+            let word = match word.split_once('=') {
+                Some((_, value)) => value.to_owned(),
+                None => word,
+            };
+            if word.starts_with('-') {
+                return None;
+            }
+            match word.find(['*', '?', '[', '{']) {
+                Some(glob) => {
+                    let folder_end = word[..glob].rfind(['/', '\\'])? + 1;
+                    Some(word[..folder_end].to_owned())
+                },
+                None => Some(word),
+            }
+        })
+        .filter(|word| !word.is_empty())
+        .collect()
+}
+
+/// Whether `row` can be a folder header (see `directory_header`), without reading all of it.
+fn may_be_directory_header(row: &Row) -> bool {
+    let is_blank = |c: &&TerminalCharacter| c.character == ' ';
+    let last = row.columns.iter().rev().find(|c| !is_blank(c));
+    let first = row.columns.iter().find(|c| !is_blank(c));
+    last.map_or(false, |c| c.character == ':') || first.map_or(false, |c| c.character == 'D')
+}
+
+/// The folder of a header line in the output of `ls -R` (or `ls` of several folders):
+/// `src/foo:`, `Get-ChildItem`: `Directory: C:\src`, or `dir`: `Directory of C:\src`.
+fn directory_header(text: &str) -> Option<&str> {
+    let text = text.trim();
+    if let Some(folder) = text
+        .strip_prefix("Directory:")
+        .or_else(|| text.strip_prefix("Directory of "))
+    {
+        return Some(folder.trim()).filter(|folder| !folder.is_empty());
+    }
+    let folder = text.strip_suffix(':')?;
+    // not eg. "error: expected one of:"
+    (!folder.is_empty() && !folder.contains(": ") && !folder.ends_with(':')).then_some(folder)
 }
 
 /// The rows of the logical line that viewport row `row` is part of, and the index of the first
@@ -707,20 +1018,64 @@ fn logical_line_rows<'a>(
 }
 
 /// The detected paths in the logical line made of `rows` (the first of which is viewport row
-/// `first_row`) that start in the viewport.
+/// `first_row`) that start in the viewport, relative ones looked up in `bases`.
 fn detected_paths_in(
     detector: &mut PathDetector,
+    links: &LinkHandler,
+    bases: &[PathBuf],
     first_row: usize,
     rows: &[&Row],
     viewport_height: usize,
 ) -> Vec<(Selection, DetectedPath)> {
     let mut text = String::new();
     let mut row_starts = Vec::with_capacity(rows.len());
+    // the byte ranges of the text of OSC 8 hyperlinks, and their indices in `links`
+    let mut link_spans: Vec<(usize, usize, u16)> = vec![];
     for row in rows {
         row_starts.push(text.len());
-        text.extend(row.columns.iter().map(|c| c.character));
+        for character in row.columns.iter() {
+            let start = text.len();
+            text.push(character.character);
+            if let Some(LinkAnchor::Start(index)) = character.styles.link_anchor {
+                match link_spans.last_mut() {
+                    Some((_, end, last_index)) if *end == start && *last_index == index => {
+                        *end = text.len();
+                    },
+                    _ => link_spans.push((start, text.len(), index)),
+                }
+            }
+        }
     }
-    let hits = detector.hits_in(&text);
+    let mut hits = detector.hits_in(&text, bases);
+    if !link_spans.is_empty() {
+        let link_hits: Vec<Hit> = link_spans
+            .into_iter()
+            .filter_map(|(start, end, index)| {
+                file_link_hit(
+                    &text,
+                    start,
+                    end,
+                    links.uri(Some(LinkAnchor::Start(index)))?,
+                    &mut detector.candidates,
+                )
+            })
+            .collect();
+        if !link_hits.is_empty() {
+            // a link is the path it links to, whatever its text is
+            let mut merged: Vec<Hit> = hits
+                .iter()
+                .filter(|hit| {
+                    !link_hits
+                        .iter()
+                        .any(|link| hit.start < link.end && link.start < hit.end)
+                })
+                .cloned()
+                .collect();
+            merged.extend(link_hits);
+            merged.sort_by_key(|hit| hit.start);
+            hits = Rc::new(merged);
+        }
+    }
     hits.iter()
         .filter_map(|hit| {
             let start = position_of_byte(hit.start, first_row, rows, &row_starts);
@@ -760,24 +1115,57 @@ fn position_of_byte(
     Position::new((first_row + index) as i32, column as u16)
 }
 
-/// The paths of the files and folders that exist in `text`, relative ones in `cwd`.
+/// The text between bytes `start` and `end` of `text` is an OSC 8 hyperlink to `uri`: the file
+/// or folder it links to, if it is a `file://` one that exists.
+fn file_link_hit(
+    text: &str,
+    start: usize,
+    end: usize,
+    uri: &str,
+    candidates: &mut HashMap<PathBuf, Option<bool>>,
+) -> Option<Hit> {
+    let path = parse_osc7_path(uri.as_bytes())?;
+    let path = resolve(&path.to_string_lossy(), None)?;
+    let is_dir = exists(&path, candidates)?;
+    // (the link usually covers just the name, but leave out the blanks around it)
+    let linked = &text[start..end];
+    let start = start + (linked.len() - linked.trim_start().len());
+    let end = end - (linked.len() - linked.trim_end().len());
+    if start >= end {
+        return None;
+    }
+    let (_, line, column, _) = split_location(&text[start..end]);
+    Some(Hit {
+        start,
+        end,
+        path: DetectedPath {
+            path,
+            is_dir,
+            line,
+            column,
+        },
+    })
+}
+
+/// The paths of the files and folders that exist in `text`, relative ones in the first of
+/// `bases` they exist in.
 fn scan_line(
     text: &str,
-    cwd: Option<&Path>,
+    bases: &[PathBuf],
     candidates: &mut HashMap<PathBuf, Option<bool>>,
 ) -> Vec<Hit> {
     let mut hits: Vec<Hit> = vec![];
     // a path in quotes can have spaces in it
     for (start, end) in quoted_spans(text) {
         if text[start..end].contains(char::is_whitespace) {
-            hits.extend(check_candidate(text, start, end, cwd, candidates));
+            hits.extend(check_candidate(text, start, end, bases, candidates));
         }
     }
     for (start, end) in tokens(text) {
         if hits.iter().any(|hit| start < hit.end && hit.start < end) {
             continue;
         }
-        hits.extend(check_candidate(text, start, end, cwd, candidates));
+        hits.extend(check_candidate(text, start, end, bases, candidates));
     }
     hits.sort_by_key(|hit| hit.start);
     hits
@@ -831,7 +1219,7 @@ fn check_candidate(
     text: &str,
     start: usize,
     end: usize,
-    cwd: Option<&Path>,
+    bases: &[PathBuf],
     candidates: &mut HashMap<PathBuf, Option<bool>>,
 ) -> Option<Hit> {
     let (start, end) = trim_token(text, start, end)?;
@@ -841,8 +1229,7 @@ fn check_candidate(
     if !looks_like_path(path_text) {
         return None;
     }
-    let path = resolve(path_text, cwd)?;
-    let is_dir = exists(&path, candidates)?;
+    let (path, is_dir) = find(path_text, bases, candidates)?;
     Some(Hit {
         start,
         end: start + path_length + suffix_length,
@@ -962,21 +1349,52 @@ fn home_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+/// The file or folder `path` is, a relative one in the first of `bases` it exists in, and
+/// whether it is a folder.
+fn find(
+    path: &str,
+    bases: &[PathBuf],
+    candidates: &mut HashMap<PathBuf, Option<bool>>,
+) -> Option<(PathBuf, bool)> {
+    let expanded = expand(path)?;
+    if expanded.is_absolute() {
+        let path = normalize(&expanded);
+        let is_dir = exists(&path, candidates)?;
+        return Some((path, is_dir));
+    }
+    bases.iter().find_map(|base| {
+        let path = normalize(&base.join(&expanded));
+        let is_dir = exists(&path, candidates)?;
+        Some((path, is_dir))
+    })
+}
+
+/// `path` with `~/` (the home folder) and MSYS paths (`/c/...`) expanded.
+fn expand(path: &str) -> Option<PathBuf> {
+    Some(
+        if let Some(rest) = path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\")) {
+            home_dir()?.join(rest)
+        } else if let Some(msys_path) = msys_path_to_windows(path) {
+            msys_path
+        } else {
+            PathBuf::from(path)
+        },
+    )
+}
+
 /// The absolute path `path` is in `cwd`, without `.` and `..`.
 fn resolve(path: &str, cwd: Option<&Path>) -> Option<PathBuf> {
-    let expanded = if let Some(rest) = path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\"))
-    {
-        home_dir()?.join(rest)
-    } else if let Some(msys_path) = msys_path_to_windows(path) {
-        msys_path
-    } else {
-        PathBuf::from(path)
-    };
+    let expanded = expand(path)?;
     let absolute = if expanded.is_absolute() {
         expanded
     } else {
         cwd?.join(expanded)
     };
+    Some(normalize(&absolute))
+}
+
+/// `absolute` without `.` and `..`.
+fn normalize(absolute: &Path) -> PathBuf {
     let mut normalized = PathBuf::new();
     for component in absolute.components() {
         match component {
@@ -987,7 +1405,7 @@ fn resolve(path: &str, cwd: Option<&Path>) -> Option<PathBuf> {
             component => normalized.push(component.as_os_str()),
         }
     }
-    Some(normalized)
+    normalized
 }
 
 /// `/c/Users` -> `C:/Users` (as Git Bash and MSYS2 print paths), on Windows.
