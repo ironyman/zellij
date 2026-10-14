@@ -584,6 +584,7 @@ fn test_client_messages() {
                 path_editor: Some("zed".to_owned()),
                 bottom_bar_style: Some(crate::input::options::BottomBarStyle::Hidden),
                 focus_follows_mouse: Some(false),
+                focus_on_scroll: Some(false),
                 mouse_click_through: Some(false),
                 context_menu_enabled: Some(false),
                 osc133_command_selection: Some(false),

@@ -6137,6 +6137,7 @@ setting_keys! {
     LockIndicator => (TopLevel, "lock_indicator", false, Text),
     PathDetection => (TopLevel, "path_detection", false, Text),
     PathEditor => (TopLevel, "path_editor", false, Text),
+    FocusOnScroll => (TopLevel, "focus_on_scroll", false, Flag),
     FrameRoundedCorners => (PaneFrames, "rounded_corners", false, Flag),
     FrameHideSessionName => (PaneFrames, "hide_session_name", false, Flag),
     FrameBorderStyle => (PaneFrames, "border_style", false, Text),

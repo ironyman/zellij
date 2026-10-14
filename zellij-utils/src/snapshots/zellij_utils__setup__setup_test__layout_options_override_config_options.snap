@@ -68,6 +68,7 @@ Options {
     visual_bell: None,
     shorten_exe_path_titles: None,
     focus_follows_mouse: None,
+    focus_on_scroll: None,
     mouse_click_through: None,
     context_menu_enabled: None,
     osc133_command_selection: None,

@@ -3707,6 +3707,9 @@ impl Options {
         let focus_follows_mouse =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "focus_follows_mouse")
                 .map(|(v, _)| v);
+        let focus_on_scroll =
+            kdl_property_first_arg_as_bool_or_error!(kdl_options, "focus_on_scroll")
+                .map(|(v, _)| v);
         let mouse_click_through =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "mouse_click_through")
                 .map(|(v, _)| v);
@@ -3859,6 +3862,7 @@ impl Options {
             visual_bell,
             shorten_exe_path_titles,
             focus_follows_mouse,
+            focus_on_scroll,
             mouse_click_through,
             context_menu_enabled,
             osc133_command_selection,
@@ -5966,6 +5970,33 @@ impl Options {
             None
         }
     }
+    fn focus_on_scroll_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}\n{}\n{}",
+            " ",
+            "// Whether scrolling the mouse wheel over a pane also focuses it",
+            "// default is true",
+        );
+
+        let create_node = |node_value: bool| -> KdlNode {
+            let mut node = KdlNode::new("focus_on_scroll");
+            node.push(KdlValue::Bool(node_value));
+            node
+        };
+        if let Some(focus_on_scroll) = self.focus_on_scroll {
+            let mut node = create_node(focus_on_scroll);
+            if add_comments {
+                node.set_leading(format!("{}\n", comment_text));
+            }
+            Some(node)
+        } else if add_comments {
+            let mut node = create_node(true);
+            node.set_leading(format!("{}\n// ", comment_text));
+            Some(node)
+        } else {
+            None
+        }
+    }
     fn focus_follows_mouse_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
         let comment_text = format!(
             "{}\n{}\n{}",
@@ -6763,6 +6794,9 @@ impl Options {
         }
         if let Some(focus_follows_mouse) = self.focus_follows_mouse_to_kdl(add_comments) {
             nodes.push(focus_follows_mouse);
+        }
+        if let Some(focus_on_scroll) = self.focus_on_scroll_to_kdl(add_comments) {
+            nodes.push(focus_on_scroll);
         }
         if let Some(mouse_click_through) = self.mouse_click_through_to_kdl(add_comments) {
             nodes.push(mouse_click_through);

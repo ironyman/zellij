@@ -267,6 +267,11 @@ pub const SETTINGS: &[Setting] = &[
         kind: SettingKind::Bool,
     },
     Setting {
+        key: "focus_on_scroll",
+        label: "Set focus on scroll",
+        kind: SettingKind::Bool,
+    },
+    Setting {
         key: "visual_bell",
         label: "Set visual bell",
         kind: SettingKind::Bool,

@@ -1418,6 +1418,7 @@ message Options {
   optional string lock_indicator = 215;
   optional string path_detection = 216;
   optional string path_editor = 217;
+  optional bool focus_on_scroll = 218;
 }
 
 enum OnForceClose {

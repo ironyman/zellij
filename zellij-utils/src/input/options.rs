@@ -745,6 +745,12 @@ pub struct Options {
     #[serde(default)]
     pub focus_follows_mouse: Option<bool>,
 
+    /// Whether scrolling the mouse wheel over a pane also focuses it (true or false)
+    /// default is true
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub focus_on_scroll: Option<bool>,
+
     /// Whether clicking a pane to focus it also sends the click into the pane (true or false)
     /// default is false
     #[clap(long, value_parser)]
@@ -1071,6 +1077,7 @@ impl Options {
             .shorten_exe_path_titles
             .or(self.shorten_exe_path_titles);
         let focus_follows_mouse = other.focus_follows_mouse.or(self.focus_follows_mouse);
+        let focus_on_scroll = other.focus_on_scroll.or(self.focus_on_scroll);
         let mouse_click_through = other.mouse_click_through.or(self.mouse_click_through);
         let context_menu_enabled = other.context_menu_enabled.or(self.context_menu_enabled);
         let osc133_command_selection = other
@@ -1203,6 +1210,7 @@ impl Options {
             visual_bell,
             shorten_exe_path_titles,
             focus_follows_mouse,
+            focus_on_scroll,
             mouse_click_through,
             context_menu_enabled,
             osc133_command_selection,
@@ -1354,6 +1362,7 @@ impl Options {
             .shorten_exe_path_titles
             .or(self.shorten_exe_path_titles);
         let focus_follows_mouse = merge_bool(other.focus_follows_mouse, self.focus_follows_mouse);
+        let focus_on_scroll = other.focus_on_scroll.or(self.focus_on_scroll);
         let mouse_click_through = merge_bool(other.mouse_click_through, self.mouse_click_through);
         let context_menu_enabled = other.context_menu_enabled.or(self.context_menu_enabled);
         let osc133_command_selection = other
@@ -1489,6 +1498,7 @@ impl Options {
             visual_bell,
             shorten_exe_path_titles,
             focus_follows_mouse,
+            focus_on_scroll,
             mouse_click_through,
             context_menu_enabled,
             osc133_command_selection,

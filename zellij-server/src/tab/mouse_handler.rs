@@ -1400,33 +1400,71 @@ impl MouseHandler {
                 Self::execute_stop_moving_floating_pane(tab, position, client_id)
             },
             MouseAction::ScrollUp {
-                pane_id: _,
-                lines,
-                app_first,
-                reports,
-            } => Self::scroll_wheel_up(tab, &event.position, lines, app_first, reports, client_id)
-                .with_context(err_context),
-            MouseAction::ScrollDown {
-                pane_id: _,
+                pane_id,
                 lines,
                 app_first,
                 reports,
             } => {
-                Self::scroll_wheel_down(tab, &event.position, lines, app_first, reports, client_id)
-                    .with_context(err_context)
+                let focused = Self::focus_on_scroll(tab, pane_id, &event.position, client_id)
+                    .with_context(err_context)?;
+                let mut effect = Self::scroll_wheel_up(
+                    tab,
+                    &event.position,
+                    lines,
+                    app_first,
+                    reports,
+                    client_id,
+                )
+                .with_context(err_context)?;
+                effect.state_changed |= focused;
+                Ok(effect)
+            },
+            MouseAction::ScrollDown {
+                pane_id,
+                lines,
+                app_first,
+                reports,
+            } => {
+                let focused = Self::focus_on_scroll(tab, pane_id, &event.position, client_id)
+                    .with_context(err_context)?;
+                let mut effect = Self::scroll_wheel_down(
+                    tab,
+                    &event.position,
+                    lines,
+                    app_first,
+                    reports,
+                    client_id,
+                )
+                .with_context(err_context)?;
+                effect.state_changed |= focused;
+                Ok(effect)
             },
             MouseAction::ScrollLeft {
-                pane_id: _,
+                pane_id,
                 cols,
                 app_first,
-            } => Self::handle_scrollwheel_left(tab, &event.position, cols, app_first, client_id)
-                .with_context(err_context),
+            } => {
+                let focused = Self::focus_on_scroll(tab, pane_id, &event.position, client_id)
+                    .with_context(err_context)?;
+                let mut effect =
+                    Self::handle_scrollwheel_left(tab, &event.position, cols, app_first, client_id)
+                        .with_context(err_context)?;
+                effect.state_changed |= focused;
+                Ok(effect)
+            },
             MouseAction::ScrollRight {
-                pane_id: _,
+                pane_id,
                 cols,
                 app_first,
-            } => Self::handle_scrollwheel_right(tab, &event.position, cols, app_first, client_id)
-                .with_context(err_context),
+            } => {
+                let focused = Self::focus_on_scroll(tab, pane_id, &event.position, client_id)
+                    .with_context(err_context)?;
+                let mut effect =
+                    Self::handle_scrollwheel_right(tab, &event.position, cols, app_first, client_id)
+                        .with_context(err_context)?;
+                effect.state_changed |= focused;
+                Ok(effect)
+            },
             MouseAction::PassWheelToApp { pane_id, button } => {
                 Self::execute_pass_wheel_to_app(tab, pane_id, button, event, client_id)
                     .with_context(err_context)
@@ -1917,18 +1955,33 @@ impl MouseHandler {
     ) -> Result<MouseEffect> {
         let err_context = || format!("failed to focus pane on hover for client {client_id}");
 
+        if !Self::can_focus_pane_implicitly(tab, pane_id, client_id) {
+            return Self::execute_update_hover(tab, Some(pane_id), Some(position), client_id);
+        }
+
+        Self::focus_pane_at(tab, &position, client_id).with_context(err_context)?;
+
+        clear_hover_for_client(tab, client_id);
+
+        Ok(MouseEffect::state_changed())
+    }
+
+    /// Whether a pane may be focused by a passive mouse gesture (hover or scroll) rather than a
+    /// click: it must be selectable, not already active, not behind visible floating panes and
+    /// not a collapsed stack member.
+    fn can_focus_pane_implicitly(tab: &mut Tab, pane_id: PaneId, client_id: ClientId) -> bool {
         let is_selectable = tab
             .get_pane_with_id(pane_id)
             .map(|p| p.selectable())
             .unwrap_or(false);
         if !is_selectable {
-            return Self::execute_update_hover(tab, Some(pane_id), Some(position), client_id);
+            return false;
         }
 
         let floating_visible = tab.floating_panes.panes_are_visible();
         let is_floating = tab.floating_panes.get_pane(pane_id).is_some();
         if floating_visible && !is_floating {
-            return Self::execute_update_hover(tab, Some(pane_id), Some(position), client_id);
+            return false;
         }
 
         let is_stacked_one_liner = tab
@@ -1939,23 +1992,30 @@ impl MouseHandler {
             })
             .unwrap_or(false);
         if is_stacked_one_liner {
-            return Self::execute_update_hover(tab, Some(pane_id), Some(position), client_id);
+            return false;
         }
 
         if tab.pane_is_hidden_stack_list_member(&pane_id) {
-            return Self::execute_update_hover(tab, Some(pane_id), Some(position), client_id);
+            return false;
         }
 
-        let active_pane_id = tab.get_active_pane_id(client_id);
-        if active_pane_id == Some(pane_id) {
-            return Self::execute_update_hover(tab, Some(pane_id), Some(position), client_id);
+        tab.get_active_pane_id(client_id) != Some(pane_id)
+    }
+
+    /// Focuses the scrolled pane when `focus_on_scroll` is enabled, returning whether focus
+    /// changed.
+    fn focus_on_scroll(
+        tab: &mut Tab,
+        pane_id: PaneId,
+        position: &Position,
+        client_id: ClientId,
+    ) -> Result<bool> {
+        if !tab.focus_on_scroll || !Self::can_focus_pane_implicitly(tab, pane_id, client_id) {
+            return Ok(false);
         }
-
-        Self::focus_pane_at(tab, &position, client_id).with_context(err_context)?;
-
-        clear_hover_for_client(tab, client_id);
-
-        Ok(MouseEffect::state_changed())
+        Self::focus_pane_at(tab, position, client_id)
+            .with_context(|| format!("failed to focus pane on scroll for client {client_id}"))?;
+        Ok(true)
     }
 
     fn execute_update_hover(

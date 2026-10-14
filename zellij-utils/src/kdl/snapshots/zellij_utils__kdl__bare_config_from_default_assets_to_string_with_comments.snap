@@ -436,6 +436,10 @@ web_client {
 // default is false
 // focus_follows_mouse false
  
+// Whether scrolling the mouse wheel over a pane also focuses it
+// default is true
+// focus_on_scroll true
+ 
 // Whether clicking a pane to focus it also sends the click into the pane
 // default is false
 // mouse_click_through false

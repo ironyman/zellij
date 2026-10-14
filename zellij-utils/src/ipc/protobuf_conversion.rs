@@ -1274,6 +1274,7 @@ impl From<crate::input::options::Options>
             path_editor: options.path_editor,
             bottom_bar_style: options.bottom_bar_style.map(|s| s.name().to_owned()),
             focus_follows_mouse: options.focus_follows_mouse,
+            focus_on_scroll: options.focus_on_scroll,
             mouse_click_through: options.mouse_click_through,
             context_menu_enabled: options.context_menu_enabled,
             osc133_command_selection: options.osc133_command_selection,
@@ -1482,6 +1483,7 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Options>
                 .as_deref()
                 .and_then(|s| crate::input::options::BottomBarStyle::from_str(s).ok()),
             focus_follows_mouse: options.focus_follows_mouse,
+            focus_on_scroll: options.focus_on_scroll,
             mouse_click_through: options.mouse_click_through,
             context_menu_enabled: options.context_menu_enabled,
             osc133_command_selection: options.osc133_command_selection,

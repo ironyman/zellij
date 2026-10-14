@@ -13189,8 +13189,9 @@ fn test_scroll_on_inactive_pane_scrolls_that_pane() {
     tab.handle_pty_bytes(2, Vec::from(content.as_bytes()))
         .unwrap();
 
-    // Active pane is pane 2 (right), scroll on pane 1 (left)
+    // Active pane is pane 2 (right), scroll on pane 1 (left) without moving focus to it
     assert_eq!(tab.get_active_pane_id(client_id), Some(PaneId::Terminal(2)));
+    tab.update_focus_on_scroll(false);
 
     // Render before scroll
     tab.render(&mut output, None).unwrap();
@@ -16824,6 +16825,65 @@ fn focus_follows_mouse_disabled_does_not_change_focus() {
             client_id,
         )
         .unwrap();
+
+    // Focus should remain on pane 2
+    assert_eq!(tab.get_active_pane_id(client_id), Some(PaneId::Terminal(2)));
+}
+
+#[test]
+fn focus_on_scroll_focuses_scrolled_pane() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let client_id = 1;
+    let mut tab = create_new_tab(size, ModeInfo::default());
+    let new_pane_id = PaneId::Terminal(2);
+
+    tab.vertical_split(new_pane_id, None, client_id, None, None)
+        .unwrap();
+
+    // Active pane is pane 2 (right) after split
+    assert_eq!(tab.get_active_pane_id(client_id), Some(PaneId::Terminal(2)));
+
+    // focus_on_scroll is true by default
+
+    // Scroll over the left pane (pane 1)
+    let effect = tab
+        .handle_mouse_event(
+            &MouseEvent::new_scroll_up_event(Position::new(10, 30)),
+            client_id,
+        )
+        .unwrap();
+
+    assert!(effect.state_changed);
+    assert_eq!(tab.get_active_pane_id(client_id), Some(PaneId::Terminal(1)));
+}
+
+#[test]
+fn focus_on_scroll_disabled_does_not_change_focus() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let client_id = 1;
+    let mut tab = create_new_tab(size, ModeInfo::default());
+    let new_pane_id = PaneId::Terminal(2);
+
+    tab.vertical_split(new_pane_id, None, client_id, None, None)
+        .unwrap();
+
+    // Active pane is pane 2 (right) after split
+    assert_eq!(tab.get_active_pane_id(client_id), Some(PaneId::Terminal(2)));
+
+    tab.update_focus_on_scroll(false);
+
+    // Scroll over the left pane (pane 1)
+    tab.handle_mouse_event(
+        &MouseEvent::new_scroll_down_event(Position::new(10, 30)),
+        client_id,
+    )
+    .unwrap();
 
     // Focus should remain on pane 2
     assert_eq!(tab.get_active_pane_id(client_id), Some(PaneId::Terminal(2)));

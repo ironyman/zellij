@@ -910,6 +910,7 @@ pub enum ScreenInstruction {
         mouse_hover_tips: bool,
         visual_bell: bool,
         focus_follows_mouse: bool,
+        focus_on_scroll: bool,
         mouse_click_through: bool,
         context_menu_enabled: bool,
         osc133_command_selection: bool,
@@ -2179,6 +2180,7 @@ pub(crate) struct Screen {
     mouse_hover_tips: bool,
     visual_bell: bool,
     focus_follows_mouse: bool,
+    focus_on_scroll: bool,
     mouse_click_through: bool,
     context_menu_enabled: bool,
     currently_marking_pane_group: Rc<RefCell<HashMap<ClientId, bool>>>,
@@ -2562,6 +2564,7 @@ impl Screen {
             mouse_hover_tips,
             visual_bell,
             focus_follows_mouse,
+            focus_on_scroll: true,
             mouse_click_through,
             context_menu_enabled: true,
             web_server_ip,
@@ -6716,6 +6719,7 @@ impl Screen {
         tab.update_context_menu_enabled(self.context_menu_enabled);
         tab.update_grapheme_clusters(self.grapheme_clusters);
         tab.set_live_views(self.live_views.clone());
+        tab.update_focus_on_scroll(self.focus_on_scroll);
         self.tabs.insert(tab_id, tab);
         Ok(())
     }
@@ -9755,6 +9759,7 @@ impl Screen {
         mouse_hover_tips: bool,
         visual_bell: bool,
         focus_follows_mouse: bool,
+        focus_on_scroll: bool,
         mouse_click_through: bool,
         osc133_command_selection: bool,
         word_separators: String,
@@ -9795,6 +9800,7 @@ impl Screen {
         self.mouse_hover_tips = mouse_hover_tips;
         self.visual_bell = visual_bell;
         self.focus_follows_mouse = focus_follows_mouse;
+        self.focus_on_scroll = focus_on_scroll;
         self.mouse_click_through = mouse_click_through;
         self.osc133_command_selection = osc133_command_selection;
         self.word_separators = word_separators;
@@ -9840,6 +9846,7 @@ impl Screen {
             tab.update_mouse_hover_effects(mouse_hover_effects);
             tab.update_mouse_hover_tips(mouse_hover_tips);
             tab.update_focus_follows_mouse(focus_follows_mouse);
+            tab.update_focus_on_scroll(focus_on_scroll);
             tab.update_mouse_click_through(mouse_click_through);
             tab.update_selection_options(osc133_command_selection, self.word_separators.clone());
             tab.sync_stacked_pane_list_mode();
@@ -11345,6 +11352,7 @@ pub(crate) fn screen_thread_main(
         .unwrap_or_default();
     screen.hidden_bars_notification = config_options.hidden_bars_notification.unwrap_or(true);
     screen.mode_hints_when_bars_hidden = config_options.mode_hints_when_bars_hidden.unwrap_or(true);
+    screen.focus_on_scroll = config_options.focus_on_scroll.unwrap_or(true);
     screen.set_host_notification_protocol(host_notification_protocol);
     screen
         .attention
@@ -15246,6 +15254,7 @@ pub(crate) fn screen_thread_main(
                 mouse_hover_tips,
                 visual_bell,
                 focus_follows_mouse,
+                focus_on_scroll,
                 mouse_click_through,
                 context_menu_enabled,
                 osc133_command_selection,
@@ -15291,6 +15300,7 @@ pub(crate) fn screen_thread_main(
                         mouse_hover_tips,
                         visual_bell,
                         focus_follows_mouse,
+                        focus_on_scroll,
                         mouse_click_through,
                         osc133_command_selection,
                         word_separators,

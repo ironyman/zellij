@@ -114,6 +114,7 @@ fn every_option_set() -> Options {
         lock_indicator: Some("badge".to_owned()),
         path_detection: Some("buffer".to_owned()),
         path_editor: Some("hx".to_owned()),
+        focus_on_scroll: Some(false),
     }
 }
 

@@ -527,6 +527,7 @@ pub(crate) struct Tab {
     mouse_hover_effects: bool,
     mouse_hover_tips: bool,
     focus_follows_mouse: bool,
+    focus_on_scroll: bool,
     mouse_click_through: bool,
     context_menu_enabled: bool,
     grapheme_clusters: bool,
@@ -1445,6 +1446,7 @@ impl Tab {
             mouse_hover_effects,
             mouse_hover_tips,
             focus_follows_mouse,
+            focus_on_scroll: true,
             mouse_click_through,
             context_menu_enabled: true,
             grapheme_clusters: false,
@@ -9795,6 +9797,9 @@ impl Tab {
     }
     pub fn update_focus_follows_mouse(&mut self, focus_follows_mouse: bool) {
         self.focus_follows_mouse = focus_follows_mouse;
+    }
+    pub fn update_focus_on_scroll(&mut self, focus_on_scroll: bool) {
+        self.focus_on_scroll = focus_on_scroll;
     }
     pub fn update_mouse_click_through(&mut self, mouse_click_through: bool) {
         self.mouse_click_through = mouse_click_through;
