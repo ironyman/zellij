@@ -4404,7 +4404,7 @@ impl Options {
             "{}\n{}\n{}",
             " ",
             "// Show only the number of the tabs that are not active in the tab bar",
-            "// default is false",
+            "// default is true",
         );
 
         let create_node = |node_value: bool| -> KdlNode {
@@ -4419,7 +4419,7 @@ impl Options {
             }
             Some(node)
         } else if add_comments {
-            let mut node = create_node(true);
+            let mut node = create_node(false);
             node.set_leading(format!("{}\n// ", comment_text));
             Some(node)
         } else {

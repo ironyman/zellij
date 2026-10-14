@@ -11172,7 +11172,7 @@ pub(crate) fn screen_thread_main(
     let top_bar_style = config_options
         .top_bar_style
         .unwrap_or(TopBarStyle::Simplified);
-    let compact_tabs = config_options.compact_tabs.unwrap_or(false);
+    let compact_tabs = config_options.compact_tabs.unwrap_or(true);
     let task_manager = config_options
         .task_manager
         .clone()

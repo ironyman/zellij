@@ -419,7 +419,8 @@ pub struct Options {
     #[clap(long, value_enum, hide_possible_values = true, value_parser)]
     #[serde(default)]
     pub top_bar_style: Option<TopBarStyle>,
-    /// Show only the number of the tabs that are not active in the tab bar (true or false)
+    /// Show only the number of the tabs that are not active in the tab bar (true or false,
+    /// default true)
     #[clap(long, value_parser)]
     #[serde(default)]
     pub compact_tabs: Option<bool>,

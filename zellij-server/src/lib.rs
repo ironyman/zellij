@@ -1409,7 +1409,7 @@ impl SessionMetaData {
                         .options
                         .top_bar_style
                         .unwrap_or(zellij_utils::input::options::TopBarStyle::Simplified),
-                    compact_tabs: new_config.options.compact_tabs.unwrap_or(false),
+                    compact_tabs: new_config.options.compact_tabs.unwrap_or(true),
                     task_manager: new_config
                         .options
                         .task_manager

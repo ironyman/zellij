@@ -103,8 +103,8 @@ pane_frames false
 // top_bar_style "simplified"
  
 // Show only the number of the tabs that are not active in the tab bar
-// default is false
-// compact_tabs true
+// default is true
+// compact_tabs false
  
 // The task manager that clicking the system meters opens
 // Options:

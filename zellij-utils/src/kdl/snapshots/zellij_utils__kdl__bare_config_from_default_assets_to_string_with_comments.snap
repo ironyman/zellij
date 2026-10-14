@@ -143,8 +143,8 @@ web_client {
 // top_bar_style "default"
  
 // Show only the number of the tabs that are not active in the tab bar
-// default is false
-// compact_tabs true
+// default is true
+// compact_tabs false
  
 // The task manager that clicking the system meters opens
 // Options:
