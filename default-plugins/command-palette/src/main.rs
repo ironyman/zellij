@@ -384,6 +384,7 @@ impl ZellijSharedPlugin for State {
             set_selectable(true);
             let mut panel = Panel::default();
             if let Some((view, close_on_back)) = self.pending_view.take() {
+                scan_sessions_for(&view);
                 panel.view = view;
                 panel.close_on_back = close_on_back;
                 (panel.help_mode, panel.return_mode) = std::mem::take(&mut self.pending_modes);
@@ -2211,7 +2212,12 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         if let View::Pick(picker) = panel.view {
             let title = format!(" {} ", picker.title());
             let count = self.picker_items(picker, panel).len();
-            let line = format!("{} {} {}", title, count, picker.noun());
+            let mut line = format!("{} {} {}", title, count, picker.noun());
+            if picker == Picker::Sessions {
+                if let Some(name) = &self.session_name {
+                    line.push_str(&format!(" · current: {}", name));
+                }
+            }
             let text = Text::from(truncate(&line, cols))
                 .color_range(2, 0..title.len())
                 .dim_range(title.len()..);
@@ -3049,6 +3055,14 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             })
             .map(|(position, _)| *position)
     }
+    /// Lists the sessions on the machine again (eg. after one was killed). The other plugins get
+    /// the scan as a SessionUpdate.
+    fn rescan_sessions(&mut self) {
+        if let Ok(snapshot) = get_session_list() {
+            self.sessions = snapshot.live_sessions;
+            self.resurrectable_sessions = snapshot.resurrectable_sessions;
+        }
+    }
     /// Ctrl x on a picker page: closes the selected tab or pane, or kills the selected session.
     fn remove_selected(&mut self, panel: &mut Panel) {
         let View::Pick(picker) = panel.view else {
@@ -3077,8 +3091,11 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             Target::Session { current: true, .. } => {
                 Err("cannot kill the current session (detach or quit instead)".to_owned())
             },
-            Target::Session { name, .. } => kill_sessions(&[name]),
-            Target::DeadSession(name) => delete_dead_session(&name),
+            // (the kill is done when this returns, so the scan no longer finds it)
+            Target::Session { name, .. } => kill_sessions(&[name]).map(|()| self.rescan_sessions()),
+            Target::DeadSession(name) => {
+                delete_dead_session(&name).map(|()| self.rescan_sessions())
+            },
             Target::Task(id) => tasks::delete(id).map(|tasks| self.tasks = tasks),
             // forgets it (it is listed again on its next event)
             Target::ClaudeSession(id) => {
@@ -4951,6 +4968,7 @@ fn render_page_keys(panel: &mut Panel, rows: usize, cols: usize) {
 }
 
 fn set_view(slot_id: SlotId, panel: &mut Panel, view: View) {
+    scan_sessions_for(&view);
     let title_changed = title_of(&panel.view) != title_of(&view);
     panel.view = view;
     panel.input.clear();
@@ -4961,6 +4979,14 @@ fn set_view(slot_id: SlotId, panel: &mut Panel, view: View) {
     panel.help_mode = None;
     if title_changed {
         update_title(slot_id, &panel.view);
+    }
+}
+
+/// The server looks for the other sessions on the machine only when asked, so SessionUpdate
+/// otherwise lists just the current one. The scan comes back to every plugin as a SessionUpdate.
+fn scan_sessions_for(view: &View) {
+    if *view == View::Pick(Picker::Sessions) {
+        let _ = get_session_list();
     }
 }
 
