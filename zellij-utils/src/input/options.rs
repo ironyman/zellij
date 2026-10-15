@@ -239,6 +239,9 @@ impl FromStr for TopBarStyle {
 /// The values of the `task_manager` option ("auto" picks the first one installed, in this order).
 pub const TASK_MANAGER_CHOICES: &[&str] = &["auto", "btop", "htop", "bottom", "top"];
 
+/// The values of the `pane_right_click` option.
+pub const PANE_RIGHT_CLICK_CHOICES: &[&str] = &["copy-paste", "copy-menu", "menu", "menu-only"];
+
 /// The values of the `lock_indicator` option.
 pub const LOCK_INDICATOR_CHOICES: &[&str] = &["button", "badge"];
 
@@ -752,6 +755,16 @@ pub struct Options {
     #[serde(default)]
     pub focus_on_scroll: Option<bool>,
 
+    /// What right clicking the text of a terminal pane does: "copy-paste" (copies the selected
+    /// text, else shows the menu of the path under the pointer, else pastes), "copy-menu" (the
+    /// same, but the context menu instead of pasting), "menu" (the menu of the path, else the
+    /// context menu; as "copy-paste" when `context_menu_enabled` is false) or "menu-only" (the
+    /// menu of the path, else the context menu)
+    /// default is "copy-paste"
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub pane_right_click: Option<String>,
+
     /// Whether clicking a pane to focus it also sends the click into the pane (true or false)
     /// default is false
     #[clap(long, value_parser)]
@@ -1079,6 +1092,7 @@ impl Options {
             .or(self.shorten_exe_path_titles);
         let focus_follows_mouse = other.focus_follows_mouse.or(self.focus_follows_mouse);
         let focus_on_scroll = other.focus_on_scroll.or(self.focus_on_scroll);
+        let pane_right_click = other.pane_right_click.or(self.pane_right_click.clone());
         let mouse_click_through = other.mouse_click_through.or(self.mouse_click_through);
         let context_menu_enabled = other.context_menu_enabled.or(self.context_menu_enabled);
         let osc133_command_selection = other
@@ -1212,6 +1226,7 @@ impl Options {
             shorten_exe_path_titles,
             focus_follows_mouse,
             focus_on_scroll,
+            pane_right_click,
             mouse_click_through,
             context_menu_enabled,
             osc133_command_selection,
@@ -1364,6 +1379,7 @@ impl Options {
             .or(self.shorten_exe_path_titles);
         let focus_follows_mouse = merge_bool(other.focus_follows_mouse, self.focus_follows_mouse);
         let focus_on_scroll = other.focus_on_scroll.or(self.focus_on_scroll);
+        let pane_right_click = other.pane_right_click.or(self.pane_right_click.clone());
         let mouse_click_through = merge_bool(other.mouse_click_through, self.mouse_click_through);
         let context_menu_enabled = other.context_menu_enabled.or(self.context_menu_enabled);
         let osc133_command_selection = other
@@ -1500,6 +1516,7 @@ impl Options {
             shorten_exe_path_titles,
             focus_follows_mouse,
             focus_on_scroll,
+            pane_right_click,
             mouse_click_through,
             context_menu_enabled,
             osc133_command_selection,

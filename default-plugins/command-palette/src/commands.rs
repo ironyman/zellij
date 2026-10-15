@@ -181,6 +181,11 @@ const COMMANDS: &[(&str, &str, &str)] = &[
         "pane",
         r#"DetectedPath "Menu""#,
     ),
+    (
+        "Show what can be done with the selected path",
+        "pane",
+        r#"DetectedPath "Choose""#,
+    ),
     ("Clear screen", "pane", "Clear"),
     ("Toggle pane in group", "pane", "TogglePaneInGroup"),
     ("New tab", "tab", "NewTab"),

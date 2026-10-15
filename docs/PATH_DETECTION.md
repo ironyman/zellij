@@ -84,6 +84,7 @@ expire after 10 seconds so that files created or deleted later are noticed.
 | `DetectedPath "Copy"`     | `y`                       | Copy the path to the clipboard                              |
 | `DetectedPath "Insert"`   | `i`                       | Type the path into the pane's command line (without Enter)  |
 | `DetectedPath "Menu"`     | `Ctrl k`                  | Show a menu of all that can be done with the path           |
+| `DetectedPath "Choose"`   | `Enter`                   | The menu of the selected path, or else back to normal mode  |
 
 `f` works like the link hints of vim-style browser extensions: each path on screen gets a tag
 of letters and digits over its start (`a`, `s`, `d`... - two characters each once there are

@@ -1917,10 +1917,16 @@ fn pipe_to_specific_plugins(
                 floating_pane_coordinates,
                 should_focus.unwrap_or(false),
             );
+            // a shared plugin has no client of its own (unlike a plugin running per client):
+            // a keybinding acts for the client that pressed it - eg. to switch its mode
+            let keybind_client_id = match pipe_source {
+                PipeSource::Keybind => cli_client_id,
+                _ => None,
+            };
             for (plugin_id, client_id) in all_plugin_ids {
                 pipe_messages.push((
                     Some(plugin_id),
-                    client_id,
+                    client_id.or(keybind_client_id),
                     PipeMessage::new(pipe_source.clone(), name, payload, args, is_private),
                 ));
             }

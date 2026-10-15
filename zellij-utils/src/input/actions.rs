@@ -170,6 +170,9 @@ pub enum DetectedPathAction {
     Menu,
     /// Show a tag on each path on screen, and select the one whose tag is typed
     Hint,
+    /// Show the menu of the path selected with Next, Previous or Hint - or, if none is
+    /// selected, go back to the default mode (what Enter does in the other modes)
+    Choose,
 }
 
 impl FromStr for DetectedPathAction {
@@ -184,6 +187,7 @@ impl FromStr for DetectedPathAction {
             "Insert" | "insert" => Ok(DetectedPathAction::Insert),
             "Menu" | "menu" => Ok(DetectedPathAction::Menu),
             "Hint" | "hint" => Ok(DetectedPathAction::Hint),
+            "Choose" | "choose" => Ok(DetectedPathAction::Choose),
             _ => Err(format!(
                 "Failed to parse DetectedPathAction. Unknown DetectedPathAction: {}",
                 s

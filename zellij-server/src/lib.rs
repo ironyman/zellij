@@ -1355,6 +1355,7 @@ impl SessionMetaData {
                 new_config.options.path_detection.as_deref(),
                 new_config.options.path_editor.clone(),
             );
+            crate::tab::configure_pane_right_click(new_config.options.pane_right_click.as_deref());
             let shared_keybinds = match converted_keybinds
                 .iter()
                 .find(|(keybinds, _)| Arc::ptr_eq(keybinds, &new_config.keybinds))
@@ -5844,6 +5845,7 @@ fn init_session(
         config_options.path_detection.as_deref(),
         config_options.path_editor.clone(),
     );
+    tab::configure_pane_right_click(config_options.pane_right_click.as_deref());
 
     let pty_thread = thread::Builder::new()
         .name("pty".to_string())

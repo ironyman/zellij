@@ -585,6 +585,7 @@ fn test_client_messages() {
                 bottom_bar_style: Some(crate::input::options::BottomBarStyle::Hidden),
                 focus_follows_mouse: Some(false),
                 focus_on_scroll: Some(false),
+                pane_right_click: Some("menu".to_owned()),
                 mouse_click_through: Some(false),
                 context_menu_enabled: Some(false),
                 osc133_command_selection: Some(false),
@@ -2927,6 +2928,14 @@ fn test_client_messages() {
     test_client_roundtrip!(ClientToServerMsg::Action {
         action: Action::DetectedPath {
             action: DetectedPathAction::Hint,
+        },
+        terminal_id: Some(1),
+        client_id: Some(100),
+        is_cli_client: true,
+    });
+    test_client_roundtrip!(ClientToServerMsg::Action {
+        action: Action::DetectedPath {
+            action: DetectedPathAction::Choose,
         },
         terminal_id: Some(1),
         client_id: Some(100),

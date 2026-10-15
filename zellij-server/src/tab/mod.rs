@@ -1,7 +1,7 @@
 //! `Tab`s holds multiple panes. It tracks their coordinates (x/y) and size,
 //! as well as how they should be resized
 
-mod clipboard;
+pub(crate) mod clipboard;
 mod copy_command;
 mod layout_applier;
 mod mouse_handler;
@@ -11,7 +11,10 @@ mod swap_layouts;
 use crate::panes::detected_paths::{self, DetectedPath, HintOutcome};
 use crate::plugins::PluginId;
 use copy_command::CopyCommand;
-pub use mouse_handler::{ContextMenuRequest, MouseEffect, MouseHandler, PaneEdge, PaneResizeState};
+pub use mouse_handler::{
+    configure_pane_right_click, ContextMenuRequest, MouseEffect, MouseHandler, PaneEdge,
+    PaneResizeState,
+};
 pub use popup::{place_popup, PopupBehavior, PopupMouseOutcome, PopupPlacement, POPUP_Z_INDEX};
 use std::env::temp_dir;
 use std::net::IpAddr;
@@ -528,6 +531,8 @@ pub(crate) struct Tab {
     mouse_hover_tips: bool,
     focus_follows_mouse: bool,
     focus_on_scroll: bool,
+    // overrides the `pane_right_click` option (for tests)
+    pub(crate) pane_right_click_override: Option<mouse_handler::PaneRightClick>,
     mouse_click_through: bool,
     context_menu_enabled: bool,
     grapheme_clusters: bool,
@@ -1016,6 +1021,10 @@ pub trait Pane {
         // None by default (only terminal-panes detect paths)
         None
     }
+    fn selected_detected_path(&mut self) -> Option<DetectedPath> {
+        // None by default (only terminal-panes detect paths)
+        None
+    }
     fn set_in_scroll_mode(&mut self, _in_scroll_mode: bool) {
         // No-op by default (only terminal-panes detect paths)
     }
@@ -1447,6 +1456,7 @@ impl Tab {
             mouse_hover_tips,
             focus_follows_mouse,
             focus_on_scroll: true,
+            pane_right_click_override: None,
             mouse_click_through,
             context_menu_enabled: true,
             grapheme_clusters: false,
@@ -8612,16 +8622,25 @@ impl Tab {
             .map(|pane| pane.path_hint_key(key))
     }
 
-    /// Shows the menu of the selected detected path (or the last one on screen) in the active
-    /// pane in the command palette. Returns whether there was one.
-    pub fn show_detected_path_menu(&mut self, client_id: ClientId) -> Result<bool> {
+    /// Shows the menu of the selected detected path (or, unless `selected_only`, the last one
+    /// on screen) in the active pane in the command palette. Returns whether there was one.
+    pub fn show_detected_path_menu(
+        &mut self,
+        client_id: ClientId,
+        selected_only: bool,
+    ) -> Result<bool> {
         let Some(active_pane) = self.get_active_pane_or_floating_pane_mut(client_id) else {
             return Ok(false);
         };
         let PaneId::Terminal(terminal_id) = active_pane.pid() else {
             return Ok(false);
         };
-        let Some(path) = active_pane.detected_path() else {
+        let path = if selected_only {
+            active_pane.selected_detected_path()
+        } else {
+            active_pane.detected_path()
+        };
+        let Some(path) = path else {
             return Ok(false);
         };
         // the menu has the path, and leaving it goes back to scroll mode (which highlights the

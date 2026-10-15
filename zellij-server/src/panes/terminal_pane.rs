@@ -1305,6 +1305,10 @@ impl Pane for TerminalPane {
         self.set_should_render(true);
         path
     }
+    fn selected_detected_path(&mut self) -> Option<DetectedPath> {
+        self.update_path_detection_cwd();
+        self.grid.selected_detected_path()
+    }
     fn set_in_scroll_mode(&mut self, in_scroll_mode: bool) {
         self.grid.set_in_scroll_mode(in_scroll_mode);
         self.set_should_render(true);

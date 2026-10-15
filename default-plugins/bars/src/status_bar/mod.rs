@@ -744,6 +744,23 @@ pub fn action_key(
         .collect::<Vec<KeyWithModifier>>()
 }
 
+/// The keys that send the message `name` to a plugin (eg. "show_keybindings" to the command
+/// palette).
+pub fn pipe_message_key(
+    keymap: &[(KeyWithModifier, Vec<Action>)],
+    message_name: &str,
+) -> Vec<KeyWithModifier> {
+    keymap
+        .iter()
+        .filter(|(_key, acvec)| {
+            acvec.iter().any(|action| {
+                matches!(action, Action::KeybindPipe { name: Some(name), .. } if name == message_name)
+            })
+        })
+        .map(|(key, _acvec)| key.clone())
+        .collect()
+}
+
 pub fn action_key_group(
     keymap: &[(KeyWithModifier, Vec<Action>)],
     actions: &[&[Action]],

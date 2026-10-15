@@ -2422,6 +2422,8 @@ pub struct Options {
     pub path_editor: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(bool, optional, tag="218")]
     pub focus_on_scroll: ::core::option::Option<bool>,
+    #[prost(string, optional, tag="219")]
+    pub pane_right_click: ::core::option::Option<::prost::alloc::string::String>,
 }
 /// Pane-targeting action messages
 #[allow(clippy::derive_partial_eq_without_eq)]

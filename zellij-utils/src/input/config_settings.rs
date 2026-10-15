@@ -191,6 +191,7 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         path_detection,
         path_editor,
         focus_on_scroll,
+        pane_right_click,
         client_async_worker_tasks,
         nested_session_handling,
         dangerously_enable_paste_buffer_read,
@@ -399,6 +400,7 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         (SettingKey::PathDetection, path_detection.clone()),
         (SettingKey::PathEditor, path_editor.clone()),
         (SettingKey::FocusOnScroll, display_text(focus_on_scroll)),
+        (SettingKey::PaneRightClick, pane_right_click.clone()),
         (
             SettingKey::ClientAsyncWorkerTasks,
             display_text(client_async_worker_tasks),
@@ -1102,6 +1104,7 @@ pub fn copy_setting(target: &mut Config, source: &Config, key: SettingKey) {
         SettingKey::PathDetection => options.path_detection = from.path_detection.clone(),
         SettingKey::PathEditor => options.path_editor = from.path_editor.clone(),
         SettingKey::FocusOnScroll => options.focus_on_scroll = from.focus_on_scroll,
+        SettingKey::PaneRightClick => options.pane_right_click = from.pane_right_click.clone(),
         SettingKey::ClientAsyncWorkerTasks => {
             options.client_async_worker_tasks = from.client_async_worker_tasks
         },

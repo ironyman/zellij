@@ -115,6 +115,7 @@ fn every_option_set() -> Options {
         path_detection: Some("buffer".to_owned()),
         path_editor: Some("hx".to_owned()),
         focus_on_scroll: Some(false),
+        pane_right_click: Some("menu-only".to_owned()),
     }
 }
 

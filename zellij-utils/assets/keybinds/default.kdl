@@ -117,6 +117,8 @@ keybinds {
         bind "i" { DetectedPath "Insert"; SwitchToMode "Normal"; }
         // a menu of all that can be done with the path (also on right clicking a path)
         bind "Ctrl k" { DetectedPath "Menu"; }
+        // the menu of the path selected with p/n/f, or back to normal mode if there is none
+        bind "Enter" { DetectedPath "Choose"; }
         // the keys of scroll mode, in the command palette
         bind "F1" {
             MessagePlugin "zellij:command-palette" {

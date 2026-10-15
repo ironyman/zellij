@@ -272,6 +272,11 @@ pub const SETTINGS: &[Setting] = &[
         kind: SettingKind::Bool,
     },
     Setting {
+        key: "pane_right_click",
+        label: "Set what right clicking a pane does (copy/paste, path menu, context menu)",
+        kind: SettingKind::Choice(zellij_utils::input::options::PANE_RIGHT_CLICK_CHOICES),
+    },
+    Setting {
         key: "visual_bell",
         label: "Set visual bell",
         kind: SettingKind::Bool,

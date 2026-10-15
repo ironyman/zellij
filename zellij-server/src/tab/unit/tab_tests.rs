@@ -21312,6 +21312,8 @@ pub fn a_shift_right_click_opens_the_context_menu_instead_of_going_to_the_progra
         rows: 20,
     };
     let mut tab = create_new_tab(size, true);
+    // (upstream's right clicks: the context menu)
+    tab.pane_right_click_override = Some(crate::tab::mouse_handler::PaneRightClick::MenuOnly);
     let rx = install_pty_writer_capture(&mut tab);
     tab.handle_pty_bytes(1, b"\x1b[?1000h\x1b[?1006h".to_vec())
         .unwrap();

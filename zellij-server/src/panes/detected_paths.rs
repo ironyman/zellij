@@ -453,6 +453,19 @@ impl Grid {
                     .map(|(_, path)| path.clone())
             })
     }
+    /// The path jumped to (with `move_to_detected_path` or a tag), if it is still in the
+    /// viewport.
+    pub fn selected_detected_path(&mut self) -> Option<DetectedPath> {
+        if mode() == PathDetectionMode::Off {
+            return None;
+        }
+        let visible = self.visible_detected_paths();
+        self.unselect_detected_path_if_gone(&visible);
+        self.detected_paths
+            .selected
+            .as_ref()
+            .map(|(_, path)| path.clone())
+    }
     /// Shows a tag on each path in the viewport, to choose one by typing its tag (see
     /// `path_hint_key`). Returns whether there are any.
     pub fn start_path_hints(&mut self) -> bool {

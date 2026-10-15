@@ -1419,6 +1419,7 @@ message Options {
   optional string path_detection = 216;
   optional string path_editor = 217;
   optional bool focus_on_scroll = 218;
+  optional string pane_right_click = 219;
 }
 
 enum OnForceClose {

@@ -3710,6 +3710,23 @@ impl Options {
         let focus_on_scroll =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "focus_on_scroll")
                 .map(|(v, _)| v);
+        let pane_right_click =
+            match kdl_property_first_arg_as_string_or_error!(kdl_options, "pane_right_click") {
+                Some((string, entry)) => {
+                    if !crate::input::options::PANE_RIGHT_CLICK_CHOICES.contains(&string) {
+                        return Err(kdl_parsing_error!(
+                            format!(
+                                "Invalid value for pane_right_click: '{}' (expected one of: {})",
+                                string,
+                                crate::input::options::PANE_RIGHT_CLICK_CHOICES.join(", ")
+                            ),
+                            entry
+                        ));
+                    }
+                    Some(string.to_owned())
+                },
+                None => None,
+            };
         let mouse_click_through =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "mouse_click_through")
                 .map(|(v, _)| v);
@@ -3863,6 +3880,7 @@ impl Options {
             shorten_exe_path_titles,
             focus_follows_mouse,
             focus_on_scroll,
+            pane_right_click,
             mouse_click_through,
             context_menu_enabled,
             osc133_command_selection,
@@ -5970,6 +5988,38 @@ impl Options {
             None
         }
     }
+    fn pane_right_click_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
+            " ",
+            "// What right clicking the text of a terminal pane does",
+            "// Options:",
+            "//   - copy-paste (copies the selected text, else shows the menu of the path under the pointer, else pastes, default)",
+            "//   - copy-menu (copies the selected text, else the menu of the path, else the context menu)",
+            "//   - menu (the menu of the path, else the context menu; copy-paste when context_menu_enabled is false)",
+            "//   - menu-only (the menu of the path, else the context menu)",
+            "//",
+        );
+
+        let create_node = |node_value: &str| -> KdlNode {
+            let mut node = KdlNode::new("pane_right_click");
+            node.push(node_value.to_owned());
+            node
+        };
+        if let Some(pane_right_click) = &self.pane_right_click {
+            let mut node = create_node(pane_right_click);
+            if add_comments {
+                node.set_leading(format!("{}\n", comment_text));
+            }
+            Some(node)
+        } else if add_comments {
+            let mut node = create_node("copy-paste");
+            node.set_leading(format!("{}\n// ", comment_text));
+            Some(node)
+        } else {
+            None
+        }
+    }
     fn focus_on_scroll_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
         let comment_text = format!(
             "{}\n{}\n{}",
@@ -6797,6 +6847,9 @@ impl Options {
         }
         if let Some(focus_on_scroll) = self.focus_on_scroll_to_kdl(add_comments) {
             nodes.push(focus_on_scroll);
+        }
+        if let Some(pane_right_click) = self.pane_right_click_to_kdl(add_comments) {
+            nodes.push(pane_right_click);
         }
         if let Some(mouse_click_through) = self.mouse_click_through_to_kdl(add_comments) {
             nodes.push(mouse_click_through);

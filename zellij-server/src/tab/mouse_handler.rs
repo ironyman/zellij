@@ -25,6 +25,7 @@ use crate::plugins::PluginInstruction;
 use crate::screen::{GuestModalOutcome, ScreenInstruction};
 use crate::ClientId;
 
+use super::clipboard::read_system_clipboard;
 use super::{Pane, Tab, MIN_TERMINAL_HEIGHT, MIN_TERMINAL_WIDTH};
 
 pub(crate) const CLASSIC_WHEEL_LINES: usize = 3;
@@ -376,8 +377,19 @@ enum MouseAction {
         pane_id: PaneId,
         event: MouseEvent,
     },
+    // a right click on a pane with selected text: copies it to the clipboard and clears the
+    // selection (which shows that it was copied)
+    CopySelection {
+        pane_id: PaneId,
+    },
+    // a right click: pastes the clipboard (of the machine Zellij runs on) into the pane, at the
+    // bottom of its scrollback (see the `pane_right_click` option)
+    PasteClipboard {
+        pane_id: PaneId,
+    },
     // a right click: the menu of the detected path there (see the `path_detection` option), if
-    // there is one, otherwise `otherwise` (the context menu, or the click sent to the terminal)
+    // there is one, otherwise `otherwise` (the context menu, a paste, or the click sent to the
+    // terminal)
     DetectedPathMenuOr {
         pane_id: PaneId,
         position: Position,
@@ -455,6 +467,9 @@ struct MouseEventContext {
     input_mode: InputMode,
     click_count: u8,
     press_owner: Option<MousePressOwner>,
+    // (only looked up for right clicks)
+    pane_at_position_has_selection: bool,
+    pane_right_click: PaneRightClick,
 }
 
 fn edge_and_delta_to_strategies(
@@ -894,7 +909,18 @@ impl MouseHandler {
             (None, None)
         };
 
+        let pane_at_position_has_selection = event.right
+            && event.event_type == MouseEventType::Press
+            && pane_id_at_position
+                .and_then(|pane_id| tab.get_pane_with_id(pane_id))
+                .and_then(|pane| pane.get_selected_text(client_id))
+                .map_or(false, |text| !text.is_empty());
+
         Ok(MouseEventContext {
+            pane_at_position_has_selection,
+            pane_right_click: tab
+                .pane_right_click_override
+                .unwrap_or_else(pane_right_click),
             pane_id_at_position,
             active_pane_id,
             floating_visible,
@@ -1459,9 +1485,14 @@ impl MouseHandler {
             } => {
                 let focused = Self::focus_on_scroll(tab, pane_id, &event.position, client_id)
                     .with_context(err_context)?;
-                let mut effect =
-                    Self::handle_scrollwheel_right(tab, &event.position, cols, app_first, client_id)
-                        .with_context(err_context)?;
+                let mut effect = Self::handle_scrollwheel_right(
+                    tab,
+                    &event.position,
+                    cols,
+                    app_first,
+                    client_id,
+                )
+                .with_context(err_context)?;
                 effect.state_changed |= focused;
                 Ok(effect)
             },
@@ -1499,6 +1530,38 @@ impl MouseHandler {
             MouseAction::SendToTerminal { pane_id, event } => {
                 Self::execute_send_to_terminal(tab, pane_id, event, client_id)
             },
+            MouseAction::CopySelection { pane_id } => {
+                let selected_text = tab
+                    .get_pane_with_id(pane_id)
+                    .and_then(|pane| pane.get_selected_text(client_id));
+                let Some(selected_text) = selected_text else {
+                    return Ok(MouseEffect::default());
+                };
+                tab.write_selection_to_clipboard(&selected_text)
+                    .with_context(err_context)?;
+                if let Some(pane) = tab.get_pane_with_id_mut(pane_id) {
+                    pane.reset_selection(Some(client_id));
+                }
+                // (rendered, so that the selection disappears)
+                Ok(MouseEffect {
+                    state_changed: true,
+                    ..MouseEffect::leave_clipboard_message()
+                })
+            },
+            MouseAction::PasteClipboard { pane_id } => {
+                if Some(pane_id) != tab.get_active_pane_id(client_id) {
+                    return Ok(MouseEffect::default());
+                }
+                let Some(text) = read_system_clipboard() else {
+                    return Ok(MouseEffect::default());
+                };
+                // (what is pasted goes to the command line, at the bottom)
+                tab.clear_active_terminal_scroll(client_id)
+                    .with_context(err_context)?;
+                tab.paste_to_pane_id(text.into_bytes(), pane_id, None)
+                    .with_context(err_context)?;
+                Ok(MouseEffect::state_changed())
+            },
             MouseAction::DetectedPathMenuOr {
                 pane_id,
                 position,
@@ -1509,6 +1572,7 @@ impl MouseHandler {
                     .get_pane_with_id(pane_id)
                     .map_or(true, |pane| pane.terminal_emulator_wants_mouse());
                 if !app_wants_mouse
+                    && detected_paths::mode() != PathDetectionMode::Off
                     && tab
                         .show_menu_of_detected_path_at(pane_id, &position, client_id)
                         .with_context(|| {
@@ -2714,23 +2778,42 @@ impl MouseHandler {
     }
 
     fn determine_right_button_action(event: &MouseEvent, ctx: &MouseEventContext) -> MouseAction {
-        let action = Self::determine_right_button_action_ignoring_paths(event, ctx);
-        let on_terminal_content = ctx.clicked_pane.as_ref().map_or(false, |details| {
-            !details.on_frame && matches!(details.pane_id, PaneId::Terminal(_))
-        });
-        if event.event_type == MouseEventType::Press
-            && on_terminal_content
-            && detected_paths::mode() != PathDetectionMode::Off
-        {
-            if let Some(pane_id) = ctx.pane_id_at_position {
-                return MouseAction::DetectedPathMenuOr {
-                    pane_id,
-                    position: event.position,
-                    otherwise: Box::new(action),
-                };
-            }
+        let menu = Self::determine_right_button_action_ignoring_paths(event, ctx);
+        let pane_id = match ctx.clicked_pane.as_ref() {
+            Some(details) if details.on_frame => return menu,
+            Some(details) => details.pane_id,
+            None => match ctx.pane_id_at_position {
+                Some(pane_id) => pane_id,
+                None => return menu,
+            },
+        };
+        if !matches!(pane_id, PaneId::Terminal(_)) || event.event_type != MouseEventType::Press {
+            return menu;
         }
-        action
+        // copying the selection and pasting (see the `pane_right_click` option)
+        let copy_and_paste = match ctx.pane_right_click {
+            PaneRightClick::CopyPaste | PaneRightClick::CopyMenu => true,
+            PaneRightClick::Menu => !ctx.context_menu_enabled,
+            PaneRightClick::MenuOnly => false,
+        };
+        if copy_and_paste && ctx.pane_at_position_has_selection {
+            return MouseAction::CopySelection { pane_id };
+        }
+        let menu_instead_of_paste =
+            ctx.pane_right_click == PaneRightClick::CopyMenu && ctx.context_menu_enabled;
+        let otherwise = if copy_and_paste && !menu_instead_of_paste {
+            MouseAction::PasteClipboard { pane_id }
+        } else {
+            menu
+        };
+        if detected_paths::mode() == PathDetectionMode::Off {
+            return otherwise;
+        }
+        MouseAction::DetectedPathMenuOr {
+            pane_id,
+            position: event.position,
+            otherwise: Box::new(otherwise),
+        }
     }
 
     fn determine_right_button_action_ignoring_paths(
@@ -3176,6 +3259,9 @@ mod tests {
             input_mode: InputMode::Normal,
             click_count: 1,
             press_owner: None,
+            pane_at_position_has_selection: false,
+            // (upstream's right clicks; the tests of the other choices set it)
+            pane_right_click: PaneRightClick::MenuOnly,
         }
     }
 
@@ -3559,6 +3645,47 @@ mod tests {
         let mut context = context_with(details);
         context.context_menu_enabled = false;
         context
+    }
+
+    fn right_press_with(
+        pane_right_click: PaneRightClick,
+        context_menu_enabled: bool,
+        has_selection: bool,
+    ) -> MouseAction {
+        let mut context = context_with(clicked(PaneId::Terminal(1)));
+        if !context_menu_enabled {
+            context = menu_off(clicked(PaneId::Terminal(1)));
+        }
+        context.pane_right_click = pane_right_click;
+        context.pane_at_position_has_selection = has_selection;
+        let event = MouseEvent::new_right_press_event(Position::new(3, 4));
+        without_path_menu(MouseHandler::determine_mouse_action(&event, &context).unwrap())
+    }
+
+    #[test]
+    fn pane_right_click_choices_copy_paste_or_open_the_menu() {
+        let pane_id = PaneId::Terminal(1);
+        let copy = MouseAction::CopySelection { pane_id };
+        let paste = MouseAction::PasteClipboard { pane_id };
+        let menu = open_menu(ContextMenuKind::Pane, pane_id, Position::new(3, 4));
+        // copy-paste: copies or pastes, whether the context menu is on or off
+        assert_eq!(right_press_with(PaneRightClick::CopyPaste, true, true), copy);
+        assert_eq!(right_press_with(PaneRightClick::CopyPaste, true, false), paste);
+        assert_eq!(right_press_with(PaneRightClick::CopyPaste, false, false), paste);
+        // copy-menu: copies, else the context menu (pastes when the menu is off)
+        assert_eq!(right_press_with(PaneRightClick::CopyMenu, true, true), copy);
+        assert_eq!(right_press_with(PaneRightClick::CopyMenu, true, false), menu);
+        assert_eq!(right_press_with(PaneRightClick::CopyMenu, false, false), paste);
+        // menu: the context menu, as copy-paste when the menu is off
+        assert_eq!(right_press_with(PaneRightClick::Menu, true, true), menu);
+        assert_eq!(right_press_with(PaneRightClick::Menu, false, true), copy);
+        assert_eq!(right_press_with(PaneRightClick::Menu, false, false), paste);
+        // menu-only: the context menu, and nothing of ours when it is off
+        assert_eq!(right_press_with(PaneRightClick::MenuOnly, true, true), menu);
+        assert!(matches!(
+            right_press_with(PaneRightClick::MenuOnly, false, true),
+            MouseAction::SendToTerminal { .. }
+        ));
     }
 
     #[test]
@@ -3955,6 +4082,69 @@ mod tests {
                 app_first: true,
             }
         );
+    }
+
+    #[test]
+    fn right_click_on_selected_text_copies_it() {
+        let mut context = mouse_event_context(false);
+        context.pane_right_click = PaneRightClick::CopyPaste;
+        context.pane_at_position_has_selection = true;
+        let event = MouseEvent::new_right_press_event(Position::new(1, 1));
+        assert_eq!(
+            MouseHandler::determine_mouse_action(&event, &context).unwrap(),
+            MouseAction::CopySelection {
+                pane_id: PaneId::Terminal(1)
+            }
+        );
+    }
+
+    #[test]
+    fn right_click_without_selected_text_does_not_copy() {
+        let mut context = mouse_event_context(false);
+        context.pane_right_click = PaneRightClick::CopyPaste;
+        let event = MouseEvent::new_right_press_event(Position::new(1, 1));
+        assert_ne!(
+            MouseHandler::determine_mouse_action(&event, &context).unwrap(),
+            MouseAction::CopySelection {
+                pane_id: PaneId::Terminal(1)
+            }
+        );
+    }
+}
+
+/// What a right click on the text of a terminal pane does (the `pane_right_click` option).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaneRightClick {
+    /// copies the selected text, else shows the menu of the path under the pointer, else pastes
+    CopyPaste,
+    /// copies the selected text, else shows the menu of the path, else the context menu
+    CopyMenu,
+    /// the menu of the path, else the context menu (as CopyPaste when the context menu is off)
+    Menu,
+    /// the menu of the path, else the context menu (else the click goes to the pane)
+    MenuOnly,
+}
+
+/// Mirrors the `pane_right_click` option. Set from the server thread.
+static PANE_RIGHT_CLICK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub fn configure_pane_right_click(pane_right_click: Option<&str>) {
+    let value = match pane_right_click {
+        Some("copy-menu") => 1,
+        Some("menu") => 2,
+        Some("menu-only") => 3,
+        // "copy-paste" is the default
+        _ => 0,
+    };
+    PANE_RIGHT_CLICK.store(value, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn pane_right_click() -> PaneRightClick {
+    match PANE_RIGHT_CLICK.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => PaneRightClick::CopyMenu,
+        2 => PaneRightClick::Menu,
+        3 => PaneRightClick::MenuOnly,
+        _ => PaneRightClick::CopyPaste,
     }
 }
 

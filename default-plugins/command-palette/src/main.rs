@@ -175,6 +175,30 @@ struct Panel {
     // the input mode the client was in when the palette opened (eg. scroll mode, whose keys
     // would not reach the palette), to go back to when it is closed without doing anything
     return_mode: Option<InputMode>,
+    // where the entries of the list were last rendered, to select them by clicking
+    hits: Vec<Hit>,
+}
+
+/// The rows of the pane an entry of a list was rendered on.
+#[derive(Debug, Clone, Copy)]
+struct Hit {
+    y: usize,
+    rows: usize,
+    index: usize,
+}
+
+impl Panel {
+    fn add_hit(&mut self, y: usize, rows: usize, index: usize) {
+        self.hits.push(Hit { y, rows, index });
+    }
+    /// The entry rendered on row `line` of the pane.
+    fn entry_at(&self, line: isize) -> Option<usize> {
+        let line = usize::try_from(line).ok()?;
+        self.hits
+            .iter()
+            .find(|hit| hit.y <= line && line < hit.y + hit.rows)
+            .map(|hit| hit.index)
+    }
 }
 
 impl Default for Panel {
@@ -192,6 +216,7 @@ impl Default for Panel {
             project_sort: projects::Sort::default(),
             help_mode: None,
             return_mode: None,
+            hits: vec![],
         }
     }
 }
@@ -354,6 +379,7 @@ impl ZellijSharedPlugin for State {
     fn load(&mut self, _configuration: BTreeMap<String, String>) {
         subscribe(&[
             EventType::Key,
+            EventType::Mouse,
             EventType::InterceptedKeyPress,
             // delivered right away (and whenever they change) - unlike ModeUpdate, which only
             // arrives once something happens in the session, so the palette would first open
@@ -492,6 +518,12 @@ impl State {
             Event::Key(key) => match context.slot_id {
                 Some(slot_id) => self.with_panel(slot_id, |state, panel| {
                     state.handle_key(slot_id, panel, key)
+                }),
+                None => RenderResponse::Nothing,
+            },
+            Event::Mouse(mouse) => match context.slot_id {
+                Some(slot_id) => self.with_panel(slot_id, |state, panel| {
+                    state.handle_mouse(slot_id, panel, mouse)
                 }),
                 None => RenderResponse::Nothing,
             },
@@ -922,6 +954,30 @@ impl State {
             RenderResponse::Nothing
         } else {
             RenderResponse::Slots(self.panels.keys().copied().collect())
+        }
+    }
+    /// Clicking an entry of a list selects it, clicking the selected one runs it (like Enter),
+    /// and the wheel moves the selection (like the arrows).
+    fn handle_mouse(&mut self, slot_id: SlotId, panel: &mut Panel, mouse: Mouse) -> bool {
+        let is_list = !panel.hits.is_empty() || panel.keys_shown.is_some();
+        match mouse {
+            Mouse::LeftClick(line, _column) => match panel.entry_at(line) {
+                Some(index) if index == panel.selected => {
+                    self.handle_key(slot_id, panel, KeyWithModifier::new(BareKey::Enter))
+                },
+                Some(index) => {
+                    panel.selected = index;
+                    true
+                },
+                None => false,
+            },
+            Mouse::ScrollUp(_) if is_list => {
+                self.handle_key(slot_id, panel, KeyWithModifier::new(BareKey::Up))
+            },
+            Mouse::ScrollDown(_) if is_list => {
+                self.handle_key(slot_id, panel, KeyWithModifier::new(BareKey::Down))
+            },
+            _ => false,
         }
     }
     fn handle_key(&mut self, slot_id: SlotId, panel: &mut Panel, key: KeyWithModifier) -> bool {
@@ -1528,7 +1584,9 @@ impl State {
             if row == panel.selected {
                 text = text.selected();
             }
-            print_text_with_coordinates(text, 0, 2 + row, Some(cols), None);
+            let y = 2 + row - panel.scroll_offset;
+            print_text_with_coordinates(text, 0, y, Some(cols), None);
+            panel.add_hit(y, 1, row);
         }
     }
     /// Ctrl Alt k on a command in the palette: choose a new key for it.
@@ -2136,6 +2194,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             .collect()
     }
     fn render_panel(&self, panel: &mut Panel, rows: usize, cols: usize) {
+        panel.hits.clear();
         if let View::CaptureKey(target) = &panel.view {
             self.render_capture(panel, target, rows, cols);
             return;
@@ -2516,7 +2575,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             None => false,
         }
     }
-    fn render_meters(&self, panel: &Panel, cols: usize) {
+    fn render_meters(&self, panel: &mut Panel, cols: usize) {
         let settings = self.meter_settings();
         let (meters, position, style, labels) = settings.clone();
         let title = " System meters";
@@ -2593,6 +2652,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 text = text.selected();
             }
             print_text_with_coordinates(text, 0, 2 + index, Some(cols), None);
+            panel.add_hit(2 + index, 1, index);
         }
         let preview = if meters.is_empty() {
             "(no meters - the bar is left as it is)".to_owned()
@@ -2821,7 +2881,9 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             if row == panel.selected {
                 text = text.selected();
             }
-            print_text_with_coordinates(text, 0, 2 + row - panel.scroll_offset, Some(cols), None);
+            let y = 2 + row - panel.scroll_offset;
+            print_text_with_coordinates(text, 0, y, Some(cols), None);
+            panel.add_hit(y, 1, row);
         }
     }
     fn render_palette(&self, panel: &mut Panel, height: usize, cols: usize) {
@@ -2886,7 +2948,9 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             if row == panel.selected {
                 text = text.selected();
             }
-            print_text_with_coordinates(text, 0, 2 + row - panel.scroll_offset, Some(cols), None);
+            let y = 2 + row - panel.scroll_offset;
+            print_text_with_coordinates(text, 0, y, Some(cols), None);
+            panel.add_hit(y, 1, row);
         }
     }
     fn render_help(&self, panel: &mut Panel, height: usize, cols: usize) {
@@ -2923,7 +2987,9 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             if row == panel.selected {
                 text = text.selected();
             }
-            print_text_with_coordinates(text, 0, 2 + row - panel.scroll_offset, Some(cols), None);
+            let y = 2 + row - panel.scroll_offset;
+            print_text_with_coordinates(text, 0, y, Some(cols), None);
+            panel.add_hit(y, 1, row);
         }
     }
     /// The tabs as the client of a panel sees them.
@@ -3168,6 +3234,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 text = text.selected();
             }
             print_text_with_coordinates(text, 0, 2 + y, Some(cols), None);
+            let first_row = y;
             y += 1;
             // the rows under it
             for more in item.more.iter() {
@@ -3182,6 +3249,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 print_text_with_coordinates(text, 0, 2 + y, Some(cols), None);
                 y += 1;
             }
+            panel.add_hit(2 + first_row, y - first_row, index);
         }
     }
     /// New floating panes are centered at half the size of the tab. We only resize when that is
@@ -5340,6 +5408,20 @@ fn plan_rebind(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clicks_find_the_entry_rendered_on_their_row() {
+        let mut panel = Panel::default();
+        // an entry of one row, then one of three (eg. a picker item with rows under it)
+        panel.add_hit(2, 1, 4);
+        panel.add_hit(3, 3, 5);
+        assert_eq!(panel.entry_at(1), None);
+        assert_eq!(panel.entry_at(2), Some(4));
+        assert_eq!(panel.entry_at(3), Some(5));
+        assert_eq!(panel.entry_at(5), Some(5));
+        assert_eq!(panel.entry_at(6), None);
+        assert_eq!(panel.entry_at(-1), None);
+    }
 
     fn key(s: &str) -> KeyWithModifier {
         s.parse().unwrap()

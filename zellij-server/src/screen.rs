@@ -8582,8 +8582,29 @@ impl Screen {
                     .with_context(err_context)?;
             },
             DetectedPathAction::Menu => {
-                tab.show_detected_path_menu(client_id)
+                tab.show_detected_path_menu(client_id, false)
                     .with_context(err_context)?;
+            },
+            DetectedPathAction::Choose => {
+                let selected_only = true;
+                let shown = tab
+                    .show_detected_path_menu(client_id, selected_only)
+                    .with_context(err_context)?;
+                if !shown {
+                    // nothing to choose: like Enter in the other modes
+                    let default_mode = self
+                        .default_mode_info
+                        .base_mode
+                        .unwrap_or(self.default_mode_info.mode);
+                    self.bus
+                        .senders
+                        .send_to_server(ServerInstruction::ChangeMode(
+                            client_id,
+                            default_mode,
+                            None,
+                        ))
+                        .with_context(err_context)?;
+                }
             },
             DetectedPathAction::Hint => {
                 // (the keys of the client go to the tags until one is chosen)

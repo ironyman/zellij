@@ -13233,6 +13233,8 @@ fn test_right_click_on_active_pane_without_mouse_reporting_opens_context_menu() 
     };
     let client_id = 1;
     let mut tab = create_new_tab(size, ModeInfo::default());
+    // (upstream's right clicks: the context menu)
+    tab.pane_right_click_override = Some(crate::tab::mouse_handler::PaneRightClick::MenuOnly);
 
     tab.handle_pty_bytes(1, Vec::from("Active pane".as_bytes()))
         .unwrap();
@@ -13294,6 +13296,8 @@ fn test_right_click_on_unfocused_pane_opens_menu_without_changing_focus() {
     };
     let client_id = 1;
     let mut tab = create_new_tab(size, ModeInfo::default());
+    // (upstream's right clicks: the context menu)
+    tab.pane_right_click_override = Some(crate::tab::mouse_handler::PaneRightClick::MenuOnly);
     tab.vertical_split(PaneId::Terminal(2), None, client_id, None, None)
         .unwrap();
     assert_eq!(tab.get_active_pane_id(client_id), Some(PaneId::Terminal(2)));
@@ -13789,6 +13793,84 @@ fn stacked_popups_hide_the_lower_popup_where_they_overlap() {
     );
     assert!(snapshot.contains("UPPER-POPUP"));
     assert!(!snapshot.contains("LOWER-POPUP"));
+}
+
+#[test]
+fn right_click_without_selection_pastes_the_clipboard() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let client_id: ClientId = 1;
+    let mut pty_instruction_bus = MockPtyInstructionBus::new();
+    let mut tab = create_new_tab_with_mock_pty_writer(
+        size,
+        ModeInfo::default(),
+        pty_instruction_bus.pty_write_sender(),
+    );
+    pty_instruction_bus.start();
+    crate::tab::clipboard::TEST_CLIPBOARD
+        .with(|clipboard| *clipboard.borrow_mut() = Some("echo one\r\necho two".to_owned()));
+
+    tab.handle_mouse_event(
+        &MouseEvent::new_right_press_event(Position::new(10, 60)),
+        client_id,
+    )
+    .unwrap();
+
+    pty_instruction_bus.exit();
+    // (the shell did not turn on bracketed paste, so it gets the text alone - with the line
+    // endings a terminal pastes)
+    assert_eq!(
+        pty_instruction_bus.clone_output(),
+        vec!["", "echo one\recho two", ""]
+    );
+}
+
+#[test]
+fn right_click_on_selected_text_copies_it_instead_of_pasting() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let client_id: ClientId = 1;
+    let mut pty_instruction_bus = MockPtyInstructionBus::new();
+    let mut tab = create_new_tab_with_mock_pty_writer(
+        size,
+        ModeInfo::default(),
+        pty_instruction_bus.pty_write_sender(),
+    );
+    pty_instruction_bus.start();
+    crate::tab::clipboard::TEST_CLIPBOARD
+        .with(|clipboard| *clipboard.borrow_mut() = Some("not pasted".to_owned()));
+    tab.handle_pty_bytes(1, Vec::from("selected text".as_bytes()))
+        .unwrap();
+    for event in [
+        MouseEvent::new_left_press_event(Position::new(1, 1)),
+        MouseEvent::new_left_motion_event(Position::new(1, 9)),
+        MouseEvent::new_left_release_event(Position::new(1, 9)),
+    ] {
+        tab.handle_mouse_event(&event, client_id).unwrap();
+    }
+    assert!(tab
+        .get_active_pane(client_id)
+        .and_then(|pane| pane.get_selected_text(client_id))
+        .is_some());
+
+    tab.handle_mouse_event(
+        &MouseEvent::new_right_press_event(Position::new(1, 3)),
+        client_id,
+    )
+    .unwrap();
+
+    pty_instruction_bus.exit();
+    assert!(pty_instruction_bus.clone_output().is_empty());
+    assert_eq!(
+        tab.get_active_pane(client_id)
+            .and_then(|pane| pane.get_selected_text(client_id)),
+        None,
+        "the selection is cleared once copied"
+    );
 }
 
 #[test]
@@ -18607,6 +18689,8 @@ fn right_click_menu_setting_applies_live_to_the_tab() {
     };
     let client_id = 1;
     let mut tab = create_new_tab(size, ModeInfo::default());
+    // (upstream's right clicks: the context menu)
+    tab.pane_right_click_override = Some(crate::tab::mouse_handler::PaneRightClick::MenuOnly);
     tab.vertical_split(PaneId::Terminal(2), None, client_id, None, None)
         .unwrap();
     let right_click_on_unfocused_pane = MouseEvent::new_right_press_event(Position::new(5, 30));
