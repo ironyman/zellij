@@ -431,6 +431,9 @@ pub struct SharedEnv {
     pub visible_slots: HashMap<ClientId, HashSet<PluginId>>,
     pub last_events: HashMap<(EventType, Option<ClientId>), (Event, Option<SharedKeybinds>)>,
     pub in_blocking_call: Arc<AtomicBool>,
+    // slots that became visible but are rendered only once the TabUpdate that follows the
+    // visibility change arrives, so they never show the previous tab's state
+    pub pending_visible_renders: Vec<(PluginId, ClientId)>,
 }
 
 impl SharedEnv {
