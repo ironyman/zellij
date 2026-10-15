@@ -1551,6 +1551,28 @@ pub fn start_client(
                 handle_error(backtrace, outer_grapheme_cluster_mode.is_enabled());
             },
             ClientInstruction::Render(output) => {
+                // TEMP: render trace for diagnosing flicker
+                if let Ok(trace_path) = std::env::var("ZELLIJ_RENDER_TRACE") {
+                    use std::io::Write as _;
+                    if let Ok(mut f) = std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(trace_path)
+                    {
+                        let ts = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_millis())
+                            .unwrap_or(0);
+                        let _ = writeln!(
+                            f,
+                            "=== {} len={} sync={:?}\n{:?}",
+                            ts,
+                            output.len(),
+                            synchronised_output,
+                            output
+                        );
+                    }
+                }
                 let mut stdout = os_input.get_stdout_writer();
                 if let Err(e) = write_render_output(&mut *stdout, &output, synchronised_output) {
                     let message = format!("Failed to write to the terminal: {}", e);

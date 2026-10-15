@@ -823,24 +823,36 @@ pub fn resize_job(
         return;
     };
     let mut running_plugin = running_plugin.lock().unwrap();
-    let changed = match running_plugin.store.data_mut().shared.as_mut() {
+    let (changed, first_sized) = match running_plugin.store.data_mut().shared.as_mut() {
         Some(shared) => match shared.slots.get_mut(&slot_id) {
             Some(slot) => {
                 let changed = slot.rows != rows || slot.columns != columns;
+                let first_sized = (slot.rows == 0 || slot.columns == 0) && rows > 0 && columns > 0;
                 slot.rows = rows;
                 slot.columns = columns;
-                changed
+                (changed, first_sized)
             },
-            None => false,
+            None => (false, false),
         },
-        None => false,
+        None => (false, false),
     };
     if changed {
-        if let Err(e) = render_request(
-            &senders,
-            &mut running_plugin,
-            RenderResponse::Slots(vec![slot_id]),
-        ) {
+        // slots are added unsized (eg. for a new tab, whose layout isn't applied yet) and get
+        // their size once their pane is laid out - render that first frame for every client, as
+        // the tab is usually not visible to anyone yet and the pane would otherwise start blank
+        let targets = if first_sized {
+            log::info!("TEMP flicker: first-size render of slot {slot_id} ({rows}x{columns})");
+            running_plugin
+                .store
+                .data()
+                .shared
+                .as_ref()
+                .map(|shared| shared.all_client_targets(slot_id))
+                .unwrap_or_default()
+        } else {
+            targets_for(&running_plugin, &RenderResponse::Slots(vec![slot_id]))
+        };
+        if let Err(e) = render_and_send(&senders, &mut running_plugin, targets) {
             report_instance_error(&senders, &running_plugin, e);
         }
     }
