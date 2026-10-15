@@ -190,6 +190,9 @@ pub fn call_client_disconnected(
         .map(|shared| {
             shared.visible_slots.remove(&client_id);
             shared
+                .pending_visible_renders
+                .retain(|(_, pending_client)| *pending_client != client_id);
+            shared
                 .last_events
                 .retain(|(_, event_client), _| *event_client != Some(client_id));
             shared.clients.remove(&client_id)
@@ -485,6 +488,8 @@ pub fn apply_events_job(
     let subscriptions = subscriptions.lock().unwrap().clone();
     let mut running_plugin = running_plugin.lock().unwrap();
     let mut render = RenderResponse::Nothing;
+    let mut tab_update_clients: HashSet<ClientId> = HashSet::new();
+    let mut tab_update_for_all_clients = false;
     let strip_keybinds = subscriptions.contains(&EventType::InitialKeybinds);
     // While the API trace runs, it tallies the events each plugin receives
     // and the time they cost it.
@@ -515,6 +520,16 @@ pub fn apply_events_job(
         if !subscriptions.contains(&event_type) && event_type != EventType::PermissionRequestResult
         {
             continue;
+        }
+        if event_type == EventType::TabUpdate {
+            // recorded before deduplication: an unchanged TabUpdate still means the plugin's
+            // tab state is current and the pending slots can render
+            match context.client_id {
+                Some(client_id) => {
+                    tab_update_clients.insert(client_id);
+                },
+                None => tab_update_for_all_clients = true,
+            }
         }
         if is_deduplicated_event(event_type) {
             if let Some(shared) = running_plugin.store.data_mut().shared.as_mut() {
@@ -576,13 +591,42 @@ pub fn apply_events_job(
         .as_ref()
         .filter(|_| !matches!(render, RenderResponse::Nothing))
         .map(|counter| counter.start_call(instance_id, CallKind::Render));
-    if let Err(e) = render_request(&senders, &mut running_plugin, render) {
+    let mut targets = targets_for(&running_plugin, &render);
+    if tab_update_for_all_clients || !tab_update_clients.is_empty() {
+        let released = take_pending_visible_renders(&mut running_plugin, |client_id| {
+            tab_update_for_all_clients || tab_update_clients.contains(&client_id)
+        });
+        for target in released {
+            if !targets.contains(&target) {
+                targets.push(target);
+            }
+        }
+    }
+    if let Err(e) = render_and_send(&senders, &mut running_plugin, targets) {
         report_instance_error(&senders, &running_plugin, e);
         return;
     }
     if let Some(call) = traced_render {
         call.rendered();
     }
+}
+
+fn take_pending_visible_renders(
+    running_plugin: &mut RunningPlugin,
+    should_release: impl Fn(ClientId) -> bool,
+) -> Vec<(PluginId, ClientId)> {
+    let Some(shared) = running_plugin.store.data_mut().shared.as_mut() else {
+        return vec![];
+    };
+    let (released, kept): (Vec<_>, Vec<_>) = shared
+        .pending_visible_renders
+        .drain(..)
+        .partition(|(_, client_id)| should_release(*client_id));
+    shared.pending_visible_renders = kept;
+    released
+        .into_iter()
+        .filter(|(slot_id, client_id)| shared.client_can_see(*client_id, *slot_id))
+        .collect()
 }
 
 pub fn apply_pipes_job(
@@ -808,9 +852,13 @@ pub fn visibility_job(
     instance_id: PluginId,
     visible_slots: HashMap<ClientId, HashSet<PluginId>>,
 ) {
-    let Some((running_plugin, _subscriptions)) = lookup(&plugin_map, instance_id) else {
+    let Some((running_plugin, subscriptions)) = lookup(&plugin_map, instance_id) else {
         return;
     };
+    let follows_tab_updates = subscriptions
+        .lock()
+        .unwrap()
+        .contains(&EventType::TabUpdate);
     let mut running_plugin = running_plugin.lock().unwrap();
     let before: HashSet<(PluginId, ClientId)> = targets_for(&running_plugin, &RenderResponse::All)
         .into_iter()
@@ -823,6 +871,18 @@ pub fn visibility_job(
             .into_iter()
             .filter(|target| !before.contains(target))
             .collect();
+    if follows_tab_updates {
+        // the screen reports visibility right before the TabUpdate for the same change (eg. a
+        // tab switch), so rendering now would draw these slots with the previous tab's state
+        if let Some(shared) = running_plugin.store.data_mut().shared.as_mut() {
+            for target in newly_visible {
+                if !shared.pending_visible_renders.contains(&target) {
+                    shared.pending_visible_renders.push(target);
+                }
+            }
+        }
+        return;
+    }
     if let Err(e) = render_and_send(&senders, &mut running_plugin, newly_visible) {
         report_instance_error(&senders, &running_plugin, e);
     }
