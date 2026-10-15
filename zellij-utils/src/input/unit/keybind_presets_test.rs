@@ -366,7 +366,7 @@ fn placeholders_take_the_block_attributes_first() {
         Some(switch_to(InputMode::Pane))
     );
     assert_eq!(
-        actions_for(&config, InputMode::Normal, "Alt n"),
+        actions_for(&config, InputMode::Normal, "Alt Ctrl n"),
         Some(switch_to(InputMode::Resize))
     );
     assert!(actions_for(&config, InputMode::Normal, "Ctrl n").is_some());

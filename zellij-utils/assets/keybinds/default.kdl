@@ -17,7 +17,7 @@ keybinds {
         bind "{primary} g" { SwitchToMode "Normal"; }
     }
     resize {
-        bind "{primary} n" { SwitchToMode "Normal"; }
+        bind "{primary} {secondary} n" { SwitchToMode "Normal"; }
         bind "h" "Left" { Resize "Increase Left"; }
         bind "j" "Down" { Resize "Increase Down"; }
         bind "k" "Up" { Resize "Increase Up"; }
@@ -285,7 +285,7 @@ keybinds {
         bind "{primary} {secondary} p" { SwitchToMode "Pane"; }
     }
     shared_except "resize" "locked" {
-        bind "{primary} n" { SwitchToMode "Resize"; }
+        bind "{primary} {secondary} n" { SwitchToMode "Resize"; }
     }
     shared_except "scroll" "locked" {
         bind "{primary} s" { SwitchToMode "Scroll"; }
