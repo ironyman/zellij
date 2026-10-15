@@ -712,6 +712,7 @@ pub enum ScreenInstruction {
     AddRedPaneFrameColorOverride(Vec<PaneId>, Option<String>), // Option<String> => optional error text
     ClearPaneFrameColorOverride(Vec<PaneId>),
     SetTabBellFlash(usize, bool), // tab_id, is_flashing
+    MarkPaneAttention(PaneId),
     HostTerminalFocusChanged(ClientId, bool),
     SetClientHostTerminalEnv(ClientId, BTreeMap<String, String>),
     ForwardDesktopNotifications {
@@ -1498,6 +1499,7 @@ impl From<&ScreenInstruction> for ScreenContext {
                 ScreenContext::ClearPaneFrameColorOverride
             },
             ScreenInstruction::SetTabBellFlash(..) => ScreenContext::SetTabBellFlash,
+            ScreenInstruction::MarkPaneAttention(..) => ScreenContext::MarkPaneAttention,
             ScreenInstruction::HostTerminalFocusChanged(..) => {
                 ScreenContext::HostTerminalFocusChanged
             },
@@ -2891,6 +2893,10 @@ impl Screen {
         }
         self.clear_bell_for_focused_pane(client_id);
         self.update_mode_hints(client_id);
+        // (it was looked at)
+        if let Some(tab) = self.tabs.get_mut(&new_tab_index) {
+            tab.tab_needs_attention = false;
+        }
     }
 
     /// A helper function to switch to a new tab at specified position.
@@ -7321,6 +7327,8 @@ impl Screen {
                 is_flashing_bell: tab.tab_bell_flash
                     && !self.active_tab_ids.values().any(|i| i == &tab.id),
                 attention: self.tab_attention(tab),
+                needs_attention: tab.tab_needs_attention
+                    && !self.active_tab_ids.values().any(|i| i == &tab.id),
             };
             tab_infos_for_screen_state.insert(tab.position, tab_info_for_screen);
         }
@@ -7369,6 +7377,7 @@ impl Screen {
                     has_bell_notification: tab.tab_has_pending_bell && *active_tab_index != tab.id,
                     is_flashing_bell: tab.tab_bell_flash && *active_tab_index != tab.id,
                     attention: self.tab_attention(tab),
+                    needs_attention: tab.tab_needs_attention && *active_tab_index != tab.id,
                 };
                 plugin_tab_updates.push(tab_info_for_plugins);
             }
@@ -10831,6 +10840,8 @@ impl Screen {
                 is_flashing_bell: tab.tab_bell_flash
                     && !self.active_tab_ids.values().any(|i| i == &tab.id),
                 attention: self.tab_attention(tab),
+                needs_attention: tab.tab_needs_attention
+                    && !self.active_tab_ids.values().any(|i| i == &tab.id),
             }
         })
     }
@@ -14067,6 +14078,19 @@ pub(crate) fn screen_thread_main(
                 }
                 screen.render(None)?;
                 screen.log_and_report_session_state()?;
+            },
+            ScreenInstruction::MarkPaneAttention(pane_id) => {
+                let active_tab_ids: Vec<usize> = screen.active_tab_ids.values().copied().collect();
+                // (a tab someone is looking at needs no more attention)
+                if let Some(tab) = screen
+                    .tabs
+                    .values_mut()
+                    .find(|tab| tab.has_pane_with_pid(&pane_id))
+                    .filter(|tab| !active_tab_ids.contains(&tab.id) && !tab.tab_needs_attention)
+                {
+                    tab.tab_needs_attention = true;
+                    screen.log_and_report_session_state()?;
+                }
             },
             ScreenInstruction::HostTerminalFocusChanged(client_id, focused) => {
                 screen.host_terminal_focus_changed(client_id, focused);

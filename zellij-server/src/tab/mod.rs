@@ -551,6 +551,9 @@ pub(crate) struct Tab {
     pub tab_has_pending_bell: bool,
     pub tab_bell_flash: bool, // currently in mid-notification-flash
     pub tab_bell_ring: bool,  // need to send ANSI BEL to the controlling terminal
+    // something in the tab asks to be looked at (see `Action::MarkPaneAttention`), until the tab
+    // is switched to
+    pub tab_needs_attention: bool,
     tab_visible: bool,
     popups: HashMap<ClientId, Vec<popup::Popup>>,
     live_views: crate::pane_mirror::SharedLiveViews,
@@ -1472,6 +1475,7 @@ impl Tab {
             tab_has_pending_bell: false,
             tab_bell_flash: false,
             tab_bell_ring: false,
+            tab_needs_attention: false,
             dimmed_clients: HashSet::new(),
             tab_visible: true,
             popups: HashMap::new(),

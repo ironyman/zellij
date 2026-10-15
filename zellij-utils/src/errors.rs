@@ -479,6 +479,7 @@ pub enum ScreenContext {
     AddRedPaneFrameColorOverride,
     ClearPaneFrameColorOverride,
     SetTabBellFlash,
+    MarkPaneAttention,
     HostTerminalFocusChanged,
     SetClientHostTerminalEnv,
     ForwardDesktopNotifications,

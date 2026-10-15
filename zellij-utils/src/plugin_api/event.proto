@@ -901,6 +901,7 @@ message TabInfo {
     bool is_flashing_bell = 19;
     repeated uint32 other_focused_client_slots = 20;
     TabAttention attention = 21;
+    bool needs_attention = 141;
 }
 
 message ModeUpdatePayload {

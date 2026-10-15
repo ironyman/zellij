@@ -4,11 +4,17 @@
 //! which the palette reads (see `claude_sessions` in the command palette, which defines the
 //! format). Being part of Zellij, it cannot go missing the way a script in the cache folder can,
 //! and the folder is created if it was removed.
+//!
+//! When Claude finished (`Stop`, or `StopFailure` on an API error), it also asks its Zellij session to make the tab of its pane blink
+//! in the tab bar until it is switched to (see `Action::MarkPaneAttention`).
 
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+use zellij_utils::data::PaneId;
+use zellij_utils::input::actions::Action;
 
 /// The folder the palette reads the events from, in its cache folder.
 const EVENTS_DIR: &str = "claude_session_events";
@@ -37,19 +43,56 @@ pub fn run(args: &[String]) {
     let time = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-    match save_event(
+    let saved = save_event(
         Path::new(cache_dir),
         &header,
         &input,
         time,
         std::process::id(),
-    ) {
+    );
+    let name = event_name(&String::from_utf8_lossy(&input));
+    if matches!(name.as_deref(), Some("Stop" | "StopFailure")) {
+        mark_pane(header.zellij_session, header.zellij_pane);
+    }
+    match saved {
         Ok(_) => std::process::exit(0),
         Err(e) => {
             eprintln!("Failed to save the hook event in {}: {}", cache_dir, e);
             std::process::exit(1);
         },
     }
+}
+
+/// The `hook_event_name` of the event (the JSON Claude Code sends on stdin).
+fn event_name(event: &str) -> Option<String> {
+    let key = event.find("\"hook_event_name\"")? + "\"hook_event_name\"".len();
+    let value = event[key..].trim_start().strip_prefix(':')?.trim_start();
+    let value = value.strip_prefix('"')?;
+    Some(value[..value.find('"')?].to_owned())
+}
+
+/// Asks the Zellij session to make the tab of the pane blink until it is switched to. Claude Code
+/// should not see this fail (the event is saved either way), so nothing is reported.
+fn mark_pane(session: &str, pane: &str) {
+    let Ok(pane) = pane.trim().parse::<u32>() else {
+        return;
+    };
+    if session.is_empty() {
+        return;
+    }
+    std::panic::set_hook(Box::new(|_| {}));
+    let _ = std::panic::catch_unwind(|| {
+        let Ok(os_input) = zellij_client::os_input_output::get_cli_client_os_input() else {
+            return;
+        };
+        zellij_client::cli_client::start_cli_client(
+            Box::new(os_input),
+            session,
+            vec![Action::MarkPaneAttention {
+                pane_id: PaneId::Terminal(pane),
+            }],
+        );
+    });
 }
 
 /// Where the session that sent the event runs.
@@ -92,6 +135,16 @@ fn save_event(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_event_name_is_read_from_the_hook_input() {
+        assert_eq!(
+            event_name(r#"{"session_id":"abc","hook_event_name" : "Stop","stop_hook_active":false}"#)
+                .as_deref(),
+            Some("Stop")
+        );
+        assert_eq!(event_name(r#"{"session_id":"abc"}"#), None);
+    }
 
     #[test]
     fn events_are_saved_for_the_palette() {

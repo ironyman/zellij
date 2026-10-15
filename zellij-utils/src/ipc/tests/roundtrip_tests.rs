@@ -4279,6 +4279,14 @@ fn test_client_messages() {
         is_cli_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::Action {
+        action: Action::MarkPaneAttention {
+            pane_id: PaneId::Terminal(3),
+        },
+        terminal_id: Some(3),
+        client_id: None,
+        is_cli_client: true,
+    });
+    test_client_roundtrip!(ClientToServerMsg::Action {
         action: Action::UndoRenameTabByTabId { id: 5 },
         terminal_id: Some(1),
         client_id: Some(100),

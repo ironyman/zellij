@@ -3990,6 +3990,9 @@ pub struct TabInfo {
     /// Whether this tab is currently flashing its bell (transient 400ms state)
     pub is_flashing_bell: bool,
     pub attention: crate::attention::TabAttention,
+    /// Whether something in this tab asks to be looked at (eg. an AI agent in one of its panes
+    /// finished) - until the tab is switched to
+    pub needs_attention: bool,
 }
 
 /// The `PaneManifest` contains a dictionary of panes, indexed by the tab position (0 indexed).

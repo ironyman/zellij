@@ -814,6 +814,11 @@ pub enum Action {
     StartRenamePaneByPaneId {
         pane_id: PaneId,
     },
+    /// Make the tab of this pane blink in the tab bar until it is switched to (eg. when an AI
+    /// agent in the pane finished). Nothing happens if the tab is focused.
+    MarkPaneAttention {
+        pane_id: PaneId,
+    },
     // Tab-targeting CLI-only variants
     UndoRenameTabByTabId {
         id: u64,

@@ -1574,6 +1574,7 @@ impl From<crate::input::actions::Action>
             FocusLastPaneAction,
             FocusNextPaneAction,
             FocusPaneByPaneIdAction,
+            MarkPaneAttentionAction,
             FocusPluginPaneWithIdAction,
             FocusPreviousPaneAction,
             FocusTerminalPaneWithIdAction,
@@ -2815,6 +2816,11 @@ impl From<crate::input::actions::Action>
                     pane_id: Some(pane_id.into()),
                 })
             },
+            crate::input::actions::Action::MarkPaneAttention { pane_id } => {
+                ActionType::MarkPaneAttention(MarkPaneAttentionAction {
+                    pane_id: Some(pane_id.into()),
+                })
+            },
             // Tab-targeting CLI-only variants
             crate::input::actions::Action::UndoRenameTabByTabId { id } => {
                 ActionType::UndoRenameTabByTabId(UndoRenameTabByTabIdAction { id })
@@ -4019,6 +4025,14 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Action>
                     pane_id: a
                         .pane_id
                         .ok_or_else(|| anyhow!("FocusPaneByPaneId missing pane_id"))?
+                        .try_into()?,
+                })
+            },
+            ActionType::MarkPaneAttention(a) => {
+                Ok(crate::input::actions::Action::MarkPaneAttention {
+                    pane_id: a
+                        .pane_id
+                        .ok_or_else(|| anyhow!("MarkPaneAttention missing pane_id"))?
                         .try_into()?,
                 })
             },

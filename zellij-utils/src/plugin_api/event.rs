@@ -2750,6 +2750,7 @@ impl TryFrom<ProtobufTabInfo> for TabInfo {
                 .attention
                 .map(|a| a.into())
                 .unwrap_or_default(),
+            needs_attention: protobuf_tab_info.needs_attention,
         })
     }
 }
@@ -2787,6 +2788,7 @@ impl TryFrom<TabInfo> for ProtobufTabInfo {
             has_bell_notification: tab_info.has_bell_notification,
             is_flashing_bell: tab_info.is_flashing_bell,
             attention: Some(tab_info.attention.into()),
+            needs_attention: tab_info.needs_attention,
         })
     }
 }
@@ -3478,6 +3480,7 @@ fn serialize_tab_update_event_with_non_default_values() {
             has_bell_notification: false,
             is_flashing_bell: false,
             attention: Default::default(),
+            needs_attention: false,
         },
         TabInfo {
             position: 1,
@@ -3501,6 +3504,7 @@ fn serialize_tab_update_event_with_non_default_values() {
             has_bell_notification: false,
             is_flashing_bell: false,
             attention: Default::default(),
+            needs_attention: false,
         },
         TabInfo::default(),
     ]);
@@ -3861,6 +3865,7 @@ fn serialize_session_update_event_with_non_default_values() {
             has_bell_notification: false,
             is_flashing_bell: false,
             attention: Default::default(),
+            needs_attention: false,
         },
         TabInfo {
             position: 1,
@@ -3884,6 +3889,7 @@ fn serialize_session_update_event_with_non_default_values() {
             has_bell_notification: false,
             is_flashing_bell: false,
             attention: Default::default(),
+            needs_attention: false,
         },
         TabInfo::default(),
     ];

@@ -45,6 +45,7 @@ pub const HOOK_EVENTS: &[&str] = &[
     "PostToolUse",
     "Notification",
     "Stop",
+    "StopFailure",
     "SessionEnd",
 ];
 
@@ -465,6 +466,11 @@ pub fn apply(sessions: &mut Vec<Session>, event: &HookEvent) -> bool {
         "Stop" => {
             session.state = SessionState::Idle;
             session.activity = None;
+        },
+        // the turn ended on an API error (eg. a rate limit)
+        "StopFailure" => {
+            session.state = SessionState::Idle;
+            session.activity = Some("API error".to_owned());
         },
         "SessionEnd" => {
             session.state = SessionState::Ended(event.reason.clone());
@@ -893,9 +899,25 @@ fn is_our_hook(hook: &Value) -> bool {
     })
 }
 
-/// Whether some of our hooks still run the old script.
+/// Whether our hooks are installed the way an older version did: some still run the old script,
+/// or an event they are installed for now was not yet (eg. `StopFailure`).
 fn has_old_hooks(settings: &Value) -> bool {
+    if !is_installed(settings) {
+        return false;
+    }
+    let is_hooked = |event: &str| {
+        settings
+            .get("hooks")
+            .and_then(|hooks| hooks.get(event))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|group| group.get("hooks").and_then(Value::as_array))
+            .flatten()
+            .any(is_our_hook)
+    };
     our_hooks(settings).any(|command| !command.contains(HOOK_FLAG))
+        || HOOK_EVENTS.iter().any(|event| !is_hooked(event))
 }
 
 /// The commands of our hooks in Claude Code's settings.
@@ -1160,7 +1182,8 @@ pub fn handle_read_result(
         install(&mut reinstalled, &command).is_ok() && reinstalled == settings
     };
     match op {
-        // hooks that still run the old script (which may go missing) are replaced once
+        // hooks that still run the old script (which may go missing), or that miss an event, are
+        // replaced once
         SettingsOp::Check if has_old_hooks(&settings) => {
             if let Err(e) = install(&mut settings, &command) {
                 return Some(SettingsOutcome::Failed(e));
@@ -1461,6 +1484,12 @@ mod tests {
         install(&mut empty, &command).unwrap();
         assert!(!has_old_hooks(&empty));
         assert_eq!(empty["hooks"]["Stop"].as_array().unwrap().len(), 1);
+        // installed before an event was hooked
+        let mut older = empty.clone();
+        older["hooks"].as_object_mut().unwrap().remove("StopFailure");
+        assert!(has_old_hooks(&older));
+        install(&mut older, &command).unwrap();
+        assert_eq!(older, empty);
         uninstall(&mut empty);
         assert_eq!(empty, json!({}));
         assert!(install(&mut json!([]), "x").is_err());

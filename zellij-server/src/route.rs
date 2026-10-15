@@ -603,6 +603,11 @@ fn route_action_with_origin(
                 ))
                 .with_context(err_context)?;
         },
+        Action::MarkPaneAttention { pane_id } => {
+            senders
+                .send_to_screen(ScreenInstruction::MarkPaneAttention(pane_id.into()))
+                .with_context(err_context)?;
+        },
         Action::FocusPaneByPaneId { pane_id } => {
             senders
                 .send_to_screen(ScreenInstruction::FocusPaneWithId(

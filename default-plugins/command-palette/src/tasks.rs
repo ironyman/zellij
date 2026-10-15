@@ -56,6 +56,8 @@ pub enum RunStatus {
     Running,
     // Claude finished its turn - its session stays open for more
     Done,
+    // Claude's turn ended on an API error (eg. a rate limit) - its session stays open for more
+    Failed,
     // the agent's process exited (with this code, if known), or its pane was closed
     Exited(Option<i32>),
 }
@@ -65,6 +67,7 @@ impl RunStatus {
         match self {
             RunStatus::Running => "running",
             RunStatus::Done => "done",
+            RunStatus::Failed => "failed",
             RunStatus::Exited(_) => "exited",
         }
     }
@@ -115,6 +118,7 @@ fn parse_status_file(name: &str, contents: &str) -> Option<StatusReport> {
     let status = match contents.trim() {
         "running" => RunStatus::Running,
         "done" => RunStatus::Done,
+        "failed" => RunStatus::Failed,
         _ => return None,
     };
     Some(StatusReport {
@@ -213,6 +217,8 @@ fn claude_hooks(cache_dir: &HostCacheDir, task_id: u64, run: u64) -> String {
         .map(|event| {
             let mut groups = match *event {
                 "Stop" => vec![hook("done")],
+                // (a turn that ends on an API error does not get a `Stop`)
+                "StopFailure" => vec![hook("failed")],
                 "UserPromptSubmit" => vec![hook("running")],
                 _ => vec![],
             };
@@ -325,7 +331,8 @@ impl Task {
         }
         // (an exit after Claude finished was already told about)
         let first_finish = status != RunStatus::Running && !self.finished_before;
-        let turn_finished = status == RunStatus::Done && self.notify_every_turn;
+        let turn_finished =
+            matches!(status, RunStatus::Done | RunStatus::Failed) && self.notify_every_turn;
         if status != RunStatus::Running {
             self.finished_before = true;
         }
@@ -340,7 +347,7 @@ impl Task {
     pub fn state(&self, now: u64) -> TaskState {
         match self.run_status {
             Some(RunStatus::Running) => TaskState::Running,
-            Some(RunStatus::Done) => TaskState::Idle,
+            Some(RunStatus::Done | RunStatus::Failed) => TaskState::Idle,
             // (to run again later)
             _ if self.is_pending(now) || self.at.map_or(false, |at| at > now) => {
                 TaskState::NotStarted
@@ -978,6 +985,7 @@ pub fn from_kdl(kdl: &str) -> Result<Vec<Task>, String> {
             run_status: match text("run_status").as_deref() {
                 Some("running") => Some(RunStatus::Running),
                 Some("done") => Some(RunStatus::Done),
+                Some("failed") => Some(RunStatus::Failed),
                 Some("exited") => Some(RunStatus::Exited(
                     children
                         .get_arg("run_exit_code")

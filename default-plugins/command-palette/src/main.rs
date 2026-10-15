@@ -3497,6 +3497,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                     format!("AI task failed (exit code {})", code)
                 },
                 RunStatus::Exited(_) => "AI task finished".to_owned(),
+                RunStatus::Failed => "AI task stopped (API error)".to_owned(),
                 _ => "AI task done".to_owned(),
             };
             let prompt = task.prompt.split_whitespace().collect::<Vec<_>>().join(" ");

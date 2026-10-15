@@ -9549,6 +9549,7 @@ impl TabInfo {
             has_bell_notification: false,
             is_flashing_bell: false,
             attention: Default::default(),
+            needs_attention: false,
         })
     }
     pub fn encode_to_kdl(&self) -> KdlDocument {
@@ -10003,6 +10004,7 @@ fn serialize_and_deserialize_session_info_with_data() {
                 selectable_floating_panes_count: 10,
                 tab_id: 0,
                 is_flashing_bell: false,
+                needs_attention: false,
                 has_bell_notification: false,
                 attention: Default::default(),
             },
@@ -10026,6 +10028,7 @@ fn serialize_and_deserialize_session_info_with_data() {
                 selectable_floating_panes_count: 10,
                 tab_id: 1,
                 is_flashing_bell: false,
+                needs_attention: false,
                 has_bell_notification: false,
                 attention: Default::default(),
             },

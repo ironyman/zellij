@@ -430,6 +430,7 @@ fn task_item(
         _ if task.is_pending(now) => "starting".to_owned(),
         _ => match task.run_status {
             Some(RunStatus::Done) => format!("done{}", ago(task.run_updated)),
+            Some(RunStatus::Failed) => format!("API error{}", ago(task.run_updated)),
             Some(RunStatus::Exited(Some(code))) if code != 0 => {
                 format!("exit code {},{}", code, ago(task.run_updated))
             },

@@ -363,6 +363,7 @@ message Action {
     OpenLastCommandOutputAction open_last_command_output = 277;
     ToggleDebugLoggingAction toggle_debug_logging = 278;
     DetectedPathAction detected_path = 279;
+    MarkPaneAttentionAction mark_pane_attention = 280;
   }
 }
 
@@ -1487,6 +1488,7 @@ message RenamePaneByPaneIdAction { PaneId pane_id = 1; bytes name = 2; }
 message UndoRenamePaneByPaneIdAction { PaneId pane_id = 1; }
 message TogglePanePinnedByPaneIdAction { PaneId pane_id = 1; }
 message FocusPaneByPaneIdAction { PaneId pane_id = 1; }
+message MarkPaneAttentionAction { PaneId pane_id = 1; }
 
 // Tab-targeting action messages
 message UndoRenameTabByTabIdAction { uint64 id = 1; }
