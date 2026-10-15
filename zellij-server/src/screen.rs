@@ -2083,6 +2083,10 @@ pub(crate) struct Screen {
     /// A map between this [`Screen`]'s tabs and their ID/key.
     tabs: BTreeMap<usize, Tab>,
     last_single_pane_tab_names: HashMap<usize, Option<String>>,
+    // the last output of each plugin pane per client, used to seed the matching panes of a new
+    // tab (eg. its tab bar) so they show the previous tab's content instead of starting out blank
+    // until the plugin gets to render them
+    last_plugin_bytes: HashMap<u32, HashMap<ClientId, VteBytes>>,
     pixel_dimensions: PixelDimensions,
     character_cell_size: Rc<RefCell<Option<SizeInPixels>>>,
     stacked_resize: Rc<RefCell<bool>>,
@@ -2491,6 +2495,7 @@ impl Screen {
             global_last_active_tab_id: 0,
             tabs: BTreeMap::new(),
             last_single_pane_tab_names: HashMap::new(),
+            last_plugin_bytes: HashMap::new(),
             terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
             terminal_emulator_color_codes: Rc::new(RefCell::new(HashMap::new())),
             tab_history: BTreeMap::new(),
@@ -7465,6 +7470,69 @@ impl Screen {
         }
     }
 
+    // a new tab's plugin panes (eg. its tab bar) only get content once their plugin renders them,
+    // which can take a while - until then, show what the same plugin (same location and
+    // configuration) was showing in the tab each client just left, so that opening a tab looks
+    // like switching to one rather than blanking the bars
+    fn seed_new_plugin_panes(
+        &mut self,
+        previous_tab_ids: &BTreeMap<ClientId, usize>,
+        new_plugin_ids: &[u32],
+    ) -> Result<()> {
+        let tab_ids: HashSet<usize> = self.tabs.keys().copied().collect();
+        self.last_plugin_bytes
+            .retain(|plugin_id, _| self.tabs.values().any(|tab| tab.has_plugin(*plugin_id)));
+        let mut seeded_any = false;
+        for new_plugin_id in new_plugin_ids {
+            let Some(new_tab_id) = self
+                .tabs
+                .iter()
+                .find(|(_, tab)| tab.has_plugin(*new_plugin_id))
+                .map(|(tab_id, _)| *tab_id)
+            else {
+                continue;
+            };
+            let Some(run) = self.tabs.get(&new_tab_id).and_then(|tab| {
+                tab.get_pane_with_id(PaneId::Plugin(*new_plugin_id))
+                    .and_then(|pane| pane.invoked_with().clone())
+            }) else {
+                continue;
+            };
+            for (client_id, previous_tab_id) in previous_tab_ids {
+                if *previous_tab_id == new_tab_id || !tab_ids.contains(previous_tab_id) {
+                    continue;
+                }
+                let Some(previous_tab) = self.tabs.get(previous_tab_id) else {
+                    continue;
+                };
+                let seed = previous_tab
+                    .get_plugin_ids()
+                    .into_iter()
+                    .filter(|plugin_id| {
+                        previous_tab
+                            .get_pane_with_id(PaneId::Plugin(*plugin_id))
+                            .map(|pane| pane.invoked_with().as_ref() == Some(&run))
+                            .unwrap_or(false)
+                    })
+                    .find_map(|plugin_id| {
+                        self.last_plugin_bytes
+                            .get(&plugin_id)
+                            .and_then(|bytes_by_client| bytes_by_client.get(client_id))
+                            .cloned()
+                    });
+                if let (Some(seed), Some(new_tab)) = (seed, self.tabs.get_mut(&new_tab_id)) {
+                    new_tab
+                        .handle_plugin_bytes(*new_plugin_id, *client_id, seed)
+                        .context("failed to seed new plugin pane")?;
+                    seeded_any = true;
+                }
+            }
+        }
+        if seeded_any {
+            self.render(None)?;
+        }
+        Ok(())
+    }
     fn update_single_pane_tab_names(&mut self) -> bool {
         let current: HashMap<usize, Option<String>> = self
             .tabs
@@ -11248,6 +11316,7 @@ pub(crate) fn screen_thread_main(
                     let vte_bytes: Vec<u8> = plugin_render_asset.bytes.drain(..).collect();
 
                     let all_tabs = screen.get_tabs_mut();
+                    let mut rendered_in_tab = false;
                     for tab in all_tabs.values_mut() {
                         if let Some((rows, columns)) = plugin_render_asset.rendered_size {
                             if tab.drop_popup_render_of_another_size(plugin_id, rows, columns) {
@@ -11255,10 +11324,19 @@ pub(crate) fn screen_thread_main(
                             }
                         }
                         if tab.has_plugin(plugin_id) {
-                            tab.handle_plugin_bytes(plugin_id, client_id, vte_bytes)
+                            tab.handle_plugin_bytes(plugin_id, client_id, vte_bytes.clone())
                                 .context("failed to process plugin bytes")?;
+                            rendered_in_tab = true;
                             break;
                         }
+                    }
+                    // (seeds the panes of the same plugin in new tabs, see seed_new_plugin_panes)
+                    if rendered_in_tab {
+                        screen
+                            .last_plugin_bytes
+                            .entry(plugin_id)
+                            .or_default()
+                            .insert(client_id, vte_bytes);
                     }
                     screen.render_blocker.remove_blocking_plugin(plugin_id);
                 }
@@ -13088,6 +13166,7 @@ pub(crate) fn screen_thread_main(
                 } else {
                     mark_action_as_failed(&mut completion_tx, "Tab not found");
                 }
+                let previous_tab_ids = screen.active_tab_ids.clone();
                 screen.apply_layout(
                     layout,
                     floating_panes_layout,
@@ -13165,6 +13244,8 @@ pub(crate) fn screen_thread_main(
                     }
                     screen.render_blocker.register_blocking_plugin(*plugin_id);
                 }
+                let new_plugin_ids: Vec<u32> = new_plugin_ids.values().flatten().copied().collect();
+                screen.seed_new_plugin_panes(&previous_tab_ids, &new_plugin_ids)?;
 
                 for event in pending_events_waiting_for_client.drain(..) {
                     screen.bus.senders.send_to_screen(event).non_fatal();

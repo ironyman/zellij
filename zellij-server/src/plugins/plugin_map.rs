@@ -447,6 +447,16 @@ impl SharedEnv {
             .map(|(id, _)| *id)
             .collect()
     }
+    // every client's view of this slot, visible or not
+    pub fn all_client_targets(&self, slot_id: PluginId) -> Vec<(PluginId, ClientId)> {
+        if self.renderable_slot(slot_id).is_none() {
+            return vec![];
+        }
+        self.clients
+            .iter()
+            .map(|client_id| (slot_id, *client_id))
+            .collect()
+    }
     pub fn client_can_see(&self, client_id: ClientId, slot_id: PluginId) -> bool {
         match self.visible_slots.get(&client_id) {
             Some(visible) => visible.contains(&slot_id),
