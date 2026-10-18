@@ -1338,6 +1338,10 @@ pub struct ModeUpdatePayload {
     pub git_tracking: ::core::option::Option<bool>,
     #[prost(string, optional, tag="150")]
     pub lock_indicator: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag="151")]
+    pub ai_notifications: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag="152")]
+    pub notification_duration: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

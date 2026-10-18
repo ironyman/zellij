@@ -937,6 +937,8 @@ message ModeUpdatePayload {
   optional string shell_integration_args = 148;
   optional bool git_tracking = 149;
   optional string lock_indicator = 150;
+  optional string ai_notifications = 151;
+  optional string notification_duration = 152;
 }
 
 enum WebSharing {

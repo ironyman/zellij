@@ -2426,6 +2426,10 @@ pub struct Options {
     pub focus_on_scroll: ::core::option::Option<bool>,
     #[prost(string, optional, tag="219")]
     pub pane_right_click: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag="220")]
+    pub ai_notifications: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag="221")]
+    pub notification_duration: ::core::option::Option<::prost::alloc::string::String>,
 }
 /// Pane-targeting action messages
 #[allow(clippy::derive_partial_eq_without_eq)]

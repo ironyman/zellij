@@ -268,6 +268,8 @@ struct State {
     shell_integration_args: Option<String>,
     git_tracking: Option<bool>,
     lock_indicator: Option<String>,
+    ai_notifications: Option<String>,
+    notification_duration: Option<String>,
     // the meter settings, as last reported by the server
     meters: Option<SystemStats>,
     // values saved from the palette in this session, by setting key (they cannot be read back
@@ -350,6 +352,8 @@ impl Default for State {
             shell_integration_args: None,
             git_tracking: None,
             lock_indicator: None,
+            ai_notifications: None,
+            notification_duration: None,
             meters: None,
             saved_values: BTreeMap::new(),
             saving: None,
@@ -564,6 +568,8 @@ impl State {
                 self.shell_integration_args = mode_info.shell_integration_args;
                 self.git_tracking = mode_info.git_tracking;
                 self.lock_indicator = mode_info.lock_indicator.clone();
+                self.ai_notifications = mode_info.ai_notifications.clone();
+                self.notification_duration = mode_info.notification_duration.clone();
                 self.render_panels()
             },
             Event::RunCommandResult(exit_code, stdout, stderr, context) => {
@@ -1934,6 +1940,8 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             "shell_integration_args" => self.shell_integration_args.clone(),
             "git_tracking" => self.git_tracking.map(|enabled| enabled.to_string()),
             "lock_indicator" => self.lock_indicator.clone(),
+            "ai_notifications" => self.ai_notifications.clone(),
+            "notification_duration" => self.notification_duration.clone(),
             _ => None,
         };
         from_session.or_else(|| self.saved_values.get(key).cloned())
@@ -3508,7 +3516,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
     /// message, where starting a command would hold up its sender).
     fn flush_notifications(&mut self) {
         for (title, body) in self.pending_notifications.drain(..) {
-            notify::notify(&title, &body);
+            notify::notify(&title, &body, self.notification_duration.as_deref());
         }
     }
     /// Follows the panes of the runs started from this session: finds the pane of a run in the
@@ -3714,6 +3722,38 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         }) {
             Ok(sessions) => self.claude_sessions = sessions,
             Err(e) => self.status = Some(Status::Error(e)),
+        }
+        // tell when a session finished its turn (the events are taken by one palette only, so
+        // this is told once); runs of AI tasks are told about by `report_run`
+        if self.ai_notifications.as_deref() == Some("tasks") {
+            return;
+        }
+        for event in &events {
+            let title = match event.name.as_str() {
+                "Stop" => "Claude finished",
+                "StopFailure" => "Claude stopped (API error)",
+                _ => continue,
+            };
+            let Some(session) = self
+                .claude_sessions
+                .iter()
+                .find(|s| s.id == event.session_id)
+            else {
+                continue;
+            };
+            if event.task_run.is_some() || session.task_run.is_some() {
+                continue;
+            }
+            // (no prompt: eg. `claude -p /usage`, run by the usage meters)
+            let Some(prompt) = &session.last_prompt else {
+                continue;
+            };
+            let prompt = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
+            let title = match &event.title {
+                Some(session_title) => format!("{}: {}", title, session_title),
+                None => title.to_owned(),
+            };
+            self.pending_notifications.push((title, prompt));
         }
     }
     /// The live Claude sessions whose pane is gone, and why. Only what we can see is checked:

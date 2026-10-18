@@ -3275,6 +3275,8 @@ pub struct ModeInfo {
     pub shell_integration_args: Option<String>,
     pub git_tracking: Option<bool>,
     pub lock_indicator: Option<String>,
+    pub ai_notifications: Option<String>,
+    pub notification_duration: Option<String>,
 }
 
 pub const ALL_BARS: &str = "all";
@@ -3432,6 +3434,12 @@ impl ModeInfo {
     }
     pub fn update_lock_indicator(&mut self, lock_indicator: String) {
         self.lock_indicator = Some(lock_indicator);
+    }
+    pub fn update_ai_notifications(&mut self, ai_notifications: String) {
+        self.ai_notifications = Some(ai_notifications);
+    }
+    pub fn update_notification_duration(&mut self, notification_duration: String) {
+        self.notification_duration = Some(notification_duration);
     }
     pub fn update_hide_session_name(&mut self, hide_session_name: bool) {
         self.style.hide_session_name = hide_session_name;
@@ -6142,6 +6150,8 @@ setting_keys! {
     PathEditor => (TopLevel, "path_editor", false, Text),
     FocusOnScroll => (TopLevel, "focus_on_scroll", false, Flag),
     PaneRightClick => (TopLevel, "pane_right_click", false, Text),
+    AiNotifications => (TopLevel, "ai_notifications", false, Text),
+    NotificationDuration => (TopLevel, "notification_duration", false, Text),
     FrameRoundedCorners => (PaneFrames, "rounded_corners", false, Flag),
     FrameHideSessionName => (PaneFrames, "hide_session_name", false, Flag),
     FrameBorderStyle => (PaneFrames, "border_style", false, Text),

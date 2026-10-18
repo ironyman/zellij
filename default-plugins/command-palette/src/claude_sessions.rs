@@ -233,10 +233,12 @@ pub struct HookEvent {
     pub transcript: Option<String>,
     // the run of an AI task, if the hook was installed for one
     pub task_run: Option<(u64, u64)>,
+    // the session's title as Claude Code shows it (only on `Stop` and `StopFailure`)
+    pub title: Option<String>,
 }
 
 /// Reads an event file: named `<time in nanoseconds>-<pid>.evt`, holding `key value` lines (where
-/// the session runs), `--`, then the hook's input (JSON, maybe cut short).
+/// the session runs, and its title), `--`, then the hook's input (JSON, maybe cut short).
 pub fn parse_event(file_name: &str, contents: &str) -> Option<HookEvent> {
     let time: u64 = file_name
         .strip_suffix(".evt")?
@@ -260,6 +262,7 @@ pub fn parse_event(file_name: &str, contents: &str) -> Option<HookEvent> {
                     .split_once('-')
                     .and_then(|(id, run)| Some((id.parse().ok()?, run.parse().ok()?)))
             },
+            "title" if !value.is_empty() => event.title = Some(value.to_owned()),
             _ => {},
         }
     }
@@ -1315,6 +1318,17 @@ mod tests {
         assert_eq!(event.pane, Some(12));
         assert_eq!(event.tool.as_deref(), Some("Bash"));
         assert_eq!(event.time, 5 * NS);
+        assert_eq!(event.title, None);
+        let stop = parse_event(
+            "6-4.evt",
+            "zellij_session main\ntitle OS notification display duration\n--\n\
+             {\"session_id\":\"s1\",\"hook_event_name\":\"Stop\"}",
+        )
+        .unwrap();
+        assert_eq!(
+            stop.title.as_deref(),
+            Some("OS notification display duration")
+        );
     }
 
     #[test]

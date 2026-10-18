@@ -1421,6 +1421,8 @@ message Options {
   optional string path_editor = 217;
   optional bool focus_on_scroll = 218;
   optional string pane_right_click = 219;
+  optional string ai_notifications = 220;
+  optional string notification_duration = 221;
 }
 
 enum OnForceClose {

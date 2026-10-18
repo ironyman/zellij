@@ -6,7 +6,8 @@
 //! and the folder is created if it was removed.
 //!
 //! When Claude finished (`Stop`, or `StopFailure` on an API error), it also asks its Zellij session to make the tab of its pane blink
-//! in the tab bar until it is switched to (see `Action::MarkPaneAttention`).
+//! in the tab bar until it is switched to (see `Action::MarkPaneAttention`), and adds the
+//! session's title (from its transcript) to the event, for the palette's notification.
 
 use std::fs;
 use std::io::{self, Read, Write};
@@ -35,10 +36,23 @@ pub fn run(args: &[String]) {
         std::process::exit(1);
     }
     let env = |key: &str| std::env::var(key).unwrap_or_default();
+    let stopped = matches!(
+        event_name(&String::from_utf8_lossy(&input)).as_deref(),
+        Some("Stop" | "StopFailure")
+    );
+    // for the palette's notification that Claude finished
+    let title = if stopped {
+        transcript_path(&input)
+            .and_then(|path| session_title(Path::new(&path)))
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
     let header = Header {
         zellij_session: &env("ZELLIJ_SESSION_NAME"),
         zellij_pane: &env("ZELLIJ_PANE_ID"),
         task_run: run,
+        title: &title,
     };
     let time = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -50,8 +64,7 @@ pub fn run(args: &[String]) {
         time,
         std::process::id(),
     );
-    let name = event_name(&String::from_utf8_lossy(&input));
-    if matches!(name.as_deref(), Some("Stop" | "StopFailure")) {
+    if stopped {
         mark_pane(header.zellij_session, header.zellij_pane);
     }
     match saved {
@@ -69,6 +82,49 @@ fn event_name(event: &str) -> Option<String> {
     let value = event[key..].trim_start().strip_prefix(':')?.trim_start();
     let value = value.strip_prefix('"')?;
     Some(value[..value.find('"')?].to_owned())
+}
+
+/// The `transcript_path` of the event (where Claude Code keeps the conversation).
+fn transcript_path(event: &[u8]) -> Option<String> {
+    let event: serde_json::Value = serde_json::from_slice(event).ok()?;
+    let path = event.get("transcript_path")?.as_str()?;
+    (!path.is_empty()).then(|| path.to_owned())
+}
+
+/// How much of a title is kept.
+const MAX_TITLE_CHARS: usize = 200;
+
+/// The title of the session, as Claude Code shows it: the one it was renamed to (a `custom-title`
+/// entry of its transcript), else the last one it made up (an `ai-title` entry).
+fn session_title(transcript: &Path) -> Option<String> {
+    let mut reader = io::BufReader::new(fs::File::open(transcript).ok()?);
+    let (mut custom, mut generated) = (None, None);
+    let mut line = vec![];
+    loop {
+        line.clear();
+        match io::BufRead::read_until(&mut reader, b'\n', &mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {},
+        }
+        // (the type comes first, so that the other entries are not parsed)
+        let (slot, key) = if line.starts_with(br#"{"type":"custom-title""#) {
+            (&mut custom, "customTitle")
+        } else if line.starts_with(br#"{"type":"ai-title""#) {
+            (&mut generated, "aiTitle")
+        } else {
+            continue;
+        };
+        let Ok(entry) = serde_json::from_slice::<serde_json::Value>(&line) else {
+            continue;
+        };
+        if let Some(title) = entry.get(key).and_then(|t| t.as_str()) {
+            let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+            if !title.is_empty() {
+                *slot = Some(title.chars().take(MAX_TITLE_CHARS).collect());
+            }
+        }
+    }
+    custom.or(generated)
 }
 
 /// Asks the Zellij session to make the tab of the pane blink until it is switched to. Claude Code
@@ -100,6 +156,8 @@ struct Header<'a> {
     zellij_session: &'a str,
     zellij_pane: &'a str,
     task_run: &'a str,
+    /// The session's title (empty if not known), see `session_title`.
+    title: &'a str,
 }
 
 /// Saves an event as `<time in nanoseconds>-<pid>.evt`: `key value` lines, `--`, then the event
@@ -121,11 +179,15 @@ fn save_event(
     let mut out = fs::File::create(&tmp)?;
     write!(
         out,
-        "zellij_session {}\nzellij_pane {}\ntask_run {}\n--\n",
+        "zellij_session {}\nzellij_pane {}\ntask_run {}\n",
         line(header.zellij_session),
         line(header.zellij_pane),
         line(header.task_run)
     )?;
+    if !header.title.is_empty() {
+        writeln!(out, "title {}", line(header.title))?;
+    }
+    write!(out, "--\n")?;
     out.write_all(&event[..event.len().min(MAX_EVENT_BYTES)])?;
     drop(out);
     fs::rename(&tmp, &file)?;
@@ -147,6 +209,49 @@ mod tests {
     }
 
     #[test]
+    fn the_session_title_is_read_from_the_transcript() {
+        let dir = std::env::temp_dir().join(format!(
+            "zellij-claude-session-title-test-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let transcript = dir.join("abc.jsonl");
+        let event = serde_json::json!({
+            "session_id": "abc",
+            "transcript_path": transcript.to_str().unwrap(),
+            "hook_event_name": "Stop",
+        });
+        assert_eq!(
+            transcript_path(event.to_string().as_bytes()).as_deref(),
+            transcript.to_str()
+        );
+        assert_eq!(transcript_path(br#"{"transcript_path":""}"#), None);
+        assert_eq!(transcript_path(b"{cut sh"), None);
+        // the last one made up, on one line (and not from other entries that mention it)
+        let lines = [
+            r#"{"type":"user","message":"{\"type\":\"ai-title\",\"aiTitle\":\"No\"}"}"#,
+            r#"{"type":"ai-title","aiTitle":"First","sessionId":"abc"}"#,
+            r#"{"type":"ai-title","aiTitle":" OS notification\ndisplay  duration","sessionId":"abc"}"#,
+        ];
+        fs::write(&transcript, lines.join("\n") + "\n").unwrap();
+        assert_eq!(
+            session_title(&transcript).as_deref(),
+            Some("OS notification display duration")
+        );
+        // a renamed session keeps its name
+        let lines = [
+            lines.join("\n").as_str(),
+            r#"{"type":"custom-title","customTitle":"Mine"}"#,
+            r#"{"type":"ai-title","aiTitle":"Later"}"#,
+        ]
+        .join("\n");
+        fs::write(&transcript, lines).unwrap();
+        assert_eq!(session_title(&transcript).as_deref(), Some("Mine"));
+        assert_eq!(session_title(&dir.join("missing.jsonl")), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn events_are_saved_for_the_palette() {
         let cache_dir = std::env::temp_dir().join(format!(
             "zellij-claude-session-hook-test-{}",
@@ -157,6 +262,7 @@ mod tests {
             zellij_session: "main",
             zellij_pane: "12",
             task_run: "7-42",
+            title: "",
         };
         // the folder is created if it is not there
         let file = save_event(&cache_dir, &header, br#"{"session_id":"abc"}"#, 123, 77).unwrap();
@@ -170,11 +276,13 @@ mod tests {
             zellij_session: "",
             zellij_pane: "",
             task_run: "",
+            title: "Fix the bug",
         };
         let file = save_event(&cache_dir, &header, &[b'x'; 10_000], 124, 77).unwrap();
         let contents = fs::read(&file).unwrap();
-        assert!(contents.starts_with(b"zellij_session \nzellij_pane \ntask_run \n--\n"));
-        assert_eq!(contents.len(), 42 + MAX_EVENT_BYTES);
+        assert!(contents
+            .starts_with(b"zellij_session \nzellij_pane \ntask_run \ntitle Fix the bug\n--\n"));
+        assert_eq!(contents.len(), 60 + MAX_EVENT_BYTES);
         let names: Vec<_> = fs::read_dir(cache_dir.join(EVENTS_DIR))
             .unwrap()
             .map(|entry| entry.unwrap().file_name())

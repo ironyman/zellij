@@ -81,6 +81,8 @@ mod not_wasm {
             shell_integration_args: None,
             git_tracking: None,
             lock_indicator: None,
+            ai_notifications: None,
+            notification_duration: None,
         }
     }
 

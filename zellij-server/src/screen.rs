@@ -898,6 +898,8 @@ pub enum ScreenInstruction {
         shell_integration_args: String,
         git_tracking: bool,
         lock_indicator: String,
+        ai_notifications: String,
+        notification_duration: String,
         bottom_bar_style: BottomBarStyle,
         border_style: BorderStyle,
         floating_border_style: BorderStyle,
@@ -9855,6 +9857,8 @@ impl Screen {
         shell_integration_args: String,
         git_tracking: bool,
         lock_indicator: String,
+        ai_notifications: String,
+        notification_duration: String,
         bottom_bar_style: BottomBarStyle,
         border_style: BorderStyle,
         floating_border_style: BorderStyle,
@@ -9930,6 +9934,10 @@ impl Screen {
         self.default_mode_info
             .update_lock_indicator(lock_indicator.clone());
         self.default_mode_info
+            .update_ai_notifications(ai_notifications.clone());
+        self.default_mode_info
+            .update_notification_duration(notification_duration.clone());
+        self.default_mode_info
             .update_bottom_bar_style(bottom_bar_style);
         {
             *self.stacked_resize.borrow_mut() = stacked_resize;
@@ -9984,6 +9992,8 @@ impl Screen {
             mode_info.update_shell_integration(shell_integration, shell_integration_args.clone());
             mode_info.update_git_tracking(git_tracking);
             mode_info.update_lock_indicator(lock_indicator.clone());
+            mode_info.update_ai_notifications(ai_notifications.clone());
+            mode_info.update_notification_duration(notification_duration.clone());
             mode_info.update_bottom_bar_style(bottom_bar_style);
             for tab in self.tabs.values_mut() {
                 tab.change_mode_info(mode_info.clone(), client_id);
@@ -11444,6 +11454,18 @@ pub(crate) fn screen_thread_main(
             .lock_indicator
             .clone()
             .unwrap_or_else(|| "button".to_owned()),
+    );
+    screen.default_mode_info.update_ai_notifications(
+        config_options
+            .ai_notifications
+            .clone()
+            .unwrap_or_else(|| "all".to_owned()),
+    );
+    screen.default_mode_info.update_notification_duration(
+        config_options
+            .notification_duration
+            .clone()
+            .unwrap_or_else(|| "long".to_owned()),
     );
     screen
         .default_mode_info
@@ -15378,6 +15400,8 @@ pub(crate) fn screen_thread_main(
                 shell_integration_args,
                 git_tracking,
                 lock_indicator,
+                ai_notifications,
+                notification_duration,
                 bottom_bar_style,
                 border_style,
                 floating_border_style,
@@ -15424,6 +15448,8 @@ pub(crate) fn screen_thread_main(
                         shell_integration_args,
                         git_tracking,
                         lock_indicator,
+                        ai_notifications,
+                        notification_duration,
                         bottom_bar_style,
                         border_style,
                         floating_border_style,

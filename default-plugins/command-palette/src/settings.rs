@@ -202,6 +202,16 @@ pub const SETTINGS: &[Setting] = &[
         kind: SettingKind::Choice(zellij_utils::input::options::LOCK_INDICATOR_CHOICES),
     },
     Setting {
+        key: "ai_notifications",
+        label: "Set AI notifications (system notifications for all Claude sessions or only AI tasks)",
+        kind: SettingKind::Choice(zellij_utils::input::options::AI_NOTIFICATIONS_CHOICES),
+    },
+    Setting {
+        key: "notification_duration",
+        label: "Set notification duration (how long system notifications stay on screen)",
+        kind: SettingKind::Choice(zellij_utils::input::options::NOTIFICATION_DURATION_CHOICES),
+    },
+    Setting {
         key: "path_detection",
         label: "Set path detection (find the files and folders in panes, to jump to and open)",
         kind: SettingKind::Choice(zellij_utils::input::options::PATH_DETECTION_CHOICES),

@@ -580,6 +580,8 @@ fn test_client_messages() {
                 git_tracking: Some(false),
                 tmux_keybind: Some(true),
                 lock_indicator: Some("badge".to_owned()),
+                ai_notifications: Some("tasks".to_owned()),
+                notification_duration: Some("short".to_owned()),
                 path_detection: Some("scroll".to_owned()),
                 path_editor: Some("zed".to_owned()),
                 bottom_bar_style: Some(crate::input::options::BottomBarStyle::Hidden),

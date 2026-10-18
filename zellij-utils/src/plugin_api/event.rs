@@ -2875,6 +2875,8 @@ impl TryFrom<ProtobufModeUpdatePayload> for ModeInfo {
         let shell_integration_args = protobuf_mode_update_payload.shell_integration_args;
         let git_tracking = protobuf_mode_update_payload.git_tracking;
         let lock_indicator = protobuf_mode_update_payload.lock_indicator;
+        let ai_notifications = protobuf_mode_update_payload.ai_notifications;
+        let notification_duration = protobuf_mode_update_payload.notification_duration;
         let bottom_bar_style = protobuf_mode_update_payload
             .bottom_bar_style
             .as_deref()
@@ -2913,6 +2915,8 @@ impl TryFrom<ProtobufModeUpdatePayload> for ModeInfo {
             shell_integration_args,
             git_tracking,
             lock_indicator,
+            ai_notifications,
+            notification_duration,
         };
         Ok(mode_info)
     }
@@ -2964,6 +2968,8 @@ impl TryFrom<ModeInfo> for ProtobufModeUpdatePayload {
         let shell_integration_args = mode_info.shell_integration_args;
         let git_tracking = mode_info.git_tracking;
         let lock_indicator = mode_info.lock_indicator;
+        let ai_notifications = mode_info.ai_notifications;
+        let notification_duration = mode_info.notification_duration;
         let bottom_bar_style = mode_info.bottom_bar_style.map(|s| s.name().to_owned());
         let protobuf_input_mode_keybinds = keybinds_to_protobuf(mode_info.keybinds);
         Ok(ProtobufModeUpdatePayload {
@@ -2999,6 +3005,8 @@ impl TryFrom<ModeInfo> for ProtobufModeUpdatePayload {
             shell_integration_args,
             git_tracking,
             lock_indicator,
+            ai_notifications,
+            notification_duration,
         })
     }
 }
@@ -3412,6 +3420,8 @@ fn serialize_mode_update_event_with_non_default_values() {
         shell_integration_args: Some("-NoExit -Command \"x\"".to_owned()),
         git_tracking: Some(false),
         lock_indicator: Some("badge".to_owned()),
+        ai_notifications: Some("tasks".to_owned()),
+        notification_duration: Some("persistent".to_owned()),
         bottom_bar_style: Some(crate::input::options::BottomBarStyle::Hidden),
         session_dimmed: Some(true),
         session_ancestry: vec!["work".to_owned(), "prod".to_owned()],

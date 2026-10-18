@@ -1430,6 +1430,16 @@ impl SessionMetaData {
                         .lock_indicator
                         .clone()
                         .unwrap_or_else(|| "button".to_owned()),
+                    ai_notifications: new_config
+                        .options
+                        .ai_notifications
+                        .clone()
+                        .unwrap_or_else(|| "all".to_owned()),
+                    notification_duration: new_config
+                        .options
+                        .notification_duration
+                        .clone()
+                        .unwrap_or_else(|| "long".to_owned()),
                     bottom_bar_style: new_config
                         .options
                         .bottom_bar_style

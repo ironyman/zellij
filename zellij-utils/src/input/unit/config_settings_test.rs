@@ -116,6 +116,8 @@ fn every_option_set() -> Options {
         path_editor: Some("hx".to_owned()),
         focus_on_scroll: Some(false),
         pane_right_click: Some("menu-only".to_owned()),
+        ai_notifications: Some("tasks".to_owned()),
+        notification_duration: Some("short".to_owned()),
     }
 }
 

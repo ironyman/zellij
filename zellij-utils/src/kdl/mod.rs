@@ -3422,6 +3422,42 @@ impl Options {
             };
         let path_editor = kdl_property_first_arg_as_string_or_error!(kdl_options, "path_editor")
             .map(|(string, _entry)| string.to_string());
+        let ai_notifications =
+            match kdl_property_first_arg_as_string_or_error!(kdl_options, "ai_notifications") {
+                Some((string, entry)) => {
+                    if !crate::input::options::AI_NOTIFICATIONS_CHOICES.contains(&string) {
+                        return Err(kdl_parsing_error!(
+                            format!(
+                                "Invalid value for ai_notifications: '{}' (expected one of: {})",
+                                string,
+                                crate::input::options::AI_NOTIFICATIONS_CHOICES.join(", ")
+                            ),
+                            entry
+                        ));
+                    }
+                    Some(string.to_owned())
+                },
+                None => None,
+            };
+        let notification_duration = match kdl_property_first_arg_as_string_or_error!(
+            kdl_options,
+            "notification_duration"
+        ) {
+            Some((string, entry)) => {
+                if !crate::input::options::NOTIFICATION_DURATION_CHOICES.contains(&string) {
+                    return Err(kdl_parsing_error!(
+                        format!(
+                            "Invalid value for notification_duration: '{}' (expected one of: {})",
+                            string,
+                            crate::input::options::NOTIFICATION_DURATION_CHOICES.join(", ")
+                        ),
+                        entry
+                    ));
+                }
+                Some(string.to_owned())
+            },
+            None => None,
+        };
         let bottom_bar_style =
             match kdl_property_first_arg_as_string_or_error!(kdl_options, "bottom_bar_style") {
                 Some((string, entry)) => Some(BottomBarStyle::from_str(string).map_err(|_| {
@@ -3837,6 +3873,8 @@ impl Options {
             git_tracking,
             tmux_keybind,
             lock_indicator,
+            ai_notifications,
+            notification_duration,
             path_detection,
             path_editor,
             bottom_bar_style,
@@ -4438,6 +4476,65 @@ impl Options {
             Some(node)
         } else if add_comments {
             let mut node = create_node(false);
+            node.set_leading(format!("{}\n// ", comment_text));
+            Some(node)
+        } else {
+            None
+        }
+    }
+    fn notification_duration_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}\n{}\n{}\n{}\n{}\n{}",
+            " ",
+            "// How long system notifications (eg. Windows toasts) stay on screen",
+            "// Options:",
+            "//   - short (the system default, about 5 seconds on Windows)",
+            "//   - long (about 25 seconds on Windows, default)",
+            "//   - persistent (until dismissed)",
+        );
+
+        let create_node = |node_value: &str| -> KdlNode {
+            let mut node = KdlNode::new("notification_duration");
+            node.push(node_value.to_owned());
+            node
+        };
+        if let Some(notification_duration) = &self.notification_duration {
+            let mut node = create_node(notification_duration);
+            if add_comments {
+                node.set_leading(format!("{}\n", comment_text));
+            }
+            Some(node)
+        } else if add_comments {
+            let mut node = create_node("persistent");
+            node.set_leading(format!("{}\n// ", comment_text));
+            Some(node)
+        } else {
+            None
+        }
+    }
+    fn ai_notifications_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}\n{}\n{}\n{}\n{}",
+            " ",
+            "// Which AI work shows a system notification (eg. a Windows toast) when it finished",
+            "// Options:",
+            "//   - all (every Claude session the command palette tracks, default)",
+            "//   - tasks (only the AI tasks run from the command palette)",
+        );
+
+        let create_node = |node_value: &str| -> KdlNode {
+            let mut node = KdlNode::new("ai_notifications");
+            node.push(node_value.to_owned());
+            node
+        };
+        if let Some(ai_notifications) = &self.ai_notifications {
+            let mut node = create_node(ai_notifications);
+            if add_comments {
+                node.set_leading(format!("{}\n", comment_text));
+            }
+            Some(node)
+        } else if add_comments {
+            let mut node = create_node("tasks");
             node.set_leading(format!("{}\n// ", comment_text));
             Some(node)
         } else {
@@ -6695,6 +6792,12 @@ impl Options {
         }
         if let Some(lock_indicator) = self.lock_indicator_to_kdl(add_comments) {
             nodes.push(lock_indicator);
+        }
+        if let Some(ai_notifications) = self.ai_notifications_to_kdl(add_comments) {
+            nodes.push(ai_notifications);
+        }
+        if let Some(notification_duration) = self.notification_duration_to_kdl(add_comments) {
+            nodes.push(notification_duration);
         }
         if let Some(path_detection) = self.path_detection_to_kdl(add_comments) {
             nodes.push(path_detection);
