@@ -475,6 +475,26 @@ impl Grid {
                 self.search_viewport_wrap(dir);
             }
         }
+        self.search_show_active_above_bottom_row();
+    }
+
+    /// Scrolls down so that the active search result has a row below it: the bottom row of the
+    /// pane can be covered by the bar shown while searching.
+    fn search_show_active_above_bottom_row(&mut self) {
+        let Some(active) = self.search_results.active else {
+            return;
+        };
+        let last_row = self.viewport.len() as isize - 1;
+        let rows = active.end.line() - last_row + 1;
+        if rows > 0 && (rows as usize) < self.height {
+            for _ in 0..rows {
+                if self.lines_below.is_empty() {
+                    break;
+                }
+                self.scroll_down_one_line();
+            }
+            self.output_buffer.update_all_lines();
+        }
     }
 
     fn search_viewport_again(
