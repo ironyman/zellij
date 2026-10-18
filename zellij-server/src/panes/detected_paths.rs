@@ -587,7 +587,9 @@ impl Grid {
                 .find(|(selection, _)| self.is_after_selected(selection)),
         };
         if let Some(next) = next {
+            let end_line = next.0.end.line();
             self.select_detected_path(next);
+            self.scroll_to_show_rows_until(end_line);
             return true;
         }
         // scroll one row at a time, scanning the line that comes into view
@@ -638,14 +640,7 @@ impl Grid {
             Some(next) => {
                 let end_line = next.0.end.line();
                 self.select_detected_path(next);
-                // show all of a path that wraps below the viewport
-                let last_row = self.viewport.len() as isize - 1;
-                if end_line > last_row && ((end_line - last_row) as usize) < self.height {
-                    for _ in 0..(end_line - last_row) {
-                        self.scroll_down_one_line();
-                    }
-                }
-                self.output_buffer.update_all_lines();
+                self.scroll_to_show_rows_until(end_line);
                 true
             },
             None => {
@@ -659,6 +654,22 @@ impl Grid {
                 false
             },
         }
+    }
+    /// Scrolls down so that viewport row `end_line` (the last row of the selected path, which
+    /// may wrap below the viewport) is shown with a row below it: the bottom row of the pane can
+    /// be covered by the bar shown in scroll mode.
+    fn scroll_to_show_rows_until(&mut self, end_line: isize) {
+        let last_row = self.viewport.len() as isize - 1;
+        let rows = end_line - last_row + 1;
+        if rows > 0 && (rows as usize) < self.height {
+            for _ in 0..rows {
+                if self.lines_below.is_empty() {
+                    break;
+                }
+                self.scroll_down_one_line();
+            }
+        }
+        self.output_buffer.update_all_lines();
     }
     fn select_detected_path(&mut self, path: (Selection, DetectedPath)) {
         self.detected_paths.selected = Some(path);
