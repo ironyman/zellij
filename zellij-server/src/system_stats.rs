@@ -1,7 +1,7 @@
 //! Samples the system's resource usage for the `system_meters` shown in the bars.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -27,15 +27,34 @@ const PEAK_SAVE_GROWTH: f64 = 1.05;
 // how often the Claude usage saved by the palette or other sessions is looked for
 const CLAUDE_USAGE_FILE_READ_INTERVAL: Duration = Duration::from_secs(10);
 // how often the lines changed in the repository of the focused pane are counted again (right
-// away when the pane goes to another folder)
-const GIT_CHANGES_CHECK_INTERVAL: Duration = Duration::from_secs(3);
+// away when the pane goes to another folder, another pane is focused or Claude finished in it)
+const GIT_CHANGES_CHECK_INTERVAL: Duration = Duration::from_secs(10);
 
 /// The working directory of the terminal pane focused last (by any client), which the git meter
 /// is about. Set from the pty thread.
 static FOCUSED_CWD: Mutex<Option<PathBuf>> = Mutex::new(None);
+// the id of that pane (`u32::MAX` before one is focused)
+static FOCUSED_TERMINAL: AtomicU32 = AtomicU32::new(u32::MAX);
+// set when the lines changed should be counted again on the next sample
+static GIT_CHANGES_STALE: AtomicBool = AtomicBool::new(false);
 
 pub fn focused_cwd_changed(cwd: Option<PathBuf>) {
     *FOCUSED_CWD.lock().unwrap() = cwd;
+}
+
+/// Another terminal pane was focused: its changes are counted again even in the same folder.
+pub fn focused_terminal_changed(terminal_id: u32, cwd: Option<PathBuf>) {
+    FOCUSED_TERMINAL.store(terminal_id, Ordering::Relaxed);
+    focused_cwd_changed(cwd);
+    GIT_CHANGES_STALE.store(true, Ordering::Relaxed);
+}
+
+/// Claude finished a run in the terminal pane (see `Action::MarkPaneAttention`), which has likely
+/// changed files if that pane is the focused one.
+pub fn ai_finished_in_terminal(terminal_id: u32) {
+    if FOCUSED_TERMINAL.load(Ordering::Relaxed) == terminal_id {
+        GIT_CHANGES_STALE.store(true, Ordering::Relaxed);
+    }
 }
 
 /// The meter related options, see `Options::system_meters`.
@@ -460,10 +479,13 @@ impl GitChangesReader {
     /// counting again when it is old or about another folder.
     fn current(&mut self) -> Option<(u64, u64)> {
         let cwd = FOCUSED_CWD.lock().unwrap().clone()?;
-        let due = self.checked.as_ref().map_or(true, |(checked, started)| {
-            *checked != cwd || started.elapsed() >= GIT_CHANGES_CHECK_INTERVAL
-        });
+        let due = GIT_CHANGES_STALE.load(Ordering::Relaxed)
+            || self.checked.as_ref().map_or(true, |(checked, started)| {
+                *checked != cwd || started.elapsed() >= GIT_CHANGES_CHECK_INTERVAL
+            });
+        // (asked for while counting, it waits for that count to end)
         if due && !self.checking.swap(true, Ordering::Relaxed) {
+            GIT_CHANGES_STALE.store(false, Ordering::Relaxed);
             self.checked = Some((cwd.clone(), Instant::now()));
             self.start_check(cwd.clone());
         }

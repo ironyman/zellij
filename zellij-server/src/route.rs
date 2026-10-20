@@ -604,6 +604,9 @@ fn route_action_with_origin(
                 .with_context(err_context)?;
         },
         Action::MarkPaneAttention { pane_id } => {
+            if let zellij_utils::data::PaneId::Terminal(terminal_id) = pane_id {
+                crate::system_stats::ai_finished_in_terminal(terminal_id);
+            }
             senders
                 .send_to_screen(ScreenInstruction::MarkPaneAttention(pane_id.into()))
                 .with_context(err_context)?;

@@ -2157,7 +2157,13 @@ impl Pty {
             let previous = self.active_panes.insert(client_id, pane_id);
             // a focused plugin (eg. the palette, floating over a pane) leaves it as it was
             if let PaneId::Terminal(terminal_id) = pane_id {
-                crate::system_stats::focused_cwd_changed(self.terminal_cwd(terminal_id));
+                let cwd = self.terminal_cwd(terminal_id);
+                // (this is also sent when the focus did not change)
+                if previous == Some(pane_id) {
+                    crate::system_stats::focused_cwd_changed(cwd);
+                } else {
+                    crate::system_stats::focused_terminal_changed(terminal_id, cwd);
+                }
             }
             if previous != Some(pane_id) && matches!(pane_id, PaneId::Terminal(_)) {
                 self.session_context_pane = Some(pane_id);
