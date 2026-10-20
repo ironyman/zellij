@@ -491,6 +491,8 @@ impl State {
             self.show_claude_usage();
         } else if pipe_message.name == commands::OPEN_YAZI_MESSAGE {
             self.open_yazi(None);
+        } else if pipe_message.name == commands::OPEN_LAZYGIT_MESSAGE {
+            self.open_lazygit(None);
         } else if pipe_message.name == commands::SHOW_KEYBINDINGS_MESSAGE {
             let mode = pipe_message
                 .payload
@@ -1245,6 +1247,12 @@ impl State {
                         self.open_yazi(client_id);
                         return;
                     },
+                    CommandKind::OpenLazygit => {
+                        let client_id = panel.client_id;
+                        close(slot_id);
+                        self.open_lazygit(client_id);
+                        return;
+                    },
                     CommandKind::TrackClaudeSessions(track) => {
                         let op = if *track {
                             SettingsOp::Install
@@ -1617,11 +1625,12 @@ impl State {
                 name: command.name.to_owned(),
                 actions: commands::picker_actions(*picker),
             },
-            CommandKind::NewTask | CommandKind::ShowClaudeUsage | CommandKind::OpenYazi => {
-                RebindTarget {
-                    name: command.name.to_owned(),
-                    actions: commands::message_actions(command.kind.message().unwrap_or_default()),
-                }
+            CommandKind::NewTask
+            | CommandKind::ShowClaudeUsage
+            | CommandKind::OpenYazi
+            | CommandKind::OpenLazygit => RebindTarget {
+                name: command.name.to_owned(),
+                actions: commands::message_actions(command.kind.message().unwrap_or_default()),
             },
             _ => {
                 self.status = Some(Status::Error(format!(
@@ -1781,7 +1790,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         let action = Action::NewFloatingPane {
             command: Some(command),
             pane_name: Some("Claude usage".to_owned()),
-            coordinates: self.claude_usage_coordinates(),
+            coordinates: self.large_pane_coordinates(),
             near_current_pane: false,
             no_focus: false,
             tab_id: None,
@@ -1791,44 +1800,33 @@ dd bs=1 count=1 >/dev/null 2>&1"#
     /// Runs yazi in a large floating pane, in the working directory of the focused pane.
     fn open_yazi(&mut self, client_id: Option<ClientId>) {
         let cwd = PathBuf::from(self.default_task_cwd(client_id));
+        let args = vec![cwd.display().to_string()];
+        self.open_in_large_pane("yazi", args, cwd);
+    }
+    /// Runs lazygit in a large floating pane, in the repository of the focused pane.
+    fn open_lazygit(&mut self, client_id: Option<ClientId>) {
+        let cwd = PathBuf::from(self.default_task_cwd(client_id));
+        let args = vec!["-p".to_owned(), cwd.display().to_string()];
+        self.open_in_large_pane("lazygit", args, cwd);
+    }
+    fn open_in_large_pane(&self, program: &str, args: Vec<String>, cwd: PathBuf) {
         let command = RunCommandAction {
-            command: "yazi".into(),
-            args: vec![cwd.display().to_string()],
+            command: program.into(),
+            args,
             cwd: Some(cwd),
-            // quitting yazi closes its pane
+            // quitting the program closes its pane
             hold_on_close: false,
             ..Default::default()
         };
         let action = Action::NewFloatingPane {
             command: Some(command),
-            pane_name: Some("yazi".to_owned()),
+            pane_name: Some(program.to_owned()),
             coordinates: self.large_pane_coordinates(),
             near_current_pane: false,
             no_focus: false,
             tab_id: None,
         };
         run_action(action, BTreeMap::new());
-    }
-    /// About the size of what `/usage` prints (and the line under it of a pane that stays open),
-    /// centered.
-    fn claude_usage_coordinates(&self) -> Option<FloatingPaneCoordinates> {
-        const COLUMNS: usize = 100 + 2;
-        const ROWS: usize = 20 + 2;
-        let (tab_columns, tab_rows) = self.tab_size.or_else(|| {
-            let (tab, _pane) = get_focused_pane_info().ok()?;
-            let tab = get_tab_info(tab)?;
-            Some((tab.display_area_columns, tab.display_area_rows))
-        })?;
-        let width = COLUMNS.min(tab_columns);
-        let height = ROWS.min(tab_rows);
-        FloatingPaneCoordinates::new(
-            Some((tab_columns.saturating_sub(width) / 2).to_string()),
-            Some((tab_rows.saturating_sub(height) / 2).to_string()),
-            Some(width.to_string()),
-            Some(height.to_string()),
-            None,
-            None,
-        )
     }
     fn rename_session(&mut self, slot_id: SlotId, panel: &mut Panel) {
         let new_name = panel.input.trim();
@@ -2044,13 +2042,14 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 CommandKind::Pick(picker) => {
                     find_key_sequence(keybinds, base_mode, &commands::picker_actions(*picker))
                 },
-                CommandKind::NewTask | CommandKind::ShowClaudeUsage | CommandKind::OpenYazi => {
-                    find_key_sequence(
-                        keybinds,
-                        base_mode,
-                        &commands::message_actions(command.kind.message().unwrap_or_default()),
-                    )
-                },
+                CommandKind::NewTask
+                | CommandKind::ShowClaudeUsage
+                | CommandKind::OpenYazi
+                | CommandKind::OpenLazygit => find_key_sequence(
+                    keybinds,
+                    base_mode,
+                    &commands::message_actions(command.kind.message().unwrap_or_default()),
+                ),
                 CommandKind::ShowKeybindings
                 | CommandKind::EditSetting(_)
                 | CommandKind::ToggleMeter(_)
@@ -2131,7 +2130,10 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             let command_actions = match &command.kind {
                 CommandKind::Actions(actions) => actions.clone(),
                 CommandKind::Pick(picker) => commands::picker_actions(*picker),
-                CommandKind::NewTask | CommandKind::ShowClaudeUsage | CommandKind::OpenYazi => {
+                CommandKind::NewTask
+                | CommandKind::ShowClaudeUsage
+                | CommandKind::OpenYazi
+                | CommandKind::OpenLazygit => {
                     commands::message_actions(command.kind.message().unwrap_or_default())
                 },
                 _ => continue,
@@ -5128,11 +5130,12 @@ enum MeterRow {
 }
 
 impl MeterRow {
-    const ALL: [MeterRow; 9] = [
+    const ALL: [MeterRow; 10] = [
         MeterRow::Meter(SystemMeter::Cpu),
         MeterRow::Meter(SystemMeter::Ram),
         MeterRow::Meter(SystemMeter::Disk),
         MeterRow::Meter(SystemMeter::Net),
+        MeterRow::Meter(SystemMeter::Git),
         MeterRow::Meter(SystemMeter::ClaudeSession),
         MeterRow::Meter(SystemMeter::ClaudeWeekly),
         MeterRow::Position,
@@ -5147,6 +5150,7 @@ fn meter_title(meter: SystemMeter) -> &'static str {
         SystemMeter::Ram => "RAM",
         SystemMeter::Disk => "Disk (how busy the system drive is)",
         SystemMeter::Net => "Network (download + upload, of the fastest seen)",
+        SystemMeter::Git => "Git: lines added and removed in the focused pane's repository",
         SystemMeter::ClaudeSession => "AI: Claude usage, current session (5-hour limit)",
         SystemMeter::ClaudeWeekly => "AI7: Claude usage, this week",
     }
@@ -5178,6 +5182,7 @@ fn meter_preview(settings: &MeterSettings) -> String {
         network_peak_bytes_per_second: 10 * MIB,
         claude_session_percent: Some(62.0),
         claude_weekly_percent: Some(37.0),
+        git_changes: Some((128, 7)),
         ..Default::default()
     };
     let previous = [
@@ -5507,25 +5512,25 @@ mod tests {
                 SystemMetersStyle::Bars,
                 SystemMetersLabels::Letters
             )),
-            "c ▄ m ▆ d ▂ n ▃ AI ▅ AI7 ▃"
+            "c ▄ m ▆ d ▂ n ▃ g  +128    -7 AI ▅ AI7 ▃"
         );
         assert_eq!(
             meter_preview(&settings(
                 SystemMetersStyle::Braille,
                 SystemMetersLabels::Emoji
             )),
-            "▣ ⣧ ▤ ⣶ ▮ ⣀ ⇅ ⣤ AI ⣴ AI7 ⣤"
+            "▣ ⣧ ▤ ⣶ ▮ ⣀ ⇅ ⣤ ±  +128    -7 AI ⣴ AI7 ⣤"
         );
         assert_eq!(
             meter_preview(&settings(
                 SystemMetersStyle::Text,
                 SystemMetersLabels::Ascii
             )),
-            "CPU  45% RAM  70% DSK  20% NET 3.0M AI  62% AI7  37%"
+            "CPU  45% RAM  70% DSK  20% NET 3.0M GIT  +128    -7 AI  62% AI7  37%"
         );
         assert_eq!(
             meter_preview(&settings(SystemMetersStyle::Bars, SystemMetersLabels::None)),
-            "▄▆▂▃▅▃"
+            "▄▆▂▃  +128    -7 ▅▃"
         );
         assert_eq!(
             cycle(&[1, 2, 3], 1, -1),

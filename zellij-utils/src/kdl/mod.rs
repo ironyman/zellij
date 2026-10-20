@@ -6338,16 +6338,17 @@ impl Options {
     }
     fn system_meters_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
         let comment_text = format!(
-            "{}\n{}\n{}\n{}",
+            "{}\n{}\n{}\n{}\n{}",
             " ",
             "// System resource meters to show in the tab or status bar, in order, separated by spaces",
-            "// Options: cpu, ram, disk, net, ai (Claude session usage), ai7 (Claude weekly usage)",
-            "// Default: \"cpu ram disk net ai\"",
+            "// Options: cpu, ram, disk, net, git (lines changed in the focused pane's repository), ai (Claude",
+            "// session usage), ai7 (Claude weekly usage)",
+            "// Default: \"cpu ram disk net git ai\"",
         );
         string_option_to_kdl(
             "system_meters",
             &self.system_meters,
-            "cpu ram disk net ai",
+            "cpu ram disk net git ai",
             comment_text,
             add_comments,
         )

@@ -14,12 +14,13 @@ const WARN_PERCENT: f64 = 70.0;
 const CRITICAL_PERCENT: f64 = 90.0;
 
 /// The message to the command palette that clicking `meter` sends, for the meters that do not
-/// launch a task manager: the Claude usage meters show the usage, the disk meter opens yazi in
-/// the working directory of the focused pane.
+/// launch a task manager: the Claude usage meters show the usage, the disk and git meters open
+/// yazi and lazygit in the working directory of the focused pane.
 fn click_message(meter: SystemMeter) -> Option<&'static str> {
     match meter {
         SystemMeter::ClaudeSession | SystemMeter::ClaudeWeekly => Some("show_claude_usage"),
         SystemMeter::Disk => Some("open_yazi"),
+        SystemMeter::Git => Some("open_lazygit"),
         SystemMeter::Cpu | SystemMeter::Ram | SystemMeter::Net => None,
     }
 }
@@ -234,6 +235,8 @@ mod tests {
             claude_session_percent: Some(65.0),
             // not read yet
             claude_weekly_percent: None,
+            // not in a repository
+            git_changes: None,
         }
     }
 
@@ -322,6 +325,28 @@ mod tests {
         sample.style = SystemMetersStyle::Bars;
         meters.update(sample);
         assert_eq!(rendered(&meters), " d █ ");
+    }
+
+    #[test]
+    fn git_changes_keep_their_width_and_hide_outside_of_a_repository() {
+        let mut meters = SystemMeters::default();
+        let mut sample = stats(
+            vec![SystemMeter::Cpu, SystemMeter::Git],
+            SystemMetersStyle::Text,
+        );
+        meters.update(sample.clone());
+        assert_eq!(rendered(&meters), " c  95% ");
+        for (changes, text) in [
+            ((0, 0), " c  95% g    +0    -0 "),
+            ((12, 3), " c  95% g   +12    -3 "),
+            ((1_234, 5_678_901), " c  95% g   +1K   -5M "),
+            ((999_999, 0), " c  95% g +999K    -0 "),
+        ] {
+            sample.git_changes = Some(changes);
+            meters.update(sample.clone());
+            assert_eq!(rendered(&meters), text);
+        }
+        assert_eq!(meters.click_targets()[0].1, "open_lazygit");
     }
 
     #[test]

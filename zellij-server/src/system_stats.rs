@@ -1,6 +1,7 @@
 //! Samples the system's resource usage for the `system_meters` shown in the bars.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -12,6 +13,7 @@ use zellij_utils::consts::ZELLIJ_CACHE_DIR;
 use zellij_utils::data::{
     Event, SystemMeter, SystemMetersLabels, SystemMetersPosition, SystemMetersStyle, SystemStats,
 };
+use zellij_utils::git_projects;
 use zellij_utils::input::options::Options;
 
 use crate::plugins::PluginInstruction;
@@ -24,6 +26,17 @@ const MINIMUM_PEAK_INTERVAL: Duration = Duration::from_millis(500);
 const PEAK_SAVE_GROWTH: f64 = 1.05;
 // how often the Claude usage saved by the palette or other sessions is looked for
 const CLAUDE_USAGE_FILE_READ_INTERVAL: Duration = Duration::from_secs(10);
+// how often the lines changed in the repository of the focused pane are counted again (right
+// away when the pane goes to another folder)
+const GIT_CHANGES_CHECK_INTERVAL: Duration = Duration::from_secs(3);
+
+/// The working directory of the terminal pane focused last (by any client), which the git meter
+/// is about. Set from the pty thread.
+static FOCUSED_CWD: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+pub fn focused_cwd_changed(cwd: Option<PathBuf>) {
+    *FOCUSED_CWD.lock().unwrap() = cwd;
+}
 
 /// The meter related options, see `Options::system_meters`.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -35,7 +48,7 @@ pub struct MeterSettings {
 }
 
 // used when the corresponding option is unset (or invalid)
-const DEFAULT_SYSTEM_METERS: &str = "cpu ram disk net ai";
+const DEFAULT_SYSTEM_METERS: &str = "cpu ram disk net git ai";
 
 impl MeterSettings {
     pub fn from_options(options: &Options) -> Self {
@@ -149,6 +162,7 @@ struct Sampler {
     disk_time: Option<DiskTime>,
     network_peak: NetworkPeak,
     claude_usage: ClaudeUsageReader,
+    git_changes: GitChangesReader,
     last_sample: Instant,
 }
 
@@ -164,6 +178,7 @@ impl Sampler {
             disk_time: DiskTime::new(),
             network_peak: NetworkPeak::load(network_peak_path()),
             claude_usage: ClaudeUsageReader::new(claude_usage::cache_file_path(&ZELLIJ_CACHE_DIR)),
+            git_changes: GitChangesReader::default(),
             last_sample: Instant::now(),
         }
     }
@@ -239,6 +254,7 @@ impl Sampler {
                     }
                     stats.network_peak_bytes_per_second = self.network_peak.bytes_per_second;
                 },
+                SystemMeter::Git => stats.git_changes = self.git_changes.current(),
                 // read above
                 SystemMeter::ClaudeSession | SystemMeter::ClaudeWeekly => {},
             }
@@ -419,9 +435,101 @@ fn read_claude_usage() -> Result<ClaudeUsage, String> {
     let (program, args) = claude_usage::COMMAND
         .split_first()
         .ok_or("no command to read the usage with")?;
+    let output = background_command(program)
+        .args(args)
+        .output()
+        .map_err(|e| format!("failed to run claude: {}", e))?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    claude_usage::parse_report(&stdout, unix_now())
+        .ok_or_else(|| claude_usage::failure_reason(&String::from_utf8_lossy(&output.stderr)))
+}
+
+/// The lines added and removed in the repository of the focused pane, for the `git` meter:
+/// counted with git in the background, since that can take a while in a large repository.
+#[derive(Default)]
+struct GitChangesReader {
+    // the folder the last count started in, and when
+    checked: Option<(PathBuf, Instant)>,
+    // the folder of the latest count, and the count (none outside of a repository)
+    changes: Arc<Mutex<Option<(PathBuf, Option<(u64, u64)>)>>>,
+    checking: Arc<AtomicBool>,
+}
+
+impl GitChangesReader {
+    /// The latest count in the folder of the focused pane, if it is in a repository. Starts
+    /// counting again when it is old or about another folder.
+    fn current(&mut self) -> Option<(u64, u64)> {
+        let cwd = FOCUSED_CWD.lock().unwrap().clone()?;
+        let due = self.checked.as_ref().map_or(true, |(checked, started)| {
+            *checked != cwd || started.elapsed() >= GIT_CHANGES_CHECK_INTERVAL
+        });
+        if due && !self.checking.swap(true, Ordering::Relaxed) {
+            self.checked = Some((cwd.clone(), Instant::now()));
+            self.start_check(cwd.clone());
+        }
+        match &*self.changes.lock().unwrap() {
+            Some((counted, changes)) if *counted == cwd => *changes,
+            _ => None,
+        }
+    }
+    fn start_check(&self, cwd: PathBuf) {
+        let changes = self.changes.clone();
+        let checking = self.checking.clone();
+        let spawned = thread::Builder::new()
+            .name("git_changes".to_string())
+            .spawn(move || {
+                let counted = count_git_changes(&cwd);
+                *changes.lock().unwrap() = Some((cwd, counted));
+                checking.store(false, Ordering::Relaxed);
+            });
+        if let Err(e) = spawned {
+            log::error!("Failed to start counting the git changes: {}", e);
+            self.checking.store(false, Ordering::Relaxed);
+        }
+    }
+}
+
+/// The lines added and removed since the last commit (staged or not) in the repository `dir` is
+/// in, if it is in one.
+fn count_git_changes(dir: &Path) -> Option<(u64, u64)> {
+    git_projects::find_root(dir)?;
+    let output = background_command("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["--no-optional-locks", "diff", "HEAD", "--shortstat"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        // there is no commit yet
+        return Some((0, 0));
+    }
+    Some(parse_shortstat(&String::from_utf8_lossy(&output.stdout)))
+}
+
+/// Reads what `git diff --shortstat` prints, eg. "2 files changed, 10 insertions(+), 3
+/// deletions(-)" (either of the last two is left out when it is zero, and all of it when nothing
+/// changed).
+fn parse_shortstat(stat: &str) -> (u64, u64) {
+    let mut changes = (0, 0);
+    for part in stat.split(',') {
+        let mut words = part.split_whitespace();
+        let count = words
+            .next()
+            .and_then(|count| count.parse().ok())
+            .unwrap_or(0);
+        match words.next() {
+            Some(word) if word.starts_with("insertion") => changes.0 = count,
+            Some(word) if word.starts_with("deletion") => changes.1 = count,
+            _ => {},
+        }
+    }
+    changes
+}
+
+/// A command run by the server, whose output is read.
+fn background_command(program: &str) -> std::process::Command {
     let mut command = std::process::Command::new(program);
     command
-        .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
@@ -432,12 +540,7 @@ fn read_claude_usage() -> Result<ClaudeUsage, String> {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    let output = command
-        .output()
-        .map_err(|e| format!("failed to run claude: {}", e))?;
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    claude_usage::parse_report(&stdout, unix_now())
-        .ok_or_else(|| claude_usage::failure_reason(&String::from_utf8_lossy(&output.stderr)))
+    command
 }
 
 fn unix_now() -> u64 {
@@ -527,6 +630,7 @@ mod tests {
                     SystemMeter::Ram,
                     SystemMeter::Disk,
                     SystemMeter::Net,
+                    SystemMeter::Git,
                     SystemMeter::ClaudeSession,
                 ],
                 position: SystemMetersPosition::Top,
@@ -576,6 +680,25 @@ mod tests {
         assert_eq!(reader.current(), Some(saved));
         assert_eq!(*reader.check_started.lock().unwrap(), None);
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn the_git_changes_are_read_from_the_short_stat() {
+        assert_eq!(
+            parse_shortstat(
+                " 2 files changed, 10 insertions(+), 3 deletions(-)
+"
+            ),
+            (10, 3)
+        );
+        assert_eq!(
+            parse_shortstat(
+                " 1 file changed, 1 deletion(-)
+"
+            ),
+            (0, 1)
+        );
+        assert_eq!(parse_shortstat(""), (0, 0));
     }
 
     #[test]

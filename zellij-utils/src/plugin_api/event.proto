@@ -517,7 +517,7 @@ message ActivePaneScrollPayload {
 }
 
 message SystemStatsPayload {
-  // names of the meters to show, in order: cpu, ram, disk, net, ai, ai7
+  // names of the meters to show, in order: cpu, ram, disk, net, git, ai, ai7
   repeated string meters = 1;
   // top or bottom
   string position = 2;
@@ -537,6 +537,9 @@ message SystemStatsPayload {
   // how much of the Claude subscription's session and weekly limits is used, once known
   optional float claude_session_percent = 14;
   optional float claude_weekly_percent = 15;
+  // the lines added and removed in the git repository of the focused pane, if it is in one
+  optional uint64 git_added_lines = 16;
+  optional uint64 git_removed_lines = 17;
 }
 
 message HostTerminalThemeChangedPayload {

@@ -1109,6 +1109,7 @@ impl TryFrom<ProtobufEvent> for Event {
                         network_peak_bytes_per_second: p.network_peak_bytes_per_second,
                         claude_session_percent: p.claude_session_percent,
                         claude_weekly_percent: p.claude_weekly_percent,
+                        git_changes: p.git_added_lines.zip(p.git_removed_lines),
                     }))
                 },
                 _ => Err("Malformed payload for SystemStats Event"),
@@ -1874,6 +1875,8 @@ impl TryFrom<Event> for ProtobufEvent {
                         network_peak_bytes_per_second: stats.network_peak_bytes_per_second,
                         claude_session_percent: stats.claude_session_percent,
                         claude_weekly_percent: stats.claude_weekly_percent,
+                        git_added_lines: stats.git_changes.map(|(added, _)| added),
+                        git_removed_lines: stats.git_changes.map(|(_, removed)| removed),
                     },
                 )),
             }),
@@ -3598,6 +3601,7 @@ fn serialize_system_stats_event() {
         network_peak_bytes_per_second: 50_000,
         claude_session_percent: Some(65.0),
         claude_weekly_percent: None,
+        git_changes: Some((1_234, 5)),
     });
     let protobuf_event: ProtobufEvent = system_stats_event.clone().try_into().unwrap();
     let serialized_protobuf_event = protobuf_event.encode_to_vec();

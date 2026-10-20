@@ -50,6 +50,14 @@ the limits (with a bar for each, colored like the meters), when they reset and w
 pressing any key closes it. So does the "Show
 Claude usage" command, or a key bound to the `show_claude_usage` message.
 
+Git meter:
+The `git` meter (labelled GIT) shows the lines added and removed since the last commit (staged or
+not, as `git diff HEAD --shortstat` counts them) in the repository of the focused terminal pane, eg.
+`GIT +12 -3`, with K and M suffixes past 3 digits. It is counted every 3 seconds, and right away when
+the focused pane goes to another folder; it is hidden when that pane is not in a repository.
+Clicking it opens lazygit there in a large floating pane - so does the "Open lazygit in current
+directory" command, or a key bound to the `open_lazygit` message.
+
 Launching a task manager:
 The "Launch task manager" command opens the first of btop, htop, bottom (btm) or top that is
 installed in a floating pane. Clicking the system meters in the tab, status or compact bar does the

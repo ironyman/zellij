@@ -672,7 +672,7 @@ pub struct ActivePaneScrollPayload {
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SystemStatsPayload {
-    /// names of the meters to show, in order: cpu, ram, disk, net, ai, ai7
+    /// names of the meters to show, in order: cpu, ram, disk, net, git, ai, ai7
     #[prost(string, repeated, tag="1")]
     pub meters: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     /// top or bottom
@@ -707,6 +707,11 @@ pub struct SystemStatsPayload {
     pub claude_session_percent: ::core::option::Option<f32>,
     #[prost(float, optional, tag="15")]
     pub claude_weekly_percent: ::core::option::Option<f32>,
+    /// the lines added and removed in the git repository of the focused pane, if it is in one
+    #[prost(uint64, optional, tag="16")]
+    pub git_added_lines: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag="17")]
+    pub git_removed_lines: ::core::option::Option<u64>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

@@ -2155,6 +2155,10 @@ impl Pty {
     pub fn set_active_pane(&mut self, pane_id: Option<PaneId>, client_id: ClientId) {
         if let Some(pane_id) = pane_id {
             let previous = self.active_panes.insert(client_id, pane_id);
+            // a focused plugin (eg. the palette, floating over a pane) leaves it as it was
+            if let PaneId::Terminal(terminal_id) = pane_id {
+                crate::system_stats::focused_cwd_changed(self.terminal_cwd(terminal_id));
+            }
             if previous != Some(pane_id) && matches!(pane_id, PaneId::Terminal(_)) {
                 self.session_context_pane = Some(pane_id);
                 self.report_session_context(ContextTrigger::FocusChanged);
@@ -2475,6 +2479,9 @@ impl Pty {
                         .filter(|(_, active_pane)| *active_pane == &pane_id)
                         .map(|(client_id, _)| *client_id)
                         .collect();
+                    if !focused_client_ids.is_empty() {
+                        crate::system_stats::focused_cwd_changed(Some(cwd.clone()));
+                    }
                     let _ = self
                         .bus
                         .senders
@@ -2677,6 +2684,9 @@ impl Pty {
                 .filter(|(_, active_pane)| *active_pane == &pane_id)
                 .map(|(client_id, _)| *client_id)
                 .collect();
+            if !focused_client_ids.is_empty() {
+                crate::system_stats::focused_cwd_changed(Some(path.clone()));
+            }
             let _ = self
                 .bus
                 .senders
@@ -2806,28 +2816,18 @@ impl Pty {
     }
     pub fn get_pane_cwd(&self, pane_id: PaneId) -> GetPaneCwdResponse {
         match pane_id {
-            PaneId::Terminal(terminal_id) => {
-                if let Some(&child_pid) = self.id_to_child_pid.get(&terminal_id) {
-                    // Query OS for current working directory
-                    if let Some(os_input) = self.bus.os_input.as_ref() {
-                        let (cwds, _cmds) = os_input.get_cwds(vec![child_pid]);
-                        if let Some(cwd) = cwds.get(&child_pid) {
-                            GetPaneCwdResponse::Ok(cwd.clone())
-                        } else {
-                            GetPaneCwdResponse::Err(format!(
-                                "Could not retrieve CWD for terminal pane {}",
-                                terminal_id
-                            ))
-                        }
-                    } else {
-                        GetPaneCwdResponse::Err("OS input not available".to_string())
-                    }
-                } else {
-                    GetPaneCwdResponse::Err(format!(
-                        "Terminal pane {} not found or not running",
-                        terminal_id
-                    ))
-                }
+            PaneId::Terminal(terminal_id) if !self.id_to_child_pid.contains_key(&terminal_id) => {
+                GetPaneCwdResponse::Err(format!(
+                    "Terminal pane {} not found or not running",
+                    terminal_id
+                ))
+            },
+            PaneId::Terminal(terminal_id) => match self.terminal_cwd(terminal_id) {
+                Some(cwd) => GetPaneCwdResponse::Ok(cwd),
+                None => GetPaneCwdResponse::Err(format!(
+                    "Could not retrieve CWD for terminal pane {}",
+                    terminal_id
+                )),
             },
             PaneId::Plugin(plugin_id) => {
                 GetPaneCwdResponse::Err(format!("Cannot get CWD for plugin pane {}", plugin_id))

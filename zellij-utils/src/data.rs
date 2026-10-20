@@ -1281,6 +1281,9 @@ pub enum SystemMeter {
     Ram,
     Disk,
     Net,
+    /// The lines added and removed in the git repository of the focused pane (shown only in
+    /// one)
+    Git,
     /// How much of the Claude subscription's current session (5-hour) limit is used, see
     /// `claude_usage`
     ClaudeSession,
@@ -1289,11 +1292,12 @@ pub enum SystemMeter {
 }
 
 impl SystemMeter {
-    pub const ALL: [SystemMeter; 6] = [
+    pub const ALL: [SystemMeter; 7] = [
         SystemMeter::Cpu,
         SystemMeter::Ram,
         SystemMeter::Disk,
         SystemMeter::Net,
+        SystemMeter::Git,
         SystemMeter::ClaudeSession,
         SystemMeter::ClaudeWeekly,
     ];
@@ -1303,6 +1307,7 @@ impl SystemMeter {
             SystemMeter::Ram => "ram",
             SystemMeter::Disk => "disk",
             SystemMeter::Net => "net",
+            SystemMeter::Git => "git",
             SystemMeter::ClaudeSession => "ai",
             SystemMeter::ClaudeWeekly => "ai7",
         }
@@ -1325,11 +1330,12 @@ impl SystemMeter {
                 "ram" | "mem" | "memory" => SystemMeter::Ram,
                 "disk" => SystemMeter::Disk,
                 "net" | "network" => SystemMeter::Net,
+                "git" => SystemMeter::Git,
                 "ai" | "claude" => SystemMeter::ClaudeSession,
                 "ai7" | "claude7" | "claude-weekly" => SystemMeter::ClaudeWeekly,
                 other => {
                     return Err(format!(
-                        "unknown system meter '{}' (expected cpu, ram, disk, net, ai or ai7)",
+                        "unknown system meter '{}' (expected cpu, ram, disk, net, git, ai or ai7)",
                         other
                     ))
                 },
@@ -1432,6 +1438,9 @@ impl SystemMetersLabels {
             (SystemMetersLabels::Emoji, SystemMeter::Ram) => "▤",
             (SystemMetersLabels::Emoji, SystemMeter::Disk) => "▮",
             (SystemMetersLabels::Emoji, SystemMeter::Net) => "⇅",
+            (SystemMetersLabels::Letters, SystemMeter::Git) => "g",
+            (SystemMetersLabels::Ascii, SystemMeter::Git) => "GIT",
+            (SystemMetersLabels::Emoji, SystemMeter::Git) => "±",
             (_, SystemMeter::ClaudeSession) => "AI",
             (_, SystemMeter::ClaudeWeekly) => "AI7",
         }
@@ -1495,6 +1504,9 @@ pub struct SystemStats {
     /// known (it is read every few minutes, see `claude_usage`)
     pub claude_session_percent: Option<f32>,
     pub claude_weekly_percent: Option<f32>,
+    /// The lines added and removed (since the last commit) in the git repository the focused
+    /// pane is in, if it is in one
+    pub git_changes: Option<(u64, u64)>,
 }
 
 // below this, network and disk throughput is not shown as relative to a peak (so that idle
@@ -1533,6 +1545,8 @@ impl SystemStats {
             ),
             SystemMeter::ClaudeSession => self.claude_session_percent.unwrap_or(0.0) as f64,
             SystemMeter::ClaudeWeekly => self.claude_weekly_percent.unwrap_or(0.0) as f64,
+            // not a load
+            SystemMeter::Git => 0.0,
         };
         percent.clamp(0.0, 100.0)
     }
@@ -1550,6 +1564,10 @@ impl SystemStats {
             _ => true,
         }
     }
+    /// Whether `meter` is drawn (the git meter is not outside of a repository).
+    pub fn is_shown(&self, meter: SystemMeter) -> bool {
+        meter != SystemMeter::Git || self.git_changes.is_some()
+    }
     /// The meters in their configured style and labels, every value taking the same width
     /// whatever it is (so that the bar does not shift as they change). `previous` is the percent
     /// of each meter in the sample before (shown next to the current one in the braille style).
@@ -1565,12 +1583,17 @@ impl SystemStats {
             meter,
         };
         // single glyphs need no space between them when there are no labels to tell them apart
+        // (the git meter is not a single glyph)
         let separate =
             self.labels != SystemMetersLabels::None || self.style == SystemMetersStyle::Text;
-        for (index, meter) in self.meters.iter().enumerate() {
-            if index > 0 && separate {
-                parts.push(space(None));
+        let mut previous_meter = None;
+        for meter in self.meters.iter().filter(|meter| self.is_shown(**meter)) {
+            if let Some(previous_meter) = previous_meter {
+                if separate || *meter == SystemMeter::Git || previous_meter == SystemMeter::Git {
+                    parts.push(space(None));
+                }
             }
+            previous_meter = Some(*meter);
             let label = self.labels.label(*meter);
             if !label.is_empty() {
                 parts.push(SystemMetersPart {
@@ -1591,6 +1614,20 @@ impl SystemStats {
                     percent: None,
                     meter: Some(*meter),
                 });
+                continue;
+            }
+            if let (SystemMeter::Git, Some((added, removed))) = (*meter, self.git_changes) {
+                // the same in every style, there is no load to draw: added lines are colored like
+                // an idle meter, removed ones like a full one. Each count takes the width of the
+                // longest (eg. "+999K"), like the other values
+                let count = |sign: &str, count: u64, percent: f64| SystemMetersPart {
+                    text: format!("{:>5}", format!("{}{}", sign, system_meter_count(count))),
+                    percent: (count > 0).then_some(percent),
+                    meter: Some(*meter),
+                };
+                parts.push(count("+", added, 0.0));
+                parts.push(space(Some(*meter)));
+                parts.push(count("-", removed, 100.0));
                 continue;
             }
             let percent = self.meter_percent(*meter, disk_peak);
@@ -1666,6 +1703,17 @@ pub fn system_meter_rate(bytes_per_second: u64) -> String {
         format!("{:.0}", value)
     };
     format!("{:>4}", format!("{}{}", number, units[unit]))
+}
+
+/// `count` in at most 3 digits, with a K or M suffix when it has more.
+pub fn system_meter_count(count: u64) -> String {
+    if count < 1_000 {
+        count.to_string()
+    } else if count < 1_000_000 {
+        format!("{}K", count / 1_000)
+    } else {
+        format!("{}M", (count / 1_000_000).min(999))
+    }
 }
 
 /// These events can be subscribed to with subscribe method exported by `zellij-tile`.

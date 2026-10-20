@@ -248,10 +248,11 @@ context_menu {
 
 // System resource meters to show in place of the right side of a bar, in order, separated by
 // spaces (they can also be toggled from the command palette)
-// Options: cpu, ram, disk, net, ai (Claude session usage), ai7 (Claude weekly usage)
-// Default: "cpu ram disk net ai"
+// Options: cpu, ram, disk, net, git (lines changed in the focused pane's repository), ai (Claude
+// session usage), ai7 (Claude weekly usage)
+// Default: "cpu ram disk net git ai"
 //
-// system_meters "cpu ram disk net ai"
+// system_meters "cpu ram disk net git ai"
 
 // Which bar the system meters are shown in
 // Options:

@@ -19,6 +19,8 @@ pub enum CommandKind {
     LaunchTaskManager,
     // yazi in the working directory of the focused pane
     OpenYazi,
+    // lazygit in the working directory of the focused pane
+    OpenLazygit,
     // a page listing tabs, panes, sessions...
     Pick(Picker),
     // the form that creates an AI task
@@ -36,6 +38,7 @@ impl CommandKind {
             CommandKind::NewTask => Some(NEW_TASK_MESSAGE),
             CommandKind::ShowClaudeUsage => Some(SHOW_CLAUDE_USAGE_MESSAGE),
             CommandKind::OpenYazi => Some(OPEN_YAZI_MESSAGE),
+            CommandKind::OpenLazygit => Some(OPEN_LAZYGIT_MESSAGE),
             _ => None,
         }
     }
@@ -54,6 +57,9 @@ pub const SHOW_CLAUDE_USAGE_MESSAGE: &str = "show_claude_usage";
 /// The name of the message that opens yazi in the working directory of the focused pane (eg.
 /// when the disk meter is clicked).
 pub const OPEN_YAZI_MESSAGE: &str = "open_yazi";
+/// The name of the message that opens lazygit in the working directory of the focused pane (eg.
+/// when the git meter is clicked).
+pub const OPEN_LAZYGIT_MESSAGE: &str = "open_lazygit";
 /// The name of the message that shows the keybindings, of the input mode in its payload (eg.
 /// "scroll") if it has one. The palette leaves that mode while it is open (so that keys reach
 /// it), and goes back to it when it is closed.
@@ -322,6 +328,11 @@ pub fn all() -> Vec<Command> {
         category: "system",
         kind: CommandKind::OpenYazi,
     });
+    commands.push(Command {
+        name: "Open lazygit in current directory",
+        category: "system",
+        kind: CommandKind::OpenLazygit,
+    });
     commands.extend(
         SETTINGS
             .iter()
@@ -345,6 +356,7 @@ pub fn all() -> Vec<Command> {
             SystemMeter::Ram => "Toggle RAM meter",
             SystemMeter::Disk => "Toggle disk meter",
             SystemMeter::Net => "Toggle network meter",
+            SystemMeter::Git => "Toggle git changes meter",
             SystemMeter::ClaudeSession => "Toggle Claude session usage meter (AI)",
             SystemMeter::ClaudeWeekly => "Toggle Claude weekly usage meter (AI7)",
         },
@@ -400,6 +412,7 @@ mod tests {
             NEW_TASK_MESSAGE,
             SHOW_CLAUDE_USAGE_MESSAGE,
             OPEN_YAZI_MESSAGE,
+            OPEN_LAZYGIT_MESSAGE,
         ] {
             assert_eq!(palette_message(&message_actions(message)[0]), Some(message));
         }
