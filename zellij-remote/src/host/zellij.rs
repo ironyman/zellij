@@ -1,0 +1,275 @@
+//! Zellij, driven through its CLI: the sessions, their panes, typing into a pane, and following
+//! what a pane shows (`zellij subscribe`).
+
+use std::process::Stdio;
+use std::time::Duration;
+
+use anyhow::{anyhow, bail, Context, Result};
+use serde_json::{json, Value};
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::process::{Child, Command};
+
+/// How much a device may write to a pane at once (it is passed on the command line).
+const MAX_INPUT_BYTES: usize = 4096;
+const MAX_MESSAGE_CHARS: usize = 16_000;
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
+
+#[derive(Clone)]
+pub struct Zellij {
+    pub program: String,
+}
+
+/// A pane id as Zellij takes it: `terminal_3`, `plugin_2` or `3`. Anything else is refused, so
+/// that nothing a device sends can pass for an option.
+pub fn check_pane_id(pane: &str) -> Result<&str> {
+    let number = pane
+        .strip_prefix("terminal_")
+        .or_else(|| pane.strip_prefix("plugin_"))
+        .unwrap_or(pane);
+    if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+        bail!("invalid pane id");
+    }
+    Ok(pane)
+}
+
+pub fn check_session_name(session: &str) -> Result<&str> {
+    if session.is_empty() || session.starts_with('-') || session.chars().any(char::is_control) {
+        bail!("invalid session name");
+    }
+    Ok(session)
+}
+
+/// Parses `zellij list-sessions --no-formatting`: `<name> [Created <when> ago] (current)`, with
+/// `(EXITED - attach to resurrect)` for sessions that can be resurrected.
+pub fn parse_sessions(output: &str) -> Vec<Value> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let line = line.trim();
+            let name = match line.find(" [Created") {
+                Some(end) => &line[..end],
+                None => line.split_whitespace().next()?,
+            };
+            if name.is_empty() {
+                return None;
+            }
+            Some(json!({
+                "name": name,
+                "current": line.ends_with("(current)"),
+                "exited": line.contains("EXITED"),
+            }))
+        })
+        .collect()
+}
+
+/// The panes of `zellij action list-panes --all --json`, as devices get them.
+pub fn parse_panes(output: &str) -> Result<Vec<Value>> {
+    let entries: Vec<Value> = serde_json::from_str(output).context("unexpected list-panes output")?;
+    Ok(entries
+        .iter()
+        .filter(|entry| entry["is_selectable"].as_bool().unwrap_or(true))
+        .map(|entry| {
+            let plugin = entry["is_plugin"].as_bool().unwrap_or(false);
+            let id = entry["id"].as_u64().unwrap_or(0);
+            json!({
+                "id": format!("{}_{}", if plugin { "plugin" } else { "terminal" }, id),
+                "kind": if plugin { "plugin" } else { "terminal" },
+                "title": entry["title"],
+                "tab_name": entry["tab_name"],
+                "tab_position": entry["tab_position"],
+                "command": entry.get("pane_command").cloned().unwrap_or(Value::Null),
+                "cwd": entry.get("pane_cwd").cloned().unwrap_or(Value::Null),
+                "focused": entry["is_focused"],
+                "floating": entry["is_floating"],
+                "exited": entry["exited"],
+                "rows": entry["pane_content_rows"],
+                "columns": entry["pane_content_columns"],
+            })
+        })
+        .collect())
+}
+
+impl Zellij {
+    fn command(&self, session: Option<&str>) -> Command {
+        let mut command = Command::new(&self.program);
+        if let Some(session) = session {
+            command.arg("--session").arg(session);
+        }
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        // (no console window flashing up for every command)
+        #[cfg(windows)]
+        command.creation_flags(0x0800_0000);
+        command
+    }
+
+    async fn run(&self, session: Option<&str>, args: &[&str]) -> Result<String> {
+        let mut command = self.command(session);
+        command.args(args);
+        let output = tokio::time::timeout(COMMAND_TIMEOUT, command.output())
+            .await
+            .map_err(|_| anyhow!("zellij {} timed out", args.join(" ")))?
+            .with_context(|| format!("failed to run {}", self.program))?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let message = if stderr.trim().is_empty() { stdout } else { stderr };
+            bail!("zellij {}: {}", args.first().unwrap_or(&""), message.trim());
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
+    pub async fn sessions(&self) -> Result<Vec<Value>> {
+        match self.run(None, &["list-sessions", "--no-formatting"]).await {
+            Ok(output) => Ok(parse_sessions(&output)),
+            // (it fails when there are none)
+            Err(e) if e.to_string().contains("No active zellij sessions") => Ok(vec![]),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub async fn panes(&self, session: &str) -> Result<Vec<Value>> {
+        let session = check_session_name(session)?;
+        let output = self
+            .run(Some(session), &["action", "list-panes", "--all", "--json"])
+            .await?;
+        parse_panes(&output)
+    }
+
+    /// Writes bytes to a pane as if typed (eg. escape sequences for keys).
+    pub async fn write(&self, session: &str, pane: &str, data: &[u8]) -> Result<()> {
+        let (session, pane) = (check_session_name(session)?, check_pane_id(pane)?);
+        for chunk in data.chunks(MAX_INPUT_BYTES) {
+            let bytes: Vec<String> = chunk.iter().map(u8::to_string).collect();
+            let mut args = vec!["action", "write", "--pane-id", pane];
+            args.extend(bytes.iter().map(String::as_str));
+            self.run(Some(session), &args).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn send_keys(&self, session: &str, pane: &str, keys: &[String]) -> Result<()> {
+        let (session, pane) = (check_session_name(session)?, check_pane_id(pane)?);
+        if keys.is_empty() || keys.iter().any(|key| key.starts_with('-')) {
+            bail!("invalid keys");
+        }
+        let mut args = vec!["action", "send-keys", "--pane-id", pane, "--"];
+        args.extend(keys.iter().map(String::as_str));
+        self.run(Some(session), &args).await.map(|_| ())
+    }
+
+    pub async fn focus(&self, session: &str, pane: &str) -> Result<()> {
+        let (session, pane) = (check_session_name(session)?, check_pane_id(pane)?);
+        self.run(Some(session), &["action", "focus-pane-id", pane])
+            .await
+            .map(|_| ())
+    }
+
+    /// Types a message into a pane (eg. Claude Code's prompt), and submits it with Enter. Text of
+    /// more than one line is pasted (bracketed), so that its new lines do not submit it early.
+    pub async fn send_message(&self, session: &str, pane: &str, text: &str, submit: bool) -> Result<()> {
+        let (session, pane) = (check_session_name(session)?, check_pane_id(pane)?);
+        if text.chars().count() > MAX_MESSAGE_CHARS {
+            bail!("the message is too long");
+        }
+        if !text.is_empty() {
+            let action = if text.contains('\n') { "paste" } else { "write-chars" };
+            self.run(Some(session), &["action", action, "--pane-id", pane, "--", text])
+                .await?;
+        }
+        if submit {
+            // (TUIs may take a moment to take a paste in)
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            self.write(session, pane, b"\r").await?;
+        }
+        Ok(())
+    }
+
+    /// Follows what a pane shows: `zellij subscribe` prints a JSON line per render.
+    pub fn subscribe(&self, session: &str, pane: &str, scrollback: Option<usize>) -> Result<Subscription> {
+        let (session, pane) = (check_session_name(session)?, check_pane_id(pane)?);
+        let mut command = self.command(Some(session));
+        command.args(["subscribe", "--format", "json", "--ansi", "--pane-id", pane]);
+        if let Some(lines) = scrollback {
+            command.arg("--scrollback").arg(lines.to_string());
+        }
+        let mut child = command.spawn().with_context(|| format!("failed to run {}", self.program))?;
+        let stdout = child.stdout.take().expect("piped");
+        Ok(Subscription {
+            child,
+            lines: BufReader::new(stdout).lines(),
+        })
+    }
+}
+
+pub struct Subscription {
+    // (killed when dropped)
+    #[allow(dead_code)]
+    child: Child,
+    lines: tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
+}
+
+impl Subscription {
+    /// The next event (`pane_update` or `pane_closed`), or `None` when it ended.
+    pub async fn next(&mut self) -> Option<Value> {
+        loop {
+            let line = self.lines.next_line().await.ok()??;
+            if let Ok(value) = serde_json::from_str::<Value>(&line) {
+                return Some(value);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pane_ids_and_session_names_are_checked() {
+        assert!(check_pane_id("terminal_3").is_ok());
+        assert!(check_pane_id("plugin_12").is_ok());
+        assert!(check_pane_id("7").is_ok());
+        assert!(check_pane_id("--help").is_err());
+        assert!(check_pane_id("terminal_").is_err());
+        assert!(check_pane_id("terminal_3 4").is_err());
+        assert!(check_session_name("wise-cactus").is_ok());
+        assert!(check_session_name("-s").is_err());
+        assert!(check_session_name("").is_err());
+    }
+
+    #[test]
+    fn sessions_are_listed() {
+        let sessions = parse_sessions(
+            "wise-cactus [Created 2h 3m ago] (current)\nold one [Created 3days ago] (EXITED - attach to resurrect)\n\n",
+        );
+        assert_eq!(sessions.len(), 2);
+        assert_eq!(sessions[0]["name"], "wise-cactus");
+        assert_eq!(sessions[0]["current"], true);
+        assert_eq!(sessions[1]["name"], "old one");
+        assert_eq!(sessions[1]["exited"], true);
+    }
+
+    #[test]
+    fn panes_are_listed() {
+        let panes = parse_panes(
+            r#"[{"id":1,"is_plugin":false,"is_focused":true,"is_fullscreen":false,"is_floating":false,
+                 "is_suppressed":false,"title":"pwsh","exited":false,"exit_status":null,"is_held":false,
+                 "pane_x":0,"pane_content_x":1,"pane_y":0,"pane_content_y":1,"pane_rows":20,
+                 "pane_content_rows":18,"pane_columns":80,"pane_content_columns":78,
+                 "is_selectable":true,"tab_id":0,"tab_position":0,"tab_name":"Tab #1",
+                 "pane_command":"pwsh","pane_cwd":"C:\\src"},
+                {"id":0,"is_plugin":true,"title":"tab-bar","is_selectable":false,"tab_id":0,
+                 "tab_position":0,"tab_name":"Tab #1"}]"#,
+        )
+        .unwrap();
+        assert_eq!(panes.len(), 1);
+        assert_eq!(panes[0]["id"], "terminal_1");
+        assert_eq!(panes[0]["cwd"], "C:\\src");
+        assert_eq!(panes[0]["rows"], 18);
+        assert_eq!(panes[0]["focused"], true);
+    }
+}

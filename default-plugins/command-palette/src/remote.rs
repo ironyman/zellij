@@ -1,0 +1,183 @@
+//! Zellij Remote (the mobile and Pebble apps): the palette's "Zellij Remote" items run the bridge
+//! that is part of Zellij (`zellij --remote <cache folder> <command>`, see the `zellij-remote`
+//! crate), and start it when Zellij starts once it is set up. The bridge keeps its configuration
+//! in the palette's cache folder (`remote/`), so the palette can tell whether it is.
+
+use std::collections::BTreeMap;
+use std::fs;
+
+use zellij_tile::prelude::run_command;
+
+use crate::tasks::HostCacheDir;
+
+const CONFIG_FILE: &str = "/cache/remote/bridge.json";
+const CONTEXT_KEY: &str = "command_palette_remote";
+const THEN_KEY: &str = "command_palette_remote_then";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoteCommand {
+    /// Registers with the server, pairs a device, starts the bridge.
+    Setup,
+    Pair,
+    Start,
+    Stop,
+    Status,
+    /// Whether the `zellij` on the PATH (which the palette runs) has Zellij Remote: asked before
+    /// a command opens a pane, which would otherwise close before its error could be read.
+    Check,
+}
+
+impl RemoteCommand {
+    pub fn name(self) -> &'static str {
+        match self {
+            RemoteCommand::Setup => "setup",
+            RemoteCommand::Pair => "pair",
+            RemoteCommand::Start => "start",
+            RemoteCommand::Stop => "stop",
+            RemoteCommand::Status => "status",
+            RemoteCommand::Check => "check",
+        }
+    }
+
+    /// Whether it talks with the user (in a pane), rather than running in the background.
+    pub fn is_interactive(self) -> bool {
+        matches!(self, RemoteCommand::Setup | RemoteCommand::Pair | RemoteCommand::Status)
+    }
+}
+
+/// The arguments of `zellij` that run a command.
+pub fn args(cache_dir: &HostCacheDir, command: RemoteCommand) -> Vec<String> {
+    vec![
+        "--remote".to_owned(),
+        // (without a trailing separator, which would escape a closing quote on Windows)
+        cache_dir.path.trim_end_matches(['/', '\\']).to_owned(),
+        command.name().to_owned(),
+    ]
+}
+
+/// Whether the bridge is set up, and to be started with Zellij.
+pub fn autostart() -> bool {
+    let Ok(text) = fs::read_to_string(CONFIG_FILE) else {
+        return false;
+    };
+    let Ok(config) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return false;
+    };
+    config.get("autostart").and_then(|v| v.as_bool()).unwrap_or(true)
+}
+
+/// Runs a background command (start, stop); the result should be passed to `handle_result`.
+pub fn run_in_background(cache_dir: &HostCacheDir, command: RemoteCommand) {
+    run(cache_dir, command, None);
+}
+
+/// Checks that the `zellij` on the PATH has Zellij Remote; `handle_result` then says to open
+/// `then` in a pane.
+pub fn check_then(cache_dir: &HostCacheDir, then: RemoteCommand) {
+    run(cache_dir, RemoteCommand::Check, Some(then));
+}
+
+fn run(cache_dir: &HostCacheDir, command: RemoteCommand, then: Option<RemoteCommand>) {
+    let mut context = BTreeMap::new();
+    context.insert(CONTEXT_KEY.to_owned(), command.name().to_owned());
+    if let Some(then) = then {
+        context.insert(THEN_KEY.to_owned(), then.name().to_owned());
+    }
+    let mut full = vec!["zellij".to_owned()];
+    full.extend(args(cache_dir, command));
+    let full: Vec<&str> = full.iter().map(String::as_str).collect();
+    run_command(&full, context);
+}
+
+/// What a background command came to.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// It worked: what it said.
+    Done(String),
+    /// The check passed: open this command in a pane.
+    Open(RemoteCommand),
+    Failed(String),
+}
+
+fn command_named(name: &str) -> Option<RemoteCommand> {
+    [
+        RemoteCommand::Setup,
+        RemoteCommand::Pair,
+        RemoteCommand::Start,
+        RemoteCommand::Stop,
+        RemoteCommand::Status,
+    ]
+    .into_iter()
+    .find(|command| command.name() == name)
+}
+
+/// What a background command came to, if this result is one's.
+pub fn handle_result(
+    exit_code: Option<i32>,
+    stdout: &[u8],
+    stderr: &[u8],
+    context: &BTreeMap<String, String>,
+) -> Option<Outcome> {
+    context.get(CONTEXT_KEY)?;
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_owned();
+    if exit_code != Some(0) {
+        let error = text(stderr);
+        // the zellij on the PATH is a build from before Zellij Remote
+        if error.contains("'--remote'") {
+            return Some(Outcome::Failed(
+                "the zellij on your PATH is an older build without Zellij Remote, install this one \
+                 (scripts\\install.ps1)"
+                    .to_owned(),
+            ));
+        }
+        let error = error.strip_prefix("Error: ").unwrap_or(&error).to_owned();
+        return Some(Outcome::Failed(if error.is_empty() {
+            "zellij could not be run".to_owned()
+        } else {
+            error
+        }));
+    }
+    Some(match context.get(THEN_KEY).and_then(|name| command_named(name)) {
+        Some(then) => Outcome::Open(then),
+        None => Outcome::Done(text(stdout)),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commands_run_the_bridge_in_the_cache_folder() {
+        let cache_dir = HostCacheDir {
+            path: "C:\\Users\\me\\cache\\".to_owned(),
+            windows: true,
+        };
+        assert_eq!(
+            args(&cache_dir, RemoteCommand::Pair),
+            ["--remote", "C:\\Users\\me\\cache", "pair"]
+        );
+        assert!(RemoteCommand::Setup.is_interactive());
+        assert!(!RemoteCommand::Start.is_interactive());
+        let mut context = BTreeMap::new();
+        context.insert(CONTEXT_KEY.to_owned(), "start".to_owned());
+        assert_eq!(
+            handle_result(Some(1), b"", b"Error: not set up\n", &context),
+            Some(Outcome::Failed("not set up".to_owned()))
+        );
+        assert_eq!(
+            handle_result(Some(0), b"Started.", b"", &context),
+            Some(Outcome::Done("Started.".to_owned()))
+        );
+        assert_eq!(handle_result(Some(0), b"ok", b"", &BTreeMap::new()), None);
+        // a pane opens once the check passed; an old zellij is said plainly
+        context.insert(CONTEXT_KEY.to_owned(), "check".to_owned());
+        context.insert(THEN_KEY.to_owned(), "pair".to_owned());
+        assert_eq!(
+            handle_result(Some(0), b"zellij-remote 0.1.0", b"", &context),
+            Some(Outcome::Open(RemoteCommand::Pair))
+        );
+        let old = handle_result(Some(2), b"", b"error: unexpected argument '--remote' found", &context);
+        assert!(matches!(old, Some(Outcome::Failed(message)) if message.contains("older build")));
+    }
+}

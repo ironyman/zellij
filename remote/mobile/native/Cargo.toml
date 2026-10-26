@@ -1,0 +1,22 @@
+[package]
+name = "zellij_remote_ffi"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "The Zellij Remote app's native library: the zellij-remote device client, over a C ABI"
+
+# not part of the Zellij workspace (it is built for Android and iOS)
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "staticlib"]
+
+[dependencies]
+zellij-remote = { path = "../../../zellij-remote", default-features = false }
+serde_json = "1.0"
+tokio = { version = "1.40", features = ["rt-multi-thread", "time", "sync"] }
+
+[profile.release]
+strip = true
+lto = true
+opt-level = "s"

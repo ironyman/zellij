@@ -228,7 +228,8 @@ fn handle_openpty(
     let mut child = unsafe {
         let cmd = cmd.clone();
         let args = crate::shell_integration::args_for_spawn(&cmd).into_owned();
-        let command = &mut Command::new(cmd.command);
+        let program = crate::os_input_output::this_zellij(&cmd.command).unwrap_or(cmd.command);
+        let command = &mut Command::new(program);
         if let Some(current_dir) = cmd.cwd {
             if current_dir.exists() && current_dir.is_dir() {
                 command.current_dir(current_dir);

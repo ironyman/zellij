@@ -1,0 +1,5 @@
+# Only the root CA's certificate (public) belongs here: the private keys never go in the
+# repository (see remote/docs/TLS.md).
+*
+!.gitignore
+!root.pem

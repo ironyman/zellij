@@ -111,6 +111,12 @@ pub struct CliArgs {
     /// the palette installs - see "Track Claude sessions")
     #[clap(long, hide = true, num_args = 1..=2, value_names = ["CACHE_DIR", "RUN"])]
     pub claude_session_hook: Option<Vec<String>>,
+
+    /// Zellij Remote (the mobile and Pebble apps): `--remote <CACHE_DIR> setup|pair|run|start|stop|
+    /// status|devices|revoke <id>`, with the command palette's cache folder (what the palette's
+    /// "Zellij Remote" items run)
+    #[clap(long, hide = true, num_args = 1.., allow_hyphen_values = true, value_names = ["CACHE_DIR", "COMMAND"])]
+    pub remote: Option<Vec<String>>,
 }
 
 impl CliArgs {

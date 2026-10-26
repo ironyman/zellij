@@ -565,8 +565,12 @@ pub(crate) fn background_jobs_main(
                 runtime.spawn({
                     let senders = bus.senders.clone();
                     async move {
+                        // (`zellij` is this Zellij, not whichever is on the PATH)
+                        let program = crate::os_input_output::this_zellij(Path::new(&command))
+                            .map(|zellij| zellij.to_string_lossy().into_owned())
+                            .unwrap_or(command);
                         let output = run_background_command(BackgroundCommand {
-                            program: command,
+                            program,
                             args,
                             env: env_variables,
                             cwd: Some(cwd),

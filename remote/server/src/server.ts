@@ -1,0 +1,704 @@
+// The signaling server: pairs devices with bridges, relays their end-to-end encrypted frames when
+// they cannot connect directly, brokers TCP hole punching on its rendezvous port (as RustDesk's
+// hbbs does), and pushes notifications. It never has the keys: what it relays is opaque, and the
+// pairing secret never reaches it. See remote/docs/PROTOCOL.md.
+
+import { createServer, type IncomingMessage, type ServerResponse, type Server as HttpServer } from "node:http";
+import { createServer as createTlsServer } from "node:https";
+import type { Duplex } from "node:stream";
+import { createServer as createTcpServer, type Server as TcpServer, type Socket } from "node:net";
+import type { AddressInfo } from "node:net";
+import { randomBytes } from "node:crypto";
+import { WebSocketServer, WebSocket } from "ws";
+import { Store, newId, now, type Device, type Notification, type Platform, type Push } from "./store.ts";
+import { Pusher } from "./push.ts";
+
+export interface Options {
+  port: number;
+  host?: string;
+  databasePath: string;
+  /** The TCP rendezvous port for hole punching (0: any free port; undefined: no hole punching). */
+  punchPort?: number;
+  /** HTTPS and WSS, besides plain HTTP on `port`: the certificate chain and key (PEM). */
+  tls?: { port: number; cert: string | Buffer; key: string | Buffer };
+  /** When set, registering a host needs it (in `X-Registration-Key`). */
+  registrationKey?: string;
+  pusher?: Pusher;
+  log?: (message: string) => void;
+}
+
+const MAX_MESSAGE_BYTES = 1024 * 1024;
+const MAX_BODY_BYTES = 16 * 1024;
+const HEARTBEAT_MS = 30_000;
+/** Wrong pairing codes allowed per address, per window. */
+const PAIR_ATTEMPTS = 10;
+const PAIR_WINDOW_MS = 10 * 60_000;
+/** How long the bridge has to answer a pairing request. */
+const PAIR_ANSWER_MS = 60_000;
+/** How long punch tickets are good for. */
+const PUNCH_TTL_MS = 30_000;
+const MAX_PUNCH_FRAME = 4096;
+const PLATFORMS: Platform[] = ["android", "ios", "pebble"];
+
+interface Peer {
+  socket: WebSocket;
+  role: "host" | "device";
+  id: string;
+  hostId: string;
+  /** A host's second connection, only for pairing (`zellij --remote pair` while the bridge runs). */
+  pairing: boolean;
+  alive: boolean;
+}
+
+interface Punch {
+  id: string;
+  deviceId: string;
+  hostId: string;
+  deviceTicket: string;
+  hostTicket: string;
+  expires: number;
+  deviceSocket?: Socket;
+  device?: { public: string; local: string | null };
+}
+
+interface PendingPairing {
+  hostId: string;
+  deviceId: string;
+  name: string;
+  platform: Platform;
+  push: Push | null;
+  resolve: (answer: { host_public: string; host_proof: string } | { error: string }) => void;
+}
+
+export interface RunningServer {
+  port: number;
+  /** The HTTPS port, when TLS is on. */
+  tlsPort: number | null;
+  punchPort: number | null;
+  store: Store;
+  close(): Promise<void>;
+}
+
+class HttpError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** An address as Rust's `SocketAddr` parses it ("1.2.3.4:5", "[::1]:5"). */
+export function socketAddress(ip: string | undefined, port: number | undefined): string | null {
+  if (!ip || !port) return null;
+  const v4 = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(ip);
+  if (v4) return `${v4[1]}:${port}`;
+  return ip.includes(":") ? `[${ip}]:${port}` : `${ip}:${port}`;
+}
+
+const ticket = () => randomBytes(18).toString("base64url");
+
+export async function startServer(options: Options): Promise<RunningServer> {
+  const log = options.log ?? ((message: string) => console.log(`${new Date().toISOString()} ${message}`));
+  const store = new Store(options.databasePath);
+  const pusher = options.pusher ?? new Pusher({});
+  // the main connection of each host, and its pairing connections
+  const hosts = new Map<string, Peer>();
+  const pairers = new Map<string, Set<Peer>>();
+  // a device may be connected more than once (eg. the app and its background service)
+  const devices = new Map<string, Set<Peer>>();
+  const pairFailures = new Map<string, { count: number; since: number }>();
+  const pendingPairings = new Map<string, PendingPairing>();
+  const punches = new Map<string, Punch>();
+  let punchPort: number | null = null;
+
+  const send = (peer: Peer, message: object) => {
+    if (peer.socket.readyState === WebSocket.OPEN) peer.socket.send(JSON.stringify(message));
+  };
+  const sendToDevice = (deviceId: string, message: object) => {
+    for (const peer of devices.get(deviceId) ?? []) send(peer, message);
+  };
+  const sendToDevicesOf = (hostId: string, message: object) => {
+    for (const device of store.devicesOf(hostId)) sendToDevice(device.id, message);
+  };
+  const hostConnections = (hostId: string) => [
+    ...(hosts.has(hostId) ? [hosts.get(hostId)!] : []),
+    ...(pairers.get(hostId) ?? []),
+  ];
+  const deviceList = (hostId: string) =>
+    store.devicesOf(hostId).map((device) => ({
+      id: device.id,
+      name: device.name,
+      platform: device.platform,
+      paired: device.paired,
+      seen: device.seen,
+      push: device.push?.kind ?? null,
+      online: devices.has(device.id),
+    }));
+
+  const push = async (hostId: string, notification: Notification) => {
+    const results = await pusher.push(hostId, store.devicesOf(hostId), notification);
+    for (const result of results) {
+      if (result.ok) continue;
+      log(`push to ${result.device} failed: ${result.error}`);
+      if (result.invalidToken) {
+        const device = store.getDevice(result.device);
+        if (device?.push) store.dropPushToken(device.push.token);
+      }
+    }
+  };
+
+  // HTTP
+
+  const readJson = (request: IncomingMessage): Promise<any> =>
+    new Promise((resolve, reject) => {
+      let size = 0;
+      const chunks: Buffer[] = [];
+      request.on("data", (chunk: Buffer) => {
+        size += chunk.length;
+        if (size > MAX_BODY_BYTES) {
+          reject(new HttpError(413, "body too large"));
+          request.destroy();
+          return;
+        }
+        chunks.push(chunk);
+      });
+      request.on("end", () => {
+        if (chunks.length === 0) return resolve({});
+        try {
+          resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+        } catch {
+          reject(new HttpError(400, "invalid JSON"));
+        }
+      });
+      request.on("error", reject);
+    });
+
+  const bearer = (request: IncomingMessage, url: URL) => {
+    const header = request.headers.authorization;
+    if (header?.startsWith("Bearer ")) return header.slice(7).trim();
+    return url.searchParams.get("token") ?? "";
+  };
+
+  const authenticateDevice = (request: IncomingMessage, url: URL): Device => {
+    const who = store.authenticate(bearer(request, url));
+    if (!who || who.role !== "device") throw new HttpError(401, "unauthorized");
+    return store.getDevice(who.id)!;
+  };
+
+  const authenticateHost = (request: IncomingMessage, url: URL): string => {
+    const who = store.authenticate(bearer(request, url));
+    if (!who || who.role !== "host") throw new HttpError(401, "unauthorized");
+    return who.id;
+  };
+
+  const parsePush = (value: unknown): Push | null => {
+    if (value === null || value === undefined) return null;
+    const push = value as Push;
+    if ((push.kind !== "fcm" && push.kind !== "pebble_timeline") || typeof push.token !== "string" || !push.token) {
+      throw new HttpError(400, "invalid push");
+    }
+    return { kind: push.kind, token: push.token.slice(0, 4096) };
+  };
+
+  const text = (value: unknown, max: number, fallback: string) =>
+    typeof value === "string" && value.trim() ? value.trim().slice(0, max) : fallback;
+
+  const base64 = (value: unknown, bytes: number) =>
+    typeof value === "string" && Buffer.from(value, "base64").length === bytes ? value : null;
+
+  const clientAddress = (request: IncomingMessage) => {
+    const forwarded = request.headers["x-forwarded-for"];
+    if (typeof forwarded === "string" && forwarded) return forwarded.split(",")[0].trim();
+    return request.socket.remoteAddress ?? "?";
+  };
+
+  /** A device pairs: the bridge (which has the secret) checks its proof and answers with its key. */
+  const pair = async (request: IncomingMessage) => {
+    const address = clientAddress(request);
+    const failures = pairFailures.get(address);
+    const time = Date.now();
+    if (failures && time - failures.since < PAIR_WINDOW_MS && failures.count >= PAIR_ATTEMPTS) {
+      throw new HttpError(429, "too many attempts, try again later");
+    }
+    const fail = () => {
+      const fresh = !failures || time - failures.since >= PAIR_WINDOW_MS;
+      pairFailures.set(address, fresh ? { count: 1, since: time } : { ...failures!, count: failures!.count + 1 });
+    };
+    const body = await readJson(request);
+    const platform = body.platform as Platform;
+    if (!PLATFORMS.includes(platform)) throw new HttpError(400, "invalid platform");
+    const devicePublic = base64(body.device_public, 32);
+    const deviceProof = base64(body.device_proof, 32);
+    if (!devicePublic || !deviceProof) throw new HttpError(400, "invalid key or proof");
+    const push = parsePush(body.push);
+    const hostId = typeof body.code_id === "string" ? store.takePairingCode(body.code_id) : null;
+    if (!hostId) {
+      fail();
+      throw new HttpError(403, "invalid or expired code");
+    }
+    const connections = hostConnections(hostId);
+    if (connections.length === 0) throw new HttpError(503, "the bridge is not connected");
+    const deviceId = newId();
+    const name = text(body.name, 64, platform);
+    const req = randomBytes(9).toString("base64url");
+    const answer = await new Promise<{ host_public: string; host_proof: string } | { error: string }>((resolve) => {
+      pendingPairings.set(req, { hostId, deviceId, name, platform, push, resolve });
+      for (const peer of connections) {
+        send(peer, {
+          t: "pair.request",
+          req,
+          code_id: String(body.code_id).toUpperCase(),
+          device_id: deviceId,
+          name,
+          platform,
+          device_public: devicePublic,
+          device_proof: deviceProof,
+        });
+      }
+      setTimeout(() => resolve({ error: "timeout" }), PAIR_ANSWER_MS);
+    });
+    pendingPairings.delete(req);
+    if ("error" in answer) {
+      if (answer.error === "timeout") throw new HttpError(504, "the bridge did not answer");
+      fail();
+      throw new HttpError(403, "the bridge refused the code");
+    }
+    const { token } = store.createDevice(deviceId, hostId, name, platform, push);
+    const host = store.getHost(hostId)!;
+    log(`paired ${platform} device ${deviceId} (${name}) with host ${hostId}`);
+    pairFailures.delete(address);
+    const hostPeer = hosts.get(hostId);
+    if (hostPeer) send(hostPeer, { t: "devices", devices: deviceList(hostId) });
+    return {
+      device_id: deviceId,
+      token,
+      host: { id: host.id, name: host.name },
+      host_public: answer.host_public,
+      host_proof: answer.host_proof,
+    };
+  };
+
+  const route = async (request: IncomingMessage, url: URL): Promise<object> => {
+    const method = request.method ?? "GET";
+    const path = url.pathname;
+    if (method === "GET" && path === "/v1/health") {
+      return { ok: true, fcm: pusher.fcmEnabled, punch_port: punchPort };
+    }
+    if (method === "POST" && path === "/v1/hosts") {
+      if (options.registrationKey && request.headers["x-registration-key"] !== options.registrationKey) {
+        throw new HttpError(401, "registration key required");
+      }
+      const body = await readJson(request);
+      const { host, token } = store.createHost(text(body.name, 64, "zellij"));
+      log(`registered host ${host.id} (${host.name})`);
+      return { host_id: host.id, token };
+    }
+    if (method === "POST" && path === "/v1/pair") return pair(request);
+    if (method === "POST" && path === "/v1/hosts/me/pair-codes") {
+      const { code, expires } = store.createPairingCode(authenticateHost(request, url));
+      return { code_id: code, expires };
+    }
+    if (method === "GET" && path === "/v1/hosts/me/devices") {
+      return { devices: deviceList(authenticateHost(request, url)) };
+    }
+    const revoke = /^\/v1\/hosts\/me\/devices\/([A-Za-z0-9_-]+)$/.exec(path);
+    if (method === "DELETE" && revoke) {
+      const hostId = authenticateHost(request, url);
+      const device = store.getDevice(revoke[1]);
+      if (device?.hostId !== hostId) throw new HttpError(404, "no such device");
+      unpair(device);
+      return { devices: deviceList(hostId) };
+    }
+    if (method === "PUT" && path === "/v1/devices/me/push") {
+      const device = authenticateDevice(request, url);
+      store.setPush(device.id, parsePush((await readJson(request)).push));
+      return { ok: true };
+    }
+    if (method === "DELETE" && path === "/v1/devices/me") {
+      unpair(authenticateDevice(request, url));
+      return { ok: true };
+    }
+    throw new HttpError(404, "not found");
+  };
+
+  const unpair = (device: Device) => {
+    store.deleteDevice(device.id);
+    for (const peer of devices.get(device.id) ?? []) peer.socket.close(4001, "unpaired");
+    devices.delete(device.id);
+    const hostPeer = hosts.get(device.hostId);
+    if (hostPeer) {
+      send(hostPeer, { t: "device.offline", device_id: device.id });
+      send(hostPeer, { t: "devices", devices: deviceList(device.hostId) });
+    }
+    log(`unpaired device ${device.id}`);
+  };
+
+  const onRequest = async (request: IncomingMessage, response: ServerResponse) => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    response.setHeader("content-type", "application/json");
+    // (the Pebble app's settings page)
+    response.setHeader("access-control-allow-origin", "*");
+    response.setHeader("access-control-allow-headers", "authorization, content-type, x-registration-key");
+    response.setHeader("access-control-allow-methods", "GET, POST, PUT, DELETE");
+    if (request.method === "OPTIONS") {
+      response.writeHead(204).end();
+      return;
+    }
+    try {
+      response.end(JSON.stringify(await route(request, url)));
+    } catch (e) {
+      const status = e instanceof HttpError ? e.status : 500;
+      if (status === 500) log(`error on ${request.method} ${url.pathname}: ${e}`);
+      response.statusCode = status;
+      response.end(JSON.stringify({ error: e instanceof HttpError ? e.message : "internal error" }));
+    }
+  };
+
+  // WebSocket
+
+  const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
+
+  const onUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    if (url.pathname !== "/v1/ws") {
+      socket.destroy();
+      return;
+    }
+    const who = store.authenticate(bearer(request, url));
+    if (!who) {
+      socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(request, socket, head, (ws) => {
+      const hostId = who.role === "host" ? who.id : store.getDevice(who.id)?.hostId;
+      if (!hostId) {
+        ws.close(4001, "unpaired");
+        return;
+      }
+      const pairing = who.role === "host" && url.searchParams.get("purpose") === "pair";
+      connected({ socket: ws, role: who.role, id: who.id, hostId, pairing, alive: true });
+    });
+  };
+
+  // the same API on plain HTTP and, when there is a certificate, on HTTPS
+  const servers: HttpServer[] = [createServer(onRequest)];
+  if (options.tls) {
+    servers.push(createTlsServer({ cert: options.tls.cert, key: options.tls.key, minVersion: "TLSv1.2" }, onRequest));
+  }
+  for (const server of servers) server.on("upgrade", onUpgrade);
+  const [http, https] = servers;
+
+  const connected = (peer: Peer) => {
+    const host = store.getHost(peer.hostId)!;
+    if (peer.role === "host" && peer.pairing) {
+      if (!pairers.has(peer.id)) pairers.set(peer.id, new Set());
+      pairers.get(peer.id)!.add(peer);
+      send(peer, { t: "welcome", role: "host", id: peer.id, host: { id: host.id, name: host.name, online: true } });
+    } else if (peer.role === "host") {
+      // a host's bridge connects once: the newest connection wins
+      hosts.get(peer.id)?.socket.close(4000, "replaced");
+      hosts.set(peer.id, peer);
+      log(`host ${peer.id} connected`);
+      send(peer, {
+        t: "welcome",
+        role: "host",
+        id: peer.id,
+        host: { id: host.id, name: host.name, online: true },
+        punch_port: punchPort,
+      });
+      send(peer, { t: "devices", devices: deviceList(peer.id) });
+      sendToDevicesOf(peer.id, { t: "presence", online: true });
+    } else {
+      const firstConnection = !devices.has(peer.id);
+      if (firstConnection) devices.set(peer.id, new Set());
+      devices.get(peer.id)!.add(peer);
+      store.touchDevice(peer.id);
+      send(peer, {
+        t: "welcome",
+        role: "device",
+        id: peer.id,
+        host: { id: host.id, name: host.name, online: hosts.has(peer.hostId) },
+        punch_port: punchPort,
+      });
+      const hostPeer = hosts.get(peer.hostId);
+      if (hostPeer && firstConnection) send(hostPeer, { t: "device.online", device_id: peer.id });
+    }
+
+    peer.socket.on("pong", () => {
+      peer.alive = true;
+    });
+    peer.socket.on("message", (data, isBinary) => {
+      if (isBinary) return;
+      let message: any;
+      try {
+        message = JSON.parse(data.toString());
+      } catch {
+        send(peer, { t: "error", error: "invalid JSON" });
+        return;
+      }
+      if (typeof message !== "object" || message === null || typeof message.t !== "string") {
+        send(peer, { t: "error", error: "missing type" });
+        return;
+      }
+      try {
+        if (peer.role === "host") fromHost(peer, message);
+        else fromDevice(peer, message);
+      } catch (e) {
+        log(`error handling ${message.t} from ${peer.role} ${peer.id}: ${e}`);
+        send(peer, { t: "error", error: "internal error" });
+      }
+    });
+    peer.socket.on("close", () => {
+      if (peer.role === "host" && peer.pairing) {
+        pairers.get(peer.id)?.delete(peer);
+        return;
+      }
+      if (peer.role === "host") {
+        if (hosts.get(peer.id) === peer) {
+          hosts.delete(peer.id);
+          log(`host ${peer.id} disconnected`);
+          sendToDevicesOf(peer.id, { t: "presence", online: false });
+        }
+        return;
+      }
+      const peers = devices.get(peer.id);
+      peers?.delete(peer);
+      if (peers && peers.size === 0) {
+        devices.delete(peer.id);
+        const hostPeer = hosts.get(peer.hostId);
+        if (hostPeer) send(hostPeer, { t: "device.offline", device_id: peer.id });
+      }
+    });
+  };
+
+  /** What is relayed: a handshake message or a sealed frame - opaque, only routed. */
+  const relayed = (message: any) => {
+    const out: Record<string, string> = { t: "relay" };
+    for (const key of ["hs", "e", "c", "d"]) {
+      if (typeof message[key] === "string") out[key] = message[key];
+    }
+    return out;
+  };
+
+  const fromHost = (peer: Peer, message: any) => {
+    switch (message.t) {
+      case "relay": {
+        if (peer.pairing) return;
+        const to = message.to;
+        // only to its own devices
+        if (typeof to !== "string" || store.getDevice(to)?.hostId !== peer.id) return;
+        sendToDevice(to, relayed(message));
+        return;
+      }
+      case "notify": {
+        if (peer.pairing) return;
+        const n = message.notification ?? {};
+        const notification: Notification = {
+          id: text(n.id, 128, `${Date.now()}`),
+          title: text(n.title, 200, "Zellij"),
+          body: text(n.body, 2000, ""),
+          kind: text(n.kind, 32, "info"),
+          time: now(),
+        };
+        if (typeof n.task_id === "string") notification.task_id = n.task_id;
+        if (typeof n.session_id === "string") notification.session_id = n.session_id;
+        void push(peer.id, notification);
+        return;
+      }
+      case "pair.accept":
+      case "pair.reject": {
+        const pending = typeof message.req === "string" ? pendingPairings.get(message.req) : undefined;
+        if (!pending || pending.hostId !== peer.id) return;
+        if (message.t === "pair.reject") {
+          pending.resolve({ error: text(message.error, 200, "refused") });
+          return;
+        }
+        const hostPublic = base64(message.host_public, 32);
+        const hostProof = base64(message.host_proof, 32);
+        pending.resolve(hostPublic && hostProof ? { host_public: hostPublic, host_proof: hostProof } : { error: "invalid answer" });
+        return;
+      }
+      case "devices.list":
+        send(peer, { t: "devices", devices: deviceList(peer.id) });
+        return;
+      case "devices.revoke": {
+        const device = typeof message.device_id === "string" ? store.getDevice(message.device_id) : null;
+        if (device?.hostId === peer.id) unpair(device);
+        send(peer, { t: "devices", devices: deviceList(peer.id) });
+        return;
+      }
+      default:
+        send(peer, { t: "error", error: `unknown type ${message.t}` });
+    }
+  };
+
+  const fromDevice = (peer: Peer, message: any) => {
+    switch (message.t) {
+      case "relay": {
+        const hostPeer = hosts.get(peer.hostId);
+        if (hostPeer) send(hostPeer, { ...relayed(message), from: peer.id });
+        return;
+      }
+      case "punch.start": {
+        if (punchPort === null || !hosts.has(peer.hostId)) {
+          send(peer, { t: "punch.error", error: punchPort === null ? "no hole punching" : "host offline" });
+          return;
+        }
+        const punch: Punch = {
+          id: randomBytes(9).toString("base64url"),
+          deviceId: peer.id,
+          hostId: peer.hostId,
+          deviceTicket: ticket(),
+          hostTicket: ticket(),
+          expires: Date.now() + PUNCH_TTL_MS,
+        };
+        punches.set(punch.deviceTicket, punch);
+        punches.set(punch.hostTicket, punch);
+        send(peer, { t: "punch.ticket", punch_id: punch.id, ticket: punch.deviceTicket, port: punchPort });
+        return;
+      }
+      default:
+        send(peer, { t: "error", error: `unknown type ${message.t}` });
+    }
+  };
+
+  // The rendezvous port: length prefixed JSON frames, one from each side - the server sees the
+  // address each side's NAT maps its port to, and tells the other.
+
+  const writeFrame = (socket: Socket, message: object) => {
+    const body = Buffer.from(JSON.stringify(message));
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(body.length);
+    socket.write(Buffer.concat([length, body]));
+  };
+
+  const onRendezvous = (socket: Socket, frame: any) => {
+    const punch = typeof frame.ticket === "string" ? punches.get(frame.ticket) : undefined;
+    if (!punch || punch.expires < Date.now()) {
+      writeFrame(socket, { error: "invalid or expired ticket" });
+      socket.end();
+      return;
+    }
+    punches.delete(frame.ticket);
+    const seen = socketAddress(socket.remoteAddress, socket.remotePort);
+    const local = typeof frame.local === "string" && frame.local.length <= 64 ? frame.local : null;
+    if (!seen) {
+      socket.destroy();
+      return;
+    }
+    if (frame.ticket === punch.deviceTicket) {
+      punch.deviceSocket = socket;
+      punch.device = { public: seen, local };
+      const hostPeer = hosts.get(punch.hostId);
+      if (!hostPeer) {
+        writeFrame(socket, { error: "host offline" });
+        socket.end();
+        return;
+      }
+      send(hostPeer, {
+        t: "punch",
+        punch_id: punch.id,
+        device_id: punch.deviceId,
+        ticket: punch.hostTicket,
+        port: punchPort,
+        peer: punch.device,
+      });
+      return;
+    }
+    // the host's side: each gets the other's addresses
+    if (!punch.deviceSocket || !punch.device) {
+      writeFrame(socket, { error: "the device is gone" });
+      socket.end();
+      return;
+    }
+    writeFrame(punch.deviceSocket, { peer: { public: seen, local } });
+    writeFrame(socket, { peer: punch.device });
+    socket.end();
+    // (the device keeps its connection while it punches; it is closed for it after a while)
+    const deviceSocket = punch.deviceSocket;
+    setTimeout(() => deviceSocket.destroy(), PUNCH_TTL_MS).unref();
+  };
+
+  let tcp: TcpServer | null = null;
+  if (options.punchPort !== undefined) {
+    tcp = createTcpServer((socket) => {
+      socket.setTimeout(PUNCH_TTL_MS, () => socket.destroy());
+      socket.on("error", () => {});
+      let buffer = Buffer.alloc(0);
+      let handled = false;
+      socket.on("data", (chunk: Buffer) => {
+        if (handled) return;
+        buffer = Buffer.concat([buffer, chunk]);
+        if (buffer.length < 4) return;
+        const length = buffer.readUInt32BE(0);
+        if (length > MAX_PUNCH_FRAME) {
+          socket.destroy();
+          return;
+        }
+        if (buffer.length < 4 + length) return;
+        handled = true;
+        try {
+          onRendezvous(socket, JSON.parse(buffer.subarray(4, 4 + length).toString("utf8")));
+        } catch {
+          socket.destroy();
+        }
+      });
+    });
+    await new Promise<void>((resolve) => tcp!.listen(options.punchPort, options.host, resolve));
+    punchPort = (tcp.address() as AddressInfo).port;
+  }
+
+  const sweep = setInterval(() => {
+    const time = Date.now();
+    for (const [key, punch] of punches) {
+      if (punch.expires < time) punches.delete(key);
+    }
+  }, PUNCH_TTL_MS);
+
+  const heartbeat = setInterval(() => {
+    const peers = [
+      ...hosts.values(),
+      ...[...pairers.values()].flatMap((set) => [...set]),
+      ...[...devices.values()].flatMap((set) => [...set]),
+    ];
+    for (const peer of peers) {
+      if (!peer.alive) {
+        peer.socket.terminate();
+        continue;
+      }
+      peer.alive = false;
+      peer.socket.ping();
+    }
+  }, HEARTBEAT_MS);
+
+  await new Promise<void>((resolve) => http.listen(options.port, options.host, resolve));
+  const port = (http.address() as AddressInfo).port;
+  let tlsPort: number | null = null;
+  if (https) {
+    await new Promise<void>((resolve) => https.listen(options.tls!.port, options.host, resolve));
+    tlsPort = (https.address() as AddressInfo).port;
+  }
+  log(
+    `listening on ${options.host ?? "*"}:${port}` +
+      (tlsPort !== null ? `, HTTPS on ${tlsPort}` : "") +
+      (punchPort !== null ? `, rendezvous on ${punchPort}` : ", no hole punching") +
+      (pusher.fcmEnabled ? " (FCM enabled)" : ""),
+  );
+
+  return {
+    port,
+    tlsPort,
+    punchPort,
+    store,
+    close: async () => {
+      clearInterval(heartbeat);
+      clearInterval(sweep);
+      for (const client of wss.clients) client.terminate();
+      await new Promise<void>((resolve) => wss.close(() => resolve()));
+      for (const server of servers) await new Promise<void>((resolve) => server.close(() => resolve()));
+      if (tcp) await new Promise<void>((resolve) => tcp!.close(() => resolve()));
+      store.close();
+    },
+  };
+}

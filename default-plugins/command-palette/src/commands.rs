@@ -4,6 +4,7 @@ use zellij_tile::prelude::SystemMeter;
 use zellij_utils::input::options::Options;
 
 use crate::pickers::Picker;
+use crate::remote::RemoteCommand;
 use crate::settings::SETTINGS;
 
 #[derive(Debug)]
@@ -28,6 +29,8 @@ pub enum CommandKind {
     ShowClaudeUsage,
     // install (true) or remove the hooks that track Claude sessions, see `claude_sessions`
     TrackClaudeSessions(bool),
+    // the bridge to the Zellij Remote apps, see `remote`
+    Remote(RemoteCommand),
 }
 
 impl CommandKind {
@@ -313,6 +316,19 @@ pub fn all() -> Vec<Command> {
         category: "ai",
         kind: CommandKind::TrackClaudeSessions(false),
     });
+    for (name, command) in [
+        ("Zellij Remote: Set up (pair a device)", RemoteCommand::Setup),
+        ("Zellij Remote: Pair a device", RemoteCommand::Pair),
+        ("Zellij Remote: Status and devices", RemoteCommand::Status),
+        ("Zellij Remote: Start bridge", RemoteCommand::Start),
+        ("Zellij Remote: Stop bridge", RemoteCommand::Stop),
+    ] {
+        commands.push(Command {
+            name,
+            category: "remote",
+            kind: CommandKind::Remote(command),
+        });
+    }
     commands.push(Command {
         name: "Rename session",
         category: "session",

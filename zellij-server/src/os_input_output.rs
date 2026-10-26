@@ -28,7 +28,7 @@ use std::{
     env,
     fs::File,
     io::{self, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::Command,
     sync::{
         atomic::{AtomicUsize, Ordering},
@@ -82,9 +82,23 @@ pub fn env_value(pane_env: &PaneEnv, name: &str) -> Option<String> {
     }
 }
 
+/// This Zellij's own executable, when a command is plain `zellij`: what runs Zellij from inside
+/// it (eg. the command palette's `zellij --remote ...`) means this build, whichever `zellij` is
+/// first on the PATH.
+pub(crate) fn this_zellij(command: &Path) -> Option<PathBuf> {
+    let name = command.to_str()?;
+    if name != "zellij" && !name.eq_ignore_ascii_case("zellij.exe") {
+        return None;
+    }
+    env::current_exe().ok()
+}
+
 /// Resolve a command to its absolute path, searching the working directory,
 /// then PATH (and PATHEXT on Windows).
 pub(crate) fn resolve_command(cmd: &RunCommand, pane_env: &PaneEnv) -> Option<PathBuf> {
+    if let Some(zellij) = this_zellij(&cmd.command) {
+        return Some(zellij);
+    }
     let command = &cmd.command;
     match cmd.cwd.as_ref() {
         Some(cwd) => {

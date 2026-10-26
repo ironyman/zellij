@@ -4,6 +4,7 @@ mod detected_paths;
 mod notify;
 mod pickers;
 mod projects;
+mod remote;
 mod settings;
 mod tasks;
 mod text_edit;
@@ -578,6 +579,16 @@ impl State {
                 if notify::handle_result(exit_code, &context) {
                     return RenderResponse::Nothing;
                 }
+                if let Some(outcome) = remote::handle_result(exit_code, &stdout, &stderr, &context) {
+                    match outcome {
+                        remote::Outcome::Open(command) => self.open_remote_pane(command),
+                        remote::Outcome::Done(message) => self.status = Some(Status::Done(message)),
+                        remote::Outcome::Failed(error) => {
+                            self.status = Some(Status::Error(format!("Zellij Remote: {}", error)))
+                        },
+                    }
+                    return self.render_panels();
+                }
                 if let Some(outcome) = projects::handle_result(
                     exit_code,
                     &stdout,
@@ -601,6 +612,11 @@ impl State {
                         // (replacing ones that run the old hook script)
                         claude_sessions::write_stats_script(cache_dir.windows);
                         claude_sessions::start_settings_read(SettingsOp::Check, cache_dir.windows);
+                        // the bridge to the Zellij Remote apps, once it is set up (it runs once,
+                        // whichever session starts it)
+                        if remote::autostart() {
+                            remote::run_in_background(&cache_dir, remote::RemoteCommand::Start);
+                        }
                         self.host_cache_dir = Some(cache_dir);
                     }
                     return RenderResponse::Nothing;
@@ -1253,6 +1269,12 @@ impl State {
                         self.open_lazygit(client_id);
                         return;
                     },
+                    CommandKind::Remote(command) => {
+                        let command = *command;
+                        close(slot_id);
+                        self.run_remote(command);
+                        return;
+                    },
                     CommandKind::TrackClaudeSessions(track) => {
                         let op = if *track {
                             SettingsOp::Install
@@ -1809,6 +1831,28 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         let args = vec!["-p".to_owned(), cwd.display().to_string()];
         self.open_in_large_pane("lazygit", args, cwd);
     }
+    /// A "Zellij Remote" item: in a pane when it talks with the user, else in the background.
+    fn run_remote(&mut self, command: remote::RemoteCommand) {
+        let Some(cache_dir) = self.host_cache_dir.clone() else {
+            self.status = Some(Status::Error(
+                "Zellij Remote: not ready yet, try again in a moment".to_owned(),
+            ));
+            return;
+        };
+        if command.is_interactive() {
+            // (checked first: a pane whose command fails closes before its error can be read)
+            remote::check_then(&cache_dir, command);
+        } else {
+            remote::run_in_background(&cache_dir, command);
+        }
+    }
+    fn open_remote_pane(&mut self, command: remote::RemoteCommand) {
+        let Some(cache_dir) = self.host_cache_dir.clone() else {
+            return;
+        };
+        let cwd = PathBuf::from(&cache_dir.path);
+        self.open_in_large_pane("zellij", remote::args(&cache_dir, command), cwd);
+    }
     fn open_in_large_pane(&self, program: &str, args: Vec<String>, cwd: PathBuf) {
         let command = RunCommandAction {
             command: program.into(),
@@ -2056,7 +2100,8 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 | CommandKind::ConfigureMeters
                 | CommandKind::RenameSession
                 | CommandKind::LaunchTaskManager
-                | CommandKind::TrackClaudeSessions(_) => None,
+                | CommandKind::TrackClaudeSessions(_)
+                | CommandKind::Remote(_) => None,
             })
             .collect();
         self.help_rows_are_stale = true;

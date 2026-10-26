@@ -1,0 +1,36 @@
+[package]
+name = "zellij-remote"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Zellij Remote: end-to-end encrypted, hole punched links between Zellij and its mobile and Pebble apps"
+
+# No `workspace = true` fields: the mobile app's native library (remote/mobile/native) uses this
+# crate from outside the workspace.
+
+[features]
+default = ["host"]
+# the bridge: the side that runs next to Zellij (drives it through its CLI)
+host = ["dep:kdl", "dep:qrcode"]
+
+[dependencies]
+anyhow = "1.0"
+base64 = "0.22"
+crypto_secretbox = "0.1"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+hmac = "0.12"
+kdl = { version = "4.5", optional = true }
+qrcode = { version = "0.14", default-features = false, optional = true }
+rand_core = { version = "0.6", features = ["getrandom"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+tokio = { version = "1.40", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util", "process", "fs", "signal"] }
+tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect", "handshake", "__rustls-tls"] }
+ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
+url = "2"
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+
+[build-dependencies]
+base64 = "0.22"

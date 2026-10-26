@@ -1,0 +1,847 @@
+//! The running bridge: watches the palette's files, keeps an end-to-end encrypted session with
+//! each connected device - over a hole punched TCP stream when it can, through the server's relay
+//! otherwise - sends them the state and what happened, and answers their requests (see
+//! remote/docs/PROTOCOL.md). It reconnects for as long as it runs, and keeps watching (and remembering what
+//! happened) while it is disconnected.
+
+use std::collections::{HashMap, VecDeque};
+use std::fs;
+use std::time::{Duration, SystemTime};
+
+use anyhow::{anyhow, bail, Context, Result};
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{json, Value};
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+use tokio::time::Instant;
+use tokio_tungstenite::tungstenite::Message;
+
+use super::config::{Config, Files, PairedDevice, PushContent, STATUS_FILE};
+use super::notify::{self, Notification};
+use super::state::{self, Session as ClaudeSession, Task, TaskInput, Titles};
+use super::zellij::Zellij;
+use crate::crypto::{host_handshake, Identity, Kind, Reassembler, Session};
+use crate::link::{self, Candidate, DirectPath, Path};
+use crate::punch::{self, PeerAddresses};
+use crate::wire::{self, decode, decode_key, encode};
+
+const POLL_INTERVAL: Duration = Duration::from_secs(1);
+/// The state is sent again this often even when the files did not change, since what it says
+/// about scheduled tasks changes with time (eg. a task is missed).
+const REFRESH_INTERVAL: Duration = Duration::from_secs(30);
+const RENDER_INTERVAL: Duration = Duration::from_millis(100);
+const MAX_SUBSCRIPTIONS_PER_DEVICE: usize = 4;
+const KEPT_NOTIFICATIONS: usize = 50;
+const MAX_BACKOFF: Duration = Duration::from_secs(60);
+/// A file the bridge stops for (see `stop`).
+pub const STOP_FILE: &str = "stop";
+
+#[macro_export]
+macro_rules! log {
+    ($($arg:tt)*) => {
+        eprintln!("[{}] {}", $crate::host::timestamp(), format!($($arg)*))
+    };
+}
+
+/// What the bridge knows about the tasks and sessions.
+struct Watch {
+    files: state::Files,
+    host: Value,
+    notify_sessions: bool,
+    modified: (Option<SystemTime>, Option<SystemTime>),
+    tasks: Vec<Task>,
+    sessions: Vec<ClaudeSession>,
+    titles: Titles,
+    loaded: bool,
+    found: Vec<Notification>,
+}
+
+impl Watch {
+    /// Reads the files again if they changed (or `force`).
+    fn poll(&mut self, force: bool) {
+        let modified = self.files.modified();
+        if !force && self.loaded && modified == self.modified {
+            return;
+        }
+        self.modified = modified;
+        let tasks = self.files.load_tasks().unwrap_or_else(|e| {
+            log!("{:#}", e);
+            self.tasks.clone()
+        });
+        let sessions = self.files.load_sessions().unwrap_or_else(|e| {
+            log!("{:#}", e);
+            self.sessions.clone()
+        });
+        if self.loaded {
+            self.found.extend(notify::task_changes(&self.tasks, &tasks));
+            if self.notify_sessions {
+                let titles = &mut self.titles;
+                self.found.extend(notify::session_changes(&self.sessions, &sessions, &mut |s| titles.get(s)));
+            }
+        }
+        self.titles.forget_others(&sessions);
+        self.tasks = tasks;
+        self.sessions = sessions;
+        self.loaded = true;
+    }
+
+    fn state(&mut self) -> Value {
+        state::state_json(&self.host, &self.tasks, &self.sessions, &mut self.titles, state::now())
+    }
+}
+
+fn without_time(state: &Value) -> Value {
+    let mut state = state.clone();
+    if let Some(object) = state.as_object_mut() {
+        object.remove("updated");
+    }
+    state
+}
+
+/// Runs the bridge until it is asked to stop (`stop`, Ctrl+C).
+pub async fn run(files: Files, zellij: String) -> Result<()> {
+    let config = files.load_config()?;
+    let identity = config.identity()?;
+    log!("watching {}", files.cache_dir.display());
+    let mut watch = Watch {
+        files: state::Files { cache_dir: files.cache_dir.clone() },
+        host: json!({"name": config.name, "os": std::env::consts::OS, "version": env!("CARGO_PKG_VERSION")}),
+        notify_sessions: config.notify_sessions,
+        modified: (None, None),
+        tasks: vec![],
+        sessions: vec![],
+        titles: Titles::default(),
+        loaded: false,
+        found: vec![],
+    };
+    watch.poll(true);
+    let mut history: VecDeque<Value> = VecDeque::new();
+    let mut backoff = Duration::from_secs(1);
+    loop {
+        if take_stop(&files) {
+            return Ok(());
+        }
+        let mut bridge = Bridge::new(&files, &config, &identity, &zellij);
+        match bridge.serve(&mut watch, &mut history).await {
+            Ok(Stop::Asked) => return Ok(()),
+            Ok(Stop::Lost) => {
+                log!("disconnected");
+                backoff = Duration::from_secs(1);
+            },
+            Err(e) => log!("disconnected: {:#}", e),
+        }
+        drop(bridge);
+        write_status(&files, &config, false, &HashMap::new());
+        // keep watching while waiting to reconnect
+        let until = Instant::now() + backoff;
+        while Instant::now() < until {
+            tokio::select! {
+                _ = tokio::time::sleep(POLL_INTERVAL) => {},
+                _ = tokio::signal::ctrl_c() => return Ok(()),
+            }
+            if take_stop(&files) {
+                return Ok(());
+            }
+            watch.poll(false);
+            for notification in watch.found.drain(..) {
+                remember(&mut history, &notification);
+            }
+        }
+        backoff = (backoff * 2).min(MAX_BACKOFF);
+    }
+}
+
+fn take_stop(files: &Files) -> bool {
+    let path = files.path(STOP_FILE);
+    if path.exists() {
+        let _ = fs::remove_file(path);
+        log!("stopping, as asked");
+        return true;
+    }
+    false
+}
+
+fn remember(history: &mut VecDeque<Value>, notification: &Notification) {
+    let mut value = notification.to_json();
+    value["time"] = json!(state::now());
+    history.push_front(value);
+    history.truncate(KEPT_NOTIFICATIONS);
+}
+
+/// How the devices are connected, for `status` and the palette.
+fn write_status(files: &Files, config: &Config, connected: bool, peers: &HashMap<String, Peer>) {
+    let devices: serde_json::Map<String, Value> = peers
+        .iter()
+        .filter(|(_, peer)| peer.confirmed)
+        .map(|(id, peer)| {
+            (id.clone(), json!({"name": peer.device.name, "path": peer.path(), "since": peer.since}))
+        })
+        .collect();
+    let status = json!({
+        "pid": std::process::id(),
+        "server": config.server,
+        "connected": connected,
+        "updated": state::now(),
+        "devices": devices,
+    });
+    let _ = fs::write(files.path(STATUS_FILE), status.to_string());
+}
+
+enum Stop {
+    Asked,
+    Lost,
+}
+
+/// A connected device: its session, and how its frames travel.
+struct Peer {
+    device: PairedDevice,
+    session: Option<Session>,
+    /// Whether the device proved it has the session (its first message opened).
+    confirmed: bool,
+    relay_parts: Reassembler,
+    direct: Option<DirectPath>,
+    direct_parts: Reassembler,
+    punch: Option<(String, JoinHandle<()>)>,
+    since: u64,
+}
+
+impl Peer {
+    fn path(&self) -> Path {
+        if self.direct.is_some() {
+            Path::Direct
+        } else {
+            Path::Relay
+        }
+    }
+}
+
+impl Drop for Peer {
+    fn drop(&mut self) {
+        if let Some((_, task)) = self.punch.take() {
+            task.abort();
+        }
+    }
+}
+
+struct Subscription {
+    device: String,
+    task: JoinHandle<()>,
+}
+
+/// What request handlers need, cheap to clone into their tasks.
+#[derive(Clone)]
+struct Shared {
+    zellij: Zellij,
+    allow_pane_input: bool,
+    allow_task_changes: bool,
+    home: String,
+}
+
+type Outgoing = (String, Value);
+
+struct Bridge<'a> {
+    files: &'a Files,
+    config: &'a Config,
+    identity: &'a Identity,
+    shared: Shared,
+    server_host: String,
+    peers: HashMap<String, Peer>,
+    subscriptions: HashMap<String, Subscription>,
+    next_subscription: u64,
+    next_path: u64,
+    /// direct path id -> device
+    paths: HashMap<u64, String>,
+}
+
+impl<'a> Bridge<'a> {
+    fn new(files: &'a Files, config: &'a Config, identity: &'a Identity, zellij: &str) -> Self {
+        let home = std::env::var("USERPROFILE")
+            .or_else(|_| std::env::var("HOME"))
+            .unwrap_or_else(|_| ".".to_owned());
+        Bridge {
+            files,
+            config,
+            identity,
+            shared: Shared {
+                zellij: Zellij { program: zellij.to_owned() },
+                allow_pane_input: config.allow_pane_input,
+                allow_task_changes: config.allow_task_changes,
+                home,
+            },
+            server_host: url::Url::parse(&config.server)
+                .ok()
+                .and_then(|url| url.host_str().map(str::to_owned))
+                .unwrap_or_else(|| "localhost".to_owned()),
+            peers: HashMap::new(),
+            subscriptions: HashMap::new(),
+            next_subscription: 0,
+            next_path: 0,
+            paths: HashMap::new(),
+        }
+    }
+
+    async fn serve(&mut self, watch: &mut Watch, history: &mut VecDeque<Value>) -> Result<Stop> {
+        let url = wire::ws_url(&self.config.server, &self.config.token, &[])?;
+        let (socket, _) =
+            tokio_tungstenite::connect_async_tls_with_config(url.as_str(), None, false, Some(wire::tls_connector()))
+                .await
+                .with_context(|| format!("failed to connect to {}", self.config.server))?;
+        log!("connected to {}", self.config.server);
+        let (mut sink, mut stream) = socket.split();
+        let (out, mut outgoing) = mpsc::unbounded_channel::<Outgoing>();
+        let (reload, mut reloads) = mpsc::unbounded_channel::<()>();
+        let (direct_tx, mut direct_rx) = mpsc::unbounded_channel::<(u64, Option<Vec<u8>>)>();
+        let (candidate_tx, mut candidate_rx) = mpsc::unbounded_channel::<(String, String, Candidate)>();
+        let mut poll = tokio::time::interval(POLL_INTERVAL);
+        let mut refresh = tokio::time::interval(REFRESH_INTERVAL);
+        let mut sent_state = Value::Null;
+        let mut punch_port: Option<u16> = None;
+        write_status(self.files, self.config, true, &self.peers);
+
+        loop {
+            // the state, if it changed (`updated` aside), and what happened, to every device
+            let state = watch.state();
+            if without_time(&state) != without_time(&sent_state) {
+                let message = json!({"t": "state", "state": state});
+                for device in self.confirmed() {
+                    self.send(&mut sink, &device, &message).await?;
+                }
+                sent_state = state;
+            }
+            for notification in std::mem::take(&mut watch.found) {
+                log!("notify: {} - {}", notification.title, notification.body);
+                remember(history, &notification);
+                let message = json!({"t": "notify", "notification": history[0]});
+                for device in self.confirmed() {
+                    self.send(&mut sink, &device, &message).await?;
+                }
+                if let Some(push) = push_message(&notification, self.config.push_content) {
+                    sink.send(Message::text(push.to_string())).await?;
+                }
+            }
+
+            tokio::select! {
+                _ = poll.tick() => {
+                    if take_stop(self.files) {
+                        return Ok(Stop::Asked);
+                    }
+                    watch.poll(false);
+                },
+                _ = refresh.tick() => { sent_state = Value::Null; },
+                _ = tokio::signal::ctrl_c() => return Ok(Stop::Asked),
+                Some(()) = reloads.recv() => watch.poll(true),
+                Some((device, message)) = outgoing.recv() => {
+                    self.send(&mut sink, &device, &message).await?;
+                },
+                Some((device, punch_id, candidate)) = candidate_rx.recv() => {
+                    if self.claim(&device, &punch_id, candidate, direct_tx.clone()).await {
+                        log!("{} is connected directly (hole punched)", self.name(&device));
+                        write_status(self.files, self.config, true, &self.peers);
+                    }
+                },
+                Some((path_id, frame)) = direct_rx.recv() => {
+                    let Some(device) = self.paths.get(&path_id).cloned() else { continue };
+                    match frame {
+                        Some(frame) => {
+                            for message in self.open(&device, Path::Direct, &frame) {
+                                self.handle(&mut sink, &device, message, watch, history, &out, &reload).await?;
+                            }
+                        },
+                        None => {
+                            self.paths.remove(&path_id);
+                            if let Some(peer) = self.peers.get_mut(&device) {
+                                if peer.direct.as_ref().map(|d| d.id) == Some(path_id) {
+                                    peer.direct = None;
+                                    log!("{}: the direct connection was lost, relaying", self.name(&device));
+                                    write_status(self.files, self.config, true, &self.peers);
+                                }
+                            }
+                        },
+                    }
+                },
+                message = stream.next() => {
+                    let text = match message {
+                        Some(Ok(Message::Text(text))) => text,
+                        Some(Ok(Message::Close(frame))) => {
+                            bail!("closed by the server{}", frame.map(|f| format!(": {}", f.reason)).unwrap_or_default());
+                        },
+                        Some(Ok(_)) => continue,
+                        Some(Err(e)) => return Err(e.into()),
+                        None => return Ok(Stop::Lost),
+                    };
+                    let Ok(message) = serde_json::from_str::<Value>(&text) else { continue };
+                    match message["t"].as_str().unwrap_or("") {
+                        "welcome" => {
+                            punch_port = message["punch_port"].as_u64().map(|p| p as u16);
+                            log!("registered as {} ({}){}", message["host"]["name"], message["id"],
+                                if punch_port.is_some() { "" } else { ", the server does not do hole punching" });
+                        },
+                        "relay" => {
+                            let Some(device) = message["from"].as_str().map(str::to_owned) else { continue };
+                            if message["hs"] == "init" {
+                                match self.handshake(&device, &message) {
+                                    Ok(answer) => sink.send(Message::text(answer.to_string())).await?,
+                                    Err(e) => log!("handshake with {} failed: {:#}", device, e),
+                                }
+                            } else if let Some(data) = message["d"].as_str() {
+                                let Ok(frame) = decode(data) else { continue };
+                                for message in self.open(&device, Path::Relay, &frame) {
+                                    self.handle(&mut sink, &device, message, watch, history, &out, &reload).await?;
+                                }
+                            }
+                        },
+                        "punch" => self.punch(&message, punch_port, candidate_tx.clone()),
+                        "device.offline" => {
+                            let device = message["device_id"].as_str().unwrap_or("").to_owned();
+                            if self.peers.remove(&device).is_some() {
+                                log!("{} went away", device);
+                                self.end_subscriptions(&device);
+                                write_status(self.files, self.config, true, &self.peers);
+                            }
+                        },
+                        "error" => log!("server: {}", message["error"]),
+                        _ => {},
+                    }
+                },
+            }
+        }
+    }
+
+    fn name(&self, device: &str) -> String {
+        self.peers
+            .get(device)
+            .map_or_else(|| device.to_owned(), |peer| peer.device.name.clone())
+    }
+
+    fn confirmed(&self) -> Vec<String> {
+        self.peers
+            .iter()
+            .filter(|(_, peer)| peer.confirmed)
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    fn end_subscriptions(&mut self, device: &str) {
+        self.subscriptions.retain(|_, subscription| {
+            let keep = subscription.device != device;
+            if !keep {
+                subscription.task.abort();
+            }
+            keep
+        });
+    }
+
+    /// Answers a device's handshake (a new session replaces its last one).
+    fn handshake(&mut self, device_id: &str, message: &Value) -> Result<Value> {
+        // (read each time: devices pair while the bridge runs)
+        let device = self
+            .files
+            .load_devices()
+            .into_iter()
+            .find(|d| d.id == device_id)
+            .ok_or_else(|| anyhow!("not a paired device"))?;
+        let public = decode_key(&device.public)?;
+        let ephemeral = decode_key(message["e"].as_str().unwrap_or(""))?;
+        let (session, host_ephemeral, confirm) = host_handshake(self.identity, public, ephemeral)?;
+        self.end_subscriptions(device_id);
+        self.peers.insert(
+            device_id.to_owned(),
+            Peer {
+                device,
+                session: Some(session),
+                confirmed: false,
+                relay_parts: Reassembler::default(),
+                direct: None,
+                direct_parts: Reassembler::default(),
+                punch: None,
+                since: state::now(),
+            },
+        );
+        Ok(json!({"t": "relay", "to": device_id, "hs": "resp", "e": encode(&host_ephemeral), "c": encode(&confirm)}))
+    }
+
+    /// Opens a frame from a device; returns the messages it completes.
+    fn open(&mut self, device: &str, path: Path, frame: &[u8]) -> Vec<Value> {
+        let Some(peer) = self.peers.get_mut(device) else { return vec![] };
+        let Some(session) = peer.session.as_mut() else { return vec![] };
+        let Ok((kind, payload)) = session.open(frame) else { return vec![] };
+        let parts = match path {
+            Path::Relay => &mut peer.relay_parts,
+            Path::Direct => &mut peer.direct_parts,
+        };
+        match parts.push(kind, payload) {
+            Ok(Some(message)) => serde_json::from_slice(&message).into_iter().collect(),
+            _ => vec![],
+        }
+    }
+
+    /// Sends a message to a device: on its direct stream if it has one, else through the relay.
+    async fn send<S>(&mut self, sink: &mut S, device: &str, message: &Value) -> Result<()>
+    where
+        S: SinkExt<Message> + Unpin,
+        S::Error: std::error::Error + Send + Sync + 'static,
+    {
+        let Some(peer) = self.peers.get_mut(device) else { return Ok(()) };
+        let Some(session) = peer.session.as_mut() else { return Ok(()) };
+        for frame in session.seal_message(message.to_string().as_bytes()) {
+            let sent = peer.direct.as_ref().map_or(false, |direct| direct.send(frame.clone()));
+            if !sent {
+                let relayed = json!({"t": "relay", "to": device, "d": encode(&frame)});
+                sink.send(Message::text(relayed.to_string())).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The server asks for a punch (a device wants a direct connection): the target's side.
+    fn punch(&mut self, message: &Value, punch_port: Option<u16>, candidates: mpsc::UnboundedSender<(String, String, Candidate)>) {
+        let device = message["device_id"].as_str().unwrap_or("").to_owned();
+        let punch_id = message["punch_id"].as_str().unwrap_or("").to_owned();
+        let ticket = message["ticket"].as_str().unwrap_or("").to_owned();
+        let port = message["port"].as_u64().map(|p| p as u16).or(punch_port);
+        let peer_addresses: Option<PeerAddresses> = serde_json::from_value(message["peer"].clone()).ok();
+        let (Some(peer), Some(port), Some(addresses)) = (self.peers.get_mut(&device), port, peer_addresses) else {
+            return;
+        };
+        if peer.session.is_none() || ticket.is_empty() {
+            return;
+        }
+        if let Some((_, task)) = peer.punch.take() {
+            task.abort();
+        }
+        log!("punching a hole to {} at {}", peer.device.name, addresses.public);
+        let host = self.server_host.clone();
+        let id = punch_id.clone();
+        let task = tokio::spawn(async move {
+            match punch::punch_as_host(&host, port, &ticket, addresses).await {
+                Ok(streams) => {
+                    let (found, mut claimed) = mpsc::unbounded_channel();
+                    let claiming = link::claim_as_host(streams, found);
+                    while let Some(candidate) = claimed.recv().await {
+                        if candidates.send((device.clone(), id.clone(), candidate)).is_err() {
+                            break;
+                        }
+                    }
+                    claiming.abort();
+                },
+                Err(e) => log!("hole punching failed: {:#}", e),
+            }
+        });
+        peer.punch = Some((punch_id, task));
+    }
+
+    /// A punched stream the device claimed: answered and taken if the claim is genuine.
+    async fn claim(
+        &mut self,
+        device: &str,
+        punch_id: &str,
+        mut candidate: Candidate,
+        inbound: mpsc::UnboundedSender<(u64, Option<Vec<u8>>)>,
+    ) -> bool {
+        let Some(peer) = self.peers.get_mut(device) else { return false };
+        if peer.direct.is_some() || peer.punch.as_ref().map(|(id, _)| id.as_str()) != Some(punch_id) {
+            return false;
+        }
+        let Some(session) = peer.session.as_mut() else { return false };
+        match session.open(&candidate.frame) {
+            Ok((Kind::PathHello, payload)) if payload == punch_id.as_bytes() => {},
+            _ => return false,
+        }
+        let answer = session.seal(Kind::PathOk, punch_id.as_bytes());
+        if link::answer_claim(&mut candidate.stream, &answer).await.is_err() {
+            return false;
+        }
+        self.next_path += 1;
+        let path = DirectPath::spawn(self.next_path, candidate.stream, inbound);
+        self.paths.insert(self.next_path, device.to_owned());
+        peer.direct_parts = Reassembler::default();
+        peer.direct = Some(path);
+        if let Some((_, task)) = peer.punch.take() {
+            task.abort();
+        }
+        true
+    }
+
+    /// A message from a device.
+    #[allow(clippy::too_many_arguments)]
+    async fn handle<S>(
+        &mut self,
+        sink: &mut S,
+        device: &str,
+        message: Value,
+        watch: &mut Watch,
+        history: &VecDeque<Value>,
+        out: &mpsc::UnboundedSender<Outgoing>,
+        reload: &mpsc::UnboundedSender<()>,
+    ) -> Result<()>
+    where
+        S: SinkExt<Message> + Unpin,
+        S::Error: std::error::Error + Send + Sync + 'static,
+    {
+        if let Some(peer) = self.peers.get_mut(device) {
+            if !peer.confirmed {
+                peer.confirmed = true;
+                log!("{} connected (end-to-end encrypted)", peer.device.name);
+                write_status(self.files, self.config, true, &self.peers);
+            }
+        }
+        match message["t"].as_str().unwrap_or("") {
+            "hello" => {
+                let state = json!({"t": "state", "state": watch.state()});
+                self.send(sink, device, &state).await?;
+                let notifications = json!({"t": "notifications", "notifications": history});
+                self.send(sink, device, &notifications).await?;
+            },
+            "req" => {
+                let id = message["id"].clone();
+                let method = message["method"].as_str().unwrap_or("").to_owned();
+                let params = message["params"].clone();
+                let answer = match method.as_str() {
+                    "state.get" => Some(Ok(watch.state())),
+                    "pane.attach" => Some(self.attach(device, &params, out)),
+                    "pane.detach" => Some(self.detach(device, &params)),
+                    _ => None,
+                };
+                match answer {
+                    Some(result) => self.send(sink, device, &response(id, result)).await?,
+                    None => {
+                        let (shared, out, reload) = (self.shared.clone(), out.clone(), reload.clone());
+                        let (tasks, sessions) = (watch.tasks.clone(), watch.sessions.clone());
+                        let files = state::Files { cache_dir: self.files.cache_dir.clone() };
+                        let device = device.to_owned();
+                        tokio::spawn(async move {
+                            let result = handle(&shared, &files, &tasks, &sessions, &method, &params).await;
+                            if result.is_ok() && method.starts_with("task.") {
+                                let _ = reload.send(());
+                            }
+                            if let Err(e) = &result {
+                                log!("{} from {} failed: {:#}", method, device, e);
+                            }
+                            let _ = out.send((device, response(id, result)));
+                        });
+                    },
+                }
+            },
+            _ => {},
+        }
+        Ok(())
+    }
+
+    fn attach(&mut self, device: &str, params: &Value, out: &mpsc::UnboundedSender<Outgoing>) -> Result<Value> {
+        let session = param(params, "session")?;
+        let pane = pane_param(params)?;
+        let scrollback = params["scrollback"].as_u64().map(|lines| lines.min(10_000) as usize);
+        self.subscriptions.retain(|_, s| !s.task.is_finished());
+        if self.subscriptions.values().filter(|s| s.device == device).count() >= MAX_SUBSCRIPTIONS_PER_DEVICE {
+            bail!("too many attached panes");
+        }
+        let mut subscription = self.shared.zellij.subscribe(session, &pane, scrollback)?;
+        self.next_subscription += 1;
+        let sub = format!("s{}", self.next_subscription);
+        let (out, device_id, sub_id) = (out.clone(), device.to_owned(), sub.clone());
+        let task = tokio::spawn(async move {
+            let stream = |mut body: Value| {
+                body["t"] = json!("stream");
+                body["sub"] = json!(sub_id);
+                out.send((device_id.clone(), body)).is_ok()
+            };
+            let render = |event: &Value| {
+                json!({"kind": "render", "viewport": event["viewport"], "scrollback": event["scrollback"], "initial": event["is_initial"]})
+            };
+            // renders can come much faster than a phone needs them: the last one at most every
+            // `RENDER_INTERVAL` (the first one, which has the scrollback, right away)
+            let mut latest: Option<Value> = None;
+            let mut tick = tokio::time::interval(RENDER_INTERVAL);
+            loop {
+                tokio::select! {
+                    event = subscription.next() => match event {
+                        Some(event) if event["event"] == "pane_update" => {
+                            if event["is_initial"].as_bool().unwrap_or(false) {
+                                if !stream(render(&event)) { return; }
+                            } else {
+                                latest = Some(event);
+                            }
+                        },
+                        Some(event) if event["event"] == "pane_closed" => break,
+                        Some(_) => {},
+                        None => break,
+                    },
+                    _ = tick.tick() => {
+                        if let Some(event) = latest.take() {
+                            if !stream(render(&event)) { return; }
+                        }
+                    },
+                }
+            }
+            if let Some(event) = latest.take() {
+                stream(render(&event));
+            }
+            stream(json!({"kind": "closed"}));
+        });
+        self.subscriptions.insert(sub.clone(), Subscription { device: device.to_owned(), task });
+        Ok(json!({"sub": sub}))
+    }
+
+    fn detach(&mut self, device: &str, params: &Value) -> Result<Value> {
+        let sub = param(params, "sub")?;
+        match self.subscriptions.get(sub) {
+            Some(subscription) if subscription.device == device => {
+                self.subscriptions.remove(sub).expect("present").task.abort();
+                Ok(json!({}))
+            },
+            _ => bail!("no such subscription"),
+        }
+    }
+}
+
+impl Drop for Bridge<'_> {
+    fn drop(&mut self) {
+        for (_, subscription) in self.subscriptions.drain() {
+            subscription.task.abort();
+        }
+    }
+}
+
+/// What the server pushes (the only thing that is not end-to-end encrypted), as configured.
+fn push_message(notification: &Notification, content: PushContent) -> Option<Value> {
+    let mut value = notification.to_json();
+    match content {
+        PushContent::Off => return None,
+        PushContent::Full => {},
+        PushContent::Generic => {
+            value["body"] = json!("Open Zellij Remote to see it");
+        },
+    }
+    Some(json!({"t": "notify", "notification": value}))
+}
+
+fn response(id: Value, result: Result<Value>) -> Value {
+    match result {
+        Ok(result) => json!({"t": "res", "id": id, "ok": true, "result": result}),
+        Err(e) => json!({"t": "res", "id": id, "ok": false, "error": format!("{:#}", e)}),
+    }
+}
+
+fn param<'a>(params: &'a Value, key: &str) -> Result<&'a str> {
+    params[key].as_str().ok_or_else(|| anyhow!("missing {}", key))
+}
+
+/// A pane param: `terminal_3`, `plugin_2`, or a bare number (which Zellij takes for a terminal).
+fn pane_param(params: &Value) -> Result<String> {
+    match &params["pane"] {
+        Value::String(pane) => Ok(pane.clone()),
+        Value::Number(pane) => Ok(format!("terminal_{}", pane)),
+        _ => bail!("missing pane"),
+    }
+}
+
+fn task_id(params: &Value) -> Result<u64> {
+    param(params, "id")?.parse().map_err(|_| anyhow!("invalid task id"))
+}
+
+async fn handle(
+    shared: &Shared,
+    files: &state::Files,
+    tasks: &[Task],
+    sessions: &[ClaudeSession],
+    method: &str,
+    params: &Value,
+) -> Result<Value> {
+    let types_into_panes = matches!(method, "task.send" | "session.send" | "pane.input" | "pane.keys" | "pane.focus");
+    if types_into_panes && !shared.allow_pane_input {
+        bail!("not allowed");
+    }
+    if matches!(method, "task.upsert" | "task.delete" | "task.run") && !shared.allow_task_changes {
+        bail!("not allowed");
+    }
+    let zellij = &shared.zellij;
+    let submit = params["submit"].as_bool().unwrap_or(true);
+    match method {
+        "task.upsert" => {
+            let input: TaskInput = serde_json::from_value(params["task"].clone()).context("invalid task")?;
+            let id = files.update_tasks(|doc| state::upsert_task(doc, &input, &shared.home))?;
+            Ok(json!({"id": id.to_string()}))
+        },
+        "task.delete" => {
+            let id = task_id(params)?;
+            files.update_tasks(|doc| state::delete_task(doc, id))?;
+            Ok(json!({}))
+        },
+        "task.run" => {
+            let id = task_id(params)?;
+            files.update_tasks(|doc| state::run_task_now(doc, id, state::now()))?;
+            Ok(json!({}))
+        },
+        "task.send" => {
+            let id = task_id(params)?;
+            let task = tasks.iter().find(|task| task.id == id).ok_or_else(|| anyhow!("no such task"))?;
+            // the pane of its last run (as the palette recorded it, or as its session reported)
+            let session = sessions
+                .iter()
+                .find(|s| s.task_run == task.last_run.map(|run| (id, run)) && s.is_live());
+            let zellij_session = task.last_session.clone().or_else(|| session.and_then(|s| s.zellij_session.clone()));
+            let pane = task.last_pane.or_else(|| session.and_then(|s| s.pane));
+            let (Some(zellij_session), Some(pane)) = (zellij_session, pane) else {
+                bail!("the task is not running");
+            };
+            if task.run_status.as_deref() == Some("exited") {
+                bail!("the task is not running");
+            }
+            zellij
+                .send_message(&zellij_session, &format!("terminal_{}", pane), param(params, "text")?, submit)
+                .await?;
+            Ok(json!({}))
+        },
+        "session.send" => {
+            let id = param(params, "id")?;
+            let session = sessions.iter().find(|s| s.id == id).ok_or_else(|| anyhow!("no such session"))?;
+            let (Some(zellij_session), Some(pane), true) = (&session.zellij_session, session.pane, session.is_live()) else {
+                bail!("the session is not running in Zellij");
+            };
+            zellij
+                .send_message(zellij_session, &format!("terminal_{}", pane), param(params, "text")?, submit)
+                .await?;
+            Ok(json!({}))
+        },
+        "zellij.sessions" => Ok(json!({"sessions": zellij.sessions().await?})),
+        "zellij.panes" => Ok(json!({"panes": zellij.panes(param(params, "session")?).await?})),
+        "pane.input" => {
+            let data = param(params, "data")?;
+            zellij.write(param(params, "session")?, &pane_param(params)?, data.as_bytes()).await?;
+            Ok(json!({}))
+        },
+        "pane.keys" => {
+            let keys: Vec<String> = serde_json::from_value(params["keys"].clone()).context("invalid keys")?;
+            zellij.send_keys(param(params, "session")?, &pane_param(params)?, &keys).await?;
+            Ok(json!({}))
+        },
+        "pane.focus" => {
+            zellij.focus(param(params, "session")?, &pane_param(params)?).await?;
+            Ok(json!({}))
+        },
+        _ => bail!("unknown method {}", method),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pushes_say_only_what_is_allowed() {
+        let notification = Notification {
+            id: "n".into(),
+            title: "AI task done".into(),
+            body: "Fix the secret bug".into(),
+            kind: "done",
+            task_id: Some(7),
+            session_id: None,
+        };
+        assert!(push_message(&notification, PushContent::Off).is_none());
+        let full = push_message(&notification, PushContent::Full).unwrap();
+        assert_eq!(full["notification"]["body"], "Fix the secret bug");
+        let generic = push_message(&notification, PushContent::Generic).unwrap();
+        assert_eq!(generic["notification"]["title"], "AI task done");
+        assert!(!generic.to_string().contains("secret"));
+    }
+}

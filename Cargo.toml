@@ -25,6 +25,7 @@ zellij-client = { path = "zellij-client/", version = "0.47.0" }
 zellij-terminal = { path = "zellij-terminal/", version = "0.47.0", optional = true }
 zellij-server = { path = "zellij-server/", version = "0.47.0" }
 zellij-utils = { workspace = true }
+zellij-remote = { path = "zellij-remote/" }
 anyhow = { workspace = true }
 clap = { workspace = true }
 dialoguer = { workspace = true }
@@ -68,6 +69,7 @@ members = [
     "zellij-integration-tests",
     "zellij-server",
     "zellij-utils",
+    "zellij-remote",
     "zellij-tile",
     "zellij-terminal",
     "xtask",
