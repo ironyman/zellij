@@ -35,7 +35,7 @@ the server only ever relays ciphertext. Push notifications are the one thing the
 
 How the parts connect, the key schedule and the threat model: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 Every message: [docs/PROTOCOL.md](docs/PROTOCOL.md). The hole punch byte by byte:
-[docs/hole-punch/index.html](docs/hole-punch/index.html). TLS and the certificate authority: [docs/TLS.md](docs/TLS.md).
+[docs/hole-punch/index.html](docs/hole-punch/index.html). TLS and the certificate authority: [docs/TLS.md](docs/TLS.md). The server's limits: [docs/LIMITS.md](docs/LIMITS.md).
 
 ## Setting up
 
@@ -88,6 +88,13 @@ ZRS_PORT=8787 ZRS_PUNCH_PORT=8788 ZRS_DB=/var/lib/zellij-remote.db npm start
 | `ZRS_REGISTRATION_KEY` | none | when set, registering a bridge needs it |
 | `ZRS_FCM_SERVICE_ACCOUNT` | none | Firebase service account JSON, for push to the app |
 | `ZRS_TIMELINE_URL` | `https://timeline-api.rebble.io` | Pebble timeline API |
+| `ZRS_TRUST_PROXY` | off | `1`: client addresses from `X-Forwarded-For`, only behind a reverse proxy that sets it |
+
+The server is open to the public, so it limits what one client address (an IPv4 address or an
+IPv6 /64) and everyone together can cost it: relay bandwidth (per second, per day, and a budget
+of 1 GiB a month for everyone), registrations per address, connections per host, and how many
+abandoned hosts it keeps. Every limit, its default and its variable, what happens when it's
+reached, and how to watch them: [docs/LIMITS.md](docs/LIMITS.md).
 
 `npm test` runs the server's tests.
 

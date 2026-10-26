@@ -10,6 +10,21 @@
 //   ZRS_REGISTRATION_KEY     when set, registering a host needs it
 //   ZRS_FCM_SERVICE_ACCOUNT  Firebase service account JSON, to push to the mobile app
 //   ZRS_TIMELINE_URL         Pebble timeline API (https://timeline-api.rebble.io)
+//   ZRS_TRUST_PROXY          "1": client addresses from X-Forwarded-For (only behind a proxy)
+//
+// Limits, for a server open to the public (sizes in bytes, or 512K, 1M, 20G; "off": no limit):
+//
+//   ZRS_RELAY_RATE_PER_IP    relayed bytes per second per client address (64K)
+//   ZRS_RELAY_RATE_TOTAL     relayed bytes per second in all (256K)
+//   ZRS_RELAY_DAILY_PER_IP   relayed bytes per day (UTC) per client address (16M)
+//   ZRS_RELAY_DAILY_TOTAL    relayed bytes per day (UTC) in all (64M)
+//   ZRS_RELAY_MONTHLY_TOTAL  relayed bytes per month (UTC) in all, kept across restarts (1G)
+//   ZRS_REGISTRATIONS_PER_IP hosts registered per day per client address (10)
+//   ZRS_ABANDONED_DAYS       days without its bridge connecting before a host is abandoned (30)
+//   ZRS_MAX_ABANDONED_HOSTS  abandoned hosts kept; the longest unseen beyond it are deleted (1000)
+//   ZRS_CONNECTIONS_PER_HOST WebSocket connections per host, besides its bridge's (32)
+//
+// (A client address is an IPv4 address or an IPv6 /64.)
 //
 // The certificates come from Zellij Remote's own CA, whose root is built into the clients (see
 // remote/docs/TLS.md). Plain HTTP stays for the Pebble app, which cannot trust a private root; the
@@ -19,6 +34,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { startServer } from "./server.ts";
 import { Pusher } from "./push.ts";
+import { DEFAULT_LIMITS, parseLimit } from "./limits.ts";
 
 const env = process.env;
 // (until a certificate is issued, scripts/remote-pki.ps1 issue: plain HTTP only)
@@ -37,6 +53,18 @@ const server = await startServer({
   tls,
   punchPort: env.ZRS_PUNCH_PORT === "off" ? undefined : Number(env.ZRS_PUNCH_PORT ?? 8788),
   registrationKey: env.ZRS_REGISTRATION_KEY || undefined,
+  trustProxy: env.ZRS_TRUST_PROXY === "1",
+  limits: {
+    relayRatePerAddress: parseLimit(env.ZRS_RELAY_RATE_PER_IP, DEFAULT_LIMITS.relayRatePerAddress),
+    relayRateTotal: parseLimit(env.ZRS_RELAY_RATE_TOTAL, DEFAULT_LIMITS.relayRateTotal),
+    relayDailyPerAddress: parseLimit(env.ZRS_RELAY_DAILY_PER_IP, DEFAULT_LIMITS.relayDailyPerAddress),
+    relayDailyTotal: parseLimit(env.ZRS_RELAY_DAILY_TOTAL, DEFAULT_LIMITS.relayDailyTotal),
+    relayMonthlyTotal: parseLimit(env.ZRS_RELAY_MONTHLY_TOTAL, DEFAULT_LIMITS.relayMonthlyTotal),
+    registrationsPerAddress: parseLimit(env.ZRS_REGISTRATIONS_PER_IP, DEFAULT_LIMITS.registrationsPerAddress),
+    abandonedAfterDays: parseLimit(env.ZRS_ABANDONED_DAYS, DEFAULT_LIMITS.abandonedAfterDays),
+    maxAbandonedHosts: parseLimit(env.ZRS_MAX_ABANDONED_HOSTS, DEFAULT_LIMITS.maxAbandonedHosts),
+    connectionsPerHost: parseLimit(env.ZRS_CONNECTIONS_PER_HOST, DEFAULT_LIMITS.connectionsPerHost),
+  },
   pusher: new Pusher({
     serviceAccountPath: env.ZRS_FCM_SERVICE_ACCOUNT || undefined,
     timelineUrl: env.ZRS_TIMELINE_URL || undefined,

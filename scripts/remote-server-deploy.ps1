@@ -218,10 +218,17 @@ if [ -f "$ZRS_DB" ]; then
             const s = now - t;
             return s < 120 ? s + "s ago" : s < 7200 ? Math.round(s / 60) + "m ago" : s < 172800 ? Math.round(s / 3600) + "h ago" : Math.round(s / 86400) + "d ago";
         };
-        const hosts = db.prepare("SELECT id, name, created FROM hosts ORDER BY created").all();
+        const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = ?").all("table").map((t) => t.name);
+        if (tables.includes("relay_usage")) {
+            const month = new Date().toISOString().slice(0, 7);
+            const bytes = db.prepare("SELECT bytes FROM relay_usage WHERE month = ?").get(month)?.bytes ?? 0;
+            console.log(`relayed in ${month}: ${(bytes / 1048576).toFixed(1)} MiB (saved every minute; the budget is ZRS_RELAY_MONTHLY_TOTAL, 1G by default)`);
+        }
+        const seen = db.prepare("PRAGMA table_info(hosts)").all().some((c) => c.name === "seen");
+        const hosts = db.prepare(`SELECT id, name, created, ${seen ? "seen" : "created AS seen"} FROM hosts ORDER BY created`).all();
         console.log(`hosts: ${hosts.length}`);
         for (const h of hosts) {
-            console.log(`  ${h.id}  ${h.name}  registered ${ago(h.created)}`);
+            console.log(`  ${h.id}  ${h.name}  registered ${ago(h.created)}, bridge seen ${ago(h.seen)}`);
             const devices = db.prepare("SELECT id, name, platform, push_kind, paired, seen FROM devices WHERE host_id = ? ORDER BY paired").all(h.id);
             for (const d of devices) {
                 console.log(`    device ${d.id}  ${d.name} (${d.platform})  paired ${ago(d.paired)}, seen ${ago(d.seen)}, push ${d.push_kind ?? "none"}`);

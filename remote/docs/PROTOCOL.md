@@ -107,6 +107,9 @@ Tokens (`h.<host id>.<secret>`, `d.<device id>.<secret>`) are for the server onl
 they do not decrypt. The server keeps their SHA-256. `push` is `{kind: "fcm" | "pebble_timeline",
 token}`.
 
+`POST /v1/hosts` answers `429` once an address has registered its bridges for the day, and
+`POST /v1/pair` after too many wrong codes (see [LIMITS.md](LIMITS.md)).
+
 ## WebSocket: `GET /v1/ws?token=...`
 
 - server -> any: `{t: "welcome", role, id, host: {id, name, online}, punch_port}`.
@@ -121,6 +124,13 @@ token}`.
 
 A host has one bridge connection (the newest wins), plus any number of `&purpose=pair`
 connections (`zellij --remote pair` while the bridge runs), which only get pairing requests.
+
+The upgrade answers `401` for a wrong token, and `429` when the host already has its limit of
+device and pairing connections. Relayed messages are metered: over the rate, the server stops
+reading from the sender for a while; over a daily or the monthly budget, it drops them and sends
+the sender `{t: "error", error}` once, and only direct paths work until the next day or month
+(UTC). A few small handshake messages per connection still pass, so that new sessions can punch.
+Details: [LIMITS.md](LIMITS.md).
 
 ## Messages (inside the session)
 

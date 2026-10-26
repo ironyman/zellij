@@ -12,6 +12,7 @@ import { randomBytes } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import { Store, newId, now, type Device, type Notification, type Platform, type Push } from "./store.ts";
 import { Pusher } from "./push.ts";
+import { DEFAULT_LIMITS, DailyCounter, RelayMeters, addressKey, type Limits } from "./limits.ts";
 
 export interface Options {
   port: number;
@@ -23,6 +24,11 @@ export interface Options {
   tls?: { port: number; cert: string | Buffer; key: string | Buffer };
   /** When set, registering a host needs it (in `X-Registration-Key`). */
   registrationKey?: string;
+  /** Limits for a public server (the rest from DEFAULT_LIMITS). */
+  limits?: Partial<Limits>;
+  /** Take client addresses from X-Forwarded-For: only behind a reverse proxy that sets it, as
+   * anyone can send it. */
+  trustProxy?: boolean;
   pusher?: Pusher;
   log?: (message: string) => void;
 }
@@ -38,6 +44,14 @@ const PAIR_ANSWER_MS = 60_000;
 /** How long punch tickets are good for. */
 const PUNCH_TTL_MS = 30_000;
 const MAX_PUNCH_FRAME = 4096;
+/** How often abandoned hosts are pruned and old counts forgotten. */
+const PRUNE_MS = 60 * 60_000;
+/** Handshake messages relayed per connection after a relay budget is used up, so that new sessions
+ * can still be made, and then punch a direct path; and the size they may have. */
+const HANDSHAKES_PAST_BUDGET = 4;
+const MAX_HANDSHAKE_BYTES = 1024;
+/** How often the month's relayed bytes are saved (and when the server closes). */
+const SAVE_USAGE_MS = 60_000;
 const PLATFORMS: Platform[] = ["android", "ios", "pebble"];
 
 interface Peer {
@@ -48,6 +62,14 @@ interface Peer {
   /** A host's second connection, only for pairing (`zellij --remote pair` while the bridge runs). */
   pairing: boolean;
   alive: boolean;
+  /** The client's address, as per-address limits count it. */
+  address: string;
+  /** Paused to keep to the relay's rate. */
+  paused: boolean;
+  /** Told that a relay budget is used up. */
+  refused: boolean;
+  /** Handshake messages relayed past a used-up budget. */
+  handshakes: number;
 }
 
 interface Punch {
@@ -110,6 +132,20 @@ export async function startServer(options: Options): Promise<RunningServer> {
   const pendingPairings = new Map<string, PendingPairing>();
   const punches = new Map<string, Punch>();
   let punchPort: number | null = null;
+  const limits: Limits = { ...DEFAULT_LIMITS, ...options.limits };
+  const relayMeters = new RelayMeters(limits);
+  relayMeters.monthUsed = store.relayUsage(relayMeters.month);
+  let savedUsage = { month: relayMeters.month, bytes: relayMeters.monthUsed };
+  const saveUsage = () => {
+    const { month, monthUsed: bytes } = relayMeters;
+    if (month === savedUsage.month && bytes === savedUsage.bytes) return;
+    store.saveRelayUsage(month, bytes);
+    savedUsage = { month, bytes };
+  };
+  const registrations = new DailyCounter(limits.registrationsPerAddress);
+  // connections per host that count against its limit: its devices' and its pairing connections
+  const connectionCounts = new Map<string, number>();
+  const counted = (peer: Pick<Peer, "role" | "pairing">) => peer.role === "device" || peer.pairing;
 
   const send = (peer: Peer, message: object) => {
     if (peer.socket.readyState === WebSocket.OPEN) peer.socket.send(JSON.stringify(message));
@@ -208,8 +244,8 @@ export async function startServer(options: Options): Promise<RunningServer> {
 
   const clientAddress = (request: IncomingMessage) => {
     const forwarded = request.headers["x-forwarded-for"];
-    if (typeof forwarded === "string" && forwarded) return forwarded.split(",")[0].trim();
-    return request.socket.remoteAddress ?? "?";
+    if (options.trustProxy && typeof forwarded === "string" && forwarded) return addressKey(forwarded.split(",")[0].trim());
+    return addressKey(request.socket.remoteAddress ?? "?");
   };
 
   /** A device pairs: the bridge (which has the secret) checks its proof and answers with its key. */
@@ -255,7 +291,7 @@ export async function startServer(options: Options): Promise<RunningServer> {
           device_proof: deviceProof,
         });
       }
-      setTimeout(() => resolve({ error: "timeout" }), PAIR_ANSWER_MS);
+      setTimeout(() => resolve({ error: "timeout" }), PAIR_ANSWER_MS).unref();
     });
     pendingPairings.delete(req);
     if ("error" in answer) {
@@ -287,6 +323,11 @@ export async function startServer(options: Options): Promise<RunningServer> {
     if (method === "POST" && path === "/v1/hosts") {
       if (options.registrationKey && request.headers["x-registration-key"] !== options.registrationKey) {
         throw new HttpError(401, "registration key required");
+      }
+      const address = clientAddress(request);
+      if (!registrations.take(address)) {
+        log(`registration refused for ${address}: ${limits.registrationsPerAddress} today already`);
+        throw new HttpError(429, "too many registrations from this address today, try again tomorrow");
       }
       const body = await readJson(request);
       const { host, token } = store.createHost(text(body.name, 64, "zellij"));
@@ -370,14 +411,21 @@ export async function startServer(options: Options): Promise<RunningServer> {
       socket.destroy();
       return;
     }
+    const hostId = who.role === "host" ? who.id : store.getDevice(who.id)?.hostId;
+    const pairing = who.role === "host" && url.searchParams.get("purpose") === "pair";
+    if (hostId && counted({ role: who.role, pairing }) && (connectionCounts.get(hostId) ?? 0) >= limits.connectionsPerHost) {
+      log(`connection refused for ${who.role} ${who.id}: host ${hostId} has ${limits.connectionsPerHost} already`);
+      socket.write("HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+    const address = clientAddress(request);
     wss.handleUpgrade(request, socket, head, (ws) => {
-      const hostId = who.role === "host" ? who.id : store.getDevice(who.id)?.hostId;
       if (!hostId) {
         ws.close(4001, "unpaired");
         return;
       }
-      const pairing = who.role === "host" && url.searchParams.get("purpose") === "pair";
-      connected({ socket: ws, role: who.role, id: who.id, hostId, pairing, alive: true });
+      connected({ socket: ws, role: who.role, id: who.id, hostId, pairing, alive: true, address, paused: false, refused: false, handshakes: 0 });
     });
   };
 
@@ -391,6 +439,7 @@ export async function startServer(options: Options): Promise<RunningServer> {
 
   const connected = (peer: Peer) => {
     const host = store.getHost(peer.hostId)!;
+    if (counted(peer)) connectionCounts.set(peer.hostId, (connectionCounts.get(peer.hostId) ?? 0) + 1);
     if (peer.role === "host" && peer.pairing) {
       if (!pairers.has(peer.id)) pairers.set(peer.id, new Set());
       pairers.get(peer.id)!.add(peer);
@@ -399,6 +448,7 @@ export async function startServer(options: Options): Promise<RunningServer> {
       // a host's bridge connects once: the newest connection wins
       hosts.get(peer.id)?.socket.close(4000, "replaced");
       hosts.set(peer.id, peer);
+      store.touchHosts([peer.id]);
       log(`host ${peer.id} connected`);
       send(peer, {
         t: "welcome",
@@ -441,6 +491,7 @@ export async function startServer(options: Options): Promise<RunningServer> {
         send(peer, { t: "error", error: "missing type" });
         return;
       }
+      if (message.t === "relay" && !relayAllowed(peer, (data as Buffer).length, typeof message.hs === "string")) return;
       try {
         if (peer.role === "host") fromHost(peer, message);
         else fromDevice(peer, message);
@@ -450,6 +501,11 @@ export async function startServer(options: Options): Promise<RunningServer> {
       }
     });
     peer.socket.on("close", () => {
+      if (counted(peer)) {
+        const count = (connectionCounts.get(peer.hostId) ?? 1) - 1;
+        if (count > 0) connectionCounts.set(peer.hostId, count);
+        else connectionCounts.delete(peer.hostId);
+      }
       if (peer.role === "host" && peer.pairing) {
         pairers.get(peer.id)?.delete(peer);
         return;
@@ -457,6 +513,7 @@ export async function startServer(options: Options): Promise<RunningServer> {
       if (peer.role === "host") {
         if (hosts.get(peer.id) === peer) {
           hosts.delete(peer.id);
+          store.touchHosts([peer.id]);
           log(`host ${peer.id} disconnected`);
           sendToDevicesOf(peer.id, { t: "presence", online: false });
         }
@@ -470,6 +527,37 @@ export async function startServer(options: Options): Promise<RunningServer> {
         if (hostPeer) send(hostPeer, { t: "device.offline", device_id: peer.id });
       }
     });
+  };
+
+  /** Charges a relayed message to its sender's address and to the server: over the rate, the sender
+   * is paused (TCP slows it down, nothing is dropped); over a daily or the monthly budget, the
+   * message is dropped, and only direct connections work until the next day or month (UTC). The
+   * few small handshake messages of a new session still pass (uncounted), so that it can punch. */
+  const relayAllowed = (peer: Peer, bytes: number, handshake: boolean) => {
+    const charge = relayMeters.charge(peer.address, bytes);
+    if ("refused" in charge) {
+      if (handshake && bytes <= MAX_HANDSHAKE_BYTES && peer.handshakes < HANDSHAKES_PAST_BUDGET) {
+        peer.handshakes++;
+        return true;
+      }
+      if (!peer.refused) {
+        peer.refused = true;
+        const which = { address: `${peer.address}'s daily`, day: "the server's daily", month: "the server's monthly" }[charge.refused];
+        log(`relay refused for ${peer.role} ${peer.id}: ${which} limit is reached`);
+        const until = charge.refused === "month" ? "next month" : "tomorrow";
+        send(peer, { t: "error", error: `the relay's ${charge.refused === "month" ? "monthly" : "daily"} limit is reached: until ${until} (UTC), only direct connections work` });
+      }
+      return false;
+    }
+    if (charge.wait > 0 && !peer.paused) {
+      peer.paused = true;
+      peer.socket.pause();
+      setTimeout(() => {
+        peer.paused = false;
+        peer.socket.resume();
+      }, charge.wait).unref();
+    }
+    return true;
   };
 
   /** What is relayed: a handshake message or a sealed frame - opaque, only routed. */
@@ -656,6 +744,21 @@ export async function startServer(options: Options): Promise<RunningServer> {
     }
   }, PUNCH_TTL_MS);
 
+  // abandoned hosts beyond the limit, and yesterday's counts
+  const prune = () => {
+    const time = Date.now();
+    relayMeters.sweep(time);
+    registrations.sweep(time);
+    store.touchHosts(hosts.keys());
+    if (limits.abandonedAfterDays === Infinity) return;
+    const before = Math.floor(time / 1000) - limits.abandonedAfterDays * 86_400;
+    const deleted = store.pruneAbandonedHosts(before, limits.maxAbandonedHosts);
+    if (deleted > 0) log(`deleted ${deleted} abandoned hosts (not seen for ${limits.abandonedAfterDays} days, beyond the ${limits.maxAbandonedHosts} kept)`);
+  };
+  prune();
+  const pruning = setInterval(prune, PRUNE_MS);
+  const savingUsage = setInterval(saveUsage, SAVE_USAGE_MS);
+
   const heartbeat = setInterval(() => {
     const peers = [
       ...hosts.values(),
@@ -694,10 +797,13 @@ export async function startServer(options: Options): Promise<RunningServer> {
     close: async () => {
       clearInterval(heartbeat);
       clearInterval(sweep);
+      clearInterval(pruning);
+      clearInterval(savingUsage);
       for (const client of wss.clients) client.terminate();
       await new Promise<void>((resolve) => wss.close(() => resolve()));
       for (const server of servers) await new Promise<void>((resolve) => server.close(() => resolve()));
       if (tcp) await new Promise<void>((resolve) => tcp!.close(() => resolve()));
+      saveUsage();
       store.close();
     },
   };

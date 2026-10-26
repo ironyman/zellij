@@ -5,9 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connect, type Socket } from "node:net";
 import WebSocket from "ws";
-import { startServer, socketAddress, type RunningServer } from "../src/server.ts";
+import { startServer, socketAddress, type RunningServer, type Options } from "../src/server.ts";
 import { Pusher } from "../src/push.ts";
-import { normalizeCode, parseToken } from "../src/store.ts";
+import { Store, normalizeCode, parseToken } from "../src/store.ts";
+import { DEFAULT_LIMITS, DailyCounter, Meter, RelayMeters, addressKey, parseLimit, thisMonth } from "../src/limits.ts";
 
 /** A socket that queues what it receives, so that tests can wait for a type of message. */
 class Client {
@@ -55,7 +56,7 @@ class Client {
 
 async function withServer(
   run: (server: RunningServer, base: string, pushed: { url: string; body: any }[]) => Promise<void>,
-  registrationKey?: string,
+  options: Pick<Options, "registrationKey" | "limits"> = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "zellij-remote-test-"));
   const pushed: { url: string; body: any }[] = [];
@@ -68,7 +69,7 @@ async function withServer(
     host: "127.0.0.1",
     punchPort: 0,
     databasePath: join(dir, "test.db"),
-    registrationKey,
+    ...options,
     pusher: new Pusher({ timelineUrl: "https://timeline.test", fetch: fakeFetch }),
     log: () => {},
   });
@@ -199,7 +200,7 @@ test("frames are relayed as they are, and only between a bridge and its devices"
     assert.equal(pushed[0].body.layout.title, "AI task done");
     assert.equal(device.has("notify"), false);
     const tables = (server.store as any).db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all();
-    assert.deepEqual(tables.map((t: any) => t.name).sort(), ["devices", "hosts", "pairing_codes"]);
+    assert.deepEqual(tables.map((t: any) => t.name).sort(), ["devices", "hosts", "pairing_codes", "relay_usage"]);
 
     // another host cannot reach the device
     const other = await post(`${base}/v1/hosts`, { name: "other" });
@@ -293,5 +294,157 @@ test("registration can need a key, and wrong codes are limited", async () => {
       assert.equal((await post(`${base}/v1/pair`, attempt)).status, 403);
     }
     assert.equal((await post(`${base}/v1/pair`, attempt)).status, 429);
-  }, "sesame");
+  }, { registrationKey: "sesame" });
+});
+
+test("limits count by address, in bytes over a second and over a day", () => {
+  assert.equal(addressKey("::ffff:203.0.113.9"), "203.0.113.9");
+  assert.equal(addressKey("2001:db8:1:2:3:4:5:6"), "2001:db8:1:2::/64");
+  assert.equal(addressKey("2001:db8::1"), "2001:db8:0:0::/64");
+  assert.equal(addressKey("::1"), "0:0:0:0::/64");
+  assert.equal(parseLimit("512K", 0), 512 * 1024);
+  assert.equal(parseLimit("20G", 0), 20 * 1024 ** 3);
+  assert.equal(parseLimit("1.5MiB", 0), 1.5 * 1024 ** 2);
+  assert.equal(parseLimit("off", 0), Infinity);
+  assert.equal(parseLimit(undefined, 7), 7);
+  assert.throws(() => parseLimit("lots", 0));
+
+  // 1000 bytes a second, 3000 a day
+  const start = Date.UTC(2026, 9, 26, 12);
+  const meter = new Meter(1000, 3000, start);
+  assert.equal(meter.take(1000, start), 0);
+  assert.equal(meter.take(500, start), 500);
+  assert.equal(meter.take(500, start + 1000), 0);
+  assert.equal(meter.allows(1001, start + 2000), false);
+  assert.equal(meter.allows(1000, start + 2000), true);
+  assert.equal(meter.allows(2000, start + 86_400_000), true);
+
+  const counter = new DailyCounter(2);
+  assert.equal(counter.take("a", start), true);
+  assert.equal(counter.take("a", start), true);
+  assert.equal(counter.take("a", start), false);
+  assert.equal(counter.take("b", start), true);
+  assert.equal(counter.take("a", start + 86_400_000), true);
+});
+
+test("registrations are limited per address", async () => {
+  await withServer(async (_server, base) => {
+    assert.equal((await post(`${base}/v1/hosts`, { name: "a" })).status, 200);
+    assert.equal((await post(`${base}/v1/hosts`, { name: "b" })).status, 200);
+    // (X-Forwarded-For isn't trusted without a proxy)
+    assert.equal((await post(`${base}/v1/hosts`, { name: "c" }, { "x-forwarded-for": "198.51.100.1" })).status, 429);
+  }, { limits: { registrationsPerAddress: 2 } });
+});
+
+test("connections are limited per host, besides its bridge's", async () => {
+  await withServer(async (_server, base) => {
+    const { ws, host, paired, registered } = await pairedSetup(base);
+    const first = new Client(ws, paired.body.token);
+    await first.next("welcome");
+    const second = new WebSocket(`${ws}/v1/ws?token=${encodeURIComponent(paired.body.token)}`);
+    const status = await new Promise<number>((resolve) => second.on("unexpected-response", (_request, response) => resolve(response.statusCode!)));
+    assert.equal(status, 429);
+    // the bridge reconnecting replaces itself, and isn't refused
+    const bridge = new Client(ws, registered.body.token);
+    await bridge.next("welcome");
+    // when one goes, another can come
+    first.close();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const third = new Client(ws, paired.body.token);
+    await third.next("welcome");
+    for (const client of [third, bridge, host]) client.close();
+  }, { limits: { connectionsPerHost: 1 } });
+});
+
+test("the relay keeps to its rate by pausing the sender, and stops at the daily budget", async () => {
+  await withServer(async (_server, base) => {
+    const { ws, host, paired } = await pairedSetup(base);
+    const device = new Client(ws, paired.body.token);
+    await device.next("welcome");
+    const frame = (n: number) => ({ t: "relay", d: "A".repeat(n) });
+    // 2000 bytes a second: after the first message, the sender is paused for its excess (what it
+    // sends meanwhile waits in TCP's buffers)
+    device.send(frame(3000));
+    await host.next("relay");
+    const started = Date.now();
+    device.send(frame(100));
+    await host.next("relay", 4000);
+    assert.ok(Date.now() - started >= 400, `relayed after ${Date.now() - started} ms`);
+    // 6000 bytes a day from this address: the next big one is dropped, and the sender told
+    device.send(frame(3000));
+    assert.match((await device.next("error")).error, /daily limit/);
+    assert.equal(host.has("relay"), false);
+    host.close();
+    device.close();
+  }, { limits: { relayRatePerAddress: 2000, relayDailyPerAddress: 6000 } });
+});
+
+test("the relay has a budget for the month, which restarts don't reset", async () => {
+  const start = Date.UTC(2026, 9, 31, 23);
+  const meters = new RelayMeters({ ...DEFAULT_LIMITS, relayMonthlyTotal: 5000 }, start);
+  assert.deepEqual(meters.charge("a", 3000, start), { wait: 0 });
+  assert.deepEqual(meters.charge("b", 3000, start), { refused: "month" });
+  assert.deepEqual(meters.charge("b", 2000, start), { wait: 0 });
+  // a new month (and a new day)
+  assert.deepEqual(meters.charge("b", 3000, Date.UTC(2026, 10, 1, 0, 30)), { wait: 0 });
+  assert.equal(meters.month, "2026-11");
+  assert.equal(meters.monthUsed, 3000);
+
+  const dir = mkdtempSync(join(tmpdir(), "zellij-remote-test-"));
+  const options = {
+    port: 0,
+    host: "127.0.0.1",
+    databasePath: join(dir, "test.db"),
+    limits: { relayMonthlyTotal: 2500 },
+    log: () => {},
+  };
+  try {
+    let server = await startServer(options);
+    let base = `http://127.0.0.1:${server.port}`;
+    let { ws, host, paired } = await pairedSetup(base);
+    let device = new Client(ws, paired.body.token);
+    await device.next("welcome");
+    device.send({ t: "relay", d: "A".repeat(2000) });
+    await host.next("relay");
+    host.close();
+    device.close();
+    await server.close();
+
+    // after a restart, 2000 of the 2500 are still used
+    server = await startServer(options);
+    base = `http://127.0.0.1:${server.port}`;
+    assert.equal(server.store.relayUsage(thisMonth()) > 2000, true);
+    ({ ws, host, paired } = await pairedSetup(base));
+    device = new Client(ws, paired.body.token);
+    await device.next("welcome");
+    device.send({ t: "relay", d: "A".repeat(1000) });
+    assert.match((await device.next("error")).error, /monthly limit/);
+    // a new session's handshake still passes, so that it can punch a direct path
+    device.send({ t: "relay", hs: "init", e: key(9) });
+    assert.equal((await host.next("relay")).hs, "init");
+    assert.equal(host.has("relay"), false);
+    host.close();
+    device.close();
+    await server.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("abandoned hosts beyond the limit are deleted, the longest unseen first", () => {
+  const dir = mkdtempSync(join(tmpdir(), "zellij-remote-test-"));
+  const store = new Store(join(dir, "test.db"));
+  try {
+    const ids = ["old", "older", "oldest", "recent"].map((name) => store.createHost(name).host.id);
+    const db = (store as any).db;
+    [1000, 900, 800, 5000].forEach((seen, i) => db.prepare("UPDATE hosts SET seen = ? WHERE id = ?").run(seen, ids[i]));
+    store.createDevice("d1", ids[2], "phone", "android", null);
+    assert.equal(store.pruneAbandonedHosts(2000, 1), 2);
+    assert.deepEqual(ids.map((id) => store.getHost(id) !== null), [true, false, false, true]);
+    assert.equal(store.getDevice("d1"), null);
+    assert.equal(store.pruneAbandonedHosts(2000, Infinity), 0);
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

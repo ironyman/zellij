@@ -17,6 +17,8 @@ export interface Host {
   id: string;
   name: string;
   created: number;
+  /** When its bridge was last connected. */
+  seen: number;
 }
 
 export interface Device {
@@ -84,7 +86,8 @@ export class Store {
         id TEXT PRIMARY KEY,
         secret_hash BLOB NOT NULL,
         name TEXT NOT NULL,
-        created INTEGER NOT NULL
+        created INTEGER NOT NULL,
+        seen INTEGER NOT NULL DEFAULT 0
       );
       CREATE TABLE IF NOT EXISTS devices (
         id TEXT PRIMARY KEY,
@@ -102,8 +105,18 @@ export class Store {
         host_id TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
         expires INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS relay_usage (
+        month TEXT PRIMARY KEY,
+        bytes INTEGER NOT NULL
+      );
       DROP TABLE IF EXISTS notifications;
     `);
+    // (databases from before hosts had a last seen time)
+    const columns = this.db.prepare("PRAGMA table_info(hosts)").all() as { name: string }[];
+    if (!columns.some((column) => column.name === "seen")) {
+      this.db.exec("ALTER TABLE hosts ADD COLUMN seen INTEGER NOT NULL DEFAULT 0; UPDATE hosts SET seen = created;");
+    }
+    this.db.exec("CREATE INDEX IF NOT EXISTS hosts_seen ON hosts (seen)");
   }
 
   close() {
@@ -115,16 +128,51 @@ export class Store {
     const secret = newSecret();
     const created = now();
     this.db
-      .prepare("INSERT INTO hosts (id, secret_hash, name, created) VALUES (?, ?, ?, ?)")
-      .run(id, hash(secret), name, created);
-    return { host: { id, name, created }, token: `h.${id}.${secret}` };
+      .prepare("INSERT INTO hosts (id, secret_hash, name, created, seen) VALUES (?, ?, ?, ?, ?)")
+      .run(id, hash(secret), name, created, created);
+    return { host: { id, name, created, seen: created }, token: `h.${id}.${secret}` };
   }
 
   getHost(id: string): Host | null {
-    const row = this.db.prepare("SELECT id, name, created FROM hosts WHERE id = ?").get(id) as
-      | { id: string; name: string; created: number }
+    const row = this.db.prepare("SELECT id, name, created, seen FROM hosts WHERE id = ?").get(id) as
+      | { id: string; name: string; created: number; seen: number }
       | undefined;
-    return row ? { id: row.id, name: row.name, created: row.created } : null;
+    return row ? { id: row.id, name: row.name, created: row.created, seen: row.seen } : null;
+  }
+
+  /** The bytes relayed in a month ("2026-10"), as last saved. */
+  relayUsage(month: string): number {
+    const row = this.db.prepare("SELECT bytes FROM relay_usage WHERE month = ?").get(month) as { bytes: number } | undefined;
+    return row?.bytes ?? 0;
+  }
+
+  saveRelayUsage(month: string, bytes: number) {
+    this.db
+      .prepare("INSERT INTO relay_usage (month, bytes) VALUES (?, ?) ON CONFLICT (month) DO UPDATE SET bytes = excluded.bytes")
+      .run(month, bytes);
+  }
+
+  /** Notes that these hosts' bridges are connected now. */
+  touchHosts(ids: Iterable<string>) {
+    const update = this.db.prepare("UPDATE hosts SET seen = ? WHERE id = ?");
+    const time = now();
+    this.db.exec("BEGIN");
+    try {
+      for (const id of ids) update.run(time, id);
+      this.db.exec("COMMIT");
+    } catch (e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
+  }
+
+  /** Deletes abandoned hosts (not seen since `before`) beyond the `keep` most recently seen, with
+   * their devices and codes. Returns how many it deleted. */
+  pruneAbandonedHosts(before: number, keep: number): number {
+    if (keep === Infinity) return 0;
+    return this.db
+      .prepare("DELETE FROM hosts WHERE id IN (SELECT id FROM hosts WHERE seen < ? ORDER BY seen DESC LIMIT -1 OFFSET ?)")
+      .run(before, keep).changes as number;
   }
 
   /** Who the token belongs to, if it is valid. */

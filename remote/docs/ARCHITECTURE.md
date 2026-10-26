@@ -2,8 +2,8 @@
 
 This document covers how the bridge, the server and the apps find each other, keep a connection,
 and choose between a direct path and the relay. It also covers which keys protect what. Message
-formats are in [PROTOCOL.md](PROTOCOL.md), and the TLS certificate authority is in
-[TLS.md](TLS.md).
+formats are in [PROTOCOL.md](PROTOCOL.md), the TLS certificate authority is in
+[TLS.md](TLS.md), and the server's limits are in [LIMITS.md](LIMITS.md).
 
 ## The parts
 
@@ -333,7 +333,7 @@ interfere without one.
 | **Access to the Pebble's phone app storage** | Read `localStorage["pairing"]` | A paired device: the Pebble's key and token are stored **unencrypted** | A limitation of PebbleKit JS, which has no secure storage. Revoke the Pebble if the phone is lost. Turning off `allow_pane_input` limits what any device can do. |
 | **Malware or another admin on your PC** | Read `<palette cache>/remote/bridge.json` | The bridge's key and host token: can pose as your bridge to your devices | Out of scope: such an attacker already controls Zellij. **Windows:** the file isn't explicitly restricted; it relies on `%LOCALAPPDATA%`'s default permissions (you, SYSTEM, Administrators). Other ordinary users of the machine can't read it. |
 | **Theft of the CA keys** (`%USERPROFILE%\.zellij-remote\pki`) | Issue a certificate the clients accept | Can pose as the *server*, which is only the server row above, never end-to-end | The CA protects the server leg only. Keep the PKI folder backed up offline. Rotate as described in [TLS.md](TLS.md). |
-| **Internet at large**, against the server | Register hosts, guess codes, flood | Registration with no key set: they can register hosts and use the relay for their own pairs. Code guessing is rate limited and the space is 30^8 ids, each also needing the secret's proof. Flooding: denial of service. | Set `ZRS_REGISTRATION_KEY` (`remote-server-setup.ps1 -RegistrationKey`) to close registration. No DoS protection beyond the cloud provider's. |
+| **Internet at large**, against the server | Register hosts, guess codes, use the relay, flood | The server is public by design: anyone can register a bridge and relay their own pairs, within the limits ([LIMITS.md](LIMITS.md)): registrations per address per day, relay bandwidth per address and in all (per second, per day, and a monthly budget for everyone), connections per host, and a cap on abandoned hosts kept. Code guessing is rate limited and the space is 30^8 ids, each also needing the secret's proof. Flooding beyond that: denial of service. | Per-address limits count IPv4 addresses and IPv6 /64s, so many addresses get more. `ZRS_REGISTRATION_KEY` (`remote-server-setup.ps1 -RegistrationKey`) makes a server private. No DoS protection beyond the limits and the cloud provider's. |
 | **Someone connecting to a punched port** (or holding a stolen rendezvous ticket) | Open a TCP connection to the bridge's or device's punched port, or claim a ticket first | At most a failed punch, which falls back to relay | A connection carries nothing until `PathHello`/`PathOk` open with the session keys. Tickets are single use and expire in 30 s. |
 | **Google (FCM) and Rebble** | See the pushes they deliver | Push contents with `push_content: full` | Same remedy as for the server: `generic` or `off`. |
 
