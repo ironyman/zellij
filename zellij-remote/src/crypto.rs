@@ -14,6 +14,12 @@
 //! - **Frames**: `[counter: u64 LE][secretbox(kind byte ++ payload)]`, with the counter as the
 //!   nonce. The receiver refuses counters it saw (or that are too old), so frames cannot be
 //!   replayed, even when a session moves from the relay to the direct path.
+//! - **Sizes**: messages are padded (with spaces, which JSON ignores) to a few sizes before they
+//!   are sealed, so that what's on the wire doesn't tell how much was typed (see `padded_length`).
+//!
+//! Side channels: the primitives are constant time (curve25519-dalek, RustCrypto's salsa20 and
+//! poly1305, whose tag check uses `subtle`); secrets are compared with `subtle`; and the
+//! Diffie-Hellman results and derived keys are wiped once the session has its ciphers.
 
 use anyhow::{anyhow, bail, Result};
 use crypto_secretbox::aead::{Aead, KeyInit};
@@ -21,7 +27,9 @@ use crypto_secretbox::{Key, Nonce, XSalsa20Poly1305};
 use hmac::{Hmac, Mac};
 use rand_core::{OsRng, RngCore};
 use sha2::{Digest, Sha512};
+use subtle::ConstantTimeEq;
 use x25519_dalek::{PublicKey, StaticSecret};
+use zeroize::{Zeroize, Zeroizing};
 
 pub const KEY_LENGTH: usize = 32;
 const PROTOCOL: &[u8] = b"zellij-remote-v1";
@@ -31,6 +39,10 @@ pub const MAX_FRAGMENT: usize = 32 * 1024;
 /// How far behind the newest counter a frame may be (frames can overtake each other when a
 /// session changes paths).
 const REPLAY_WINDOW: u64 = 1024;
+/// Messages are padded to at least this size, then to the next power of two up to `PAD_STEP`, then
+/// to a multiple of `PAD_STEP`.
+const PAD_MIN: usize = 256;
+const PAD_STEP: usize = 4096;
 
 /// What a frame is (the first byte of what it encrypts).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,13 +98,13 @@ impl Identity {
         self.public.to_bytes()
     }
 
-    fn agree(&self, public: &[u8; KEY_LENGTH]) -> Result<[u8; KEY_LENGTH]> {
+    fn agree(&self, public: &[u8; KEY_LENGTH]) -> Result<Zeroizing<[u8; KEY_LENGTH]>> {
         let shared = self.secret.diffie_hellman(&PublicKey::from(*public));
         // a low order point gives an all-zero secret, which would make the session key public
         if !shared.was_contributory() {
             bail!("invalid public key");
         }
-        Ok(shared.to_bytes())
+        Ok(Zeroizing::new(shared.to_bytes()))
     }
 }
 
@@ -116,12 +128,25 @@ pub fn pairing_proof(secret: &[u8], label: &str, parts: &[&[u8]]) -> [u8; 32] {
     proof
 }
 
-/// Compares in constant time.
+/// Compares in constant time (the lengths aside, which are public).
 pub fn same(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+    a.ct_eq(b).into()
 }
 
-/// The session keys: (device to host, host to device).
+/// The size a message of `length` bytes is padded to: 256 bytes hides up to about 150 typed
+/// characters in a `pane.input` request; bigger messages (pane renders) only show their size
+/// roughly, for at most 4 KiB of padding.
+pub fn padded_length(length: usize) -> usize {
+    if length <= PAD_MIN {
+        PAD_MIN
+    } else if length <= PAD_STEP {
+        length.next_power_of_two()
+    } else {
+        length.div_ceil(PAD_STEP) * PAD_STEP
+    }
+}
+
+/// The session keys: (device to host, host to device). They are wiped when dropped.
 #[allow(clippy::too_many_arguments)]
 fn derive_keys(
     device_static: &[u8; 32],
@@ -132,7 +157,7 @@ fn derive_keys(
     es: &[u8; 32],
     se: &[u8; 32],
     ss: &[u8; 32],
-) -> ([u8; 32], [u8; 32]) {
+) -> (Zeroizing<[u8; 32]>, Zeroizing<[u8; 32]>) {
     let mut hash = Sha512::new();
     for part in [
         PROTOCOL,
@@ -147,10 +172,11 @@ fn derive_keys(
     ] {
         hash.update(part);
     }
-    let out = hash.finalize();
-    let (mut to_host, mut to_device) = ([0u8; 32], [0u8; 32]);
+    let mut out = hash.finalize();
+    let (mut to_host, mut to_device) = (Zeroizing::new([0u8; 32]), Zeroizing::new([0u8; 32]));
     to_host.copy_from_slice(&out[..32]);
     to_device.copy_from_slice(&out[32..64]);
+    out.as_mut_slice().zeroize();
     (to_host, to_device)
 }
 
@@ -192,7 +218,7 @@ impl DeviceHandshake {
             &se,
             &ss,
         );
-        let mut session = Session::new(to_host, to_device);
+        let mut session = Session::new(&to_host, &to_device);
         match session.open(confirm)? {
             (Kind::Confirm, payload) if payload == CONFIRM => Ok(session),
             _ => bail!("the bridge could not prove who it is"),
@@ -222,7 +248,7 @@ pub fn host_handshake(
         &se,
         &ss,
     );
-    let mut session = Session::new(to_device, to_host);
+    let mut session = Session::new(&to_device, &to_host);
     let confirm = session.seal(Kind::Confirm, CONFIRM);
     Ok((session, ephemeral.public_bytes(), confirm))
 }
@@ -303,10 +329,10 @@ fn nonce(counter: u64) -> Nonce {
 }
 
 impl Session {
-    fn new(send_key: [u8; 32], receive_key: [u8; 32]) -> Self {
+    fn new(send_key: &[u8; 32], receive_key: &[u8; 32]) -> Self {
         Session {
-            send: XSalsa20Poly1305::new(&Key::from(send_key)),
-            receive: XSalsa20Poly1305::new(&Key::from(receive_key)),
+            send: XSalsa20Poly1305::new(Key::from_slice(send_key)),
+            receive: XSalsa20Poly1305::new(Key::from_slice(receive_key)),
             send_counter: 0,
             window: ReplayWindow::new(),
         }
@@ -328,8 +354,13 @@ impl Session {
         frame
     }
 
-    /// A message, as the frames that carry it.
+    /// A JSON message, as the frames that carry it: padded with spaces to `padded_length`, so that
+    /// its size says little about what it holds.
     pub fn seal_message(&mut self, message: &[u8]) -> Vec<Vec<u8>> {
+        let mut padded = Zeroizing::new(Vec::with_capacity(padded_length(message.len())));
+        padded.extend_from_slice(message);
+        padded.resize(padded_length(message.len()), b' ');
+        let message = padded.as_slice();
         if message.len() <= MAX_FRAGMENT {
             return vec![self.seal(Kind::Message, message)];
         }
@@ -470,7 +501,7 @@ mod tests {
     #[test]
     fn big_messages_are_fragmented() {
         let (mut device, mut host) = pair();
-        let message: Vec<u8> = (0..MAX_FRAGMENT * 2 + 10).map(|i| i as u8).collect();
+        let message = serde_json::to_vec(&"x".repeat(MAX_FRAGMENT * 2 + 10)).unwrap();
         let frames = host.seal_message(&message);
         assert_eq!(frames.len(), 3);
         let mut reassembler = Reassembler::default();
@@ -479,7 +510,28 @@ mod tests {
             let (kind, payload) = device.open(&frame).unwrap();
             whole = reassembler.push(kind, payload).unwrap();
         }
-        assert_eq!(whole.unwrap(), message);
+        let whole = whole.unwrap();
+        assert_eq!(whole.len(), padded_length(message.len()));
+        assert_eq!(&whole[..message.len()], message.as_slice());
+        let parsed: String = serde_json::from_slice(&whole).unwrap();
+        assert_eq!(parsed.len(), MAX_FRAGMENT * 2 + 10);
+    }
+
+    #[test]
+    fn sizes_do_not_tell_how_much_was_typed() {
+        let (mut device, _) = pair();
+        let mut typed = |data: &str| {
+            let request = serde_json::json!({"t": "req", "id": 12, "method": "pane.input",
+                "params": {"session": "my-session", "pane": "terminal_3", "data": data}});
+            device.seal_message(request.to_string().as_bytes())[0].len()
+        };
+        let sizes = [typed("y"), typed("hunter2"), typed(&"z".repeat(100))];
+        assert!(sizes.iter().all(|&size| size == sizes[0]), "{:?}", sizes);
+        assert_eq!(padded_length(1), 256);
+        assert_eq!(padded_length(257), 512);
+        assert_eq!(padded_length(4096), 4096);
+        assert_eq!(padded_length(4097), 8192);
+        assert_eq!(padded_length(40_000), 40_960);
     }
 
     #[test]
@@ -514,7 +566,7 @@ mod tests {
             &se,
             &ss,
         );
-        let mut session = Session::new(to_host, to_device);
+        let mut session = Session::new(&to_host, &to_device);
         let frame = session.seal(Kind::Message, b"hello");
         let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{:02x}", b)).collect::<String>();
         assert_eq!(
@@ -522,7 +574,7 @@ mod tests {
             "a4e09292b651c278b9772c569f5fa9bb13d906b46ab68c9df9dc2b4409f8a209"
         );
         assert_eq!(
-            hex(&to_host),
+            hex(to_host.as_slice()),
             "472438f9eeb0c93e3a23c1d1e4f6eee2335a2c53b29f7b5b39ae99e27a2c74ef"
         );
         assert_eq!(hex(&frame), "000000000000000078279c8f80ce2878e2d1265341e07462cb5d1c32030c");

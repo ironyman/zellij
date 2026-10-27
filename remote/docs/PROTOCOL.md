@@ -55,8 +55,9 @@ k_dh ‖ k_hd = SHA-512("zellij-remote-v1" ‖ s_d ‖ s_h ‖ e_d ‖ e_h ‖ D
 `counter (u64 LE) ‖ secretbox(kind ‖ payload)` with XSalsa20-Poly1305 and the counter as the nonce;
 the receiver refuses counters it has seen or that are more than 1024 behind the newest. Kinds:
 `1` message (JSON), `2` fragment (messages over 32 KiB are cut up), `3` path hello, `4` path ok,
-`5` confirm. The handshake messages travel through the server's relay; everything after them is
-frames.
+`5` confirm. A message is JSON padded with spaces to 256 bytes, the next power of two up to 4 KiB,
+or a multiple of 4 KiB (receivers parse it as JSON, which ignores the spaces). The handshake
+messages travel through the server's relay; everything after them is frames.
 
 Test vectors (`crypto::tests::test_vectors`) check the Rust implementation against the Pebble's
 TweetNaCl one.

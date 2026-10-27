@@ -1255,11 +1255,13 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "subtle",
  "tokio",
  "tokio-tungstenite",
  "ureq",
  "url",
  "x25519-dalek",
+ "zeroize",
 ]
 
 [[package]]

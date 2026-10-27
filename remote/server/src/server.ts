@@ -8,7 +8,7 @@ import { createServer as createTlsServer } from "node:https";
 import type { Duplex } from "node:stream";
 import { createServer as createTcpServer, type Server as TcpServer, type Socket } from "node:net";
 import type { AddressInfo } from "node:net";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import { Store, newId, now, type Device, type Notification, type Platform, type Push } from "./store.ts";
 import { Pusher } from "./push.ts";
@@ -118,6 +118,11 @@ export function socketAddress(ip: string | undefined, port: number | undefined):
 }
 
 const ticket = () => randomBytes(18).toString("base64url");
+
+/** Compares secrets in constant time: their SHA-256s, so that lengths don't matter either. */
+const sameSecret = (given: unknown, expected: string) =>
+  typeof given === "string" &&
+  timingSafeEqual(createHash("sha256").update(given).digest(), createHash("sha256").update(expected).digest());
 
 export async function startServer(options: Options): Promise<RunningServer> {
   const log = options.log ?? ((message: string) => console.log(`${new Date().toISOString()} ${message}`));
@@ -321,7 +326,7 @@ export async function startServer(options: Options): Promise<RunningServer> {
       return { ok: true, fcm: pusher.fcmEnabled, punch_port: punchPort };
     }
     if (method === "POST" && path === "/v1/hosts") {
-      if (options.registrationKey && request.headers["x-registration-key"] !== options.registrationKey) {
+      if (options.registrationKey && !sameSecret(request.headers["x-registration-key"], options.registrationKey)) {
         throw new HttpError(401, "registration key required");
       }
       const address = clientAddress(request);

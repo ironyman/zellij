@@ -405,8 +405,8 @@ Pebble.addEventListener('webviewclosed', function (event) {
       }
       // the bridge proves it saw the same secret: no one in the middle swapped the keys
       var hostPublic = e2e.fromBase64(answer.host_public || '');
-      var expected = e2e.toBase64(e2e.pairingProof(secret, 'zr-pair-host', [hostPublic, identity.publicKey]));
-      if (hostPublic.length !== 32 || expected !== answer.host_proof) {
+      var expected = e2e.pairingProof(secret, 'zr-pair-host', [hostPublic, identity.publicKey]);
+      if (hostPublic.length !== 32 || !e2e.same(expected, e2e.fromBase64(answer.host_proof || ''))) {
         status('Pairing refused');
         send({ Cmd: CMD_RESULT, Text: 'The answer does not match the code: pairing refused' });
         return;

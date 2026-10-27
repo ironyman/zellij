@@ -125,9 +125,29 @@ Session.prototype.seal = function (kind, payload) {
   return concat([nonce(counter).subarray(0, 8), sealed]);
 };
 
-/** A message (a JS object), as the frames that carry it. */
+/** As `padded_length` in crypto.rs: 256 bytes, then powers of two up to 4 KiB, then multiples of
+ * 4 KiB, so that a message's size says little about what it holds. */
+function paddedLength(length) {
+  if (length <= 256) return 256;
+  if (length <= 4096) {
+    var size = 256;
+    while (size < length) size *= 2;
+    return size;
+  }
+  return Math.ceil(length / 4096) * 4096;
+}
+
+/** Compares in constant time (the lengths aside, which are public). */
+function same(a, b) {
+  return a.length === b.length && a.length > 0 && nacl.verify(a, b);
+}
+
+/** A message (a JS object), as the frames that carry it: padded with spaces, which JSON ignores. */
 Session.prototype.sealMessage = function (message) {
-  var bytes = utf8(JSON.stringify(message));
+  var json = utf8(JSON.stringify(message));
+  var bytes = new Uint8Array(paddedLength(json.length));
+  bytes.set(json);
+  for (var p = json.length; p < bytes.length; p++) bytes[p] = 32;
   var frames = [];
   for (var at = 0; at < bytes.length || at === 0; at += MAX_FRAGMENT) {
     var end = Math.min(at + MAX_FRAGMENT, bytes.length);
@@ -202,6 +222,8 @@ module.exports = {
   toBase64: toBase64,
   fromBase64: fromBase64,
   pairingProof: pairingProof,
+  same: same,
+  paddedLength: paddedLength,
   agree: agree,
   deriveKeys: deriveKeys,
   Session: Session,

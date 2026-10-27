@@ -273,7 +273,9 @@ const toBridge = { peer: { public: addr(DEVICE.public), local: addr(DEVICE.local
 const confirm = seal(k_hd, 0, KIND.confirm, CONFIRM); // the handshake's (bridge counter 0)
 const pathHello = seal(k_dh, 0, KIND.pathHello, utf8(PUNCH_ID));
 const pathOk = seal(k_hd, 1, KIND.pathOk, utf8(PUNCH_ID));
-const hello = seal(k_dh, 1, KIND.message, utf8(JSON.stringify({ t: "hello" })));
+// (messages are padded with spaces to 256 bytes or more, as crypto.rs's seal_message does)
+const helloJson = JSON.stringify({ t: "hello" });
+const hello = seal(k_dh, 1, KIND.message, utf8(helloJson.padEnd(256, " ")));
 
 const framed = (obj, what) => {
   const body = utf8(JSON.stringify(obj));
@@ -591,7 +593,7 @@ k_hd (bridge → device) = last 32 bytes   = ${hex(k_hd)}</pre>
   {
     type: "record", id: "first-message", from: "device", to: "bridge", channel: "direct TCP", title: "The first message, peer to peer",
     html: `<p>The device releases what it held back. The first message is always <code>{"t":"hello"}</code>, to which the bridge answers with the full state and recent notifications. It's a kind <code>01</code> frame, counter 1, on the punched connection. From here on, nothing about this session passes through the server.</p>`,
-    blocks: [{ groups: [lengthPrefix(hello.frame, "frame"), ...frameGroups(hello, k_dh, "k_dh", `<code>01</code> = message, then <code>{"t":"hello"}</code> in UTF-8.`)] }],
+    blocks: [{ groups: [lengthPrefix(hello.frame, "frame"), ...frameGroups(hello, k_dh, "k_dh", `<code>01</code> = message, then <code>{"t":"hello"}</code> in UTF-8, padded with spaces (<code>20</code>) to 256 bytes. Every message is padded to 256 bytes, the next power of two up to 4 KiB, or a multiple of 4 KiB, so that its size doesn't tell what it holds, such as how many keys were typed. JSON ignores the spaces.`)] }],
   },
   {
     type: "prose", html: `<h2>When it doesn't work</h2>

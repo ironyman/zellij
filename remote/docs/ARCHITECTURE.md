@@ -283,6 +283,27 @@ frame = counter (u64, little endian)  ‖  XSalsa20-Poly1305(key = k_dir,
 - **Kinds:** `1` message, `2` fragment (messages over 32 KiB are split, reassembled up to
   16 MiB), `3` PathHello, `4` PathOk, `5` Confirm. The kind is inside the encryption, so it's
   authenticated too.
+- **Messages are padded** with spaces (which JSON ignores) to 256 bytes, then to the next power
+  of two up to 4 KiB, then to a multiple of 4 KiB. A keystroke and a 100-character paste make the
+  same 281-byte frame, so a frame's size doesn't tell how much was typed, or which canned reply
+  a Pebble sent. Large messages (pane renders) show their size only to within 4 KiB.
+
+#### Side channels
+
+- **Constant-time primitives:** X25519 from curve25519-dalek 4.1.3 (which has the fix for its
+  2024 timing advisory, RUSTSEC-2024-0344), and XSalsa20-Poly1305 from RustCrypto, whose tag check
+  is constant time. TweetNaCl on the Pebble is written to be constant time (no secret-dependent
+  branches or table lookups), within what a JavaScript engine guarantees.
+- **Secrets are compared in constant time:** pairing proofs with `subtle` (Rust) and
+  `nacl.verify` (Pebble); tokens and the registration key on the server with `timingSafeEqual`
+  over their SHA-256s.
+- **No error oracle:** a frame that fails authentication, or replays a counter, is dropped
+  without an answer, whichever it was.
+- **Key material is wiped:** the Diffie-Hellman results, the derived session keys and the padded
+  plaintext are zeroed once used; static secrets are zeroed when dropped.
+- **What's still visible:** when frames are sent. The app sends what's typed every 40 ms at
+  most, so the rhythm of typing shows at that resolution, and so does the bridge's echo. There is
+  no cover traffic.
 
 ### What isn't there, deliberately
 
@@ -354,8 +375,9 @@ interfere without one.
 
 - **A compromised endpoint.** Malware on your PC or on an unlocked, compromised phone sees what
   you see.
-- **Traffic analysis** of timing and sizes, and **availability** (the server or network can always
-  refuse service; the relay depends on the server).
+- **Traffic analysis** of timing (sizes are padded, see [Side channels](#side-channels)), and
+  **availability** (the server or network can always refuse service; the relay depends on the
+  server).
 - **The Pebble's weaker storage** and its plain-HTTP leg (see [TLS.md](TLS.md)).
 - **`bridge.json` on Windows** relies on the profile folder's permissions rather than its own ACL.
 - **No revocation list** for the TLS certificates. Rotation replaces them; see TLS.md.
