@@ -583,6 +583,7 @@ fn test_client_messages() {
                 lock_indicator: Some("badge".to_owned()),
                 ai_notifications: Some("tasks".to_owned()),
                 notification_duration: Some("short".to_owned()),
+                ai_notifications_focused_pane: Some(false),
                 path_detection: Some("scroll".to_owned()),
                 path_editor: Some("zed".to_owned()),
                 bottom_bar_style: Some(crate::input::options::BottomBarStyle::Hidden),

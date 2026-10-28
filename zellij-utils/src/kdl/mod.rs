@@ -3460,6 +3460,9 @@ impl Options {
             },
             None => None,
         };
+        let ai_notifications_focused_pane =
+            kdl_property_first_arg_as_bool_or_error!(kdl_options, "ai_notifications_focused_pane")
+                .map(|(v, _)| v);
         let bottom_bar_style =
             match kdl_property_first_arg_as_string_or_error!(kdl_options, "bottom_bar_style") {
                 Some((string, entry)) => Some(BottomBarStyle::from_str(string).map_err(|_| {
@@ -3893,6 +3896,7 @@ impl Options {
             lock_indicator,
             ai_notifications,
             notification_duration,
+            ai_notifications_focused_pane,
             path_detection,
             path_editor,
             bottom_bar_style,
@@ -4526,6 +4530,39 @@ impl Options {
         } else if add_comments {
             let mut node = create_node("persistent");
             node.set_leading(format!("{}\n// ", comment_text));
+            Some(node)
+        } else {
+            None
+        }
+    }
+    fn ai_notifications_focused_pane_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}
+{}
+{}
+{}",
+            " ",
+            "// Whether AI work in the pane you are in (focused in your active tab) shows a system",
+            "// notification too. When off, only AI work in other panes does",
+            "// default is true",
+        );
+
+        let create_node = |node_value: bool| -> KdlNode {
+            let mut node = KdlNode::new("ai_notifications_focused_pane");
+            node.push(KdlValue::Bool(node_value));
+            node
+        };
+        if let Some(enabled) = self.ai_notifications_focused_pane {
+            let mut node = create_node(enabled);
+            if add_comments {
+                node.set_leading(format!("{}
+", comment_text));
+            }
+            Some(node)
+        } else if add_comments {
+            let mut node = create_node(false);
+            node.set_leading(format!("{}
+// ", comment_text));
             Some(node)
         } else {
             None
@@ -6839,6 +6876,9 @@ impl Options {
         }
         if let Some(notification_duration) = self.notification_duration_to_kdl(add_comments) {
             nodes.push(notification_duration);
+        }
+        if let Some(focused_pane) = self.ai_notifications_focused_pane_to_kdl(add_comments) {
+            nodes.push(focused_pane);
         }
         if let Some(path_detection) = self.path_detection_to_kdl(add_comments) {
             nodes.push(path_detection);

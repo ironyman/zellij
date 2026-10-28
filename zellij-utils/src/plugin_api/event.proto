@@ -944,6 +944,7 @@ message ModeUpdatePayload {
   optional string lock_indicator = 150;
   optional string ai_notifications = 151;
   optional string notification_duration = 152;
+  optional bool ai_notifications_focused_pane = 153;
 }
 
 enum WebSharing {

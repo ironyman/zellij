@@ -3383,6 +3383,7 @@ pub struct ModeInfo {
     pub lock_indicator: Option<String>,
     pub ai_notifications: Option<String>,
     pub notification_duration: Option<String>,
+    pub ai_notifications_focused_pane: Option<bool>,
 }
 
 pub const ALL_BARS: &str = "all";
@@ -3546,6 +3547,9 @@ impl ModeInfo {
     }
     pub fn update_notification_duration(&mut self, notification_duration: String) {
         self.notification_duration = Some(notification_duration);
+    }
+    pub fn update_ai_notifications_focused_pane(&mut self, enabled: bool) {
+        self.ai_notifications_focused_pane = Some(enabled);
     }
     pub fn update_hide_session_name(&mut self, hide_session_name: bool) {
         self.style.hide_session_name = hide_session_name;
@@ -6259,6 +6263,7 @@ setting_keys! {
     AiNotifications => (TopLevel, "ai_notifications", false, Text),
     NotificationDuration => (TopLevel, "notification_duration", false, Text),
     SystemMetersHideFrom => (TopLevel, "system_meters_hide_from", false, Text),
+    AiNotificationsFocusedPane => (TopLevel, "ai_notifications_focused_pane", false, Flag),
     FrameRoundedCorners => (PaneFrames, "rounded_corners", false, Flag),
     FrameHideSessionName => (PaneFrames, "hide_session_name", false, Flag),
     FrameBorderStyle => (PaneFrames, "border_style", false, Text),

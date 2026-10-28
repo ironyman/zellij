@@ -111,7 +111,8 @@ by default. "New AI task" opens a form with these fields:
 - Prompt: what the agent should do. A multi-line editor: <Enter> adds a line, <↑↓> move between
   lines (and on to the other fields at the first and last line), long lines wrap. Pasting works,
   with line breaks.
-- Directory: where to run it (starts as the directory of the focused pane)
+- Directory: where to run it (starts as the working directory of the shell you were in before
+  opening the palette, even a floating one)
 - Agent: the command to run (claude by default, eg. `codex`, `claude --model opus`). The prompt is
   passed as the last argument, or in place of `{prompt}` if the command has one
   (eg. `gemini -i {prompt}`).
@@ -130,8 +131,8 @@ by default. "New AI task" opens a form with these fields:
 <Tab> moves to the next field and <Shift Tab> to the previous one, going around (only the fields
 that apply: no hour and minute without a day, no usage unless it waits for usage). <↑↓> move
 between fields too (in the prompt, between its lines first). In the text fields, <←→> <Home> <End> move the cursor, <Ctrl ←→> by word, <Ctrl u> deletes
-to the start of the line and <Ctrl w> the word before the cursor. <Ctrl s> saves, <Ctrl r> saves
-and runs the task right away.
+to the start of the line and <Ctrl w> (or <Ctrl Backspace>) the word before the cursor - in the
+directory, a word is a path component. <Ctrl s> saves, <Ctrl r> saves and runs the task right away.
 
 <F1> on any page lists all of its keys (the footer only has room for some); <↑↓> scroll them, any
 other key closes them.
@@ -216,7 +217,10 @@ it is done, to look at what it did or carry on. The palette follows each run:
   how runs of other agents (which get no hooks) end.
 When a run first finishes (or, with "every turn" in Notify, whenever Claude finishes a turn), a
 desktop notification says so: a toast on Windows (through PowerShell), `notify-send` on Linux,
-`osascript` on macOS. Editing a task keeps how its last run went.
+`osascript` on macOS. Editing a task keeps how its last run went. The `ai_notifications` option
+says which work is told about ("all": all AI tasks, also Claude sessions started by hand;
+"tasks": only scheduled AI tasks, the ones created with New AI task), and with
+`ai_notifications_focused_pane false` there is no notification for work in the pane you are in.
 
 Tasks are saved in the palette's cache folder, so every session sees them (on Windows:
 `%LOCALAPPDATA%\zellij\cache\zellij_command-palette\plugin_cache\ai_tasks.kdl`). A scheduled task

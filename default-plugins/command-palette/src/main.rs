@@ -178,6 +178,9 @@ struct Panel {
     return_mode: Option<InputMode>,
     // where the entries of the list were last rendered, to select them by clicking
     hits: Vec<Hit>,
+    // what was typed into the commands and the one selected, while on another page, to go back
+    // to them as they were (see `set_view`)
+    palette_back: Option<(String, usize)>,
 }
 
 /// The rows of the pane an entry of a list was rendered on.
@@ -218,6 +221,7 @@ impl Default for Panel {
             help_mode: None,
             return_mode: None,
             hits: vec![],
+            palette_back: None,
         }
     }
 }
@@ -254,6 +258,9 @@ struct State {
     // the tabs as each client sees them (eg. which one is active)
     tabs: BTreeMap<ClientId, Vec<TabInfo>>,
     pane_manifest: PaneManifest,
+    // the terminal pane each client was last in (not the palette, which takes the focus when it
+    // opens), see `remember_focused_terminals`
+    last_focused_terminals: BTreeMap<ClientId, u32>,
     sessions: Vec<SessionInfo>,
     resurrectable_sessions: Vec<(String, Duration)>,
     // the page the next palette pane opens on, and whether going back from it closes the pane
@@ -275,6 +282,7 @@ struct State {
     lock_indicator: Option<String>,
     ai_notifications: Option<String>,
     notification_duration: Option<String>,
+    ai_notifications_focused_pane: Option<bool>,
     // the meter settings, as last reported by the server
     meters: Option<SystemStats>,
     // values saved from the palette in this session, by setting key (they cannot be read back
@@ -282,6 +290,10 @@ struct State {
     saved_values: BTreeMap<String, String>,
     // the setting being saved, recorded in `saved_values` once that succeeds
     saving: Option<(String, String)>,
+    // values set here that the session has not reported back yet, by setting key: the palette
+    // is only sent ModeUpdate while it is shown, so what it last heard can be out of date (eg.
+    // when compact tabs are toggled from the menu of the new tab button)
+    unconfirmed_values: BTreeMap<String, String>,
     // meter settings changed here that the server has not reported back yet, and how many
     // reports with other settings were ignored since (they were sampled before the change)
     pending_meter_settings: Option<(MeterSettings, usize)>,
@@ -347,6 +359,7 @@ impl Default for State {
             tab_size: None,
             tabs: BTreeMap::new(),
             pane_manifest: PaneManifest::default(),
+            last_focused_terminals: BTreeMap::new(),
             sessions: vec![],
             resurrectable_sessions: vec![],
             pending_view: None,
@@ -365,9 +378,11 @@ impl Default for State {
             lock_indicator: None,
             ai_notifications: None,
             notification_duration: None,
+            ai_notifications_focused_pane: None,
             meters: None,
             saved_values: BTreeMap::new(),
             saving: None,
+            unconfirmed_values: BTreeMap::new(),
             pending_meter_settings: None,
             status: None,
             tasks: vec![],
@@ -585,6 +600,12 @@ impl State {
                 self.lock_indicator = mode_info.lock_indicator.clone();
                 self.ai_notifications = mode_info.ai_notifications.clone();
                 self.notification_duration = mode_info.notification_duration.clone();
+                self.ai_notifications_focused_pane = mode_info.ai_notifications_focused_pane;
+                let unconfirmed = std::mem::take(&mut self.unconfirmed_values);
+                self.unconfirmed_values = unconfirmed
+                    .into_iter()
+                    .filter(|(key, value)| self.session_value(key).as_ref() != Some(value))
+                    .collect();
                 self.render_panels()
             },
             Event::RunCommandResult(exit_code, stdout, stderr, context) => {
@@ -765,6 +786,7 @@ impl State {
                 // each client gets its own update (they may be in different tabs)
                 let client_id = context.client_id.unwrap_or_default();
                 self.tabs.insert(client_id, tab_info);
+                self.remember_focused_terminals();
                 if self.track_runs() {
                     return self.render_panels();
                 }
@@ -774,6 +796,7 @@ impl State {
                 self.ensure_usable_size(&pane_manifest);
                 self.ensure_titles(&pane_manifest);
                 self.pane_manifest = pane_manifest;
+                self.remember_focused_terminals();
                 if self.track_runs() {
                     return self.render_panels();
                 }
@@ -1924,6 +1947,8 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             Ok(config) => {
                 let save_configuration_file = true;
                 reconfigure(config.clone(), save_configuration_file);
+                self.unconfirmed_values
+                    .insert(setting.key.to_owned(), value.trim().to_owned());
                 self.saving = Some((setting.key.to_owned(), value.trim().to_owned()));
                 self.status = Some(Status::Saving(config));
                 true
@@ -2004,7 +2029,15 @@ dd bs=1 count=1 >/dev/null 2>&1"#
     }
     /// The current value of a setting, when the palette can know it.
     fn current_value(&self, key: &str) -> Option<String> {
-        let from_session = match key {
+        if let Some(value) = self.unconfirmed_values.get(key) {
+            return Some(value.clone());
+        }
+        self.session_value(key)
+            .or_else(|| self.saved_values.get(key).cloned())
+    }
+    /// The value of a setting as the session last reported it.
+    fn session_value(&self, key: &str) -> Option<String> {
+        match key {
             "default_shell" => self.current_shell.clone(),
             "system_meters" => self.meters.as_ref().map(|stats| {
                 stats
@@ -2040,9 +2073,11 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             "lock_indicator" => self.lock_indicator.clone(),
             "ai_notifications" => self.ai_notifications.clone(),
             "notification_duration" => self.notification_duration.clone(),
+            "ai_notifications_focused_pane" => self
+                .ai_notifications_focused_pane
+                .map(|enabled| enabled.to_string()),
             _ => None,
-        };
-        from_session.or_else(|| self.saved_values.get(key).cloned())
+        }
     }
     /// What the palette shows on the right of a command that has no keybinding: the value of a
     /// setting, or whether a meter is on.
@@ -2064,6 +2099,13 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                     .map(|value| match setting.kind {
                         SettingKind::Bool if value == "true" => "on".to_owned(),
                         SettingKind::Bool if value == "false" => "off".to_owned(),
+                        SettingKind::Choice(_)
+                            if settings::choice_detail(setting.key, &value).is_some() =>
+                        {
+                            settings::choice_detail(setting.key, &value)
+                                .unwrap_or_default()
+                                .to_owned()
+                        },
                         _ if value.is_empty() => "off".to_owned(),
                         // on one row, however many lines it has
                         _ => value.split_whitespace().collect::<Vec<_>>().join(" "),
@@ -3439,27 +3481,67 @@ dd bs=1 count=1 >/dev/null 2>&1"#
     fn utc_offset(&self) -> i32 {
         self.utc_offset.unwrap_or(0)
     }
-    /// Where a new task runs unless changed: the working directory of the pane that was focused
+    /// The pane a client is focused on: in its active tab, the focused floating pane while the
+    /// floating panes are shown, otherwise the focused tiled one.
+    fn focused_pane(&self, client_id: Option<ClientId>) -> Option<&PaneInfo> {
+        let tab = self.tabs_of(client_id).iter().find(|tab| tab.active)?;
+        let panes = self.pane_manifest.panes.get(&tab.position)?;
+        panes
+            .iter()
+            .filter(|pane| pane.is_focused && !pane.is_suppressed)
+            .find(|pane| pane.is_floating == tab.are_floating_panes_visible)
+    }
+    /// Records the terminal pane each client is in, so that what is done from the palette (which
+    /// takes the focus) can be about the pane the user was in, even a floating one.
+    fn remember_focused_terminals(&mut self) {
+        let clients: Vec<ClientId> = self.tabs.keys().copied().collect();
+        for client_id in clients {
+            if let Some(pane) = self
+                .focused_pane(Some(client_id))
+                .filter(|pane| !pane.is_plugin)
+            {
+                let id = pane.id;
+                self.last_focused_terminals.insert(client_id, id);
+            }
+        }
+    }
+    /// The terminal pane the user was in before the palette opened: the one last focused if it
+    /// is still there, otherwise a focused one.
+    fn focused_terminal(&self, client_id: Option<ClientId>) -> Option<u32> {
+        let exists = |id: u32| {
+            self.pane_manifest
+                .panes
+                .values()
+                .flatten()
+                .any(|pane| !pane.is_plugin && pane.id == id)
+        };
+        let remembered = client_id
+            .and_then(|client_id| self.last_focused_terminals.get(&client_id))
+            .or_else(|| self.last_focused_terminals.values().next())
+            .copied()
+            .filter(|id| exists(*id));
+        remembered.or_else(|| {
+            let active_tab = self
+                .tabs_of(client_id)
+                .iter()
+                .find(|tab| tab.active)
+                .map(|tab| tab.position);
+            let panes = self.pane_manifest.panes.get(&active_tab?)?;
+            let is_focused_terminal = |pane: &&PaneInfo| pane.is_focused && !pane.is_plugin;
+            // a floating palette is focused on top of the tiled pane the user was in
+            panes
+                .iter()
+                .filter(is_focused_terminal)
+                .find(|pane| !pane.is_floating)
+                .or_else(|| panes.iter().find(is_focused_terminal))
+                .map(|pane| pane.id)
+        })
+    }
+    /// Where a new task runs unless changed: the working directory of the shell the user was in
     /// before the palette opened, or the one the session started in.
     fn default_task_cwd(&self, client_id: Option<ClientId>) -> String {
-        let active_tab = self
-            .tabs_of(client_id)
-            .iter()
-            .find(|tab| tab.active)
-            .map(|tab| tab.position);
-        let focused_terminal = active_tab
-            .and_then(|position| self.pane_manifest.panes.get(&position))
-            .and_then(|panes| {
-                let is_focused_terminal = |pane: &&PaneInfo| pane.is_focused && !pane.is_plugin;
-                // a floating palette is focused on top of the tiled pane the user was in
-                panes
-                    .iter()
-                    .filter(is_focused_terminal)
-                    .find(|pane| !pane.is_floating)
-                    .or_else(|| panes.iter().find(is_focused_terminal))
-            });
-        focused_terminal
-            .and_then(|pane| get_pane_cwd(PaneId::Terminal(pane.id)).ok())
+        self.focused_terminal(client_id)
+            .and_then(|pane| get_pane_cwd(PaneId::Terminal(pane)).ok())
             .unwrap_or_else(|| get_plugin_ids().initial_cwd)
             .display()
             .to_string()
@@ -3670,9 +3752,29 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 RunStatus::Failed => "AI task stopped (API error)".to_owned(),
                 _ => "AI task done".to_owned(),
             };
+            if self.is_in_focused_pane(task.last_session.as_deref(), task.last_pane) {
+                return;
+            }
             let prompt = task.prompt.split_whitespace().collect::<Vec<_>>().join(" ");
             self.pending_notifications.push((title, prompt));
         }
+    }
+    /// Whether AI work in this pane should not be told about: it is the pane the user is in, and
+    /// the `ai_notifications_focused_pane` option is off.
+    fn is_in_focused_pane(&self, zellij_session: Option<&str>, pane: Option<u32>) -> bool {
+        let setting = self.current_value("ai_notifications_focused_pane");
+        if setting.as_deref() != Some("false") {
+            return false;
+        }
+        let Some(pane) = pane else {
+            return false;
+        };
+        if zellij_session.is_some() && zellij_session != self.session_name.as_deref() {
+            return false;
+        }
+        self.tabs
+            .keys()
+            .any(|client_id| self.focused_terminal(Some(*client_id)) == Some(pane))
     }
     /// Shows the notifications queued by `report_run` (which can happen while handling a
     /// message, where starting a command would hold up its sender).
@@ -3904,6 +4006,9 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 continue;
             };
             if event.task_run.is_some() || session.task_run.is_some() {
+                continue;
+            }
+            if self.is_in_focused_pane(session.zellij_session.as_deref(), session.pane) {
                 continue;
             }
             // (no prompt: eg. `claude -p /usage`, run by the usage meters)
@@ -4351,11 +4456,19 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 }
             },
             _ => {
+                // a word of the directory is one of its path components
+                let is_path = form.field == Field::Directory;
                 let Some(edit) = form.text_field() else {
                     return false;
                 };
                 let word = ctrl || key.has_modifiers(&[KeyModifier::Alt]);
                 match key.bare_key {
+                    BareKey::Left if word && is_path => edit.path_component_left(),
+                    BareKey::Right if word && is_path => edit.path_component_right(),
+                    BareKey::Char('w') | BareKey::Char('h') if ctrl && is_path => {
+                        edit.delete_path_component()
+                    },
+                    BareKey::Backspace if word && is_path => edit.delete_path_component(),
                     BareKey::Left if word => edit.word_left(),
                     BareKey::Right if word => edit.word_right(),
                     BareKey::Left if plain => edit.left(),
@@ -5254,9 +5367,20 @@ fn delete_word(panel: &mut Panel) {
 fn set_view(slot_id: SlotId, panel: &mut Panel, view: View) {
     scan_sessions_for(&view);
     let title_changed = title_of(&panel.view) != title_of(&view);
+    let leaves_palette = panel.view == View::Palette && view != View::Palette;
+    let back_to_palette = panel.view != View::Palette && view == View::Palette;
+    if leaves_palette {
+        panel.palette_back = Some((std::mem::take(&mut panel.input), panel.selected));
+    }
     panel.view = view;
     panel.input.clear();
     panel.selected = 0;
+    if back_to_palette {
+        if let Some((input, selected)) = panel.palette_back.take() {
+            panel.input = input;
+            panel.selected = selected;
+        }
+    }
     panel.scroll_offset = 0;
     panel.captured_key = None;
     panel.keys_shown = None;

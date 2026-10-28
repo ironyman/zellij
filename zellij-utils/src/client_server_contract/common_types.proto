@@ -1424,6 +1424,7 @@ message Options {
   optional string ai_notifications = 220;
   optional string notification_duration = 221;
   optional string system_meters_hide_from = 222;
+  optional bool ai_notifications_focused_pane = 223;
 }
 
 enum OnForceClose {

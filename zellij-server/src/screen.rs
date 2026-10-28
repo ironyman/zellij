@@ -900,6 +900,7 @@ pub enum ScreenInstruction {
         lock_indicator: String,
         ai_notifications: String,
         notification_duration: String,
+        ai_notifications_focused_pane: bool,
         bottom_bar_style: BottomBarStyle,
         border_style: BorderStyle,
         floating_border_style: BorderStyle,
@@ -9859,6 +9860,7 @@ impl Screen {
         lock_indicator: String,
         ai_notifications: String,
         notification_duration: String,
+        ai_notifications_focused_pane: bool,
         bottom_bar_style: BottomBarStyle,
         border_style: BorderStyle,
         floating_border_style: BorderStyle,
@@ -9938,6 +9940,8 @@ impl Screen {
         self.default_mode_info
             .update_notification_duration(notification_duration.clone());
         self.default_mode_info
+            .update_ai_notifications_focused_pane(ai_notifications_focused_pane);
+        self.default_mode_info
             .update_bottom_bar_style(bottom_bar_style);
         {
             *self.stacked_resize.borrow_mut() = stacked_resize;
@@ -9994,6 +9998,7 @@ impl Screen {
             mode_info.update_lock_indicator(lock_indicator.clone());
             mode_info.update_ai_notifications(ai_notifications.clone());
             mode_info.update_notification_duration(notification_duration.clone());
+            mode_info.update_ai_notifications_focused_pane(ai_notifications_focused_pane);
             mode_info.update_bottom_bar_style(bottom_bar_style);
             for tab in self.tabs.values_mut() {
                 tab.change_mode_info(mode_info.clone(), client_id);
@@ -11467,6 +11472,11 @@ pub(crate) fn screen_thread_main(
             .clone()
             .unwrap_or_else(|| "long".to_owned()),
     );
+    screen
+        .default_mode_info
+        .update_ai_notifications_focused_pane(
+            config_options.ai_notifications_focused_pane.unwrap_or(true),
+        );
     screen
         .default_mode_info
         .update_bottom_bar_style(bottom_bar_style);
@@ -15402,6 +15412,7 @@ pub(crate) fn screen_thread_main(
                 lock_indicator,
                 ai_notifications,
                 notification_duration,
+                ai_notifications_focused_pane,
                 bottom_bar_style,
                 border_style,
                 floating_border_style,
@@ -15450,6 +15461,7 @@ pub(crate) fn screen_thread_main(
                         lock_indicator,
                         ai_notifications,
                         notification_duration,
+                        ai_notifications_focused_pane,
                         bottom_bar_style,
                         border_style,
                         floating_border_style,

@@ -1440,6 +1440,10 @@ impl SessionMetaData {
                         .notification_duration
                         .clone()
                         .unwrap_or_else(|| "long".to_owned()),
+                    ai_notifications_focused_pane: new_config
+                        .options
+                        .ai_notifications_focused_pane
+                        .unwrap_or(true),
                     bottom_bar_style: new_config
                         .options
                         .bottom_bar_style

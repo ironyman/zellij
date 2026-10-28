@@ -213,6 +213,11 @@ pub const SETTINGS: &[Setting] = &[
         kind: SettingKind::Choice(zellij_utils::input::options::AI_NOTIFICATIONS_CHOICES),
     },
     Setting {
+        key: "ai_notifications_focused_pane",
+        label: "Set AI notifications for the focused pane (off: none for the pane you are in)",
+        kind: SettingKind::Bool,
+    },
+    Setting {
         key: "notification_duration",
         label: "Set notification duration (how long system notifications stay on screen)",
         kind: SettingKind::Choice(zellij_utils::input::options::NOTIFICATION_DURATION_CHOICES),
@@ -335,7 +340,13 @@ impl Setting {
         };
         match &self.kind {
             SettingKind::Bool => plain(&["true", "false"]),
-            SettingKind::Choice(choices) => plain(choices),
+            SettingKind::Choice(choices) => choices
+                .iter()
+                .map(|v| Suggestion {
+                    value: v.to_string(),
+                    detail: choice_detail(self.key, v).unwrap_or_default().to_owned(),
+                })
+                .collect(),
             SettingKind::Text(Some(detect)) => detected.get(detect).cloned().unwrap_or_default(),
             SettingKind::TextWithDefault(default) => vec![Suggestion {
                 value: default.to_string(),
@@ -376,6 +387,15 @@ impl Setting {
         let document: KdlDocument = config.parse().map_err(|e| format!("{}", e))?;
         Options::from_kdl(&document).map_err(|e| format!("{}", e))?;
         Ok(config)
+    }
+}
+
+/// What a value of a `SettingKind::Choice` setting means, when its name does not say.
+pub fn choice_detail(key: &str, value: &str) -> Option<&'static str> {
+    match (key, value) {
+        ("ai_notifications", "all") => Some("All AI tasks"),
+        ("ai_notifications", "tasks") => Some("Scheduled AI tasks (created using New AI task)"),
+        _ => None,
     }
 }
 

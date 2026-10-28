@@ -495,6 +495,12 @@ pub struct Options {
     #[clap(long, value_parser)]
     #[serde(default)]
     pub notification_duration: Option<String>,
+    /// Whether AI work in the pane you are in (focused in your active tab) shows a system
+    /// notification too. When off, only AI work in other panes does
+    /// default is true
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub ai_notifications_focused_pane: Option<bool>,
     /// Detect the paths of files and folders that exist in the text of terminal panes, so they
     /// can be jumped to and opened (see the `DetectedPath` action): "off", "scroll" (while
     /// scrolled back or in scroll mode) or "buffer" (always)
@@ -1033,6 +1039,9 @@ impl Options {
         let notification_duration = other
             .notification_duration
             .or(self.notification_duration.clone());
+        let ai_notifications_focused_pane = other
+            .ai_notifications_focused_pane
+            .or(self.ai_notifications_focused_pane);
         let path_detection = other.path_detection.or(self.path_detection.clone());
         let path_editor = other.path_editor.or(self.path_editor.clone());
         let bottom_bar_style = other.bottom_bar_style.or(self.bottom_bar_style);
@@ -1219,6 +1228,7 @@ impl Options {
             lock_indicator,
             ai_notifications,
             notification_duration,
+            ai_notifications_focused_pane,
             path_detection,
             path_editor,
             bottom_bar_style,
@@ -1330,6 +1340,9 @@ impl Options {
         let notification_duration = other
             .notification_duration
             .or(self.notification_duration.clone());
+        let ai_notifications_focused_pane = other
+            .ai_notifications_focused_pane
+            .or(self.ai_notifications_focused_pane);
         let path_detection = other.path_detection.or(self.path_detection.clone());
         let path_editor = other.path_editor.or(self.path_editor.clone());
         let bottom_bar_style = other.bottom_bar_style.or(self.bottom_bar_style);
@@ -1519,6 +1532,7 @@ impl Options {
             lock_indicator,
             ai_notifications,
             notification_duration,
+            ai_notifications_focused_pane,
             path_detection,
             path_editor,
             bottom_bar_style,

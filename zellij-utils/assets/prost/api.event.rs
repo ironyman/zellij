@@ -1350,6 +1350,8 @@ pub struct ModeUpdatePayload {
     pub ai_notifications: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(string, optional, tag="152")]
     pub notification_duration: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(bool, optional, tag="153")]
+    pub ai_notifications_focused_pane: ::core::option::Option<bool>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

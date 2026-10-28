@@ -1273,6 +1273,7 @@ impl From<crate::input::options::Options>
             lock_indicator: options.lock_indicator,
             ai_notifications: options.ai_notifications,
             notification_duration: options.notification_duration,
+            ai_notifications_focused_pane: options.ai_notifications_focused_pane,
             path_detection: options.path_detection,
             path_editor: options.path_editor,
             bottom_bar_style: options.bottom_bar_style.map(|s| s.name().to_owned()),
@@ -1483,6 +1484,7 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Options>
             lock_indicator: options.lock_indicator,
             ai_notifications: options.ai_notifications,
             notification_duration: options.notification_duration,
+            ai_notifications_focused_pane: options.ai_notifications_focused_pane,
             path_detection: options.path_detection,
             path_editor: options.path_editor,
             bottom_bar_style: options
