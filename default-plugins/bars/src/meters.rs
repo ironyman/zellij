@@ -400,7 +400,7 @@ mod tests {
     }
 
     #[test]
-    fn git_changes_keep_their_width_and_hide_outside_of_a_repository() {
+    fn git_changes_take_the_width_they_need_and_hide_outside_of_a_repository() {
         let mut meters = SystemMeters::default();
         let mut sample = stats(
             vec![SystemMeter::Cpu, SystemMeter::Git],
@@ -409,10 +409,11 @@ mod tests {
         meters.update(sample.clone());
         assert_eq!(rendered(&meters), " c  95% ");
         for (changes, text) in [
-            ((0, 0), " c  95% g    +0    -0 "),
-            ((12, 3), " c  95% g   +12    -3 "),
-            ((1_234, 5_678_901), " c  95% g   +1K   -5M "),
-            ((999_999, 0), " c  95% g +999K    -0 "),
+            ((0, 0), " c  95% g "),
+            ((12, 3), " c  95% g +12 -3 "),
+            ((1_234, 5_678_901), " c  95% g +1K -5M "),
+            ((999_999, 0), " c  95% g +999K "),
+            ((0, 7), " c  95% g -7 "),
         ] {
             sample.git_changes = Some(changes);
             meters.update(sample.clone());

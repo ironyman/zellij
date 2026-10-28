@@ -1602,8 +1602,8 @@ impl SystemStats {
     pub fn is_shown(&self, meter: SystemMeter) -> bool {
         meter != SystemMeter::Git || self.git_changes.is_some()
     }
-    /// The meters in their configured style and labels, every value taking the same width
-    /// whatever it is (so that the bar does not shift as they change). `previous` is the percent
+    /// The meters in their configured style and labels, every value but the git changes
+    /// taking the same width whatever it is (so that the bar does not shift as they change). `previous` is the percent
     /// of each meter in the sample before (shown next to the current one in the braille style).
     pub fn system_meters_parts(
         &self,
@@ -1629,6 +1629,44 @@ impl SystemStats {
             }
             previous_meter = Some(*meter);
             let label = self.labels.label(*meter);
+            if let (SystemMeter::Git, Some((added, removed))) = (*meter, self.git_changes) {
+                // the same in every style, there is no load to draw: added lines are colored like
+                // an idle meter, removed ones like a full one. Each count takes only the width it
+                // needs (at most that of "+999K"), and a side without changes is left out (a clean
+                // repository shows just the label, or "0" without one)
+                let mut counts = vec![];
+                if added > 0 {
+                    counts.push(("+", added, 0.0));
+                }
+                if removed > 0 {
+                    counts.push(("-", removed, 100.0));
+                }
+                if !label.is_empty() {
+                    parts.push(SystemMetersPart {
+                        text: label.to_owned(),
+                        percent: None,
+                        meter: Some(*meter),
+                    });
+                } else if counts.is_empty() {
+                    parts.push(SystemMetersPart {
+                        text: "0".to_owned(),
+                        percent: None,
+                        meter: Some(*meter),
+                    });
+                }
+                for (i, (sign, count, percent)) in counts.into_iter().enumerate() {
+                    if i > 0 || !label.is_empty() {
+                        parts.push(space(Some(*meter)));
+                    }
+                    parts.push(SystemMetersPart {
+                        text: format!("{}{}", sign, system_meter_count(count)),
+                        percent: Some(percent),
+                        meter: Some(*meter),
+                    });
+                }
+                continue;
+            }
+            let label = self.labels.label(*meter);
             if !label.is_empty() {
                 parts.push(SystemMetersPart {
                     text: label.to_owned(),
@@ -1648,20 +1686,6 @@ impl SystemStats {
                     percent: None,
                     meter: Some(*meter),
                 });
-                continue;
-            }
-            if let (SystemMeter::Git, Some((added, removed))) = (*meter, self.git_changes) {
-                // the same in every style, there is no load to draw: added lines are colored like
-                // an idle meter, removed ones like a full one. Each count takes the width of the
-                // longest (eg. "+999K"), like the other values
-                let count = |sign: &str, count: u64, percent: f64| SystemMetersPart {
-                    text: format!("{:>5}", format!("{}{}", sign, system_meter_count(count))),
-                    percent: (count > 0).then_some(percent),
-                    meter: Some(*meter),
-                };
-                parts.push(count("+", added, 0.0));
-                parts.push(space(Some(*meter)));
-                parts.push(count("-", removed, 100.0));
                 continue;
             }
             let percent = self.meter_percent(*meter, disk_peak);
