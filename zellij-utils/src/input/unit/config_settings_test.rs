@@ -118,6 +118,7 @@ fn every_option_set() -> Options {
         pane_right_click: Some("menu-only".to_owned()),
         ai_notifications: Some("tasks".to_owned()),
         notification_duration: Some("short".to_owned()),
+        system_meters_hide_from: Some("left".to_owned()),
     }
 }
 

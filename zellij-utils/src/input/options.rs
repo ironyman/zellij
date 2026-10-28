@@ -853,6 +853,12 @@ pub struct Options {
     #[serde(default)]
     pub system_meters_labels: Option<String>,
 
+    /// Which end of the system meters hides a meter at a time when the bar is too narrow for
+    /// all of them: right (the last meters go first) or left (the first ones do)
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub system_meters_hide_from: Option<String>,
+
     /// Number of background threads used by `zellij attach <url>` when it connects to a session
     /// on another machine. One set is made for that program, not one per client; the web server,
     /// browser clients and local sessions are not affected.
@@ -1153,6 +1159,9 @@ impl Options {
         let system_meters_labels = other
             .system_meters_labels
             .or(self.system_meters_labels.clone());
+        let system_meters_hide_from = other
+            .system_meters_hide_from
+            .or(self.system_meters_hide_from.clone());
         let client_async_worker_tasks = other
             .client_async_worker_tasks
             .or(self.client_async_worker_tasks);
@@ -1269,6 +1278,7 @@ impl Options {
             system_meters_position,
             system_meters_style,
             system_meters_labels,
+            system_meters_hide_from,
             client_async_worker_tasks,
             nested_session_handling,
             dangerously_enable_paste_buffer_read,
@@ -1446,6 +1456,9 @@ impl Options {
         let system_meters_labels = other
             .system_meters_labels
             .or_else(|| self.system_meters_labels.clone());
+        let system_meters_hide_from = other
+            .system_meters_hide_from
+            .or_else(|| self.system_meters_hide_from.clone());
         let client_async_worker_tasks = other
             .client_async_worker_tasks
             .or(self.client_async_worker_tasks);
@@ -1565,6 +1578,7 @@ impl Options {
             system_meters_position,
             system_meters_style,
             system_meters_labels,
+            system_meters_hide_from,
             client_async_worker_tasks,
             nested_session_handling,
             dangerously_enable_paste_buffer_read,

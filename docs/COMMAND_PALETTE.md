@@ -38,6 +38,13 @@ Detected paths:
 The server shows the menu of a path detected in a pane (Ctrl k in scroll mode, or a right click on
 the path) with the `detected_path_menu` message - see docs/PATH_DETECTION.md.
 
+Meter order and narrow bars:
+The meters are shown in the order `system_meters` lists them. In "Configure system meters", the
+shown meters come first, in that order; Shift+Up/Down (or K/J) moves the selected one. When the bar
+is too narrow for all of them, they are hidden one at a time from the end `system_meters_hide_from`
+names: `right` (the default - the last meters go first) or `left`. In the tab bar and the compact
+bar they come before the tabs other than the active one (which collapse first).
+
 Claude usage meters:
 Besides cpu, ram, disk and net, the system meters can show how much of the Claude subscription's
 usage limits is used: `ai` (labelled AI) for the current session (5-hour) limit and `ai7` (AI7) for

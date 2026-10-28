@@ -278,6 +278,13 @@ context_menu {
 //
 // system_meters_labels "ascii"
 
+// Which end of the system meters hides a meter at a time when the bar is too narrow
+// Options:
+//   - right (default - the last meters go first)
+//   - left (the first meters go first)
+//
+// system_meters_hide_from "right"
+
 // Configure the look of the pane frame borders
 //
 // ui {

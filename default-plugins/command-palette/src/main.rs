@@ -579,7 +579,8 @@ impl State {
                 if notify::handle_result(exit_code, &context) {
                     return RenderResponse::Nothing;
                 }
-                if let Some(outcome) = remote::handle_result(exit_code, &stdout, &stderr, &context) {
+                if let Some(outcome) = remote::handle_result(exit_code, &stdout, &stderr, &context)
+                {
                     match outcome {
                         remote::Outcome::Open(command) => self.open_remote_pane(command),
                         remote::Outcome::Done(message) => self.status = Some(Status::Done(message)),
@@ -615,7 +616,11 @@ impl State {
                         // the bridge to the Zellij Remote apps, once it is set up (it runs once,
                         // whichever session starts it)
                         if remote::autostart() {
-                            remote::run_in_background(&cache_dir, remote::RemoteCommand::Start);
+                            remote::run_in_background(
+                                &cache_dir,
+                                remote::RemoteCommand::Start,
+                                self.session_name.as_deref(),
+                            );
                         }
                         self.host_cache_dir = Some(cache_dir);
                     }
@@ -1182,7 +1187,7 @@ impl State {
             | View::SettingEditor(_)
             | View::Details { .. }
             | View::Menu(_) => 0,
-            View::Meters => MeterRow::ALL.len(),
+            View::Meters => MeterRow::COUNT,
             View::Pick(picker) => self.picker_matches(*picker, panel).len(),
         };
         if len == 0 {
@@ -1273,6 +1278,15 @@ impl State {
                         let command = *command;
                         close(slot_id);
                         self.run_remote(command);
+                        return;
+                    },
+                    CommandKind::RemoteSetting(setting) => {
+                        // (stays open, showing the new value)
+                        self.status = Some(match remote::toggle_setting(*setting) {
+                            Ok(true) => Status::Done("Turned on".to_owned()),
+                            Ok(false) => Status::Done("Turned off".to_owned()),
+                            Err(e) => Status::Error(e),
+                        });
                         return;
                     },
                     CommandKind::TrackClaudeSessions(track) => {
@@ -1843,7 +1857,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             // (checked first: a pane whose command fails closes before its error can be read)
             remote::check_then(&cache_dir, command);
         } else {
-            remote::run_in_background(&cache_dir, command);
+            remote::run_in_background(&cache_dir, command, self.session_name.as_deref());
         }
     }
     fn open_remote_pane(&mut self, command: remote::RemoteCommand) {
@@ -1929,7 +1943,22 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             },
             None => meters.push(meter),
         }
-        meters.sort();
+        self.save_meters(meters);
+    }
+    /// Moves a shown meter `step` places towards the end (or the start, when negative).
+    fn move_meter(&mut self, meter: SystemMeter, step: isize) {
+        let mut meters = self.meter_settings().0;
+        let Some(from) = meters.iter().position(|m| *m == meter) else {
+            return;
+        };
+        let to = (from as isize + step).clamp(0, meters.len() as isize - 1) as usize;
+        if to != from {
+            let meter = meters.remove(from);
+            meters.insert(to, meter);
+            self.save_meters(meters);
+        }
+    }
+    fn save_meters(&mut self, meters: Vec<SystemMeter>) {
         let value = meters
             .iter()
             .map(|m| m.name())
@@ -1974,6 +2003,10 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 .meters
                 .as_ref()
                 .map(|stats| stats.labels.name().to_owned()),
+            "system_meters_hide_from" => self
+                .meters
+                .as_ref()
+                .map(|stats| stats.hide_from.name().to_owned()),
             "top_bar_style" => self.top_bar_style.map(|style| style.name().to_owned()),
             "compact_tabs" => self.compact_tabs.map(|compact| compact.to_string()),
             "task_manager" => self.task_manager.clone(),
@@ -1992,6 +2025,8 @@ dd bs=1 count=1 >/dev/null 2>&1"#
     /// setting, or whether a meter is on.
     fn command_value(&self, command: &Command) -> Option<String> {
         match &command.kind {
+            CommandKind::RemoteSetting(setting) => remote::setting(*setting)
+                .map(|on| if on { "on" } else { "off" }.to_owned()),
             CommandKind::ConfigureMeters => {
                 let meters = self.current_value("system_meters").unwrap_or_default();
                 Some(if meters.is_empty() {
@@ -2101,7 +2136,8 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 | CommandKind::RenameSession
                 | CommandKind::LaunchTaskManager
                 | CommandKind::TrackClaudeSessions(_)
-                | CommandKind::Remote(_) => None,
+                | CommandKind::Remote(_)
+                | CommandKind::RemoteSetting(_) => None,
             })
             .collect();
         self.help_rows_are_stale = true;
@@ -2551,10 +2587,22 @@ dd bs=1 count=1 >/dev/null 2>&1"#
     }
     /// Keys on the meters screen; `None` for the ones handled like anywhere else (eg. Esc).
     fn handle_meters_key(&mut self, panel: &mut Panel, key: &KeyWithModifier) -> Option<bool> {
-        let row = MeterRow::ALL[panel.selected.min(MeterRow::ALL.len() - 1)];
+        let rows = MeterRow::all(&self.meter_settings().0);
+        let row = rows[panel.selected.min(rows.len() - 1)];
+        let shift = key.has_modifiers(&[KeyModifier::Shift]);
         match key.bare_key {
-            BareKey::Up | BareKey::Char('k') => self.move_selection(panel, -1),
-            BareKey::Down | BareKey::Char('j') => self.move_selection(panel, 1),
+            BareKey::Up if shift => self.move_meter_row(row, -1),
+            BareKey::Down if shift => self.move_meter_row(row, 1),
+            BareKey::Char('K') => self.move_meter_row(row, -1),
+            BareKey::Char('J') => self.move_meter_row(row, 1),
+            BareKey::Up | BareKey::Char('k') => {
+                self.move_selection(panel, -1);
+                return Some(true);
+            },
+            BareKey::Down | BareKey::Char('j') => {
+                self.move_selection(panel, 1);
+                return Some(true);
+            },
             BareKey::Char(' ') | BareKey::Enter => self.change_meter_row(row, 1),
             BareKey::Right | BareKey::Char('l') => self.change_meter_row(row, 1),
             BareKey::Left | BareKey::Char('h') => self.change_meter_row(row, -1),
@@ -2563,11 +2611,23 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             // nothing to type here
             _ => return Some(false),
         }
+        if let MeterRow::Meter(_) = row {
+            // the selection stays on the meter (toggling or moving it moves its row)
+            let rows = MeterRow::all(&self.meter_settings().0);
+            if let Some(index) = rows.iter().position(|r| *r == row) {
+                panel.selected = index;
+            }
+        }
         Some(true)
+    }
+    fn move_meter_row(&mut self, row: MeterRow, step: isize) {
+        if let MeterRow::Meter(meter) = row {
+            self.move_meter(meter, step);
+        }
     }
     /// Toggles a meter or steps an option, applying (and saving) it right away.
     fn change_meter_row(&mut self, row: MeterRow, step: isize) {
-        let (_, position, style, labels) = self.meter_settings();
+        let (_, position, style, labels, hide_from) = self.meter_settings();
         match row {
             MeterRow::Meter(meter) => self.toggle_meter(meter),
             MeterRow::Position => {
@@ -2609,6 +2669,16 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                     self.expect_meter_settings();
                 }
             },
+            MeterRow::HideFrom => {
+                let sides = [SystemMetersHideFrom::Right, SystemMetersHideFrom::Left];
+                let next = cycle(&sides, hide_from, step);
+                if self.save_meter_setting("system_meters_hide_from", next.name()) {
+                    if let Some(stats) = self.meters.as_mut() {
+                        stats.hide_from = next;
+                    }
+                    self.expect_meter_settings();
+                }
+            },
         }
     }
     /// Waits for the server to report the meter settings as they are now (see
@@ -2632,7 +2702,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
     }
     fn render_meters(&self, panel: &mut Panel, cols: usize) {
         let settings = self.meter_settings();
-        let (meters, position, style, labels) = settings.clone();
+        let (meters, position, style, labels, hide_from) = settings.clone();
         let title = " System meters";
         let note = "changes apply and are saved right away";
         let header = if title.len() + note.len() + 3 <= cols {
@@ -2649,7 +2719,8 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             .color_range(2, 0..title.len())
             .dim_range(title.len()..);
         print_text_with_coordinates(text, 0, 0, Some(cols), None);
-        for (index, row) in MeterRow::ALL.iter().enumerate() {
+        let rows = MeterRow::all(&meters);
+        for (index, row) in rows.iter().enumerate() {
             let line = match row {
                 MeterRow::Meter(meter) => {
                     let checkbox = if meters.contains(meter) { "[x]" } else { "[ ]" };
@@ -2687,6 +2758,18 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                             .join(" "),
                     }
                 ),
+                MeterRow::HideFrom => format!(
+                    "     Hide from ◂ {:<7} ▸  {}",
+                    hide_from.name(),
+                    match hide_from {
+                        SystemMetersHideFrom::Right => {
+                            "the last meters go first when the bar is too narrow"
+                        },
+                        SystemMetersHideFrom::Left => {
+                            "the first meters go first when the bar is too narrow"
+                        },
+                    }
+                ),
             };
             let mut text = Text::from(truncate(&line, cols));
             match row {
@@ -2718,7 +2801,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         let text = Text::from(truncate(&line, cols))
             .dim_range(0..9)
             .color_range(0, 10..);
-        print_text_with_coordinates(text, 0, 3 + MeterRow::ALL.len(), Some(cols), None);
+        print_text_with_coordinates(text, 0, 3 + rows.len(), Some(cols), None);
     }
     fn render_capture(&self, panel: &Panel, target: &RebindTarget, rows: usize, cols: usize) {
         let title = format!(" Bind a key to: {} ", target.name);
@@ -2829,7 +2912,9 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                             "<←→> change  <Tab> next  <Shift Tab> back  <Ctrl s> save  <Ctrl r> save & run"
                         },
                     },
-                    View::Meters => "<↑↓> move  <Space> toggle  <←→> change  <Esc> back",
+                    View::Meters => {
+                        "<↑↓> move  <Space> toggle  <Shift ↑↓> reorder  <←→> change  <Esc> back"
+                    },
                     View::SettingEditor(_) => {
                         "<Ctrl s> save to config  <Ctrl r> default  <Enter> new line  <Esc> back"
                     },
@@ -4963,6 +5048,10 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
         View::Meters => {
             keys.push(("<↑↓>", "move".to_owned()));
             keys.push(("<Space>", "show or hide the meter".to_owned()));
+            keys.push((
+                "<Shift ↑↓>",
+                "move the meter earlier or later in the bar (also <K> <J>)".to_owned(),
+            ));
             keys.push(("<←→>", "change".to_owned()));
             keys.push(("<Esc>", "back".to_owned()));
         },
@@ -5154,6 +5243,7 @@ type MeterSettings = (
     SystemMetersPosition,
     SystemMetersStyle,
     SystemMetersLabels,
+    SystemMetersHideFrom,
 );
 
 fn meter_settings_of(stats: &SystemStats) -> MeterSettings {
@@ -5162,6 +5252,7 @@ fn meter_settings_of(stats: &SystemStats) -> MeterSettings {
         stats.position,
         stats.style,
         stats.labels,
+        stats.hide_from,
     )
 }
 
@@ -5172,21 +5263,27 @@ enum MeterRow {
     Position,
     Style,
     Labels,
+    HideFrom,
 }
 
 impl MeterRow {
-    const ALL: [MeterRow; 10] = [
-        MeterRow::Meter(SystemMeter::Cpu),
-        MeterRow::Meter(SystemMeter::Ram),
-        MeterRow::Meter(SystemMeter::Disk),
-        MeterRow::Meter(SystemMeter::Net),
-        MeterRow::Meter(SystemMeter::Git),
-        MeterRow::Meter(SystemMeter::ClaudeSession),
-        MeterRow::Meter(SystemMeter::ClaudeWeekly),
-        MeterRow::Position,
-        MeterRow::Style,
-        MeterRow::Labels,
-    ];
+    const COUNT: usize = SystemMeter::ALL.len() + 4;
+    /// The rows for `meters` (the ones shown): those first, in the order they are shown in, then
+    /// the others, then the options.
+    fn all(meters: &[SystemMeter]) -> Vec<MeterRow> {
+        let hidden = SystemMeter::ALL.iter().filter(|m| !meters.contains(m));
+        meters
+            .iter()
+            .chain(hidden)
+            .map(|meter| MeterRow::Meter(*meter))
+            .chain([
+                MeterRow::Position,
+                MeterRow::Style,
+                MeterRow::Labels,
+                MeterRow::HideFrom,
+            ])
+            .collect()
+    }
 }
 
 fn meter_title(meter: SystemMeter) -> &'static str {
@@ -5212,12 +5309,13 @@ fn cycle<T: Copy + PartialEq>(options: &[T], current: T, step: isize) -> T {
 /// bars plugin).
 fn meter_preview(settings: &MeterSettings) -> String {
     const MIB: u64 = 1024 * 1024;
-    let (meters, position, style, labels) = settings.clone();
+    let (meters, position, style, labels, hide_from) = settings.clone();
     let stats = SystemStats {
         meters,
         position,
         style,
         labels,
+        hide_from,
         cpu_percent: 45.0,
         memory_used_bytes: 7,
         memory_total_bytes: 10,
@@ -5551,7 +5649,15 @@ mod tests {
     #[test]
     fn the_meters_preview_matches_the_bar() {
         let all = SystemMeter::ALL.to_vec();
-        let settings = |style, labels| (all.clone(), SystemMetersPosition::Bottom, style, labels);
+        let settings = |style, labels| {
+            (
+                all.clone(),
+                SystemMetersPosition::Bottom,
+                style,
+                labels,
+                SystemMetersHideFrom::Right,
+            )
+        };
         assert_eq!(
             meter_preview(&settings(
                 SystemMetersStyle::Bars,

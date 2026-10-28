@@ -26,6 +26,8 @@ use crate::punch::{self, PeerAddresses};
 use crate::wire::{self, decode, decode_key, encode};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
+/// How often the bridge checks that the session that started it still runs (see `keep_running`).
+const SESSION_CHECK_INTERVAL: Duration = Duration::from_secs(15);
 /// The state is sent again this often even when the files did not change, since what it says
 /// about scheduled tasks changes with time (eg. a task is missed).
 const REFRESH_INTERVAL: Duration = Duration::from_secs(30);
@@ -99,10 +101,17 @@ fn without_time(state: &Value) -> Value {
 }
 
 /// Runs the bridge until it is asked to stop (`stop`, Ctrl+C).
-pub async fn run(files: Files, zellij: String) -> Result<()> {
+pub async fn run(files: Files, zellij: String, session: Option<String>) -> Result<()> {
     let config = files.load_config()?;
     let identity = config.identity()?;
     log!("watching {}", files.cache_dir.display());
+    if let Some(session) = session {
+        tokio::spawn(stop_after_session(
+            files.clone(),
+            Zellij { program: zellij.clone() },
+            session,
+        ));
+    }
     let mut watch = Watch {
         files: state::Files { cache_dir: files.cache_dir.clone() },
         host: json!({"name": config.name, "os": std::env::consts::OS, "version": env!("CARGO_PKG_VERSION")}),
@@ -148,6 +157,30 @@ pub async fn run(files: Files, zellij: String) -> Result<()> {
             }
         }
         backoff = (backoff * 2).min(MAX_BACKOFF);
+    }
+}
+
+/// Stops the bridge once `session` (the one that started it) is gone, unless `keep_running` is
+/// on (read again each time, so that turning it off applies to a running bridge).
+async fn stop_after_session(files: Files, zellij: Zellij, session: String) {
+    loop {
+        tokio::time::sleep(SESSION_CHECK_INTERVAL).await;
+        let keep_running = files.load_config().map_or(true, |config| config.keep_running);
+        if keep_running {
+            continue;
+        }
+        // (when zellij cannot be asked, it is not known to be gone)
+        let Ok(sessions) = zellij.sessions().await else {
+            continue;
+        };
+        let alive = sessions.iter().any(|s| {
+            s["name"].as_str() == Some(session.as_str()) && !s["exited"].as_bool().unwrap_or(false)
+        });
+        if !alive {
+            log!("session {} exited, stopping (keep_running is off)", session);
+            let _ = fs::write(files.path(STOP_FILE), "");
+            return;
+        }
     }
 }
 

@@ -11,7 +11,8 @@ use sysinfo::{DiskRefreshKind, Disks, Networks, System};
 use zellij_utils::claude_usage::{self, ClaudeUsage};
 use zellij_utils::consts::ZELLIJ_CACHE_DIR;
 use zellij_utils::data::{
-    Event, SystemMeter, SystemMetersLabels, SystemMetersPosition, SystemMetersStyle, SystemStats,
+    Event, SystemMeter, SystemMetersHideFrom, SystemMetersLabels, SystemMetersPosition,
+    SystemMetersStyle, SystemStats,
 };
 use zellij_utils::git_projects;
 use zellij_utils::input::options::Options;
@@ -64,6 +65,7 @@ pub struct MeterSettings {
     pub position: SystemMetersPosition,
     pub style: SystemMetersStyle,
     pub labels: SystemMetersLabels,
+    pub hide_from: SystemMetersHideFrom,
 }
 
 // used when the corresponding option is unset (or invalid)
@@ -94,6 +96,11 @@ impl MeterSettings {
                 .as_deref()
                 .and_then(|labels| labels.parse().ok())
                 .unwrap_or(SystemMetersLabels::Ascii),
+            hide_from: options
+                .system_meters_hide_from
+                .as_deref()
+                .and_then(|side| side.parse().ok())
+                .unwrap_or_default(),
         }
     }
 }
@@ -144,6 +151,7 @@ fn sample_loop(
                 position: settings.position,
                 style: settings.style,
                 labels: settings.labels,
+                hide_from: settings.hide_from,
                 ..Default::default()
             }
         } else {
@@ -211,6 +219,7 @@ impl Sampler {
             position: settings.position,
             style: settings.style,
             labels: settings.labels,
+            hide_from: settings.hide_from,
             ..Default::default()
         };
         if settings.meters.iter().any(|meter| meter.is_claude_usage()) {
@@ -642,6 +651,7 @@ mod tests {
                 position: SystemMetersPosition::Top,
                 style: SystemMetersStyle::Text,
                 labels: SystemMetersLabels::Ascii,
+                hide_from: SystemMetersHideFrom::Right,
             }
         );
         assert_eq!(
@@ -658,6 +668,7 @@ mod tests {
                 position: SystemMetersPosition::Top,
                 style: SystemMetersStyle::Text,
                 labels: SystemMetersLabels::Ascii,
+                hide_from: SystemMetersHideFrom::Right,
             }
         );
         assert_eq!(

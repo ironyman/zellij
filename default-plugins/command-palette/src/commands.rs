@@ -4,7 +4,7 @@ use zellij_tile::prelude::SystemMeter;
 use zellij_utils::input::options::Options;
 
 use crate::pickers::Picker;
-use crate::remote::RemoteCommand;
+use crate::remote::{RemoteCommand, RemoteSetting};
 use crate::settings::SETTINGS;
 
 #[derive(Debug)]
@@ -31,6 +31,7 @@ pub enum CommandKind {
     TrackClaudeSessions(bool),
     // the bridge to the Zellij Remote apps, see `remote`
     Remote(RemoteCommand),
+    RemoteSetting(RemoteSetting),
 }
 
 impl CommandKind {
@@ -327,6 +328,22 @@ pub fn all() -> Vec<Command> {
             name,
             category: "remote",
             kind: CommandKind::Remote(command),
+        });
+    }
+    for (name, setting) in [
+        (
+            "Zellij Remote: Start the bridge with Zellij",
+            RemoteSetting::Autostart,
+        ),
+        (
+            "Zellij Remote: Keep the bridge running after its session exits",
+            RemoteSetting::KeepRunning,
+        ),
+    ] {
+        commands.push(Command {
+            name,
+            category: "remote",
+            kind: CommandKind::RemoteSetting(setting),
         });
     }
     commands.push(Command {

@@ -1097,6 +1097,7 @@ impl TryFrom<ProtobufEvent> for Event {
                         position: p.position.parse().unwrap_or_default(),
                         style: p.style.parse().unwrap_or_default(),
                         labels: p.labels.parse().unwrap_or_default(),
+                        hide_from: p.hide_from.parse().unwrap_or_default(),
                         cpu_percent: p.cpu_percent,
                         memory_used_bytes: p.memory_used_bytes,
                         memory_total_bytes: p.memory_total_bytes,
@@ -1863,6 +1864,7 @@ impl TryFrom<Event> for ProtobufEvent {
                         position: stats.position.name().to_owned(),
                         style: stats.style.name().to_owned(),
                         labels: stats.labels.name().to_owned(),
+                        hide_from: stats.hide_from.name().to_owned(),
                         cpu_percent: stats.cpu_percent,
                         memory_used_bytes: stats.memory_used_bytes,
                         memory_total_bytes: stats.memory_total_bytes,
@@ -3579,7 +3581,9 @@ fn serialize_hint_text_event() {
 
 #[test]
 fn serialize_system_stats_event() {
-    use crate::data::{SystemMetersLabels, SystemMetersPosition, SystemMetersStyle};
+    use crate::data::{
+        SystemMetersHideFrom, SystemMetersLabels, SystemMetersPosition, SystemMetersStyle,
+    };
     use prost::Message;
     let system_stats_event = Event::SystemStats(SystemStats {
         meters: vec![
@@ -3590,6 +3594,7 @@ fn serialize_system_stats_event() {
         position: SystemMetersPosition::Top,
         style: SystemMetersStyle::Braille,
         labels: SystemMetersLabels::Emoji,
+        hide_from: SystemMetersHideFrom::Left,
         cpu_percent: 42.5,
         memory_used_bytes: 8 << 30,
         memory_total_bytes: 32 << 30,

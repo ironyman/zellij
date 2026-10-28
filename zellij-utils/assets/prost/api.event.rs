@@ -712,6 +712,9 @@ pub struct SystemStatsPayload {
     pub git_added_lines: ::core::option::Option<u64>,
     #[prost(uint64, optional, tag="17")]
     pub git_removed_lines: ::core::option::Option<u64>,
+    /// left or right: which end loses a meter at a time when they do not fit
+    #[prost(string, tag="18")]
+    pub hide_from: ::prost::alloc::string::String,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

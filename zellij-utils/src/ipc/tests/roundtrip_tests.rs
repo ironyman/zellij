@@ -565,6 +565,7 @@ fn test_client_messages() {
                 system_meters_position: Some("top".to_owned()),
                 system_meters_style: Some("braille".to_owned()),
                 system_meters_labels: Some("emoji".to_owned()),
+                system_meters_hide_from: Some("left".to_owned()),
                 client_async_worker_tasks: Some(16),
                 mouse_hover_effects: Some(false),
                 mouse_hover_tips: Some(false),

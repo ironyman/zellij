@@ -106,8 +106,12 @@ default one, or `ZELLIJ_REMOTE_SERVER` if set (or `zellij --remote <cache folder
 <url>`); when the server has a registration key, setup asks for it (or reads
 `ZELLIJ_REMOTE_REGISTRATION_KEY`). Once registered, the server is the `server` in
 `remote/bridge.json`; delete that file and set up again to change it.
-After that the palette starts the bridge whenever Zellij starts (one bridge, whichever session
-starts it).
+Setup starts the bridge. With "Start the bridge with Zellij" on, the palette also starts it
+whenever Zellij starts (one bridge, whichever session starts it). There is one bridge per machine,
+and it serves every Zellij session on it - devices list all the sessions and their panes - not
+only the one that started it. It stops within about 15 seconds of that session exiting (or being
+killed), even if other sessions still run, unless "Keep the bridge running after its session
+exits" is on.
 
 | Palette item | |
 | --- | --- |
@@ -115,6 +119,8 @@ starts it).
 | Zellij Remote: Pair a device | another phone or watch |
 | Zellij Remote: Status and devices | the paired devices, and whether each is connected directly or relayed |
 | Zellij Remote: Start bridge / Stop bridge | |
+| Zellij Remote: Start the bridge with Zellij | turns `autostart` on or off |
+| Zellij Remote: Keep the bridge running after its session exits | turns `keep_running` on or off |
 
 The same from a shell: `zellij --remote <palette cache folder> <command>` (the cache folder is
 `%LOCALAPPDATA%\Zellij\cache\zellij_command-palette\plugin_cache` on Windows,
@@ -127,7 +133,8 @@ The same from a shell: `zellij --remote <palette cache folder> <command>` (the c
 | `allow_task_changes` | `true` | devices may add, change, delete and run tasks |
 | `notify_sessions` | `true` | tell about Claude sessions that are not AI tasks too |
 | `push_content` | `"full"` | what pushes say: `full`, `generic` (only what happened), `off` |
-| `autostart` | `true` | the palette starts the bridge with Zellij |
+| `autostart` | `false` | the palette starts the bridge with Zellij |
+| `keep_running` | `false` | the bridge keeps running once the session that started it exits (read again every 15 seconds, so it applies to a running bridge) |
 
 Its log is `remote/bridge.log`. Claude sessions are tracked once "Track Claude sessions" is on in
 the palette; tasks run from a device are started by the palette of a running Zellij session,

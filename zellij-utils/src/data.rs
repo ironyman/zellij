@@ -1463,6 +1463,39 @@ impl FromStr for SystemMetersLabels {
     }
 }
 
+/// Which end of the system meters loses a meter at a time when they do not all fit in the bar
+/// (the `system_meters_hide_from` option).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SystemMetersHideFrom {
+    /// The first meters stay, the last ones go first.
+    #[default]
+    Right,
+    Left,
+}
+
+impl SystemMetersHideFrom {
+    pub fn name(&self) -> &'static str {
+        match self {
+            SystemMetersHideFrom::Left => "left",
+            SystemMetersHideFrom::Right => "right",
+        }
+    }
+}
+
+impl FromStr for SystemMetersHideFrom {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_ascii_lowercase().as_str() {
+            "left" => Ok(SystemMetersHideFrom::Left),
+            "right" => Ok(SystemMetersHideFrom::Right),
+            other => Err(format!(
+                "unknown system meters side '{}' (expected left or right)",
+                other
+            )),
+        }
+    }
+}
+
 impl FromStr for SystemMetersStyle {
     type Err = String;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
@@ -1487,6 +1520,7 @@ pub struct SystemStats {
     pub position: SystemMetersPosition,
     pub style: SystemMetersStyle,
     pub labels: SystemMetersLabels,
+    pub hide_from: SystemMetersHideFrom,
     pub cpu_percent: f32,
     pub memory_used_bytes: u64,
     pub memory_total_bytes: u64,
@@ -6200,6 +6234,7 @@ setting_keys! {
     PaneRightClick => (TopLevel, "pane_right_click", false, Text),
     AiNotifications => (TopLevel, "ai_notifications", false, Text),
     NotificationDuration => (TopLevel, "notification_duration", false, Text),
+    SystemMetersHideFrom => (TopLevel, "system_meters_hide_from", false, Text),
     FrameRoundedCorners => (PaneFrames, "rounded_corners", false, Flag),
     FrameHideSessionName => (PaneFrames, "hide_session_name", false, Flag),
     FrameBorderStyle => (PaneFrames, "border_style", false, Text),

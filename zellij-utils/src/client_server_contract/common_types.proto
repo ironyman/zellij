@@ -1423,6 +1423,7 @@ message Options {
   optional string pane_right_click = 219;
   optional string ai_notifications = 220;
   optional string notification_duration = 221;
+  optional string system_meters_hide_from = 222;
 }
 
 enum OnForceClose {

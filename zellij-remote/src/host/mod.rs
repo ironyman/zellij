@@ -43,7 +43,7 @@ pub fn timestamp() -> String {
 /// Runs a command; returns the exit code.
 pub fn main(args: &[String]) -> i32 {
     let (Some(cache_dir), command) = (args.first(), args.get(1).map(String::as_str)) else {
-        eprintln!("usage: zellij --remote <palette cache folder> setup|pair|run|start|stop|status|devices|revoke <id>");
+        eprintln!("usage: zellij --remote <palette cache folder> setup|pair|run|start|stop|status|devices|revoke <id> [--session <name>]");
         return 2;
     };
     let files = Files {
@@ -52,8 +52,8 @@ pub fn main(args: &[String]) -> i32 {
     let result = match command.unwrap_or("status") {
         "setup" => setup(&files, option(&args[2..], "--server")),
         "pair" => pair(&files, true),
-        "run" => run(&files),
-        "start" => start(&files).map(|message| println!("{}", message)),
+        "run" => run(&files, starting_session(&args[2..])),
+        "start" => start(&files, starting_session(&args[2..])).map(|message| println!("{}", message)),
         "stop" => stop(&files),
         "status" => status(&files),
         // (the palette asks this first, to know that the zellij it runs has Zellij Remote)
@@ -89,6 +89,15 @@ fn zellij_program() -> String {
     std::env::current_exe()
         .map(|path| path.display().to_string())
         .unwrap_or_else(|_| "zellij".to_owned())
+}
+
+/// The session that starts the bridge: `--session <name>`, else the one this runs in. It stops
+/// with it when `keep_running` is off.
+fn starting_session(args: &[String]) -> Option<String> {
+    option(args, "--session")
+        .map(str::to_owned)
+        .or_else(|| std::env::var("ZELLIJ_SESSION_NAME").ok())
+        .filter(|session| !session.is_empty())
 }
 
 /// The value of `--name <value>` in the arguments.
@@ -173,7 +182,7 @@ fn setup(files: &Files, server: Option<&str>) -> Result<()> {
             config
         },
     };
-    println!("{}", start(files)?);
+    println!("{}", start(files, starting_session(&[]))?);
     let _ = config;
     println!();
     pair(files, false)
@@ -207,7 +216,7 @@ fn pair(files: &Files, start_bridge: bool) -> Result<()> {
     files.add_device(device.clone())?;
     println!("\nPaired with {} ({}).", device.name, device.platform);
     if start_bridge {
-        println!("{}", start(files)?);
+        println!("{}", start(files, starting_session(&[]))?);
     }
     Ok(())
 }
@@ -278,19 +287,19 @@ fn lock(files: &Files) -> Result<Option<File>> {
     }
 }
 
-fn run(files: &Files) -> Result<()> {
+fn run(files: &Files, session: Option<String>) -> Result<()> {
     let Some(_lock) = lock(files)? else {
         bail!("the bridge is already running");
     };
     let _ = fs::remove_file(files.path(bridge::STOP_FILE));
     let runtime = tokio::runtime::Runtime::new()?;
-    let result = runtime.block_on(bridge::run(files.clone(), zellij_program()));
+    let result = runtime.block_on(bridge::run(files.clone(), zellij_program(), session));
     let _ = fs::remove_file(files.path(STATUS_FILE));
     result
 }
 
 /// Starts the bridge in the background, unless it runs. Returns what happened.
-fn start(files: &Files) -> Result<String> {
+fn start(files: &Files, session: Option<String>) -> Result<String> {
     files.load_config()?;
     match lock(files)? {
         // (released right away: the bridge takes it)
@@ -305,7 +314,11 @@ fn start(files: &Files) -> Result<String> {
     command
         .arg("--remote")
         .arg(&files.cache_dir)
-        .arg("run")
+        .arg("run");
+    if let Some(session) = &session {
+        command.arg("--session").arg(session);
+    }
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(log);

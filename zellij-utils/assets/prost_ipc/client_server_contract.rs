@@ -2430,6 +2430,8 @@ pub struct Options {
     pub ai_notifications: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(string, optional, tag="221")]
     pub notification_duration: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag="222")]
+    pub system_meters_hide_from: ::core::option::Option<::prost::alloc::string::String>,
 }
 /// Pane-targeting action messages
 #[allow(clippy::derive_partial_eq_without_eq)]

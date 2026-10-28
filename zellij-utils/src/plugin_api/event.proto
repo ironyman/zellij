@@ -540,6 +540,8 @@ message SystemStatsPayload {
   // the lines added and removed in the git repository of the focused pane, if it is in one
   optional uint64 git_added_lines = 16;
   optional uint64 git_removed_lines = 17;
+  // left or right: which end loses a meter at a time when they do not fit
+  string hide_from = 18;
 }
 
 message HostTerminalThemeChangedPayload {

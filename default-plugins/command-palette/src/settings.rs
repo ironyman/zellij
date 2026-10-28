@@ -100,6 +100,11 @@ pub const SETTINGS: &[Setting] = &[
         kind: SettingKind::Choice(&["letters", "ascii", "emoji", "none"]),
     },
     Setting {
+        key: "system_meters_hide_from",
+        label: "Set which end of the system meters hides first",
+        kind: SettingKind::Choice(&["right", "left"]),
+    },
+    Setting {
         key: "default_cwd",
         label: "Set default working directory",
         kind: SettingKind::Text(None),
@@ -203,7 +208,8 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         key: "ai_notifications",
-        label: "Set AI notifications (system notifications for all Claude sessions or only AI tasks)",
+        label:
+            "Set AI notifications (system notifications for all Claude sessions or only AI tasks)",
         kind: SettingKind::Choice(zellij_utils::input::options::AI_NOTIFICATIONS_CHOICES),
     },
     Setting {

@@ -55,20 +55,77 @@ pub fn args(cache_dir: &HostCacheDir, command: RemoteCommand) -> Vec<String> {
     ]
 }
 
+/// An option of the bridge in `remote/bridge.json` that the palette toggles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoteSetting {
+    /// The palette starts the bridge when Zellij starts.
+    Autostart,
+    /// The bridge keeps running once the session that started it exits.
+    KeepRunning,
+}
+
+impl RemoteSetting {
+    fn key(self) -> &'static str {
+        match self {
+            RemoteSetting::Autostart => "autostart",
+            RemoteSetting::KeepRunning => "keep_running",
+        }
+    }
+    // (as in the bridge's `Config`)
+    fn default(self) -> bool {
+        match self {
+            RemoteSetting::Autostart => false,
+            RemoteSetting::KeepRunning => false,
+        }
+    }
+}
+
+fn read_config() -> Option<serde_json::Value> {
+    let text = fs::read_to_string(CONFIG_FILE).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+/// The value of `setting`, if the bridge is set up.
+pub fn setting(setting: RemoteSetting) -> Option<bool> {
+    let config = read_config()?;
+    Some(
+        config
+            .get(setting.key())
+            .and_then(|v| v.as_bool())
+            .unwrap_or(setting.default()),
+    )
+}
+
+/// Turns `setting` on or off (the rest of the configuration stays as it is); returns its new
+/// value.
+pub fn toggle_setting(setting: RemoteSetting) -> Result<bool, String> {
+    let Some(mut config) = read_config() else {
+        return Err("Zellij Remote is not set up yet".to_owned());
+    };
+    let value = !config
+        .get(setting.key())
+        .and_then(|v| v.as_bool())
+        .unwrap_or(setting.default());
+    config[setting.key()] = serde_json::Value::Bool(value);
+    let text = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
+    fs::write(CONFIG_FILE, text).map_err(|e| format!("could not save the setting: {}", e))?;
+    Ok(value)
+}
+
 /// Whether the bridge is set up, and to be started with Zellij.
 pub fn autostart() -> bool {
-    let Ok(text) = fs::read_to_string(CONFIG_FILE) else {
-        return false;
-    };
-    let Ok(config) = serde_json::from_str::<serde_json::Value>(&text) else {
-        return false;
-    };
-    config.get("autostart").and_then(|v| v.as_bool()).unwrap_or(true)
+    setting(RemoteSetting::Autostart).unwrap_or(false)
 }
 
 /// Runs a background command (start, stop); the result should be passed to `handle_result`.
-pub fn run_in_background(cache_dir: &HostCacheDir, command: RemoteCommand) {
-    run(cache_dir, command, None);
+/// `session` is the one starting the bridge (it stops with it when `keep_running` is off).
+pub fn run_in_background(cache_dir: &HostCacheDir, command: RemoteCommand, session: Option<&str>) {
+    let mut args = args(cache_dir, command);
+    if let (RemoteCommand::Start, Some(session)) = (command, session) {
+        args.push("--session".to_owned());
+        args.push(session.to_owned());
+    }
+    run_args(command, args, None);
 }
 
 /// Checks that the `zellij` on the PATH has Zellij Remote; `handle_result` then says to open
@@ -78,13 +135,17 @@ pub fn check_then(cache_dir: &HostCacheDir, then: RemoteCommand) {
 }
 
 fn run(cache_dir: &HostCacheDir, command: RemoteCommand, then: Option<RemoteCommand>) {
+    run_args(command, args(cache_dir, command), then);
+}
+
+fn run_args(command: RemoteCommand, args: Vec<String>, then: Option<RemoteCommand>) {
     let mut context = BTreeMap::new();
     context.insert(CONTEXT_KEY.to_owned(), command.name().to_owned());
     if let Some(then) = then {
         context.insert(THEN_KEY.to_owned(), then.name().to_owned());
     }
     let mut full = vec!["zellij".to_owned()];
-    full.extend(args(cache_dir, command));
+    full.extend(args);
     let full: Vec<&str> = full.iter().map(String::as_str).collect();
     run_command(&full, context);
 }

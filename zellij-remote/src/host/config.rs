@@ -53,8 +53,12 @@ pub struct Config {
     #[serde(default)]
     pub push_content: PushContent,
     /// Whether the palette starts the bridge when Zellij starts.
-    #[serde(default = "yes")]
+    #[serde(default)]
     pub autostart: bool,
+    /// Whether the bridge keeps running once the session that started it exits (it serves all
+    /// the sessions either way).
+    #[serde(default)]
+    pub keep_running: bool,
 }
 
 fn yes() -> bool {
@@ -73,7 +77,8 @@ impl Config {
             allow_task_changes: true,
             notify_sessions: true,
             push_content: PushContent::Full,
-            autostart: true,
+            autostart: false,
+            keep_running: false,
         }
     }
 
@@ -207,7 +212,8 @@ mod tests {
             r#"{"server":"http://x","token":"h.a.b","host_id":"a","name":"n","secret":"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="}"#,
         )
         .unwrap();
-        assert!(config.allow_pane_input && config.autostart && config.notify_sessions);
+        assert!(config.allow_pane_input && config.notify_sessions);
+        assert!(!config.autostart && !config.keep_running);
         assert_eq!(config.push_content, PushContent::Full);
     }
 }

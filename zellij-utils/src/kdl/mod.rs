@@ -10,7 +10,9 @@ use crate::data::{
     ClickedPaneAction, ClickedTabAction, ContextMenuAction, ContextMenuEntry, HiddenBars,
     TAB_POSITION_END,
 };
-use crate::data::{SystemMeter, SystemMetersLabels, SystemMetersPosition, SystemMetersStyle};
+use crate::data::{
+    SystemMeter, SystemMetersHideFrom, SystemMetersLabels, SystemMetersPosition, SystemMetersStyle,
+};
 use crate::envs::EnvironmentVariables;
 use crate::home::{find_default_config_dir, get_layout_dir};
 use crate::input::config::{Config, ConfigError, KdlError};
@@ -3706,6 +3708,22 @@ impl Options {
                 },
                 None => None,
             };
+        let system_meters_hide_from = match kdl_property_first_arg_as_string_or_error!(
+            kdl_options,
+            "system_meters_hide_from"
+        ) {
+            Some((string, entry)) => match SystemMetersHideFrom::from_str(string) {
+                Ok(_) => Some(string.to_owned()),
+                Err(e) => {
+                    return Err(ConfigError::new_kdl_error(
+                        e,
+                        entry.span().offset(),
+                        entry.span().len(),
+                    ))
+                },
+            },
+            None => None,
+        };
         let system_meters_style =
             match kdl_property_first_arg_as_string_or_error!(kdl_options, "system_meters_style") {
                 Some((string, entry)) => match SystemMetersStyle::from_str(string) {
@@ -3935,6 +3953,7 @@ impl Options {
             system_meters_position,
             system_meters_style,
             system_meters_labels,
+            system_meters_hide_from,
             client_async_worker_tasks,
             nested_session_handling,
             dangerously_enable_paste_buffer_read,
@@ -6407,6 +6426,27 @@ impl Options {
             add_comments,
         )
     }
+    fn system_meters_hide_from_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}
+{}
+{}
+{}
+{}",
+            " ",
+            "// Which end of the system meters hides a meter at a time when the bar is too narrow",
+            "// Options:",
+            "//   - right (default - the last meters go first)",
+            "//   - left (the first meters go first)",
+        );
+        string_option_to_kdl(
+            "system_meters_hide_from",
+            &self.system_meters_hide_from,
+            "right",
+            comment_text,
+            add_comments,
+        )
+    }
     fn post_command_discovery_hook_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
         let comment_text = format!(
             "{}\n{}\n{}\n{}\n{}\n{}",
@@ -6989,6 +7029,9 @@ impl Options {
         }
         if let Some(system_meters_labels) = self.system_meters_labels_to_kdl(add_comments) {
             nodes.push(system_meters_labels);
+        }
+        if let Some(system_meters_hide_from) = self.system_meters_hide_from_to_kdl(add_comments) {
+            nodes.push(system_meters_hide_from);
         }
         if let Some(client_async_worker_tasks) = self.client_async_worker_tasks_to_kdl(add_comments)
         {

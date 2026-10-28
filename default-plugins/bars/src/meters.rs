@@ -130,10 +130,36 @@ impl SystemMeters {
         self.stats = Some(stats);
         changed
     }
-    /// Where the meters with their own click message (with their labels) are in the rendered
-    /// meters, in columns from their start, and the message they send.
-    pub fn click_targets(&self) -> Vec<((usize, usize), &'static str)> {
-        let Some(stats) = &self.stats else {
+    /// The meters that fit in `max_len` columns: when they do not all fit, the ones at the end
+    /// the `system_meters_hide_from` option names go, one at a time. None if not even one fits.
+    fn fitting(&self, max_len: usize) -> Option<SystemStats> {
+        let stats = self.stats.as_ref()?;
+        let mut fitting = stats.clone();
+        fitting.meters.retain(|meter| stats.is_shown(*meter));
+        while !fitting.meters.is_empty() && self.len_of(&fitting) > max_len {
+            match stats.hide_from {
+                SystemMetersHideFrom::Right => {
+                    fitting.meters.pop();
+                },
+                SystemMetersHideFrom::Left => {
+                    fitting.meters.remove(0);
+                },
+            }
+        }
+        (!fitting.meters.is_empty()).then_some(fitting)
+    }
+    /// How many columns `stats` take when rendered, with the space on either side.
+    fn len_of(&self, stats: &SystemStats) -> usize {
+        let parts = stats.system_meters_parts(&self.previous, self.disk_peak);
+        2 + parts
+            .iter()
+            .map(|part| part.text.chars().count())
+            .sum::<usize>()
+    }
+    /// Where the meters with their own click message (with their labels) are in the meters
+    /// rendered in `max_len` columns, in columns from their start, and the message they send.
+    pub fn click_targets(&self, max_len: usize) -> Vec<((usize, usize), &'static str)> {
+        let Some(stats) = self.fitting(max_len) else {
             return vec![];
         };
         // after the space the meters start with (see `render`)
@@ -157,16 +183,17 @@ impl SystemMeters {
         })
     }
     /// The meters for the bar at `position`, if they are shown there, and how many columns they
-    /// take.
+    /// take - at most `max_len` (see `fitting`).
     pub fn render(
         &self,
         position: SystemMetersPosition,
         palette: &Styling,
+        max_len: usize,
     ) -> Option<(String, usize)> {
-        let stats = self.stats.as_ref()?;
-        if stats.meters.is_empty() || stats.position != position {
+        if !self.are_shown_at(position) {
             return None;
         }
+        let stats = self.fitting(max_len)?;
         let painter = Painter { palette };
         let mut output = painter.label(" ");
         let mut len = 1;
@@ -223,6 +250,7 @@ mod tests {
             position: SystemMetersPosition::Bottom,
             style,
             labels: SystemMetersLabels::Letters,
+            hide_from: SystemMetersHideFrom::Right,
             cpu_percent: 95.0,
             memory_used_bytes: 1,
             memory_total_bytes: 4,
@@ -256,7 +284,11 @@ mod tests {
 
     fn rendered(meters: &SystemMeters) -> String {
         let (output, len) = meters
-            .render(SystemMetersPosition::Bottom, &Styling::default())
+            .render(
+                SystemMetersPosition::Bottom,
+                &Styling::default(),
+                usize::MAX,
+            )
             .unwrap();
         let output = strip_ansi(&output);
         assert_eq!(len, output.chars().count());
@@ -269,7 +301,7 @@ mod tests {
         let all = SystemMeter::ALL.to_vec();
         meters.update(stats(all.clone(), SystemMetersStyle::Bars));
         assert!(meters
-            .render(SystemMetersPosition::Top, &Styling::default())
+            .render(SystemMetersPosition::Top, &Styling::default(), usize::MAX)
             .is_none());
         // network: (3M + 1M) of an 8M peak
         assert_eq!(rendered(&meters), " c █ m ▂ d ▄ n ▄ AI ▆ AI7 - ");
@@ -296,7 +328,11 @@ mod tests {
 
         meters.update(stats(vec![], SystemMetersStyle::Bars));
         assert!(meters
-            .render(SystemMetersPosition::Bottom, &Styling::default())
+            .render(
+                SystemMetersPosition::Bottom,
+                &Styling::default(),
+                usize::MAX
+            )
             .is_none());
     }
 
@@ -346,7 +382,44 @@ mod tests {
             meters.update(sample.clone());
             assert_eq!(rendered(&meters), text);
         }
-        assert_eq!(meters.click_targets()[0].1, "open_lazygit");
+        assert_eq!(meters.click_targets(usize::MAX)[0].1, "open_lazygit");
+    }
+
+    #[test]
+    fn meters_are_hidden_one_at_a_time_from_the_configured_side_when_they_do_not_fit() {
+        let mut meters = SystemMeters::default();
+        let shown = vec![
+            SystemMeter::Cpu,
+            SystemMeter::Disk,
+            SystemMeter::ClaudeSession,
+        ];
+        meters.update(stats(shown.clone(), SystemMetersStyle::Text));
+        // " c  95% d  40% AI  65% " takes 23 columns
+        let fitted = |meters: &SystemMeters, max_len| {
+            meters
+                .render(SystemMetersPosition::Bottom, &Styling::default(), max_len)
+                .map(|(output, len)| {
+                    assert!(len <= max_len);
+                    strip_ansi(&output)
+                })
+        };
+        assert_eq!(fitted(&meters, 23).unwrap(), " c  95% d  40% AI  65% ");
+        assert_eq!(fitted(&meters, 22).unwrap(), " c  95% d  40% ");
+        assert_eq!(fitted(&meters, 8).unwrap(), " c  95% ");
+        assert_eq!(fitted(&meters, 7), None);
+        // the click targets are those of the meters that are left
+        assert_eq!(meters.click_targets(22), vec![((8, 14), "open_yazi")]);
+        assert_eq!(meters.click_targets(7), vec![]);
+
+        let mut from_left = stats(shown, SystemMetersStyle::Text);
+        from_left.hide_from = SystemMetersHideFrom::Left;
+        meters.update(from_left);
+        assert_eq!(fitted(&meters, 22).unwrap(), " d  40% AI  65% ");
+        assert_eq!(fitted(&meters, 15).unwrap(), " AI  65% ");
+        assert_eq!(
+            meters.click_targets(15),
+            vec![((1, 8), "show_claude_usage")]
+        );
     }
 
     #[test]
@@ -386,7 +459,7 @@ mod tests {
         ];
         meters.update(stats(shown, SystemMetersStyle::Text));
         let output: Vec<char> = rendered(&meters).chars().collect();
-        let targets = meters.click_targets();
+        let targets = meters.click_targets(usize::MAX);
         let texts: Vec<(String, &str)> = targets
             .iter()
             .map(|((start, end), message)| (output[*start..*end].iter().collect(), *message))
