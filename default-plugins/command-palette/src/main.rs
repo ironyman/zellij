@@ -3032,7 +3032,6 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             render_no_matches(cols);
             return;
         }
-        clamp_scroll(panel, matches.len(), height);
         let name_width = self
             .commands
             .iter()
@@ -3040,57 +3039,95 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             .max()
             .unwrap_or(0)
             .min(cols / 2);
-        for (row, &index) in matches
-            .iter()
-            .enumerate()
-            .skip(panel.scroll_offset)
-            .take(height)
-        {
-            let command = &self.commands[index];
-            // (cut short to its column, so that the category is where it is dimmed)
-            let name = truncate(command.name, name_width);
-            let left = format!(" {:<name_width$}  {}", name, command.category);
-            let left_len = left.chars().count();
-            // a value is cut short to the room left on the row, a keybinding is shown whole
-            let room = cols.saturating_sub(left_len + 3);
-            let value = match self.command_keys[index].as_deref() {
-                Some(_) => None,
-                None => self
-                    .command_value(command)
-                    .filter(|_| room >= 4)
-                    .map(|v| truncate(&v, (cols / 3).min(room))),
-            };
-            let key = self.command_keys[index]
-                .as_deref()
-                .or(value.as_deref())
-                .unwrap_or("");
-            let key_len = key.chars().count();
-            let key_fits = key_len > 0 && left_len + key_len + 2 <= cols;
-            let line = if key_fits {
-                format!(
-                    "{}{}{} ",
-                    left,
-                    " ".repeat(cols - left_len - key_len - 1),
-                    key
-                )
+        panel.selected = panel.selected.min(matches.len() - 1);
+        // the selected command's whole name when it is cut short in its column: over the
+        // category, and wrapped onto more rows when wider than the palette
+        let mut expanded = {
+            let name = self.commands[matches[panel.selected]].name;
+            if name.chars().count() > name_width {
+                wrap_chars(name, cols.saturating_sub(2))
             } else {
-                truncate(&left, cols)
+                vec![]
+            }
+        };
+        if expanded.len() > height.max(1) {
+            expanded.truncate(height.max(1));
+            if let Some(last) = expanded.last_mut() {
+                *last = truncate(&format!("{}…", last), last.chars().count());
+            }
+        }
+        let heights: Vec<usize> = (0..matches.len())
+            .map(|row| {
+                if row == panel.selected {
+                    expanded.len().max(1)
+                } else {
+                    1
+                }
+            })
+            .collect();
+        clamp_scroll_rows(panel, &heights, height);
+        let mut y = 2;
+        for (row, &index) in matches.iter().enumerate().skip(panel.scroll_offset) {
+            if y + heights[row] > 2 + height {
+                break;
+            }
+            let command = &self.commands[index];
+            let is_expanded = row == panel.selected && !expanded.is_empty();
+            let lines: Vec<String> = if is_expanded {
+                expanded.iter().map(|line| format!(" {}", line)).collect()
+            } else {
+                // (cut short to its column, so that the category is where it is dimmed)
+                let name = truncate(command.name, name_width);
+                vec![format!(" {:<name_width$}  {}", name, command.category)]
             };
-            let category_start = name_width + 3;
-            let mut text = Text::from(line.as_str())
-                .dim_range(category_start..category_start + command.category.len());
-            if key_fits {
-                let key_start = line.chars().count() - key_len - 1;
-                // values are told apart from keybindings by their color
-                let color = if value.is_some() { 1 } else { 2 };
-                text = text.color_range(color, key_start..key_start + key_len);
+            let last = lines.len() - 1;
+            for (i, left) in lines.iter().enumerate() {
+                let left_len = left.chars().count();
+                // the keybinding or value goes on the last row; a value is cut short to the
+                // room left on it, a keybinding is shown whole
+                let room = cols.saturating_sub(left_len + 3);
+                let value = match self.command_keys[index].as_deref() {
+                    _ if i != last => None,
+                    Some(_) => None,
+                    None => self
+                        .command_value(command)
+                        .filter(|_| room >= 4)
+                        .map(|v| truncate(&v, (cols / 3).min(room))),
+                };
+                let key = match self.command_keys[index].as_deref() {
+                    Some(key) if i == last => key,
+                    _ => value.as_deref().unwrap_or(""),
+                };
+                let key_len = key.chars().count();
+                let key_fits = key_len > 0 && left_len + key_len + 2 <= cols;
+                let line = if key_fits {
+                    format!(
+                        "{}{}{} ",
+                        left,
+                        " ".repeat(cols - left_len - key_len - 1),
+                        key
+                    )
+                } else {
+                    truncate(left, cols)
+                };
+                let mut text = Text::from(line.as_str());
+                if !is_expanded {
+                    let category_start = name_width + 3;
+                    text = text.dim_range(category_start..category_start + command.category.len());
+                }
+                if key_fits {
+                    let key_start = line.chars().count() - key_len - 1;
+                    // values are told apart from keybindings by their color
+                    let color = if value.is_some() { 1 } else { 2 };
+                    text = text.color_range(color, key_start..key_start + key_len);
+                }
+                if row == panel.selected {
+                    text = text.selected();
+                }
+                print_text_with_coordinates(text, 0, y + i, Some(cols), None);
             }
-            if row == panel.selected {
-                text = text.selected();
-            }
-            let y = 2 + row - panel.scroll_offset;
-            print_text_with_coordinates(text, 0, y, Some(cols), None);
-            panel.add_hit(y, 1, row);
+            panel.add_hit(y, lines.len(), row);
+            y += lines.len();
         }
     }
     fn render_help(&self, panel: &mut Panel, height: usize, cols: usize) {

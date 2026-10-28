@@ -15,8 +15,23 @@ use zellij_utils::errors::prelude::*;
 use zellij_utils::pane_size::{Offset, PaneGeom, Viewport};
 use zellij_utils::position::Position;
 
+use std::cell::Cell;
 use unicode_width::UnicodeWidthStr;
 use zellij_utils::graphemes;
+
+/// The button at the right end of the title that closes the pane (after a space).
+const CLOSE_BUTTON: &str = "[x] ";
+
+/// Whether the close button was drawn when the frame was last rendered (to know a click on it).
+/// It is not part of how the frame looks, so frames equal each other whatever it is.
+#[derive(Default)]
+struct CloseButtonDrawn(Cell<bool>);
+
+impl PartialEq for CloseButtonDrawn {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
 
 fn styled_characters(
     characters: &str,
@@ -172,6 +187,7 @@ pub struct PaneFrame {
     dimmed: bool,
     guest_choice_indicator: Option<GuestChoiceIndicator>,
     attention_marker: Option<FrameAttentionMarker>,
+    close_button_drawn: CloseButtonDrawn,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -221,6 +237,7 @@ impl PaneFrame {
             dimmed: frame_params.dimmed,
             guest_choice_indicator: frame_params.guest_choice_indicator,
             attention_marker: None,
+            close_button_drawn: CloseButtonDrawn::default(),
         }
     }
     pub fn omits_title(&self) -> bool {
@@ -312,7 +329,25 @@ impl PaneFrame {
         &self,
         max_length: usize,
     ) -> Option<(Vec<TerminalCharacter>, usize)> {
-        self.render_title_right_side_inner(max_length)
+        // the close button, at the right end, goes first: what else is on the right goes before
+        // it when there's room
+        let close_len = CLOSE_BUTTON.chars().count();
+        if !self.is_selectable || max_length < close_len + 1 {
+            return self.render_title_right_side_inner(max_length);
+        }
+        self.close_button_drawn.0.set(true);
+        let close_button = foreground_color(CLOSE_BUTTON, self.color);
+        match self.render_title_right_side_inner(max_length - close_len) {
+            Some((mut characters, length)) => {
+                characters.extend(close_button);
+                Some((characters, length + close_len))
+            },
+            None => {
+                let mut characters = foreground_color(" ", self.color);
+                characters.extend(close_button);
+                Some((characters, close_len + 1))
+            },
+        }
     }
     fn render_title_right_side_inner(
         &self,
@@ -833,7 +868,11 @@ impl PaneFrame {
             (Some((left_side, left_side_len)), None) => {
                 self.left_and_middle_title_line(left_side, &left_side_len, middle, middle_len)
             },
-            _ => self.middle_only_title_line(middle, middle_len),
+            _ => {
+                // (without the right side, and its close button)
+                self.close_button_drawn.0.set(false);
+                self.middle_only_title_line(middle, middle_len)
+            },
         }
     }
     fn title_line_without_middle(&self) -> Vec<TerminalCharacter> {
@@ -1410,11 +1449,24 @@ impl PaneFrame {
         };
         Ok(res)
     }
+    pub fn clicked_on_close(&self, position: Position) -> bool {
+        // (relative positions are one column left of the frame's, as for the pin checkbox below)
+        let x_position = self.geom.cols.saturating_sub(5);
+        self.close_button_drawn.0.get()
+            && position.line() == -1
+            && position.column() + 1 >= x_position
+            && position.column() <= x_position + 1
+    }
     pub fn clicked_on_pinned(&self, position: Position) -> bool {
         if self.is_floating {
             // TODO: this is not entirely accurate because our relative position calculation in
             // itself isn't - when that is fixed, we should adjust this as well
-            let checkbox_center_position = self.geom.cols.saturating_sub(5);
+            let close_button_len = if self.close_button_drawn.0.get() {
+                CLOSE_BUTTON.chars().count()
+            } else {
+                0
+            };
+            let checkbox_center_position = self.geom.cols.saturating_sub(5 + close_button_len);
             let checkbox_position_start = checkbox_center_position.saturating_sub(1);
             let checkbox_position_end = checkbox_center_position + 1;
             if position.line() == -1
@@ -1429,6 +1481,7 @@ impl PaneFrame {
     pub fn render(&self) -> Result<(Vec<CharacterChunk>, Option<String>)> {
         let err_context = || "failed to render pane frame";
         let mut character_chunks = vec![];
+        self.close_button_drawn.0.set(false);
         if self.omit_title {
             return Ok((character_chunks, None));
         }

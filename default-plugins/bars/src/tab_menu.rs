@@ -113,6 +113,9 @@ struct MenuSlot {
     was_focused: bool,
     // ...and when the client switches to another tab
     active_tab_id: Option<usize>,
+    // ...and when the floating panes are hidden, once they were shown: a click outside it, on a
+    // tiled pane, hides them (the menu stays the focused floating pane then)
+    saw_floating_panes: bool,
 }
 
 #[derive(Debug, Default)]
@@ -145,6 +148,7 @@ impl TabMenu {
                 selected: 0,
                 was_focused: false,
                 active_tab_id,
+                saw_floating_panes: false,
             },
         );
         subscribe(&[
@@ -257,7 +261,9 @@ impl TabMenu {
                     return RenderResponse::Nothing;
                 };
                 self.tabs.insert(client_id, tabs.clone());
-                let active_tab_id = tabs.iter().find(|t| t.active).map(|t| t.tab_id);
+                let active_tab = tabs.iter().find(|t| t.active);
+                let active_tab_id = active_tab.map(|t| t.tab_id);
+                let floating_panes_shown = active_tab.map_or(false, |t| t.are_floating_panes_visible);
                 let mut to_close = vec![];
                 for (slot_id, slot) in self.slots.iter_mut() {
                     if slot.client_id.map_or(false, |c| c != client_id) {
@@ -266,7 +272,9 @@ impl TabMenu {
                     let tab_is_gone = !tabs.iter().any(|t| t.tab_id == slot.tab_id);
                     let switched_tab =
                         slot.active_tab_id.is_some() && slot.active_tab_id != active_tab_id;
-                    if tab_is_gone || switched_tab {
+                    let floating_panes_hidden = slot.saw_floating_panes && !floating_panes_shown;
+                    slot.saw_floating_panes |= floating_panes_shown;
+                    if tab_is_gone || switched_tab || floating_panes_hidden {
                         to_close.push(*slot_id);
                     } else if slot.active_tab_id.is_none() {
                         slot.active_tab_id = active_tab_id;

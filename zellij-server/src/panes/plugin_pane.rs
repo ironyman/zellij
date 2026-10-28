@@ -916,6 +916,13 @@ impl Pane for PluginPane {
         }
         false
     }
+    fn clicked_on_close_button(&self, position: &Position, client_id: ClientId) -> bool {
+        self.position_is_on_frame(position)
+            && self
+                .frame
+                .get(&client_id)
+                .map_or(false, |frame| frame.clicked_on_close(self.relative_position(position)))
+    }
     fn intercept_mouse_event_on_frame(&mut self, event: &MouseEvent, client_id: ClientId) -> bool {
         if self.position_is_on_frame(&event.position) {
             let relative_position = self.relative_position(&event.position);

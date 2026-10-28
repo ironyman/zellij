@@ -22,6 +22,7 @@ use crate::panes::detected_paths::{self, PathDetectionMode};
 use crate::panes::terminal_character::{AnsiCode, RcCharacterStyles, TerminalCharacter};
 use crate::panes::PaneId;
 use crate::plugins::PluginInstruction;
+use crate::pty::PtyInstruction;
 use crate::screen::{GuestModalOutcome, ScreenInstruction};
 use crate::ClientId;
 
@@ -409,6 +410,10 @@ enum MouseAction {
         pane_id: PaneId,
         position: Position,
     },
+    // a click on the close button of the pane's frame
+    ClosePane {
+        pane_id: PaneId,
+    },
     NoAction,
 }
 
@@ -439,6 +444,7 @@ struct ClickedPaneDetails {
     on_frame: bool,
     on_stack_titles: bool,
     frame_intercepted: bool,
+    on_close_button: bool,
     edge: Option<PaneEdge>,
     is_floating: bool,
     terminal_wants_mouse: bool,
@@ -958,6 +964,10 @@ impl MouseHandler {
         let pane = Self::get_pane_at(tab, position, false).ok()??;
 
         let on_frame = !is_hidden_stack_list_member && pane.position_is_on_frame(position);
+        let on_close_button = on_frame
+            && event.left
+            && event.event_type == MouseEventType::Press
+            && pane.clicked_on_close_button(position, client_id);
         let frame_intercepted = on_frame
             && event.event_type == MouseEventType::Press
             && pane.position_is_on_pin_button(position, client_id);
@@ -981,6 +991,7 @@ impl MouseHandler {
             on_frame,
             on_stack_titles,
             frame_intercepted,
+            on_close_button,
             edge,
             is_floating,
             terminal_wants_mouse,
@@ -1559,6 +1570,13 @@ impl MouseHandler {
                 tab.clear_active_terminal_scroll(client_id)
                     .with_context(err_context)?;
                 tab.paste_to_pane_id(text.into_bytes(), pane_id, None)
+                    .with_context(err_context)?;
+                Ok(MouseEffect::state_changed())
+            },
+            MouseAction::ClosePane { pane_id } => {
+                tab.close_pane(pane_id, false, None);
+                tab.senders
+                    .send_to_pty(PtyInstruction::ClosePane(pane_id, None))
                     .with_context(err_context)?;
                 Ok(MouseEffect::state_changed())
             },
@@ -2311,6 +2329,11 @@ impl MouseHandler {
 
         if button == MouseButton::Left && !event.alt {
             if let Some(details) = ctx.clicked_pane.as_ref() {
+                if details.on_frame && details.on_close_button {
+                    return Ok(MouseAction::ClosePane {
+                        pane_id: details.pane_id,
+                    });
+                }
                 if details.on_frame && details.frame_intercepted {
                     return Ok(MouseAction::FrameIntercepted {
                         pane_id: details.pane_id,
@@ -3461,6 +3484,7 @@ mod tests {
             on_frame: false,
             on_stack_titles: false,
             frame_intercepted: false,
+            on_close_button: false,
             edge: None,
             is_floating: false,
             terminal_wants_mouse: false,

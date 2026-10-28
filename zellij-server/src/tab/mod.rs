@@ -940,6 +940,11 @@ pub trait Pane {
     fn position_is_on_pin_button(&self, _position: &Position, _client_id: ClientId) -> bool {
         false
     }
+    /// Whether `position` (on the screen) is on the close button of the pane's frame, as the
+    /// frame was last rendered for `client_id`.
+    fn clicked_on_close_button(&self, _position: &Position, _client_id: ClientId) -> bool {
+        false
+    }
     fn store_pane_name(&mut self);
     fn load_pane_name(&mut self);
     fn set_borderless(&mut self, borderless: bool);

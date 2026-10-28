@@ -12141,10 +12141,11 @@ fn test_ctrl_click_on_floating_pin_button_toggles_pin() {
     // Render before pin toggle
     tab.render(&mut output, None).unwrap();
 
-    // Calculate pin button position (3 cells left of top-right corner of floating pane)
+    // Calculate pin button position (7 cells left of top-right corner of floating pane, before
+    // the close button)
     // Default floating pane is roughly at y=5, right edge around x=90
-    // Pin button should be at approximately (5, 87)
-    let pin_position = Position::new(5, 87);
+    // Pin button should be at approximately (5, 83)
+    let pin_position = Position::new(5, 83);
 
     let effect = tab
         .handle_mouse_event(
@@ -12168,6 +12169,51 @@ fn test_ctrl_click_on_floating_pin_button_toggles_pin() {
 
     // Snapshot should show pin indicator change
     assert_snapshot!(format!("{}", snapshot_after));
+}
+
+#[test]
+fn test_click_on_close_button_closes_pane() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let client_id = 1;
+    let mut tab = create_new_tab(size, ModeInfo::default());
+    let floating_pane_id = PaneId::Terminal(2);
+    let mut output = Output::default();
+    tab.toggle_floating_panes(Some(client_id), None, None)
+        .unwrap();
+    tab.new_pane(
+        floating_pane_id,
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::default(),
+        Some(client_id),
+        None,
+    )
+    .unwrap();
+    // render once so that the client's frame (and its close button) will be registered
+    tab.render(&mut output, None).unwrap();
+
+    // a click next to the button does not close the pane
+    for event in [
+        MouseEvent::new_left_press_event(Position::new(5, 84)),
+        MouseEvent::new_left_release_event(Position::new(5, 84)),
+    ] {
+        tab.handle_mouse_event(&event, client_id).unwrap();
+    }
+    assert!(tab.get_pane_with_id(floating_pane_id).is_some());
+    tab.render(&mut output, None).unwrap();
+
+    // the "x" of "[x]", 3 cells left of the top-right corner of the floating pane (at 89)
+    let close_position = Position::new(5, 86);
+    let effect = tab
+        .handle_mouse_event(&MouseEvent::new_left_press_event(close_position), client_id)
+        .unwrap();
+    assert!(effect.state_changed);
+    assert!(tab.get_pane_with_id(floating_pane_id).is_none());
 }
 
 #[test]
@@ -12477,7 +12523,7 @@ fn test_left_click_on_pinned_floating_pane() {
     // render once so that the client's frame will be registered
     tab.render(&mut output, None).unwrap();
 
-    let pin_position = Position::new(5, 31);
+    let pin_position = Position::new(5, 27);
     tab.handle_mouse_event(&MouseEvent::new_left_press_event(pin_position), client_id)
         .unwrap();
 
@@ -13336,7 +13382,8 @@ fn tab_with_floating_pane(size: Size, client_id: ClientId) -> Tab {
 
 fn pin_button_position(tab: &Tab, pane_id: PaneId) -> Position {
     let geom = tab.get_pane_with_id(pane_id).unwrap().current_geom();
-    Position::new(geom.y as i32, (geom.x + geom.cols.as_usize() - 4) as u16)
+    // (left of the frame's close button, "[x] ")
+    Position::new(geom.y as i32, (geom.x + geom.cols.as_usize() - 8) as u16)
 }
 
 #[test]
