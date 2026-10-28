@@ -232,6 +232,10 @@ struct State {
     commands: Vec<Command>,
     // the key sequence that triggers each command, parallel to `commands`
     command_keys: Vec<Option<String>>,
+    // what a keybinding runs to trigger each command (None if it cannot be bound), parallel to
+    // `commands` - parsed once, since parsing them over and over made describing keybindings slow
+    command_actions: Vec<Option<Vec<Action>>>,
+    open_palette_actions: Vec<Action>,
     // built when the keybindings view is opened, since describing every keybinding is slow
     // (seconds in the plugin interpreter)
     help_rows: Vec<HelpRow>,
@@ -322,10 +326,16 @@ impl Default for State {
     fn default() -> Self {
         let commands = commands::all();
         let command_keys = vec![None; commands.len()];
+        let command_actions = commands
+            .iter()
+            .map(|command| command.kind.key_actions())
+            .collect();
         State {
             panels: BTreeMap::new(),
             commands,
             command_keys,
+            command_actions,
+            open_palette_actions: commands::open_palette_actions(),
             help_rows: vec![],
             help_rows_are_stale: true,
             help_rows_mode: None,
@@ -1322,7 +1332,7 @@ impl State {
                     CommandKind::ChangePaletteHotkey => {
                         let target = RebindTarget {
                             name: "Open command palette".to_owned(),
-                            actions: commands::open_palette_actions(),
+                            actions: self.open_palette_actions.clone(),
                         };
                         self.start_capturing(slot_id, panel, target);
                         return;
@@ -1648,27 +1658,16 @@ impl State {
             return;
         };
         let command = &self.commands[index];
-        let target = match &command.kind {
-            CommandKind::Actions(actions) => RebindTarget {
+        let target = match (&command.kind, &self.command_actions[index]) {
+            (CommandKind::ChangePaletteHotkey, _) => RebindTarget {
+                name: "Open command palette".to_owned(),
+                actions: self.open_palette_actions.clone(),
+            },
+            (_, Some(actions)) => RebindTarget {
                 name: command.name.to_owned(),
                 actions: actions.clone(),
             },
-            CommandKind::ChangePaletteHotkey => RebindTarget {
-                name: "Open command palette".to_owned(),
-                actions: commands::open_palette_actions(),
-            },
-            CommandKind::Pick(picker) => RebindTarget {
-                name: command.name.to_owned(),
-                actions: commands::picker_actions(*picker),
-            },
-            CommandKind::NewTask
-            | CommandKind::ShowClaudeUsage
-            | CommandKind::OpenYazi
-            | CommandKind::OpenLazygit => RebindTarget {
-                name: command.name.to_owned(),
-                actions: commands::message_actions(command.kind.message().unwrap_or_default()),
-            },
-            _ => {
+            (_, None) => {
                 self.status = Some(Status::Error(format!(
                     "'{}' cannot be bound to a key",
                     command.name
@@ -2111,33 +2110,12 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         let keybinds = &self.keybinds;
         let base_mode = self.base_mode;
         self.command_keys = self
-            .commands
+            .command_actions
             .iter()
-            .map(|command| match &command.kind {
-                CommandKind::Actions(actions) => find_key_sequence(keybinds, base_mode, actions),
-                CommandKind::ChangePaletteHotkey => {
-                    find_key_sequence(keybinds, base_mode, &commands::open_palette_actions())
-                },
-                CommandKind::Pick(picker) => {
-                    find_key_sequence(keybinds, base_mode, &commands::picker_actions(*picker))
-                },
-                CommandKind::NewTask
-                | CommandKind::ShowClaudeUsage
-                | CommandKind::OpenYazi
-                | CommandKind::OpenLazygit => find_key_sequence(
-                    keybinds,
-                    base_mode,
-                    &commands::message_actions(command.kind.message().unwrap_or_default()),
-                ),
-                CommandKind::ShowKeybindings
-                | CommandKind::EditSetting(_)
-                | CommandKind::ToggleMeter(_)
-                | CommandKind::ConfigureMeters
-                | CommandKind::RenameSession
-                | CommandKind::LaunchTaskManager
-                | CommandKind::TrackClaudeSessions(_)
-                | CommandKind::Remote(_)
-                | CommandKind::RemoteSetting(_) => None,
+            .map(|actions| {
+                actions
+                    .as_ref()
+                    .and_then(|actions| find_key_sequence(keybinds, base_mode, actions))
             })
             .collect();
         self.help_rows_are_stale = true;
@@ -2204,23 +2182,15 @@ dd bs=1 count=1 >/dev/null 2>&1"#
     }
     fn describe_actions(&self, actions: &[Action]) -> String {
         let without_mode_reset = strip_mode_reset(actions, self.base_mode);
-        if actions_match(&without_mode_reset, &commands::open_palette_actions()) {
+        if actions_match(&without_mode_reset, &self.open_palette_actions) {
             return "Open command palette".to_owned();
         }
-        for command in &self.commands {
-            let command_actions = match &command.kind {
-                CommandKind::Actions(actions) => actions.clone(),
-                CommandKind::Pick(picker) => commands::picker_actions(*picker),
-                CommandKind::NewTask
-                | CommandKind::ShowClaudeUsage
-                | CommandKind::OpenYazi
-                | CommandKind::OpenLazygit => {
-                    commands::message_actions(command.kind.message().unwrap_or_default())
+        for (command, command_actions) in self.commands.iter().zip(&self.command_actions) {
+            match command_actions {
+                Some(command_actions) if actions_match(&without_mode_reset, command_actions) => {
+                    return command.name.to_owned();
                 },
-                _ => continue,
-            };
-            if actions_match(&without_mode_reset, &command_actions) {
-                return command.name.to_owned();
+                _ => {},
             }
         }
         actions

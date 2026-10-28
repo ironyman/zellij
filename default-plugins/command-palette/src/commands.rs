@@ -46,6 +46,15 @@ impl CommandKind {
             _ => None,
         }
     }
+    /// What a keybinding runs to trigger the command, for commands that can be bound to keys.
+    pub fn key_actions(&self) -> Option<Vec<Action>> {
+        match self {
+            CommandKind::Actions(actions) => Some(actions.clone()),
+            CommandKind::ChangePaletteHotkey => Some(open_palette_actions()),
+            CommandKind::Pick(picker) => Some(picker_actions(*picker)),
+            _ => self.message().map(message_actions),
+        }
+    }
 }
 
 pub const PALETTE_URL: &str = "zellij:command-palette";
