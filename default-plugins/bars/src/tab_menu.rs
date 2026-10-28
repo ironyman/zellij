@@ -171,6 +171,7 @@ impl TabMenu {
     pub fn open(&mut self, request: TabMenuRequest) {
         self.close_all();
         let items = TabMenuItem::for_tab(&request.tab, request.tabs.len());
+        let title = format!("Tab {}", request.tab.position + 1);
         let width = items
             .iter()
             .map(|item| item.label(&request.tab).chars().count())
@@ -178,6 +179,9 @@ impl TabMenu {
             .unwrap_or(0)
             // the frame and a space on either side
             + 4;
+        // wide enough for the frame to fit the close button beside the title: the corners, the
+        // title with a space on either side, a separator and " [x] "
+        let width = width.max(title.chars().count() + 10);
         let height = items.len() + 2;
         // within the screen, when the tab is near its right edge
         let display_columns = request.tab.display_area_columns;
@@ -209,10 +213,7 @@ impl TabMenu {
             .with_floating_pane_coordinates(coordinates)
             .new_plugin_instance_should_float(true)
             .new_plugin_instance_should_be_focused()
-            .new_plugin_instance_should_have_pane_title(format!(
-                "Tab {}",
-                request.tab.position + 1
-            ));
+            .new_plugin_instance_should_have_pane_title(title);
         pipe_message_to_plugin(message);
     }
 
