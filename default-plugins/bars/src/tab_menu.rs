@@ -1,20 +1,94 @@
-//! The menu that right clicking a tab in the tab bar opens below it: a floating pane of this
-//! plugin (a slot with the `tab-menu` role) with what can be done to that tab.
+//! The menus that right clicking opens: that of a tab in the tab bar (below it), of the new tab
+//! button, and of the Claude usage and git meters (next to the bar they are in). Each is a
+//! floating pane of this plugin (a slot with the `tab-menu` role).
 
 use std::collections::BTreeMap;
 use zellij_tile::prelude::actions::Action;
 use zellij_tile::prelude::*;
 
+use crate::meters::{message_palette, MeterMenu, MetersRanges, SystemMeters};
+
 const CONFIG_ROLE: &str = "role";
 pub const ROLE: &str = "tab-menu";
 const CONFIG_TAB_ID: &str = "tab_id";
+// set instead of the tab id for the other menus (see `MenuOf::name`)
+const CONFIG_MENU: &str = "menu";
+// for the menu of the new tab button: whether the client is locked, and the key that (un)locks
+const CONFIG_LOCKED: &str = "locked";
+const CONFIG_LOCK_KEY: &str = "lock_key";
 const CONFIG_CLIENT_ID: &str = "client_id";
 // makes every menu a new slot rather than the one opened before (the server sends the launch
 // message to an existing slot with the same configuration)
 const CONFIG_LAUNCH: &str = "launch";
+// a floating pane placed further down than there is room for goes to the bottom of the screen
+const BOTTOM_ROW: &str = "65535";
+
+/// What a menu is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MenuOf {
+    // the id of the tab
+    Tab(usize),
+    NewTabButton,
+    Meter(MeterMenu),
+}
+
+impl MenuOf {
+    const NOT_TABS: [MenuOf; 3] = [
+        MenuOf::NewTabButton,
+        MenuOf::Meter(MeterMenu::ClaudeUsage),
+        MenuOf::Meter(MeterMenu::Git),
+    ];
+    /// What the `menu` configuration says, for the menus that are not of a tab.
+    fn name(self) -> &'static str {
+        match self {
+            MenuOf::Tab(_) => "tab",
+            MenuOf::NewTabButton => "new_tab",
+            MenuOf::Meter(MeterMenu::ClaudeUsage) => "claude_usage",
+            MenuOf::Meter(MeterMenu::Git) => "git",
+        }
+    }
+    fn from_config(config: &BTreeMap<String, String>) -> Option<MenuOf> {
+        if let Some(tab_id) = config.get(CONFIG_TAB_ID).and_then(|id| id.parse().ok()) {
+            return Some(MenuOf::Tab(tab_id));
+        }
+        let name = config.get(CONFIG_MENU)?;
+        MenuOf::NOT_TABS.into_iter().find(|of| of.name() == name)
+    }
+    /// What the menu offers - for a tab's menu, `tab` out of `tabs`.
+    fn items(self, tab: Option<(&TabInfo, &[TabInfo])>) -> Vec<MenuItem> {
+        match self {
+            MenuOf::Tab(_) => tab
+                .map(|(tab, tabs)| MenuItem::for_tab(tab, tabs.len()))
+                .unwrap_or_default(),
+            MenuOf::NewTabButton => MenuItem::NEW_TAB_BUTTON.to_vec(),
+            MenuOf::Meter(MeterMenu::ClaudeUsage) => vec![MenuItem::ShowClaudeUsage],
+            MenuOf::Meter(MeterMenu::Git) => vec![MenuItem::ShowGitProjects],
+        }
+    }
+    /// How many lines above the items only show something (the items start below them).
+    fn info_line_count(self) -> usize {
+        match self {
+            MenuOf::Meter(MeterMenu::ClaudeUsage) => 1,
+            _ => 0,
+        }
+    }
+    fn info_lines(self, meters: &SystemMeters) -> Vec<String> {
+        match self {
+            MenuOf::Meter(MeterMenu::ClaudeUsage) => {
+                let weekly = match meters.claude_weekly_percent() {
+                    Some(percent) => format!("{:.0}%", percent),
+                    None => "-".to_owned(),
+                };
+                vec![format!("Weekly usage: {}", weekly)]
+            },
+            _ => vec![],
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TabMenuItem {
+pub enum MenuItem {
+    // a tab's
     Rename,
     MoveLeft,
     MoveRight,
@@ -22,45 +96,122 @@ pub enum TabMenuItem {
     NewTab,
     Close,
     CloseOthers,
+    // the new tab button's
+    ToggleLock,
+    ShowPalette,
+    ShowPanes,
+    ShowSessions,
+    ToggleBottomBar,
+    ToggleCompactTabs,
+    Detach,
+    Quit,
+    // the meters'
+    ShowClaudeUsage,
+    ShowGitProjects,
 }
 
-impl TabMenuItem {
+impl MenuItem {
+    const NEW_TAB_BUTTON: [MenuItem; 8] = [
+        MenuItem::ToggleLock,
+        MenuItem::ShowPalette,
+        MenuItem::ShowPanes,
+        MenuItem::ShowSessions,
+        MenuItem::ToggleBottomBar,
+        MenuItem::ToggleCompactTabs,
+        MenuItem::Detach,
+        MenuItem::Quit,
+    ];
     /// What the menu of `tab` offers, out of `tab_count` tabs.
-    pub fn for_tab(tab: &TabInfo, tab_count: usize) -> Vec<TabMenuItem> {
-        let mut items = vec![TabMenuItem::Rename];
+    pub fn for_tab(tab: &TabInfo, tab_count: usize) -> Vec<MenuItem> {
+        let mut items = vec![MenuItem::Rename];
         if tab.position > 0 {
-            items.push(TabMenuItem::MoveLeft);
+            items.push(MenuItem::MoveLeft);
         }
         if tab.position + 1 < tab_count {
-            items.push(TabMenuItem::MoveRight);
+            items.push(MenuItem::MoveRight);
         }
-        items.extend([
-            TabMenuItem::ToggleSync,
-            TabMenuItem::NewTab,
-            TabMenuItem::Close,
-        ]);
+        items.extend([MenuItem::ToggleSync, MenuItem::NewTab, MenuItem::Close]);
         if tab_count > 1 {
-            items.push(TabMenuItem::CloseOthers);
+            items.push(MenuItem::CloseOthers);
         }
         items
     }
-    pub fn label(&self, tab: &TabInfo) -> &'static str {
+    /// What it says - in the menu of `tab`, if it is a tab's, of a client that is `locked` or not.
+    pub fn label(&self, tab: Option<&TabInfo>, locked: bool) -> &'static str {
         match self {
-            TabMenuItem::Rename => "Rename",
-            TabMenuItem::MoveLeft => "Move left",
-            TabMenuItem::MoveRight => "Move right",
-            TabMenuItem::ToggleSync if tab.is_sync_panes_active => "Stop syncing panes",
-            TabMenuItem::ToggleSync => "Sync panes",
-            TabMenuItem::NewTab => "New tab",
-            TabMenuItem::Close => "Close",
-            TabMenuItem::CloseOthers => "Close other tabs",
+            MenuItem::Rename => "Rename",
+            MenuItem::MoveLeft => "Move left",
+            MenuItem::MoveRight => "Move right",
+            MenuItem::ToggleSync if tab.map_or(false, |t| t.is_sync_panes_active) => {
+                "Stop syncing panes"
+            },
+            MenuItem::ToggleSync => "Sync panes",
+            MenuItem::NewTab => "New tab",
+            MenuItem::Close => "Close",
+            MenuItem::CloseOthers => "Close other tabs",
+            MenuItem::ToggleLock if locked => "Unlock",
+            MenuItem::ToggleLock => "Lock",
+            MenuItem::ShowPalette => "Command palette",
+            MenuItem::ShowPanes => "Show panes",
+            MenuItem::ShowSessions => "Show sessions",
+            MenuItem::ToggleBottomBar => "Toggle bottom bar",
+            MenuItem::ToggleCompactTabs => "Toggle compact tabs",
+            MenuItem::Detach => "Detach session",
+            MenuItem::Quit => "Exit session",
+            MenuItem::ShowClaudeUsage => "Show Claude usage",
+            MenuItem::ShowGitProjects => "Show git projects",
         }
     }
-    /// Does it to `tab`, for the client the menu is open for (`tabs` are all of its tabs).
-    fn run(&self, tab: &TabInfo, tabs: &[TabInfo]) {
+    /// Whether it closes something (it is shown in red).
+    fn is_destructive(&self) -> bool {
+        matches!(self, MenuItem::Close | MenuItem::CloseOthers | MenuItem::Quit)
+    }
+    /// The message to the command palette that does it, for the items the palette does.
+    fn palette_message(&self) -> Option<&'static str> {
+        match self {
+            MenuItem::ShowPalette => Some("open"),
+            MenuItem::ShowPanes => Some("show_panes"),
+            MenuItem::ShowSessions => Some("show_sessions"),
+            MenuItem::ToggleBottomBar => Some("toggle_bottom_bar"),
+            MenuItem::ToggleCompactTabs => Some("toggle_compact_tabs"),
+            MenuItem::ShowClaudeUsage => Some("show_claude_usage"),
+            MenuItem::ShowGitProjects => Some("show_git_projects"),
+            _ => None,
+        }
+    }
+    /// Does it - to `tab`, for an item of a tab's menu, for the client the menu is open for
+    /// (`tabs` are all of its tabs, and it is `locked` or not).
+    fn run(&self, tab: Option<(&TabInfo, &[TabInfo])>, locked: bool) {
+        if let Some(message) = self.palette_message() {
+            message_palette(message);
+            return;
+        }
+        match self {
+            MenuItem::ToggleLock => {
+                let mode = if locked {
+                    InputMode::Normal
+                } else {
+                    InputMode::Locked
+                };
+                switch_to_input_mode(&mode);
+                return;
+            },
+            MenuItem::Detach => {
+                detach();
+                return;
+            },
+            MenuItem::Quit => {
+                quit_zellij();
+                return;
+            },
+            _ => {},
+        }
+        let Some((tab, tabs)) = tab else {
+            return;
+        };
         let focus_tab = || switch_tab_to(tab.position as u32 + 1);
         match self {
-            TabMenuItem::Rename => {
+            MenuItem::Rename => {
                 focus_tab();
                 switch_to_input_mode(&InputMode::RenameTab);
                 // what the default "r" in tab mode does: start from an empty name
@@ -68,46 +219,123 @@ impl TabMenuItem {
             },
             // the tab to move or sync has to be the active one (the actions that take a tab id
             // are not available to plugins)
-            TabMenuItem::MoveLeft | TabMenuItem::MoveRight => {
+            MenuItem::MoveLeft | MenuItem::MoveRight => {
                 focus_tab();
-                let direction = if *self == TabMenuItem::MoveLeft {
+                let direction = if *self == MenuItem::MoveLeft {
                     Direction::Left
                 } else {
                     Direction::Right
                 };
                 run_action(Action::MoveTab { direction }, BTreeMap::new());
             },
-            TabMenuItem::ToggleSync => {
+            MenuItem::ToggleSync => {
                 focus_tab();
                 toggle_active_tab_sync();
             },
-            TabMenuItem::NewTab => {
+            MenuItem::NewTab => {
                 new_tab::<&str>(None, None);
             },
-            TabMenuItem::Close => close_tab_with_id(tab.tab_id as u64),
-            TabMenuItem::CloseOthers => {
+            MenuItem::Close => close_tab_with_id(tab.tab_id as u64),
+            MenuItem::CloseOthers => {
                 for other in tabs.iter().filter(|t| t.tab_id != tab.tab_id) {
                     close_tab_with_id(other.tab_id as u64);
                 }
             },
+            _ => {},
         }
     }
 }
 
-/// Asks for the menu of `tab`, from a right click on it in the tab bar.
 #[derive(Debug, Clone)]
-pub struct TabMenuRequest {
-    pub tab: TabInfo,
-    pub tabs: Vec<TabInfo>,
+enum RequestOf {
+    Tab {
+        tab: TabInfo,
+        tabs: Vec<TabInfo>,
+    },
+    NewTabButton {
+        locked: bool,
+        lock_key: Option<String>,
+    },
+    Meter(MeterMenu),
+}
+
+/// Asks for a menu, from a right click in a bar.
+#[derive(Debug, Clone)]
+pub struct MenuRequest {
+    of: RequestOf,
     pub client_id: ClientId,
-    /// The column of the tab bar the tab starts at (the menu opens below it).
-    pub column: usize,
+    // the column the menu opens at, and the one it does not go past (it moves left instead), if
+    // known
+    column: usize,
+    end: Option<usize>,
+    /// Whether the bar is at the top of the screen (the menu opens below it) or at the bottom
+    /// (above it).
+    pub at_top: bool,
+}
+
+impl MenuRequest {
+    /// The menu of `tab` (out of `tabs`), that starts at `column` of the tab bar.
+    pub fn tab(tab: TabInfo, tabs: Vec<TabInfo>, client_id: ClientId, column: usize) -> Self {
+        // within the screen, when the tab is near its right edge
+        let end = Some(tab.display_area_columns).filter(|columns| *columns > 0);
+        MenuRequest {
+            of: RequestOf::Tab { tab, tabs },
+            client_id,
+            column,
+            end,
+            at_top: true,
+        }
+    }
+    /// The menu of the new tab button, at `column` of a bar `end` columns wide.
+    pub fn new_tab_button(client_id: ClientId, column: usize, end: usize, locked: bool) -> Self {
+        MenuRequest {
+            of: RequestOf::NewTabButton {
+                locked,
+                lock_key: None,
+            },
+            client_id,
+            column,
+            end: Some(end),
+            at_top: true,
+        }
+    }
+    /// For a right click at `col` on a bar: the menu of the meters there, if they have one.
+    pub fn for_meters(
+        meters_ranges: &MetersRanges,
+        col: usize,
+        client_id: ClientId,
+    ) -> Option<Self> {
+        let (menu, column, meters_end) = meters_ranges.menu_at(col)?;
+        Some(MenuRequest {
+            of: RequestOf::Meter(menu),
+            client_id,
+            column,
+            end: Some(meters_end),
+            at_top: true,
+        })
+    }
+    /// For the menu of the new tab button, which shows the key that (un)locks: whether the client
+    /// is locked.
+    pub fn wants_lock_key(&self) -> Option<bool> {
+        match &self.of {
+            RequestOf::NewTabButton { locked, .. } => Some(*locked),
+            _ => None,
+        }
+    }
+    pub fn set_lock_key(&mut self, key: String) {
+        if let RequestOf::NewTabButton { lock_key, .. } = &mut self.of {
+            *lock_key = Some(key);
+        }
+    }
 }
 
 #[derive(Debug)]
 struct MenuSlot {
-    tab_id: usize,
+    of: MenuOf,
     client_id: Option<ClientId>,
+    // (for the menu of the new tab button)
+    locked: bool,
+    lock_key: Option<String>,
     selected: usize,
     // it closes when it loses focus, once it had it
     was_focused: bool,
@@ -116,6 +344,20 @@ struct MenuSlot {
     // ...and when the floating panes are hidden, once they were shown: a click outside it, on a
     // tiled pane, hides them (the menu stays the focused floating pane then)
     saw_floating_panes: bool,
+}
+
+/// An item as the menu shows it: its label, and the key that does the same, if shown.
+fn item_text<'a>(
+    item: MenuItem,
+    tab: Option<&TabInfo>,
+    locked: bool,
+    lock_key: Option<&'a str>,
+) -> (&'static str, Option<&'a str>) {
+    let key = match item {
+        MenuItem::ToggleLock => lock_key,
+        _ => None,
+    };
+    (item.label(tab, locked), key)
 }
 
 #[derive(Debug, Default)]
@@ -132,7 +374,7 @@ impl TabMenu {
 
     pub fn slot_added(&mut self, slot: &Slot) {
         let config = &slot.configuration;
-        let Some(tab_id) = config.get(CONFIG_TAB_ID).and_then(|id| id.parse().ok()) else {
+        let Some(of) = MenuOf::from_config(config) else {
             return;
         };
         let client_id = config.get(CONFIG_CLIENT_ID).and_then(|id| id.parse().ok());
@@ -143,8 +385,10 @@ impl TabMenu {
         self.slots.insert(
             slot.id,
             MenuSlot {
-                tab_id,
+                of,
                 client_id,
+                locked: config.get(CONFIG_LOCKED).map(|l| l.as_str()) == Some("true"),
+                lock_key: config.get(CONFIG_LOCK_KEY).cloned(),
                 selected: 0,
                 was_focused: false,
                 active_tab_id,
@@ -168,13 +412,45 @@ impl TabMenu {
     }
 
     /// Opens the menu that `request` asks for, in place of any that is open.
-    pub fn open(&mut self, request: TabMenuRequest) {
+    pub fn open(&mut self, request: MenuRequest, meters: &SystemMeters) {
         self.close_all();
-        let items = TabMenuItem::for_tab(&request.tab, request.tabs.len());
-        let title = format!("Tab {}", request.tab.position + 1);
+        let client_id = request.client_id;
+        if let RequestOf::Tab { tabs, .. } = &request.of {
+            self.tabs.insert(client_id, tabs.clone());
+        }
+        let (of, title, tab, locked, lock_key) = match &request.of {
+            RequestOf::Tab { tab, tabs } => (
+                MenuOf::Tab(tab.tab_id),
+                format!("Tab {}", tab.position + 1),
+                Some((tab, tabs.as_slice())),
+                false,
+                None,
+            ),
+            RequestOf::NewTabButton { locked, lock_key } => (
+                MenuOf::NewTabButton,
+                "Session".to_owned(),
+                None,
+                *locked,
+                lock_key.as_deref(),
+            ),
+            RequestOf::Meter(menu) => {
+                let title = match menu {
+                    MeterMenu::ClaudeUsage => "Claude usage",
+                    MeterMenu::Git => "Git",
+                };
+                (MenuOf::Meter(*menu), title.to_owned(), None, false, None)
+            },
+        };
+        let items = of.items(tab);
+        let info_lines = of.info_lines(meters);
         let width = items
             .iter()
-            .map(|item| item.label(&request.tab).chars().count())
+            .map(|item| {
+                let (label, key) = item_text(*item, tab.map(|(tab, _)| tab), locked, lock_key);
+                // (the key goes at the right end, at least two columns away)
+                label.chars().count() + key.map_or(0, |key| key.chars().count() + 2)
+            })
+            .chain(info_lines.iter().map(|line| line.chars().count()))
             .max()
             .unwrap_or(0)
             // the frame and a space on either side
@@ -182,25 +458,36 @@ impl TabMenu {
         // wide enough for the frame to fit the close button beside the title: the corners, the
         // title with a space on either side, a separator and " [x] "
         let width = width.max(title.chars().count() + 10);
-        let height = items.len() + 2;
-        // within the screen, when the tab is near its right edge
-        let display_columns = request.tab.display_area_columns;
-        let x = if display_columns > 0 {
-            request.column.min(display_columns.saturating_sub(width))
-        } else {
-            request.column
+        let height = info_lines.len() + items.len() + 2;
+        let x = match request.end {
+            Some(end) => request.column.min(end.saturating_sub(width)),
+            None => request.column,
         };
-        self.tabs.insert(request.client_id, request.tabs.clone());
+        // right below a bar at the top (floating panes are placed relative to the area under
+        // it), or right above one at the bottom
+        let y = if request.at_top { "0" } else { BOTTOM_ROW };
         self.launches += 1;
         let mut config = BTreeMap::new();
         config.insert(CONFIG_ROLE.to_owned(), ROLE.to_owned());
-        config.insert(CONFIG_TAB_ID.to_owned(), request.tab.tab_id.to_string());
-        config.insert(CONFIG_CLIENT_ID.to_owned(), request.client_id.to_string());
+        match of {
+            MenuOf::Tab(tab_id) => {
+                config.insert(CONFIG_TAB_ID.to_owned(), tab_id.to_string());
+            },
+            _ => {
+                config.insert(CONFIG_MENU.to_owned(), of.name().to_owned());
+            },
+        }
+        if of == MenuOf::NewTabButton {
+            config.insert(CONFIG_LOCKED.to_owned(), locked.to_string());
+            if let Some(lock_key) = lock_key {
+                config.insert(CONFIG_LOCK_KEY.to_owned(), lock_key.to_owned());
+            }
+        }
+        config.insert(CONFIG_CLIENT_ID.to_owned(), client_id.to_string());
         config.insert(CONFIG_LAUNCH.to_owned(), self.launches.to_string());
-        // right below the tab bar (floating panes are placed relative to the area under it)
         let coordinates = FloatingPaneCoordinates::new(
             Some(x.to_string()),
-            Some("0".to_owned()),
+            Some(y.to_owned()),
             Some(width.to_string()),
             Some(height.to_string()),
             Some(true),
@@ -229,27 +516,33 @@ impl TabMenu {
         }
     }
 
-    /// The tab a menu is for, and all the tabs of its client.
+    /// The tab a menu is for, if it is for one, and all the tabs of its client.
     fn tab_of(&self, slot: &MenuSlot) -> Option<(&TabInfo, &[TabInfo])> {
+        let MenuOf::Tab(tab_id) = slot.of else {
+            return None;
+        };
         let tabs = slot
             .client_id
             .and_then(|client_id| self.tabs.get(&client_id))
             .or_else(|| self.tabs.values().next())?;
-        let tab = tabs.iter().find(|t| t.tab_id == slot.tab_id)?;
+        let tab = tabs.iter().find(|t| t.tab_id == tab_id)?;
         Some((tab, tabs))
     }
 
-    fn items_of(&self, slot: &MenuSlot) -> Vec<TabMenuItem> {
-        self.tab_of(slot)
-            .map(|(tab, tabs)| TabMenuItem::for_tab(tab, tabs.len()))
-            .unwrap_or_default()
+    fn items_of(&self, slot: &MenuSlot) -> Vec<MenuItem> {
+        slot.of.items(self.tab_of(slot))
+    }
+
+    /// The item on `line` of a menu, after the lines that only show something.
+    fn item_index(&self, slot_id: SlotId, line: isize) -> Option<usize> {
+        let info_line_count = self.slots.get(&slot_id)?.of.info_line_count();
+        usize::try_from(line).ok()?.checked_sub(info_line_count)
     }
 
     fn choose(&mut self, slot_id: SlotId, index: usize) {
         if let Some(slot) = self.slots.get(&slot_id) {
-            let item = self.items_of(slot).get(index).copied();
-            if let (Some(item), Some((tab, tabs))) = (item, self.tab_of(slot)) {
-                item.run(tab, tabs);
+            if let Some(item) = self.items_of(slot).get(index) {
+                item.run(self.tab_of(slot), slot.locked);
             }
         }
         self.close(slot_id);
@@ -270,7 +563,10 @@ impl TabMenu {
                     if slot.client_id.map_or(false, |c| c != client_id) {
                         continue;
                     }
-                    let tab_is_gone = !tabs.iter().any(|t| t.tab_id == slot.tab_id);
+                    let tab_is_gone = match slot.of {
+                        MenuOf::Tab(tab_id) => !tabs.iter().any(|t| t.tab_id == tab_id),
+                        _ => false,
+                    };
                     let switched_tab =
                         slot.active_tab_id.is_some() && slot.active_tab_id != active_tab_id;
                     let floating_panes_hidden = slot.saw_floating_panes && !floating_panes_shown;
@@ -341,11 +637,17 @@ impl TabMenu {
                     return RenderResponse::Nothing;
                 };
                 match mouse {
-                    Mouse::LeftClick(line, _) if *line >= 0 => {
-                        self.choose(slot_id, *line as usize);
-                        RenderResponse::Nothing
+                    Mouse::LeftClick(line, _) => match self.item_index(slot_id, *line) {
+                        Some(index) => {
+                            self.choose(slot_id, index);
+                            RenderResponse::Nothing
+                        },
+                        None => RenderResponse::Nothing,
                     },
-                    Mouse::Hover(line, _) if *line >= 0 => self.select(slot_id, *line as usize),
+                    Mouse::Hover(line, _) => match self.item_index(slot_id, *line) {
+                        Some(index) => self.select(slot_id, index),
+                        None => RenderResponse::Nothing,
+                    },
                     _ => RenderResponse::Nothing,
                 }
             },
@@ -367,27 +669,43 @@ impl TabMenu {
         }
     }
 
-    pub fn render(&self, _rows: usize, cols: usize, slot_id: SlotId) {
+    pub fn render(&self, _rows: usize, cols: usize, slot_id: SlotId, meters: &SystemMeters) {
         let Some(slot) = self.slots.get(&slot_id) else {
             return;
         };
-        let Some((tab, tabs)) = self.tab_of(slot) else {
+        let tab = self.tab_of(slot);
+        if matches!(slot.of, MenuOf::Tab(_)) && tab.is_none() {
             return;
-        };
-        for (index, item) in TabMenuItem::for_tab(tab, tabs.len()).iter().enumerate() {
-            let label = format!(
-                " {:<width$}",
-                item.label(tab),
-                width = cols.saturating_sub(1)
+        }
+        let info_lines = slot.of.info_lines(meters);
+        let pad = |text: &str| format!(" {:<width$}", text, width = cols.saturating_sub(1));
+        for (line, info) in info_lines.iter().enumerate() {
+            print_text_with_coordinates(Text::from(pad(info)).dim_all(), 0, line, Some(cols), None);
+        }
+        for (index, item) in self.items_of(slot).iter().enumerate() {
+            let (label, key) = item_text(
+                *item,
+                tab.map(|(tab, _)| tab),
+                slot.locked,
+                slot.lock_key.as_deref(),
             );
-            let mut text = Text::from(label);
-            if matches!(item, TabMenuItem::Close | TabMenuItem::CloseOthers) {
+            let mut text = match key {
+                // the key at the right end, dimmed
+                Some(key) => {
+                    let label_width = cols.saturating_sub(key.chars().count() + 2);
+                    let line = format!(" {:<width$}{} ", label, key, width = label_width);
+                    let key_start = line.len() - key.len() - 1;
+                    Text::from(line).dim_range(key_start..key_start + key.len())
+                },
+                None => Text::from(pad(label)),
+            };
+            if item.is_destructive() {
                 text = text.error_color_all();
             }
             if index == slot.selected {
                 text = text.selected();
             }
-            print_text_with_coordinates(text, 0, index, Some(cols), None);
+            print_text_with_coordinates(text, 0, info_lines.len() + index, Some(cols), None);
         }
     }
 }
@@ -406,21 +724,35 @@ mod tests {
 
     #[test]
     fn the_menu_only_offers_what_can_be_done_to_the_tab() {
-        use TabMenuItem::*;
+        use MenuItem::*;
         assert_eq!(
-            TabMenuItem::for_tab(&tab(0), 1),
+            MenuItem::for_tab(&tab(0), 1),
             vec![Rename, ToggleSync, NewTab, Close]
         );
         assert_eq!(
-            TabMenuItem::for_tab(&tab(0), 3),
+            MenuItem::for_tab(&tab(0), 3),
             vec![Rename, MoveRight, ToggleSync, NewTab, Close, CloseOthers]
         );
         assert_eq!(
-            TabMenuItem::for_tab(&tab(2), 3),
+            MenuItem::for_tab(&tab(2), 3),
             vec![Rename, MoveLeft, ToggleSync, NewTab, Close, CloseOthers]
         );
         let mut synced = tab(1);
         synced.is_sync_panes_active = true;
-        assert_eq!(ToggleSync.label(&synced), "Stop syncing panes");
+        assert_eq!(ToggleSync.label(Some(&synced), false), "Stop syncing panes");
+        assert_eq!(ToggleLock.label(None, true), "Unlock");
+    }
+
+    #[test]
+    fn each_menu_is_found_again_from_its_configuration() {
+        for of in MenuOf::NOT_TABS.into_iter().chain([MenuOf::Tab(3)]) {
+            let mut config = BTreeMap::new();
+            match of {
+                MenuOf::Tab(tab_id) => config.insert(CONFIG_TAB_ID.to_owned(), tab_id.to_string()),
+                _ => config.insert(CONFIG_MENU.to_owned(), of.name().to_owned()),
+            };
+            assert_eq!(MenuOf::from_config(&config), Some(of));
+        }
+        assert_eq!(MenuOf::from_config(&BTreeMap::new()), None);
     }
 }

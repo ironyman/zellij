@@ -32,6 +32,8 @@ pub enum CommandKind {
     // the bridge to the Zellij Remote apps, see `remote`
     Remote(RemoteCommand),
     RemoteSetting(RemoteSetting),
+    // switches a setting between its two values, see `TOGGLED_SETTINGS`
+    ToggleSetting(&'static str),
 }
 
 impl CommandKind {
@@ -43,6 +45,10 @@ impl CommandKind {
             CommandKind::ShowClaudeUsage => Some(SHOW_CLAUDE_USAGE_MESSAGE),
             CommandKind::OpenYazi => Some(OPEN_YAZI_MESSAGE),
             CommandKind::OpenLazygit => Some(OPEN_LAZYGIT_MESSAGE),
+            CommandKind::ToggleSetting(key) => TOGGLED_SETTINGS
+                .iter()
+                .find(|(_, _, k)| k == key)
+                .map(|(_, message, _)| *message),
             _ => None,
         }
     }
@@ -73,6 +79,31 @@ pub const OPEN_YAZI_MESSAGE: &str = "open_yazi";
 /// The name of the message that opens lazygit in the working directory of the focused pane (eg.
 /// when the git meter is clicked).
 pub const OPEN_LAZYGIT_MESSAGE: &str = "open_lazygit";
+/// The names of the messages that switch the bottom bar between shown and hidden, and compact
+/// tabs on and off (eg. from the menu of the new tab button).
+pub const TOGGLE_BOTTOM_BAR_MESSAGE: &str = "toggle_bottom_bar";
+pub const TOGGLE_COMPACT_TABS_MESSAGE: &str = "toggle_compact_tabs";
+/// The settings with two values that a command (and a message) switches between: (command name,
+/// message, setting key).
+pub const TOGGLED_SETTINGS: &[(&str, &str, &str)] = &[
+    (
+        "Toggle bottom bar",
+        TOGGLE_BOTTOM_BAR_MESSAGE,
+        "bottom_bar_style",
+    ),
+    (
+        "Toggle compact tabs",
+        TOGGLE_COMPACT_TABS_MESSAGE,
+        "compact_tabs",
+    ),
+];
+/// The setting that the message `name` toggles, if it is one of `TOGGLED_SETTINGS`.
+pub fn toggled_setting(name: &str) -> Option<&'static str> {
+    TOGGLED_SETTINGS
+        .iter()
+        .find(|(_, message, _)| *message == name)
+        .map(|(_, _, key)| *key)
+}
 /// The name of the message that shows the keybindings, of the input mode in its payload (eg.
 /// "scroll") if it has one. The palette leaves that mode while it is open (so that keys reach
 /// it), and goes back to it when it is closed.
@@ -387,6 +418,11 @@ pub fn all() -> Vec<Command> {
                 kind: CommandKind::EditSetting(index),
             }),
     );
+    commands.extend(TOGGLED_SETTINGS.iter().map(|(name, _, key)| Command {
+        name,
+        category: "setting",
+        kind: CommandKind::ToggleSetting(key),
+    }));
     commands.push(Command {
         name: "Configure system meters",
         category: "meters",
@@ -455,6 +491,8 @@ mod tests {
             SHOW_CLAUDE_USAGE_MESSAGE,
             OPEN_YAZI_MESSAGE,
             OPEN_LAZYGIT_MESSAGE,
+            TOGGLE_BOTTOM_BAR_MESSAGE,
+            TOGGLE_COMPACT_TABS_MESSAGE,
         ] {
             assert_eq!(palette_message(&message_actions(message)[0]), Some(message));
         }

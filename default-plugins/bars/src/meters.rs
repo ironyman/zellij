@@ -13,14 +13,36 @@ const DISK_PEAK_DECAY: f64 = 0.95;
 const WARN_PERCENT: f64 = 70.0;
 const CRITICAL_PERCENT: f64 = 90.0;
 
+/// What clicking the Claude usage and git meters sends (right clicking them opens a menu, see
+/// `tab_menu`).
+const AI_TASKS_MESSAGE: &str = "show_ai_tasks";
+const LAZYGIT_MESSAGE: &str = "open_lazygit";
+
+/// The meters that right clicking opens a menu of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MeterMenu {
+    ClaudeUsage,
+    Git,
+}
+
+impl MeterMenu {
+    fn of_message(message: &str) -> Option<MeterMenu> {
+        match message {
+            AI_TASKS_MESSAGE => Some(MeterMenu::ClaudeUsage),
+            LAZYGIT_MESSAGE => Some(MeterMenu::Git),
+            _ => None,
+        }
+    }
+}
+
 /// The message to the command palette that clicking `meter` sends, for the meters that do not
-/// launch a task manager: the Claude usage meters show the usage, the disk and git meters open
+/// launch a task manager: the Claude usage meters show the AI tasks, the disk and git meters open
 /// yazi and lazygit in the working directory of the focused pane.
 fn click_message(meter: SystemMeter) -> Option<&'static str> {
     match meter {
-        SystemMeter::ClaudeSession | SystemMeter::ClaudeWeekly => Some("show_claude_usage"),
+        SystemMeter::ClaudeSession | SystemMeter::ClaudeWeekly => Some(AI_TASKS_MESSAGE),
         SystemMeter::Disk => Some("open_yazi"),
-        SystemMeter::Git => Some("open_lazygit"),
+        SystemMeter::Git => Some(LAZYGIT_MESSAGE),
         SystemMeter::Cpu | SystemMeter::Ram | SystemMeter::Net => None,
     }
 }
@@ -60,13 +82,23 @@ impl MetersRanges {
         }
         true
     }
+    /// If `col` is on meters that have a menu: which menu, the column those meters start at, and
+    /// the one all the meters end at.
+    pub fn menu_at(&self, col: usize) -> Option<(MeterMenu, usize, usize)> {
+        let (_, all_end) = self.all?;
+        let ((start, _), message) = self
+            .targets
+            .iter()
+            .find(|((start, end), _)| col >= *start && col < *end)?;
+        Some((MeterMenu::of_message(message)?, *start, all_end))
+    }
 }
 
 /// Sends a message to the command palette. This is what a `MessagePlugin "zellij:command-palette"`
 /// keybinding does - a message sent with `pipe_message_to_plugin` carries the caller's cwd in its
 /// plugin configuration, which does not match the running palette, so the server would start (and
 /// show) another palette.
-fn message_palette(name: &str) {
+pub fn message_palette(name: &str) {
     let action = actions::Action::KeybindPipe {
         name: Some(name.to_owned()),
         payload: None,
@@ -176,6 +208,10 @@ impl SystemMeters {
             col += len;
         }
         targets
+    }
+    /// How much of the Claude subscription's weekly limit is used, once known.
+    pub fn claude_weekly_percent(&self) -> Option<f32> {
+        self.stats.as_ref()?.claude_weekly_percent
     }
     pub fn are_shown_at(&self, position: SystemMetersPosition) -> bool {
         self.stats.as_ref().map_or(false, |stats| {
@@ -382,7 +418,14 @@ mod tests {
             meters.update(sample.clone());
             assert_eq!(rendered(&meters), text);
         }
-        assert_eq!(meters.click_targets(usize::MAX)[0].1, "open_lazygit");
+        let targets = meters.click_targets(usize::MAX);
+        assert_eq!(targets[0].1, "open_lazygit");
+        let ((git_start, _), _) = targets[0];
+        let ranges = MetersRanges::new(Some((0, 100)), targets);
+        assert_eq!(
+            ranges.menu_at(git_start),
+            Some((MeterMenu::Git, git_start, 100))
+        );
     }
 
     #[test]
@@ -418,7 +461,7 @@ mod tests {
         assert_eq!(fitted(&meters, 15).unwrap(), " AI  65% ");
         assert_eq!(
             meters.click_targets(15),
-            vec![((1, 8), "show_claude_usage")]
+            vec![((1, 8), "show_ai_tasks")]
         );
     }
 
@@ -468,12 +511,20 @@ mod tests {
             texts,
             [
                 ("d  40%".to_owned(), "open_yazi"),
-                ("AI  65%".to_owned(), "show_claude_usage"),
-                ("AI7   -%".to_owned(), "show_claude_usage"),
+                ("AI  65%".to_owned(), "show_ai_tasks"),
+                ("AI7   -%".to_owned(), "show_ai_tasks"),
             ]
         );
         let ranges = MetersRanges::new(Some((100, 100 + output.len())), targets);
         assert_eq!(ranges.targets[0].0, (108, 114));
+        // the Claude usage meters have a menu, opened where they start
+        let meters_end = 100 + output.len();
+        let (ai_start, ai_end) = ranges.targets[1].0;
+        assert_eq!(
+            ranges.menu_at(ai_end - 1),
+            Some((MeterMenu::ClaudeUsage, ai_start, meters_end))
+        );
+        assert_eq!(ranges.menu_at(108), None);
         assert_eq!(
             MetersRanges::new(None, vec![((1, 2), "open_yazi")]),
             MetersRanges::default()

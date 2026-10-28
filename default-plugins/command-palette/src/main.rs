@@ -500,6 +500,8 @@ impl State {
             return self.open_from_mode(View::TaskForm(form), None, Some(self.input_mode));
         } else if pipe_message.name == commands::SHOW_CLAUDE_USAGE_MESSAGE {
             self.show_claude_usage();
+        } else if let Some(key) = commands::toggled_setting(&pipe_message.name) {
+            self.toggle_setting(key);
         } else if pipe_message.name == commands::OPEN_YAZI_MESSAGE {
             self.open_yazi(None);
         } else if pipe_message.name == commands::OPEN_LAZYGIT_MESSAGE {
@@ -1169,13 +1171,9 @@ impl State {
                 panel.input.clear();
                 panel.selected = 0;
             },
-            BareKey::Char('w') if ctrl => {
-                let trimmed = panel.input.trim_end().len();
-                panel.input.truncate(trimmed);
-                let word_start = panel.input.rfind(' ').map(|i| i + 1).unwrap_or(0);
-                panel.input.truncate(word_start);
-                panel.selected = 0;
-            },
+            // (Ctrl Backspace too, which some terminals send as Ctrl h)
+            BareKey::Char('w') | BareKey::Char('h') if ctrl => delete_word(panel),
+            BareKey::Backspace if ctrl || alt => delete_word(panel),
             BareKey::Char(c)
                 if key.has_no_modifiers() || key.has_modifiers(&[KeyModifier::Shift]) =>
             {
@@ -1251,6 +1249,12 @@ impl State {
                                 panel.selected = position;
                             }
                         }
+                        return;
+                    },
+                    CommandKind::ToggleSetting(key) => {
+                        // (stays open, showing the new value)
+                        let key = *key;
+                        self.toggle_setting(key);
                         return;
                     },
                     CommandKind::ToggleMeter(meter) => {
@@ -1930,6 +1934,26 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             },
         }
     }
+    /// Switches a setting on or off, or one with a choice of values between its first two (eg.
+    /// the bottom bar style between "default" and "hidden").
+    fn toggle_setting(&mut self, key: &str) {
+        let Some(index) = SETTINGS.iter().position(|s| s.key == key) else {
+            return;
+        };
+        let current = self.current_value(key);
+        let value = match SETTINGS[index].kind {
+            // (on until known to be off: compact tabs, the one toggled this way, are on by
+            // default)
+            SettingKind::Bool if current.as_deref() == Some("false") => "true",
+            SettingKind::Bool => "false",
+            SettingKind::Choice(&[first, second, ..]) if current.as_deref() == Some(second) => {
+                first
+            },
+            SettingKind::Choice(&[_, second, ..]) => second,
+            _ => return,
+        };
+        self.save_setting_in_place(index, value);
+    }
     fn toggle_meter(&mut self, meter: SystemMeter) {
         let mut meters = self
             .meters
@@ -2058,6 +2082,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 }
                 .to_owned(),
             ),
+            CommandKind::ToggleSetting(key) => self.current_value(key),
             _ => None,
         }
     }
@@ -2372,12 +2397,11 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             .dim_range(commands.len() + keybindings.len()..);
         print_text_with_coordinates(text, 0, 0, Some(cols), None);
     }
-    /// The title of the task list and its filters (<Tab> goes through them): all tasks, then the
-    /// states that some are in, with how many.
+    /// The filters of the task list (<Tab> goes through them): all tasks, then the states that
+    /// some are in, with how many. (The title is in the pane frame already.)
     fn render_tasks_header(&self, panel: &Panel, cols: usize) {
         let items = self.ai_task_items();
-        let title = " AI tasks ";
-        let mut line = title.to_owned();
+        let mut line = String::new();
         let mut selected = 0..0;
         let mut filters = vec![(None, "All", items.len())];
         for state in TaskState::ALL {
@@ -2400,8 +2424,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         // (the other filters dimmed around the selected one - dimming it too would wash its color
         // out)
         let text = Text::from(truncate(&line, cols))
-            .color_range(2, 0..title.len())
-            .dim_range(title.len()..selected.start)
+            .dim_range(0..selected.start)
             .dim_range(selected.end..)
             .color_range(3, selected);
         print_text_with_coordinates(text, 0, 0, Some(cols), None);
@@ -4344,7 +4367,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                     BareKey::Backspace if plain => edit.backspace(),
                     BareKey::Delete if plain => edit.delete(),
                     BareKey::Char('u') if ctrl => edit.delete_to_line_start(),
-                    BareKey::Char('w') if ctrl => edit.delete_word(),
+                    BareKey::Char('w') | BareKey::Char('h') if ctrl => edit.delete_word(),
                     BareKey::Backspace if word => edit.delete_word(),
                     BareKey::Char(c) if plain || key.has_modifiers(&[KeyModifier::Shift]) => {
                         edit.insert(c)
@@ -4408,7 +4431,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             BareKey::Backspace if plain => edit.backspace(),
             BareKey::Delete if plain => edit.delete(),
             BareKey::Char('u') if ctrl => edit.delete_to_line_start(),
-            BareKey::Char('w') if ctrl => edit.delete_word(),
+            BareKey::Char('w') | BareKey::Char('h') if ctrl => edit.delete_word(),
             BareKey::Backspace if word => edit.delete_word(),
             BareKey::Char(c) if plain || key.has_modifiers(&[KeyModifier::Shift]) => edit.insert(c),
             _ => return false,
@@ -5217,6 +5240,15 @@ fn render_page_keys(panel: &mut Panel, rows: usize, cols: usize) {
         .color_substring(3, "<↑↓>")
         .color_substring(3, "<any key>");
     print_text_with_coordinates(text, 0, rows.saturating_sub(1), Some(cols), None);
+}
+
+/// Deletes the last word of what is typed into the palette (Ctrl w).
+fn delete_word(panel: &mut Panel) {
+    let trimmed = panel.input.trim_end().len();
+    panel.input.truncate(trimmed);
+    let word_start = panel.input.rfind(' ').map(|i| i + 1).unwrap_or(0);
+    panel.input.truncate(word_start);
+    panel.selected = 0;
 }
 
 fn set_view(slot_id: SlotId, panel: &mut Panel, view: View) {
