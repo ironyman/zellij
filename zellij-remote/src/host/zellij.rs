@@ -95,6 +95,11 @@ impl Zellij {
         if let Some(session) = session {
             command.arg("--session").arg(session);
         }
+        // the bridge was started from a session (and may outlive it): what it runs is only about
+        // the session it names, not that one (eg. `list-sessions` would call it current)
+        for var in ["ZELLIJ", "ZELLIJ_SESSION_NAME", "ZELLIJ_PANE_ID"] {
+            command.env_remove(var);
+        }
         command
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

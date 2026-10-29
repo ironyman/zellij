@@ -107,11 +107,13 @@ default one, or `ZELLIJ_REMOTE_SERVER` if set (or `zellij --remote <cache folder
 `ZELLIJ_REMOTE_REGISTRATION_KEY`). Once registered, the server is the `server` in
 `remote/bridge.json`; delete that file and set up again to change it.
 Setup starts the bridge. With "Start the bridge with Zellij" on, the palette also starts it
-whenever Zellij starts (one bridge, whichever session starts it). There is one bridge per machine,
-and it serves every Zellij session on it - devices list all the sessions and their panes - not
-only the one that started it. It stops within about 15 seconds of that session exiting (or being
-killed), even if other sessions still run, unless "Keep the bridge running after its session
-exits" is on.
+whenever Zellij starts. There is one bridge per machine, and it serves every Zellij session on it -
+devices list all the sessions and their panes - not only the one that started it. The session that
+started it owns it: only one does (starting it from another session says which one owns it), and
+when that session ends it tells the bridge to stop, and kills it if it has not within 5 seconds -
+even if other sessions still run, unless "Keep the bridge running after its session exits" is on.
+(The bridge is told through its stdin, which also closes when that session's server crashes.) A
+bridge started from a shell (`start`) belongs to no session, and runs until stopped.
 
 | Palette item | |
 | --- | --- |
@@ -134,7 +136,7 @@ The same from a shell: `zellij --remote <palette cache folder> <command>` (the c
 | `notify_sessions` | `true` | tell about Claude sessions that are not AI tasks too |
 | `push_content` | `"full"` | what pushes say: `full`, `generic` (only what happened), `off` |
 | `autostart` | `false` | the palette starts the bridge with Zellij |
-| `keep_running` | `false` | the bridge keeps running once the session that started it exits (read again every 15 seconds, so it applies to a running bridge) |
+| `keep_running` | `false` | the bridge keeps running once the session that started it exits (read when it does, so it applies to a running bridge) |
 
 Its log is `remote/bridge.log`. Claude sessions are tracked once "Track Claude sessions" is on in
 the palette; tasks run from a device are started by the palette of a running Zellij session,

@@ -13,84 +13,101 @@ const DISK_PEAK_DECAY: f64 = 0.95;
 const WARN_PERCENT: f64 = 70.0;
 const CRITICAL_PERCENT: f64 = 90.0;
 
-/// What clicking the Claude usage and git meters sends (right clicking them opens a menu, see
+/// What clicking the meters sends to the command palette (right clicking them opens a menu, see
 /// `tab_menu`).
-const AI_TASKS_MESSAGE: &str = "show_ai_tasks";
-const LAZYGIT_MESSAGE: &str = "open_lazygit";
+pub const AI_TASKS_MESSAGE: &str = "show_ai_tasks";
+pub const LAZYGIT_MESSAGE: &str = "open_lazygit";
+pub const YAZI_MESSAGE: &str = "open_yazi";
+pub const TASK_MANAGER_MESSAGE: &str = "launch_task_manager";
 
-/// The meters that right clicking opens a menu of.
+/// The meters as clicking them goes: each has a menu, which right clicking it opens (the two
+/// Claude usage meters share one).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MeterMenu {
     ClaudeUsage,
     Git,
+    Cpu,
+    Ram,
+    Disk,
+    Net,
 }
 
 impl MeterMenu {
-    fn of_message(message: &str) -> Option<MeterMenu> {
-        match message {
-            AI_TASKS_MESSAGE => Some(MeterMenu::ClaudeUsage),
-            LAZYGIT_MESSAGE => Some(MeterMenu::Git),
-            _ => None,
+    pub const ALL: [MeterMenu; 6] = [
+        MeterMenu::ClaudeUsage,
+        MeterMenu::Git,
+        MeterMenu::Cpu,
+        MeterMenu::Ram,
+        MeterMenu::Disk,
+        MeterMenu::Net,
+    ];
+    fn of_meter(meter: SystemMeter) -> MeterMenu {
+        match meter {
+            SystemMeter::ClaudeSession | SystemMeter::ClaudeWeekly => MeterMenu::ClaudeUsage,
+            SystemMeter::Git => MeterMenu::Git,
+            SystemMeter::Cpu => MeterMenu::Cpu,
+            SystemMeter::Ram => MeterMenu::Ram,
+            SystemMeter::Disk => MeterMenu::Disk,
+            SystemMeter::Net => MeterMenu::Net,
+        }
+    }
+    /// The message to the command palette that clicking the meter sends: the Claude usage meters
+    /// show the AI tasks, the disk and git meters open yazi and lazygit in the working directory
+    /// of the focused pane, and the others launch a task manager.
+    pub fn click_message(self) -> &'static str {
+        match self {
+            MeterMenu::ClaudeUsage => AI_TASKS_MESSAGE,
+            MeterMenu::Git => LAZYGIT_MESSAGE,
+            MeterMenu::Disk => YAZI_MESSAGE,
+            MeterMenu::Cpu | MeterMenu::Ram | MeterMenu::Net => TASK_MANAGER_MESSAGE,
         }
     }
 }
 
-/// The message to the command palette that clicking `meter` sends, for the meters that do not
-/// launch a task manager: the Claude usage meters show the AI tasks, the disk and git meters open
-/// yazi and lazygit in the working directory of the focused pane.
-fn click_message(meter: SystemMeter) -> Option<&'static str> {
-    match meter {
-        SystemMeter::ClaudeSession | SystemMeter::ClaudeWeekly => Some(AI_TASKS_MESSAGE),
-        SystemMeter::Disk => Some("open_yazi"),
-        SystemMeter::Git => Some(LAZYGIT_MESSAGE),
-        SystemMeter::Cpu | SystemMeter::Ram | SystemMeter::Net => None,
-    }
-}
-
-/// Where the meters are in a bar, in its columns: all of them, and the meters (with their labels)
-/// that send their own message when clicked (see `click_message`).
+/// Where the meters are in a bar, in its columns: all of them, and each meter (with its label).
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct MetersRanges {
     pub all: Option<(usize, usize)>,
-    pub targets: Vec<((usize, usize), &'static str)>,
+    pub targets: Vec<((usize, usize), MeterMenu)>,
 }
 
 impl MetersRanges {
     /// For meters drawn at `all`, the click targets at `targets` columns from their start (see
     /// `SystemMeters::click_targets`).
-    pub fn new(all: Option<(usize, usize)>, targets: Vec<((usize, usize), &'static str)>) -> Self {
+    pub fn new(all: Option<(usize, usize)>, targets: Vec<((usize, usize), MeterMenu)>) -> Self {
         let targets = match all {
             Some((start, _)) => targets
                 .into_iter()
-                .map(|((from, to), message)| ((start + from, start + to), message))
+                .map(|((from, to), meter)| ((start + from, start + to), meter))
                 .collect(),
             None => vec![],
         };
         MetersRanges { all, targets }
     }
-    /// Clicking the meters asks the command palette (which runs in the background) to launch a
-    /// task manager - or, on a meter with its own message, to do what that asks (eg. show the
-    /// Claude usage). Returns whether `col` was on the meters.
+    /// Clicking a meter asks the command palette (which runs in the background) to do what the
+    /// meter does (eg. show the AI tasks) - and between the meters, to launch a task manager.
+    /// Returns whether `col` was on the meters.
     pub fn click(&self, col: usize) -> bool {
         let within = |(start, end): (usize, usize)| col >= start && col < end;
-        if let Some((_, message)) = self.targets.iter().find(|(range, _)| within(*range)) {
-            message_palette(message);
+        if let Some((_, meter)) = self.targets.iter().find(|(range, _)| within(*range)) {
+            message_palette(meter.click_message());
         } else if self.all.map_or(false, within) {
-            message_palette("launch_task_manager");
+            message_palette(TASK_MANAGER_MESSAGE);
         } else {
             return false;
         }
         true
     }
-    /// If `col` is on meters that have a menu: which menu, the column those meters start at, and
-    /// the one all the meters end at.
+    /// If `col` is on a meter: its menu, the column the meter starts at (the first of the Claude
+    /// usage meters, for theirs), and the one all the meters end at.
     pub fn menu_at(&self, col: usize) -> Option<(MeterMenu, usize, usize)> {
         let (_, all_end) = self.all?;
-        let ((start, _), message) = self
+        let (_, meter) = self
             .targets
             .iter()
             .find(|((start, end), _)| col >= *start && col < *end)?;
-        Some((MeterMenu::of_message(message)?, *start, all_end))
+        let ((start, _), _) = self.targets.iter().find(|(_, m)| m == meter)?;
+        Some((*meter, *start, all_end))
     }
 }
 
@@ -99,9 +116,13 @@ impl MetersRanges {
 /// plugin configuration, which does not match the running palette, so the server would start (and
 /// show) another palette.
 pub fn message_palette(name: &str) {
+    message_palette_with_payload(name, None);
+}
+
+pub fn message_palette_with_payload(name: &str, payload: Option<String>) {
     let action = actions::Action::KeybindPipe {
         name: Some(name.to_owned()),
-        payload: None,
+        payload,
         args: None,
         plugin: Some("zellij:command-palette".to_owned()),
         plugin_id: None,
@@ -188,21 +209,21 @@ impl SystemMeters {
             .map(|part| part.text.chars().count())
             .sum::<usize>()
     }
-    /// Where the meters with their own click message (with their labels) are in the meters
-    /// rendered in `max_len` columns, in columns from their start, and the message they send.
-    pub fn click_targets(&self, max_len: usize) -> Vec<((usize, usize), &'static str)> {
+    /// Where each meter (with its label) is in the meters rendered in `max_len` columns, in
+    /// columns from their start.
+    pub fn click_targets(&self, max_len: usize) -> Vec<((usize, usize), MeterMenu)> {
         let Some(stats) = self.fitting(max_len) else {
             return vec![];
         };
         // after the space the meters start with (see `render`)
         let mut col = 1;
-        let mut targets: Vec<((usize, usize), &'static str)> = vec![];
+        let mut targets: Vec<((usize, usize), MeterMenu)> = vec![];
         for part in stats.system_meters_parts(&self.previous, self.disk_peak) {
             let len = part.text.chars().count();
-            if let Some(message) = part.meter.and_then(click_message) {
+            if let Some(meter) = part.meter.map(MeterMenu::of_meter) {
                 match targets.last_mut() {
-                    Some(((_, end), last)) if *end == col && *last == message => *end += len,
-                    _ => targets.push(((col, col + len), message)),
+                    Some(((_, end), last)) if *end == col && *last == meter => *end += len,
+                    _ => targets.push(((col, col + len), meter)),
                 }
             }
             col += len;
@@ -420,8 +441,10 @@ mod tests {
             assert_eq!(rendered(&meters), text);
         }
         let targets = meters.click_targets(usize::MAX);
-        assert_eq!(targets[0].1, "open_lazygit");
-        let ((git_start, _), _) = targets[0];
+        let ((git_start, _), _) = *targets
+            .iter()
+            .find(|(_, meter)| *meter == MeterMenu::Git)
+            .unwrap();
         let ranges = MetersRanges::new(Some((0, 100)), targets);
         assert_eq!(
             ranges.menu_at(git_start),
@@ -452,7 +475,10 @@ mod tests {
         assert_eq!(fitted(&meters, 8).unwrap(), " c  95% ");
         assert_eq!(fitted(&meters, 7), None);
         // the click targets are those of the meters that are left
-        assert_eq!(meters.click_targets(22), vec![((8, 14), "open_yazi")]);
+        assert_eq!(
+            meters.click_targets(22),
+            vec![((1, 7), MeterMenu::Cpu), ((8, 14), MeterMenu::Disk)]
+        );
         assert_eq!(meters.click_targets(7), vec![]);
 
         let mut from_left = stats(shown, SystemMetersStyle::Text);
@@ -462,7 +488,7 @@ mod tests {
         assert_eq!(fitted(&meters, 15).unwrap(), " AI  65% ");
         assert_eq!(
             meters.click_targets(15),
-            vec![((1, 8), "show_ai_tasks")]
+            vec![((1, 8), MeterMenu::ClaudeUsage)]
         );
     }
 
@@ -492,7 +518,7 @@ mod tests {
     }
 
     #[test]
-    fn the_meters_with_their_own_click_message_can_be_told_apart() {
+    fn each_meter_can_be_told_apart() {
         let mut meters = SystemMeters::default();
         let shown = vec![
             SystemMeter::Cpu,
@@ -504,30 +530,35 @@ mod tests {
         meters.update(stats(shown, SystemMetersStyle::Text));
         let output: Vec<char> = rendered(&meters).chars().collect();
         let targets = meters.click_targets(usize::MAX);
-        let texts: Vec<(String, &str)> = targets
+        let texts: Vec<(String, MeterMenu)> = targets
             .iter()
-            .map(|((start, end), message)| (output[*start..*end].iter().collect(), *message))
+            .map(|((start, end), meter)| (output[*start..*end].iter().collect(), *meter))
             .collect();
         assert_eq!(
             texts,
             [
-                ("d  40%".to_owned(), "open_yazi"),
-                ("AI  65%".to_owned(), "show_ai_tasks"),
-                ("AI7   -%".to_owned(), "show_ai_tasks"),
+                ("c  95%".to_owned(), MeterMenu::Cpu),
+                ("d  40%".to_owned(), MeterMenu::Disk),
+                ("AI  65%".to_owned(), MeterMenu::ClaudeUsage),
+                ("AI7   -%".to_owned(), MeterMenu::ClaudeUsage),
+                (texts[4].0.clone(), MeterMenu::Net),
             ]
         );
         let ranges = MetersRanges::new(Some((100, 100 + output.len())), targets);
-        assert_eq!(ranges.targets[0].0, (108, 114));
-        // the Claude usage meters have a menu, opened where they start
+        assert_eq!(ranges.targets[1].0, (108, 114));
+        // the Claude usage meters share a menu, opened where the first starts
         let meters_end = 100 + output.len();
-        let (ai_start, ai_end) = ranges.targets[1].0;
+        let (ai_start, _) = ranges.targets[2].0;
+        let (_, ai_end) = ranges.targets[3].0;
         assert_eq!(
             ranges.menu_at(ai_end - 1),
             Some((MeterMenu::ClaudeUsage, ai_start, meters_end))
         );
-        assert_eq!(ranges.menu_at(108), None);
+        assert_eq!(ranges.menu_at(108), Some((MeterMenu::Disk, 108, meters_end)));
+        // (between the meters)
+        assert_eq!(ranges.menu_at(107), None);
         assert_eq!(
-            MetersRanges::new(None, vec![((1, 2), "open_yazi")]),
+            MetersRanges::new(None, vec![((1, 2), MeterMenu::Disk)]),
             MetersRanges::default()
         );
     }

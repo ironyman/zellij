@@ -4675,6 +4675,11 @@ impl CommandToRun {
     }
 }
 
+/// In the context of a `run_command`: the process belongs to the session, and runs for as long as
+/// it does (its result is the first line it prints, and it is told to end, by its stdin closing,
+/// when the session ends - see `owned_processes` in zellij-server).
+pub const OWNED_BY_SESSION_CONTEXT_KEY: &str = "zellij_owned_by_session";
+
 #[derive(Debug, Default, Clone)]
 pub struct MessageToPlugin {
     pub plugin_url: Option<String>,

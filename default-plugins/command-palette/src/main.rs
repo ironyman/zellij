@@ -283,6 +283,12 @@ struct State {
     ai_notifications: Option<String>,
     notification_duration: Option<String>,
     ai_notifications_focused_pane: Option<bool>,
+    // the plugin that shows the AI tasks open in this session (the bars, in the menu of the Claude
+    // usage meters), and what it was last sent (see `send_ai_task_menu`)
+    ai_task_menu: Option<(u32, Option<String>)>,
+    // a Zellij Remote setup or pairing was opened in a pane: the bridge starts (owned by this
+    // session) once Zellij Remote is set up
+    start_bridge_once_set_up: bool,
     // the meter settings, as last reported by the server
     meters: Option<SystemStats>,
     // values saved from the palette in this session, by setting key (they cannot be read back
@@ -379,6 +385,8 @@ impl Default for State {
             ai_notifications: None,
             notification_duration: None,
             ai_notifications_focused_pane: None,
+            ai_task_menu: None,
+            start_bridge_once_set_up: false,
             meters: None,
             saved_values: BTreeMap::new(),
             saving: None,
@@ -521,6 +529,14 @@ impl State {
             self.open_yazi(None);
         } else if pipe_message.name == commands::OPEN_LAZYGIT_MESSAGE {
             self.open_lazygit(None);
+        } else if pipe_message.name == commands::AI_TASK_MENU_MESSAGE {
+            // (no plugin id once the menu closed)
+            self.ai_task_menu = pipe_message
+                .payload
+                .as_deref()
+                .and_then(|id| id.trim().parse().ok())
+                .map(|plugin_id| (plugin_id, None));
+            self.send_ai_task_menu();
         } else if pipe_message.name == commands::SHOW_KEYBINDINGS_MESSAGE {
             let mode = pipe_message
                 .payload
@@ -797,7 +813,10 @@ impl State {
                 self.ensure_titles(&pane_manifest);
                 self.pane_manifest = pane_manifest;
                 self.remember_focused_terminals();
-                if self.track_runs() {
+                let runs_changed = self.track_runs();
+                // (a pane of an AI task may have closed)
+                self.send_ai_task_menu();
+                if runs_changed {
                     return self.render_panels();
                 }
                 self.render_picking(&[Picker::Panes, Picker::TabPanes])
@@ -1892,6 +1911,28 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         };
         let cwd = PathBuf::from(&cache_dir.path);
         self.open_in_large_pane("zellij", remote::args(&cache_dir, command), cwd);
+        if matches!(
+            command,
+            remote::RemoteCommand::Setup | remote::RemoteCommand::Pair
+        ) {
+            self.start_bridge_once_set_up = true;
+            self.start_bridge_if_set_up();
+        }
+    }
+    /// Starts the bridge for the setup or pairing opened in a pane, once Zellij Remote is set up
+    /// (checked again with the tasks, while it is not).
+    fn start_bridge_if_set_up(&mut self) {
+        if !self.start_bridge_once_set_up || !remote::is_set_up() {
+            return;
+        }
+        if let Some(cache_dir) = &self.host_cache_dir {
+            self.start_bridge_once_set_up = false;
+            remote::run_in_background(
+                cache_dir,
+                remote::RemoteCommand::Start,
+                self.session_name.as_deref(),
+            );
+        }
     }
     fn open_in_large_pane(&self, program: &str, args: Vec<String>, cwd: PathBuf) {
         let command = RunCommandAction {
@@ -2083,8 +2124,9 @@ dd bs=1 count=1 >/dev/null 2>&1"#
     /// setting, or whether a meter is on.
     fn command_value(&self, command: &Command) -> Option<String> {
         match &command.kind {
-            CommandKind::RemoteSetting(setting) => remote::setting(*setting)
-                .map(|on| if on { "on" } else { "off" }.to_owned()),
+            CommandKind::RemoteSetting(setting) => {
+                remote::setting(*setting).map(|on| if on { "on" } else { "off" }.to_owned())
+            },
             CommandKind::ConfigureMeters => {
                 let meters = self.current_value("system_meters").unwrap_or_default();
                 Some(if meters.is_empty() {
@@ -3558,6 +3600,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         }
         self.update_claude_sessions();
         self.flush_notifications();
+        self.start_bridge_if_set_up();
         // other sessions may have added, changed or run tasks
         self.tasks = tasks::load();
         let now = tasks::now();
@@ -3574,8 +3617,65 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 self.launch_task(&task, should_change_focus_to_new_tab);
             }
         }
+        self.send_ai_task_menu();
         // shows the times left
         self.render_task_views()
+    }
+    /// Sends the AI tasks open in this session to the plugin that asked for them (see
+    /// `AI_TASK_MENU_MESSAGE`) while it shows them, if they changed since: the tasks whose last run and the Claude
+    /// sessions whose pane is open here, the most recently active first - a line each, with the
+    /// pane, the badge and the label separated by tabs.
+    fn send_ai_task_menu(&mut self) {
+        let Some((plugin_id, sent)) = &self.ai_task_menu else {
+            return;
+        };
+        let plugin_id = *plugin_id;
+        let mut open: Vec<(u64, u32, pickers::Item)> = vec![];
+        for (_, item) in self.ai_task_items() {
+            let found = match &item.target {
+                Target::Task(id) => self.open_run_pane(*id).and_then(|pane| {
+                    let task = self.tasks.iter().find(|task| task.id == *id)?;
+                    Some((task.run_updated.or(task.last_run).unwrap_or(0), pane))
+                }),
+                Target::ClaudeSession(id) => self
+                    .claude_sessions
+                    .iter()
+                    .find(|s| &s.id == id)
+                    .filter(|s| s.is_live() && s.zellij_session == self.session_name)
+                    .and_then(|s| Some((s.updated, s.pane?)))
+                    .filter(|(_, pane)| self.terminal_pane(*pane).map_or(false, |p| !p.exited)),
+                _ => None,
+            };
+            if let Some((updated, pane)) = found {
+                open.push((updated, pane, item));
+            }
+        }
+        open.sort_by_key(|(updated, _, _)| std::cmp::Reverse(*updated));
+        let one_line = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let lines: Vec<String> = open
+            .iter()
+            .map(|(_, pane, item)| {
+                format!(
+                    "{}	{}	{}",
+                    pane,
+                    one_line(&item.badge),
+                    one_line(&item.label)
+                )
+            })
+            .collect();
+        let payload = lines.join(
+            "
+",
+        );
+        if sent.as_deref() == Some(payload.as_str()) {
+            return;
+        }
+        self.ai_task_menu = Some((plugin_id, Some(payload.clone())));
+        pipe_message_to_plugin(
+            MessageToPlugin::new(commands::AI_TASK_MENU_ITEMS_MESSAGE)
+                .with_destination_plugin_id(plugin_id)
+                .with_payload(payload),
+        );
     }
     /// Renders the panels showing the tasks or a task, which show times left and usage.
     fn render_task_views(&self) -> RenderResponse {

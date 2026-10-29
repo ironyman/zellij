@@ -3,6 +3,7 @@ use zellij_utils::consts::{
     session_info_cache_file_name, session_info_folder_for_session, session_layout_cache_file_name,
     VERSION, ZELLIJ_SESSION_INFO_CACHE_DIR, ZELLIJ_SOCK_DIR,
 };
+use zellij_utils::data::OWNED_BY_SESSION_CONTEXT_KEY;
 #[allow(unused_imports)]
 use zellij_utils::data::{Event, HttpVerb, LayoutInfo, SessionInfo, WebServerStatus};
 use zellij_utils::errors::{prelude::*, BackgroundJobContext, ContextType};
@@ -32,6 +33,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::os_input_output::PaneEnv;
+use crate::owned_processes::{OwnedProcesses, Requester};
 use crate::panes::PaneId;
 use crate::plugins::{PluginId, PluginInstruction};
 use crate::pty::PtyInstruction;
@@ -359,6 +361,7 @@ pub(crate) fn background_jobs_main(
     let err_context = || "failed to write to pty".to_string();
     let mut running_jobs: HashMap<BackgroundJob, Instant> = HashMap::new();
     let mut loading_plugins: HashMap<u32, Arc<AtomicBool>> = HashMap::new(); // u32 - plugin_id
+    let mut owned_processes = OwnedProcesses::default();
     let current_session_name = Arc::new(Mutex::new(String::default()));
     let current_session_info = Arc::new(Mutex::new(SessionInfo::default()));
     let current_session_plugin_list: Arc<Mutex<BTreeMap<PluginId, RunPlugin>>> =
@@ -562,6 +565,18 @@ pub(crate) fn background_jobs_main(
                 cwd,
                 context,
             ) => {
+                if context.contains_key(OWNED_BY_SESSION_CONTEXT_KEY) {
+                    let program = crate::os_input_output::this_zellij(Path::new(&command))
+                        .unwrap_or_else(|| command.clone().into());
+                    let requester = Requester {
+                        senders: bus.senders.clone(),
+                        plugin_id,
+                        client_id,
+                        context,
+                    };
+                    owned_processes.start(runtime, program, args, env_variables, cwd, requester);
+                    continue;
+                }
                 runtime.spawn({
                     let senders = bus.senders.clone();
                     async move {
@@ -1156,6 +1171,8 @@ pub(crate) fn background_jobs_main(
                 });
             },
             BackgroundJob::Exit => {
+                // (they are told to end, and given a moment to, before the server goes)
+                owned_processes.end_all(runtime);
                 *session_metadata_writer_stopped.lock().unwrap() = true;
                 let _ = session_suggestions
                     .send(crate::session_suggestions::SessionSuggestionsJob::Exit);

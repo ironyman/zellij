@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 
-use zellij_tile::prelude::run_command;
+use zellij_tile::prelude::{run_command, OWNED_BY_SESSION_CONTEXT_KEY};
 
 use crate::tasks::HostCacheDir;
 
@@ -20,6 +20,8 @@ pub enum RemoteCommand {
     Setup,
     Pair,
     Start,
+    /// The bridge itself (see `start_owned_bridge`).
+    Run,
     Stop,
     Status,
     /// Whether the `zellij` on the PATH (which the palette runs) has Zellij Remote: asked before
@@ -33,6 +35,7 @@ impl RemoteCommand {
             RemoteCommand::Setup => "setup",
             RemoteCommand::Pair => "pair",
             RemoteCommand::Start => "start",
+            RemoteCommand::Run => "run",
             RemoteCommand::Stop => "stop",
             RemoteCommand::Status => "status",
             RemoteCommand::Check => "check",
@@ -41,18 +44,27 @@ impl RemoteCommand {
 
     /// Whether it talks with the user (in a pane), rather than running in the background.
     pub fn is_interactive(self) -> bool {
-        matches!(self, RemoteCommand::Setup | RemoteCommand::Pair | RemoteCommand::Status)
+        matches!(
+            self,
+            RemoteCommand::Setup | RemoteCommand::Pair | RemoteCommand::Status
+        )
     }
 }
 
 /// The arguments of `zellij` that run a command.
 pub fn args(cache_dir: &HostCacheDir, command: RemoteCommand) -> Vec<String> {
-    vec![
+    let mut args = vec![
         "--remote".to_owned(),
         // (without a trailing separator, which would escape a closing quote on Windows)
         cache_dir.path.trim_end_matches(['/', '\\']).to_owned(),
         command.name().to_owned(),
-    ]
+    ];
+    // the palette starts the bridge, owned by the session, rather than the pane (see
+    // `start_owned_bridge`)
+    if matches!(command, RemoteCommand::Setup | RemoteCommand::Pair) {
+        args.push("--no-bridge".to_owned());
+    }
+    args
 }
 
 /// An option of the bridge in `remote/bridge.json` that the palette toggles.
@@ -83,6 +95,11 @@ impl RemoteSetting {
 fn read_config() -> Option<serde_json::Value> {
     let text = fs::read_to_string(CONFIG_FILE).ok()?;
     serde_json::from_str(&text).ok()
+}
+
+/// Whether the bridge is set up (registered with the server).
+pub fn is_set_up() -> bool {
+    read_config().is_some()
 }
 
 /// The value of `setting`, if the bridge is set up.
@@ -118,14 +135,39 @@ pub fn autostart() -> bool {
 }
 
 /// Runs a background command (start, stop); the result should be passed to `handle_result`.
-/// `session` is the one starting the bridge (it stops with it when `keep_running` is off).
+/// `session` is this one: it starts the bridge, which then belongs to it (see
+/// `start_owned_bridge`).
 pub fn run_in_background(cache_dir: &HostCacheDir, command: RemoteCommand, session: Option<&str>) {
-    let mut args = args(cache_dir, command);
-    if let (RemoteCommand::Start, Some(session)) = (command, session) {
+    if command == RemoteCommand::Start {
+        start_owned_bridge(cache_dir, session);
+        return;
+    }
+    run_args(command, args(cache_dir, command), None);
+}
+
+/// Starts the bridge, owned by this session (`zellij --remote <cache folder> run --owned`): it
+/// runs until the session ends, which tells it to stop - unless `keep_running` is on. Only one
+/// session's bridge runs; started from another session, it says which one owns it.
+fn start_owned_bridge(cache_dir: &HostCacheDir, session: Option<&str>) {
+    let mut args = args(cache_dir, RemoteCommand::Run);
+    args.push("--owned".to_owned());
+    if let Some(session) = session {
         args.push("--session".to_owned());
         args.push(session.to_owned());
     }
-    run_args(command, args, None);
+    let mut context = BTreeMap::new();
+    context.insert(
+        CONTEXT_KEY.to_owned(),
+        RemoteCommand::Start.name().to_owned(),
+    );
+    context.insert(
+        OWNED_BY_SESSION_CONTEXT_KEY.to_owned(),
+        "remote-bridge".to_owned(),
+    );
+    let mut full = vec!["zellij".to_owned()];
+    full.extend(args);
+    let full: Vec<&str> = full.iter().map(String::as_str).collect();
+    run_command(&full, context);
 }
 
 /// Checks that the `zellij` on the PATH has Zellij Remote; `handle_result` then says to open
@@ -198,10 +240,12 @@ pub fn handle_result(
             error
         }));
     }
-    Some(match context.get(THEN_KEY).and_then(|name| command_named(name)) {
-        Some(then) => Outcome::Open(then),
-        None => Outcome::Done(text(stdout)),
-    })
+    Some(
+        match context.get(THEN_KEY).and_then(|name| command_named(name)) {
+            Some(then) => Outcome::Open(then),
+            None => Outcome::Done(text(stdout)),
+        },
+    )
 }
 
 #[cfg(test)]
@@ -215,8 +259,13 @@ mod tests {
             windows: true,
         };
         assert_eq!(
+            args(&cache_dir, RemoteCommand::Stop),
+            ["--remote", "C:\\Users\\me\\cache", "stop"]
+        );
+        // (the palette starts the bridge, owned by its session)
+        assert_eq!(
             args(&cache_dir, RemoteCommand::Pair),
-            ["--remote", "C:\\Users\\me\\cache", "pair"]
+            ["--remote", "C:\\Users\\me\\cache", "pair", "--no-bridge"]
         );
         assert!(RemoteCommand::Setup.is_interactive());
         assert!(!RemoteCommand::Start.is_interactive());
@@ -238,7 +287,12 @@ mod tests {
             handle_result(Some(0), b"zellij-remote 0.1.0", b"", &context),
             Some(Outcome::Open(RemoteCommand::Pair))
         );
-        let old = handle_result(Some(2), b"", b"error: unexpected argument '--remote' found", &context);
+        let old = handle_result(
+            Some(2),
+            b"",
+            b"error: unexpected argument '--remote' found",
+            &context,
+        );
         assert!(matches!(old, Some(Outcome::Failed(message)) if message.contains("older build")));
     }
 }

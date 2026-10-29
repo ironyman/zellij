@@ -1,12 +1,17 @@
 //! The menus that right clicking opens: that of a tab in the tab bar (below it), of the new tab
 //! button, and of the Claude usage and git meters (next to the bar they are in). Each is a
-//! floating pane of this plugin (a slot with the `tab-menu` role).
+//! floating pane of this plugin (a slot with the `tab-menu` role). The menu of the Claude usage
+//! meters also lists the AI tasks open in this session (which the command palette keeps track
+//! of), and can be pinned to stay open.
 
 use std::collections::BTreeMap;
 use zellij_tile::prelude::actions::Action;
 use zellij_tile::prelude::*;
 
-use crate::meters::{message_palette, MeterMenu, MetersRanges, SystemMeters};
+use crate::meters::{
+    message_palette, message_palette_with_payload, MeterMenu, MetersRanges, SystemMeters,
+    AI_TASKS_MESSAGE, LAZYGIT_MESSAGE, TASK_MANAGER_MESSAGE, YAZI_MESSAGE,
+};
 
 const CONFIG_ROLE: &str = "role";
 pub const ROLE: &str = "tab-menu";
@@ -20,8 +25,59 @@ const CONFIG_CLIENT_ID: &str = "client_id";
 // makes every menu a new slot rather than the one opened before (the server sends the launch
 // message to an existing slot with the same configuration)
 const CONFIG_LAUNCH: &str = "launch";
+// where the menu was asked to open (see `MenuRequest`) and its size, to place it again when its
+// size changes
+const CONFIG_COLUMN: &str = "column";
+const CONFIG_END: &str = "end";
+const CONFIG_AT_TOP: &str = "at_top";
+const CONFIG_WIDTH: &str = "width";
+const CONFIG_HEIGHT: &str = "height";
 // a floating pane placed further down than there is room for goes to the bottom of the screen
 const BOTTOM_ROW: &str = "65535";
+// the messages to the command palette that ask for the AI tasks open in this session (with the id
+// of this plugin, or without one to stop) and that send them (see `TabMenu::set_ai_tasks`)
+const AI_TASK_MENU_MESSAGE: &str = "ai_task_menu";
+pub const AI_TASK_MENU_ITEMS_MESSAGE: &str = "ai_task_menu_items";
+// the longest an AI task's label is shown
+const MAX_AI_TASK_LABEL: usize = 40;
+
+/// An AI task open in this session, as the command palette sent it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct AiTask {
+    pane: u32,
+    badge: String,
+    label: String,
+}
+
+impl AiTask {
+    /// Reads what the palette sent: a line each, with the pane, the badge and the label separated
+    /// by tabs.
+    fn parse_all(payload: &str) -> Vec<AiTask> {
+        payload
+            .lines()
+            .filter_map(|line| {
+                let mut parts = line.splitn(3, '\t');
+                let pane = parts.next()?.parse().ok()?;
+                let badge = parts.next()?.to_owned();
+                let label = parts.next()?;
+                let label = if label.chars().count() > MAX_AI_TASK_LABEL {
+                    let shown: String = label.chars().take(MAX_AI_TASK_LABEL - 1).collect();
+                    format!("{}…", shown)
+                } else {
+                    label.to_owned()
+                };
+                Some(AiTask { pane, badge, label })
+            })
+            .collect()
+    }
+}
+
+/// A line of a menu: one that only shows something, or an item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Line {
+    Info(String),
+    Item(MenuItem),
+}
 
 /// What a menu is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,10 +89,14 @@ enum MenuOf {
 }
 
 impl MenuOf {
-    const NOT_TABS: [MenuOf; 3] = [
+    const NOT_TABS: [MenuOf; 7] = [
         MenuOf::NewTabButton,
-        MenuOf::Meter(MeterMenu::ClaudeUsage),
-        MenuOf::Meter(MeterMenu::Git),
+        MenuOf::Meter(MeterMenu::ALL[0]),
+        MenuOf::Meter(MeterMenu::ALL[1]),
+        MenuOf::Meter(MeterMenu::ALL[2]),
+        MenuOf::Meter(MeterMenu::ALL[3]),
+        MenuOf::Meter(MeterMenu::ALL[4]),
+        MenuOf::Meter(MeterMenu::ALL[5]),
     ];
     /// What the `menu` configuration says, for the menus that are not of a tab.
     fn name(self) -> &'static str {
@@ -45,6 +105,10 @@ impl MenuOf {
             MenuOf::NewTabButton => "new_tab",
             MenuOf::Meter(MeterMenu::ClaudeUsage) => "claude_usage",
             MenuOf::Meter(MeterMenu::Git) => "git",
+            MenuOf::Meter(MeterMenu::Cpu) => "cpu",
+            MenuOf::Meter(MeterMenu::Ram) => "ram",
+            MenuOf::Meter(MeterMenu::Disk) => "disk",
+            MenuOf::Meter(MeterMenu::Net) => "net",
         }
     }
     fn from_config(config: &BTreeMap<String, String>) -> Option<MenuOf> {
@@ -54,35 +118,71 @@ impl MenuOf {
         let name = config.get(CONFIG_MENU)?;
         MenuOf::NOT_TABS.into_iter().find(|of| of.name() == name)
     }
-    /// What the menu offers - for a tab's menu, `tab` out of `tabs`.
-    fn items(self, tab: Option<(&TabInfo, &[TabInfo])>) -> Vec<MenuItem> {
+    /// What its title says - for a tab's menu, of `tab`.
+    fn title(self, tab: Option<&TabInfo>) -> String {
+        match self {
+            MenuOf::Tab(_) => format!("Tab {}", tab.map_or(0, |tab| tab.position) + 1),
+            MenuOf::NewTabButton => "Session".to_owned(),
+            MenuOf::Meter(MeterMenu::ClaudeUsage) => "Claude usage".to_owned(),
+            MenuOf::Meter(MeterMenu::Git) => "Git".to_owned(),
+            MenuOf::Meter(MeterMenu::Cpu) => "CPU".to_owned(),
+            MenuOf::Meter(MeterMenu::Ram) => "Memory".to_owned(),
+            MenuOf::Meter(MeterMenu::Disk) => "Disk".to_owned(),
+            MenuOf::Meter(MeterMenu::Net) => "Network".to_owned(),
+        }
+    }
+    /// What the menu offers - for a tab's menu, `tab` out of `tabs`, and for that of the Claude
+    /// usage meters, going to each of the `ai_task_count` AI tasks open in this session. A meter's
+    /// menu starts with what clicking the meter does.
+    fn items(self, tab: Option<(&TabInfo, &[TabInfo])>, ai_task_count: usize) -> Vec<MenuItem> {
         match self {
             MenuOf::Tab(_) => tab
                 .map(|(tab, tabs)| MenuItem::for_tab(tab, tabs.len()))
                 .unwrap_or_default(),
             MenuOf::NewTabButton => MenuItem::NEW_TAB_BUTTON.to_vec(),
-            MenuOf::Meter(MeterMenu::ClaudeUsage) => vec![MenuItem::ShowClaudeUsage],
-            MenuOf::Meter(MeterMenu::Git) => vec![MenuItem::ShowGitProjects],
-        }
-    }
-    /// How many lines above the items only show something (the items start below them).
-    fn info_line_count(self) -> usize {
-        match self {
-            MenuOf::Meter(MeterMenu::ClaudeUsage) => 1,
-            _ => 0,
-        }
-    }
-    fn info_lines(self, meters: &SystemMeters) -> Vec<String> {
-        match self {
             MenuOf::Meter(MeterMenu::ClaudeUsage) => {
-                let weekly = match meters.claude_weekly_percent() {
-                    Some(percent) => format!("{:.0}%", percent),
-                    None => "-".to_owned(),
-                };
-                vec![format!("Weekly usage: {}", weekly)]
+                let mut items = vec![
+                    MenuItem::ShowAiTasks,
+                    MenuItem::ShowClaudeUsage,
+                    MenuItem::TogglePin,
+                ];
+                items.extend((0..ai_task_count).map(MenuItem::GoToAiTask));
+                items
             },
-            _ => vec![],
+            MenuOf::Meter(MeterMenu::Git) => {
+                vec![MenuItem::OpenLazygit, MenuItem::ShowGitProjects]
+            },
+            MenuOf::Meter(MeterMenu::Disk) => vec![MenuItem::OpenYazi],
+            MenuOf::Meter(MeterMenu::Cpu | MeterMenu::Ram | MeterMenu::Net) => {
+                vec![MenuItem::OpenTaskManager]
+            },
         }
+    }
+    /// The lines of the menu: its items, and the lines that only show something among them.
+    fn lines(
+        self,
+        tab: Option<(&TabInfo, &[TabInfo])>,
+        meters: &SystemMeters,
+        ai_task_count: usize,
+    ) -> Vec<Line> {
+        let mut lines = vec![];
+        if self == MenuOf::Meter(MeterMenu::ClaudeUsage) {
+            let weekly = match meters.claude_weekly_percent() {
+                Some(percent) => format!("{:.0}%", percent),
+                None => "-".to_owned(),
+            };
+            lines.push(Line::Info(format!("Weekly usage: {}", weekly)));
+        }
+        for item in self.items(tab, ai_task_count) {
+            if item == MenuItem::GoToAiTask(0) {
+                lines.push(Line::Info("AI tasks in this session".to_owned()));
+            }
+            lines.push(Line::Item(item));
+        }
+        if self == MenuOf::Meter(MeterMenu::ClaudeUsage) && ai_task_count == 0 {
+            lines.push(Line::Info("No AI tasks open in this session".to_owned()));
+        }
+        lines
     }
 }
 
@@ -106,8 +206,15 @@ pub enum MenuItem {
     Detach,
     Quit,
     // the meters'
+    ShowAiTasks,
     ShowClaudeUsage,
+    TogglePin,
+    // the AI task open in this session at this index (see `TabMenu::ai_tasks`)
+    GoToAiTask(usize),
+    OpenLazygit,
     ShowGitProjects,
+    OpenYazi,
+    OpenTaskManager,
 }
 
 impl MenuItem {
@@ -136,8 +243,9 @@ impl MenuItem {
         }
         items
     }
-    /// What it says - in the menu of `tab`, if it is a tab's, of a client that is `locked` or not.
-    pub fn label(&self, tab: Option<&TabInfo>, locked: bool) -> &'static str {
+    /// What it says - in the menu of `tab`, if it is a tab's, of a client that is `locked` or not,
+    /// that is `pinned` or not (an AI task says what the task is, see `item_text`).
+    pub fn label(&self, tab: Option<&TabInfo>, locked: bool, pinned: bool) -> &'static str {
         match self {
             MenuItem::Rename => "Rename",
             MenuItem::MoveLeft => "Move left",
@@ -158,13 +266,23 @@ impl MenuItem {
             MenuItem::ToggleCompactTabs => "Toggle compact tabs",
             MenuItem::Detach => "Detach session",
             MenuItem::Quit => "Exit session",
+            MenuItem::ShowAiTasks => "Show AI tasks",
             MenuItem::ShowClaudeUsage => "Show Claude usage",
+            MenuItem::TogglePin if pinned => "Unpin",
+            MenuItem::TogglePin => "Pin",
+            MenuItem::GoToAiTask(_) => "AI task",
+            MenuItem::OpenLazygit => "Open lazygit",
             MenuItem::ShowGitProjects => "Show git projects",
+            MenuItem::OpenYazi => "Open yazi",
+            MenuItem::OpenTaskManager => "Open task manager",
         }
     }
     /// Whether it closes something (it is shown in red).
     fn is_destructive(&self) -> bool {
-        matches!(self, MenuItem::Close | MenuItem::CloseOthers | MenuItem::Quit)
+        matches!(
+            self,
+            MenuItem::Close | MenuItem::CloseOthers | MenuItem::Quit
+        )
     }
     /// The message to the command palette that does it, for the items the palette does.
     fn palette_message(&self) -> Option<&'static str> {
@@ -174,7 +292,11 @@ impl MenuItem {
             MenuItem::ShowSessions => Some("show_sessions"),
             MenuItem::ToggleBottomBar => Some("toggle_bottom_bar"),
             MenuItem::ToggleCompactTabs => Some("toggle_compact_tabs"),
+            MenuItem::ShowAiTasks => Some(AI_TASKS_MESSAGE),
             MenuItem::ShowClaudeUsage => Some("show_claude_usage"),
+            MenuItem::OpenLazygit => Some(LAZYGIT_MESSAGE),
+            MenuItem::OpenYazi => Some(YAZI_MESSAGE),
+            MenuItem::OpenTaskManager => Some(TASK_MANAGER_MESSAGE),
             MenuItem::ShowGitProjects => Some("show_git_projects"),
             _ => None,
         }
@@ -342,22 +464,90 @@ struct MenuSlot {
     // ...and when the client switches to another tab
     active_tab_id: Option<usize>,
     // ...and when the floating panes are hidden, once they were shown: a click outside it, on a
-    // tiled pane, hides them (the menu stays the focused floating pane then)
+    // tiled pane, hides them (the menu stays the focused floating pane then) - unless it is
+    // pinned, when it stays open until closed
     saw_floating_panes: bool,
+    pinned: bool,
+    // where it was asked to open (see `MenuRequest`), and its size
+    column: usize,
+    end: Option<usize>,
+    at_top: bool,
+    size: (usize, usize),
 }
 
-/// An item as the menu shows it: its label, and the key that does the same, if shown.
+/// An item as the menu shows it: its label, and what is shown at its right end, if anything (the
+/// key that does the same, or how an AI task is going).
 fn item_text<'a>(
     item: MenuItem,
     tab: Option<&TabInfo>,
     locked: bool,
     lock_key: Option<&'a str>,
-) -> (&'static str, Option<&'a str>) {
-    let key = match item {
-        MenuItem::ToggleLock => lock_key,
-        _ => None,
+    pinned: bool,
+    ai_tasks: &'a [AiTask],
+) -> (String, Option<&'a str>) {
+    match item {
+        MenuItem::GoToAiTask(index) => match ai_tasks.get(index) {
+            Some(task) => (
+                task.label.clone(),
+                Some(task.badge.as_str()).filter(|badge| !badge.is_empty()),
+            ),
+            None => (String::new(), None),
+        },
+        MenuItem::ToggleLock => (item.label(tab, locked, pinned).to_owned(), lock_key),
+        _ => (item.label(tab, locked, pinned).to_owned(), None),
+    }
+}
+
+/// How big a menu titled `title` with `lines` is, where `text` is how it shows an item.
+fn menu_size<'a>(
+    lines: &[Line],
+    title: &str,
+    text: impl Fn(MenuItem) -> (String, Option<&'a str>),
+) -> (usize, usize) {
+    let width = lines
+        .iter()
+        .map(|line| match line {
+            Line::Info(info) => info.chars().count(),
+            Line::Item(item) => {
+                let (label, key) = text(*item);
+                // (the key goes at the right end, at least two columns away)
+                label.chars().count() + key.map_or(0, |key| key.chars().count() + 2)
+            },
+        })
+        .max()
+        .unwrap_or(0)
+        // the frame and a space on either side
+        + 4;
+    // wide enough for the frame to fit the close button beside the title: the corners, the
+    // title with a space on either side, a separator and " [x] "
+    let width = width.max(title.chars().count() + 10);
+    (width, lines.len() + 2)
+}
+
+/// Where a menu of `size` goes, asked to open at `column` and not to go past `end`, below a bar
+/// at the top of the screen or above one at the bottom.
+fn menu_coordinates(
+    column: usize,
+    end: Option<usize>,
+    at_top: bool,
+    (width, height): (usize, usize),
+) -> FloatingPaneCoordinates {
+    let x = match end {
+        Some(end) => column.min(end.saturating_sub(width)),
+        None => column,
     };
-    (item.label(tab, locked), key)
+    // right below a bar at the top (floating panes are placed relative to the area under it), or
+    // right above one at the bottom
+    let y = if at_top { "0" } else { BOTTOM_ROW };
+    FloatingPaneCoordinates::new(
+        Some(x.to_string()),
+        Some(y.to_owned()),
+        Some(width.to_string()),
+        Some(height.to_string()),
+        Some(true),
+        Some(false),
+    )
+    .unwrap_or_default()
 }
 
 #[derive(Debug, Default)]
@@ -365,6 +555,9 @@ pub struct TabMenu {
     slots: BTreeMap<SlotId, MenuSlot>,
     tabs: BTreeMap<ClientId, Vec<TabInfo>>,
     launches: u64,
+    // the AI tasks open in this session, the most recently active first, as last sent by the
+    // command palette (which sends them while a menu of the Claude usage meters is open)
+    ai_tasks: Vec<AiTask>,
 }
 
 impl TabMenu {
@@ -372,7 +565,7 @@ impl TabMenu {
         !self.slots.is_empty()
     }
 
-    pub fn slot_added(&mut self, slot: &Slot) {
+    pub fn slot_added(&mut self, slot: &Slot, meters: &SystemMeters) {
         let config = &slot.configuration;
         let Some(of) = MenuOf::from_config(config) else {
             return;
@@ -382,6 +575,7 @@ impl TabMenu {
             .and_then(|client_id| self.tabs.get(&client_id))
             .and_then(|tabs| tabs.iter().find(|t| t.active))
             .map(|t| t.tab_id);
+        let number = |key: &str| config.get(key).and_then(|n| n.parse().ok());
         self.slots.insert(
             slot.id,
             MenuSlot {
@@ -393,8 +587,18 @@ impl TabMenu {
                 was_focused: false,
                 active_tab_id,
                 saw_floating_panes: false,
+                pinned: false,
+                column: number(CONFIG_COLUMN).unwrap_or(0),
+                end: number(CONFIG_END),
+                at_top: config.get(CONFIG_AT_TOP).map(|t| t.as_str()) != Some("false"),
+                size: (
+                    number(CONFIG_WIDTH).unwrap_or(0),
+                    number(CONFIG_HEIGHT).unwrap_or(0),
+                ),
             },
         );
+        // (eg. the AI tasks came while it opened)
+        self.fit(slot.id, meters);
         subscribe(&[
             EventType::TabUpdate,
             EventType::PaneUpdate,
@@ -404,7 +608,63 @@ impl TabMenu {
     }
 
     pub fn slot_removed(&mut self, slot_id: SlotId) {
+        let was_listing_ai_tasks = self.lists_ai_tasks();
         self.slots.remove(&slot_id);
+        if was_listing_ai_tasks && !self.lists_ai_tasks() {
+            // (the palette stops sending them)
+            message_palette_with_payload(AI_TASK_MENU_MESSAGE, None);
+        }
+    }
+
+    /// Whether a menu of the Claude usage meters (which lists the AI tasks) is open.
+    fn lists_ai_tasks(&self) -> bool {
+        self.slots
+            .values()
+            .any(|slot| slot.of == MenuOf::Meter(MeterMenu::ClaudeUsage))
+    }
+
+    /// Takes the AI tasks open in this session that the command palette sent (see
+    /// `AI_TASK_MENU_MESSAGE`), and fits the menus that list them to them.
+    pub fn set_ai_tasks(&mut self, payload: &str, meters: &SystemMeters) -> RenderResponse {
+        let ai_tasks = AiTask::parse_all(payload);
+        if ai_tasks == self.ai_tasks {
+            return RenderResponse::Nothing;
+        }
+        self.ai_tasks = ai_tasks;
+        let slot_ids: Vec<SlotId> = self
+            .slots
+            .iter()
+            .filter(|(_, slot)| slot.of == MenuOf::Meter(MeterMenu::ClaudeUsage))
+            .map(|(slot_id, _)| *slot_id)
+            .collect();
+        for slot_id in &slot_ids {
+            self.fit(*slot_id, meters);
+        }
+        RenderResponse::Slots(slot_ids)
+    }
+
+    /// Resizes a menu to what it shows, if that changed (and keeps its selection on an item).
+    fn fit(&mut self, slot_id: SlotId, meters: &SystemMeters) {
+        let Some(slot) = self.slots.get(&slot_id) else {
+            return;
+        };
+        let tab = self.tab_of(slot);
+        let lines = self.lines_of(slot, meters);
+        let size = menu_size(&lines, &slot.of.title(tab.map(|(tab, _)| tab)), |item| {
+            self.item_text(slot, item)
+        });
+        let item_count = lines
+            .iter()
+            .filter(|line| matches!(line, Line::Item(_)))
+            .count();
+        if size != slot.size {
+            let coordinates = menu_coordinates(slot.column, slot.end, slot.at_top, size);
+            change_floating_panes_coordinates(vec![(PaneId::Plugin(slot_id), coordinates)]);
+        }
+        if let Some(slot) = self.slots.get_mut(&slot_id) {
+            slot.size = size;
+            slot.selected = slot.selected.min(item_count.saturating_sub(1));
+        }
     }
 
     pub fn client_disconnected(&mut self, client_id: ClientId) {
@@ -418,54 +678,48 @@ impl TabMenu {
         if let RequestOf::Tab { tabs, .. } = &request.of {
             self.tabs.insert(client_id, tabs.clone());
         }
-        let (of, title, tab, locked, lock_key) = match &request.of {
+        let (of, tab, locked, lock_key) = match &request.of {
             RequestOf::Tab { tab, tabs } => (
                 MenuOf::Tab(tab.tab_id),
-                format!("Tab {}", tab.position + 1),
                 Some((tab, tabs.as_slice())),
                 false,
                 None,
             ),
-            RequestOf::NewTabButton { locked, lock_key } => (
-                MenuOf::NewTabButton,
-                "Session".to_owned(),
-                None,
-                *locked,
-                lock_key.as_deref(),
-            ),
-            RequestOf::Meter(menu) => {
-                let title = match menu {
-                    MeterMenu::ClaudeUsage => "Claude usage",
-                    MeterMenu::Git => "Git",
-                };
-                (MenuOf::Meter(*menu), title.to_owned(), None, false, None)
+            RequestOf::NewTabButton { locked, lock_key } => {
+                (MenuOf::NewTabButton, None, *locked, lock_key.as_deref())
             },
+            RequestOf::Meter(menu) => (MenuOf::Meter(*menu), None, false, None),
         };
-        let items = of.items(tab);
-        let info_lines = of.info_lines(meters);
-        let width = items
-            .iter()
-            .map(|item| {
-                let (label, key) = item_text(*item, tab.map(|(tab, _)| tab), locked, lock_key);
-                // (the key goes at the right end, at least two columns away)
-                label.chars().count() + key.map_or(0, |key| key.chars().count() + 2)
-            })
-            .chain(info_lines.iter().map(|line| line.chars().count()))
-            .max()
-            .unwrap_or(0)
-            // the frame and a space on either side
-            + 4;
-        // wide enough for the frame to fit the close button beside the title: the corners, the
-        // title with a space on either side, a separator and " [x] "
-        let width = width.max(title.chars().count() + 10);
-        let height = info_lines.len() + items.len() + 2;
-        let x = match request.end {
-            Some(end) => request.column.min(end.saturating_sub(width)),
-            None => request.column,
-        };
-        // right below a bar at the top (floating panes are placed relative to the area under
-        // it), or right above one at the bottom
-        let y = if request.at_top { "0" } else { BOTTOM_ROW };
+        // a pinned menu stays open: it is shown again rather than opened twice
+        if let Some((slot_id, _)) = self.slots.iter().find(|(_, slot)| slot.of == of) {
+            let should_float_if_hidden = true;
+            let should_be_in_place_if_hidden = false;
+            focus_pane_with_id(
+                PaneId::Plugin(*slot_id),
+                should_float_if_hidden,
+                should_be_in_place_if_hidden,
+            );
+            return;
+        }
+        if of == MenuOf::Meter(MeterMenu::ClaudeUsage) {
+            // (the palette sends them now, and whenever they change while the menu is open)
+            let plugin_id = get_plugin_ids().plugin_id;
+            message_palette_with_payload(AI_TASK_MENU_MESSAGE, Some(plugin_id.to_string()));
+        }
+        let title = of.title(tab.map(|(tab, _)| tab));
+        let pinned = false;
+        let ai_tasks = self.ai_tasks.as_slice();
+        let lines = of.lines(tab, meters, ai_tasks.len());
+        let size = menu_size(&lines, &title, |item| {
+            item_text(
+                item,
+                tab.map(|(tab, _)| tab),
+                locked,
+                lock_key,
+                pinned,
+                ai_tasks,
+            )
+        });
         self.launches += 1;
         let mut config = BTreeMap::new();
         config.insert(CONFIG_ROLE.to_owned(), ROLE.to_owned());
@@ -485,15 +739,14 @@ impl TabMenu {
         }
         config.insert(CONFIG_CLIENT_ID.to_owned(), client_id.to_string());
         config.insert(CONFIG_LAUNCH.to_owned(), self.launches.to_string());
-        let coordinates = FloatingPaneCoordinates::new(
-            Some(x.to_string()),
-            Some(y.to_owned()),
-            Some(width.to_string()),
-            Some(height.to_string()),
-            Some(true),
-            Some(false),
-        )
-        .unwrap_or_default();
+        config.insert(CONFIG_COLUMN.to_owned(), request.column.to_string());
+        if let Some(end) = request.end {
+            config.insert(CONFIG_END.to_owned(), end.to_string());
+        }
+        config.insert(CONFIG_AT_TOP.to_owned(), request.at_top.to_string());
+        config.insert(CONFIG_WIDTH.to_owned(), size.0.to_string());
+        config.insert(CONFIG_HEIGHT.to_owned(), size.1.to_string());
+        let coordinates = menu_coordinates(request.column, request.end, request.at_top, size);
         let message = MessageToPlugin::new("open_tab_menu")
             .with_plugin_url("zellij:OWN_URL")
             .with_plugin_config(config)
@@ -504,14 +757,22 @@ impl TabMenu {
         pipe_message_to_plugin(message);
     }
 
+    /// Closes the menus, but for those that are pinned.
     pub fn close_all(&mut self) {
-        for slot_id in std::mem::take(&mut self.slots).into_keys() {
-            let _ = close_slot(slot_id);
+        let slot_ids: Vec<SlotId> = self
+            .slots
+            .iter()
+            .filter(|(_, slot)| !slot.pinned)
+            .map(|(slot_id, _)| *slot_id)
+            .collect();
+        for slot_id in slot_ids {
+            self.close(slot_id);
         }
     }
 
     fn close(&mut self, slot_id: SlotId) {
-        if self.slots.remove(&slot_id).is_some() {
+        if self.slots.contains_key(&slot_id) {
+            self.slot_removed(slot_id);
             let _ = close_slot(slot_id);
         }
     }
@@ -530,25 +791,82 @@ impl TabMenu {
     }
 
     fn items_of(&self, slot: &MenuSlot) -> Vec<MenuItem> {
-        slot.of.items(self.tab_of(slot))
+        slot.of.items(self.tab_of(slot), self.ai_tasks.len())
     }
 
-    /// The item on `line` of a menu, after the lines that only show something.
-    fn item_index(&self, slot_id: SlotId, line: isize) -> Option<usize> {
-        let info_line_count = self.slots.get(&slot_id)?.of.info_line_count();
-        usize::try_from(line).ok()?.checked_sub(info_line_count)
+    fn lines_of(&self, slot: &MenuSlot, meters: &SystemMeters) -> Vec<Line> {
+        slot.of
+            .lines(self.tab_of(slot), meters, self.ai_tasks.len())
     }
 
-    fn choose(&mut self, slot_id: SlotId, index: usize) {
-        if let Some(slot) = self.slots.get(&slot_id) {
-            if let Some(item) = self.items_of(slot).get(index) {
-                item.run(self.tab_of(slot), slot.locked);
-            }
+    fn item_text<'a>(&'a self, slot: &'a MenuSlot, item: MenuItem) -> (String, Option<&'a str>) {
+        item_text(
+            item,
+            self.tab_of(slot).map(|(tab, _)| tab),
+            slot.locked,
+            slot.lock_key.as_deref(),
+            slot.pinned,
+            &self.ai_tasks,
+        )
+    }
+
+    /// The index of the item on `line` of a menu, if there is one.
+    fn item_index(&self, slot_id: SlotId, line: isize, meters: &SystemMeters) -> Option<usize> {
+        let slot = self.slots.get(&slot_id)?;
+        let lines = self.lines_of(slot, meters);
+        let line = usize::try_from(line).ok()?;
+        if !matches!(lines.get(line), Some(Line::Item(_))) {
+            return None;
         }
-        self.close(slot_id);
+        Some(
+            lines[..line]
+                .iter()
+                .filter(|line| matches!(line, Line::Item(_)))
+                .count(),
+        )
     }
 
-    pub fn update(&mut self, event: &Event, context: EventContext) -> RenderResponse {
+    /// Does the item at `index` of a menu, which then closes - unless it is pinned.
+    fn choose(&mut self, slot_id: SlotId, index: usize, meters: &SystemMeters) -> RenderResponse {
+        let Some(slot) = self.slots.get(&slot_id) else {
+            return RenderResponse::Nothing;
+        };
+        let item = self.items_of(slot).get(index).copied();
+        match item {
+            Some(MenuItem::TogglePin) => {
+                if let Some(slot) = self.slots.get_mut(&slot_id) {
+                    slot.pinned = !slot.pinned;
+                }
+                // ("Unpin" is wider)
+                self.fit(slot_id, meters);
+                return RenderResponse::Slots(vec![slot_id]);
+            },
+            Some(MenuItem::GoToAiTask(index)) => {
+                if let Some(task) = self.ai_tasks.get(index) {
+                    let should_float_if_hidden = false;
+                    let should_be_in_place_if_hidden = false;
+                    focus_pane_with_id(
+                        PaneId::Terminal(task.pane),
+                        should_float_if_hidden,
+                        should_be_in_place_if_hidden,
+                    );
+                }
+            },
+            Some(item) => item.run(self.tab_of(slot), slot.locked),
+            None => {},
+        }
+        if !slot.pinned {
+            self.close(slot_id);
+        }
+        RenderResponse::Nothing
+    }
+
+    pub fn update(
+        &mut self,
+        event: &Event,
+        context: EventContext,
+        meters: &SystemMeters,
+    ) -> RenderResponse {
         match event {
             Event::TabUpdate(tabs) => {
                 let Some(client_id) = context.client_id else {
@@ -557,7 +875,8 @@ impl TabMenu {
                 self.tabs.insert(client_id, tabs.clone());
                 let active_tab = tabs.iter().find(|t| t.active);
                 let active_tab_id = active_tab.map(|t| t.tab_id);
-                let floating_panes_shown = active_tab.map_or(false, |t| t.are_floating_panes_visible);
+                let floating_panes_shown =
+                    active_tab.map_or(false, |t| t.are_floating_panes_visible);
                 let mut to_close = vec![];
                 for (slot_id, slot) in self.slots.iter_mut() {
                     if slot.client_id.map_or(false, |c| c != client_id) {
@@ -571,7 +890,7 @@ impl TabMenu {
                         slot.active_tab_id.is_some() && slot.active_tab_id != active_tab_id;
                     let floating_panes_hidden = slot.saw_floating_panes && !floating_panes_shown;
                     slot.saw_floating_panes |= floating_panes_shown;
-                    if tab_is_gone || switched_tab || floating_panes_hidden {
+                    if tab_is_gone || (!slot.pinned && (switched_tab || floating_panes_hidden)) {
                         to_close.push(*slot_id);
                     } else if slot.active_tab_id.is_none() {
                         slot.active_tab_id = active_tab_id;
@@ -592,7 +911,7 @@ impl TabMenu {
                         .find(|pane| pane.is_plugin && pane.id == *slot_id);
                     match pane {
                         Some(pane) if pane.is_focused => slot.was_focused = true,
-                        Some(_) if slot.was_focused => to_close.push(*slot_id),
+                        Some(_) if slot.was_focused && !slot.pinned => to_close.push(*slot_id),
                         _ => {},
                     }
                 }
@@ -617,10 +936,7 @@ impl TabMenu {
                     BareKey::Down | BareKey::Char('j') if count > 0 => {
                         self.select(slot_id, (selected + 1) % count)
                     },
-                    BareKey::Enter | BareKey::Char(' ') => {
-                        self.choose(slot_id, selected);
-                        RenderResponse::Nothing
-                    },
+                    BareKey::Enter | BareKey::Char(' ') => self.choose(slot_id, selected, meters),
                     BareKey::Esc | BareKey::Char('q') => {
                         self.close(slot_id);
                         RenderResponse::Nothing
@@ -637,14 +953,11 @@ impl TabMenu {
                     return RenderResponse::Nothing;
                 };
                 match mouse {
-                    Mouse::LeftClick(line, _) => match self.item_index(slot_id, *line) {
-                        Some(index) => {
-                            self.choose(slot_id, index);
-                            RenderResponse::Nothing
-                        },
+                    Mouse::LeftClick(line, _) => match self.item_index(slot_id, *line, meters) {
+                        Some(index) => self.choose(slot_id, index, meters),
                         None => RenderResponse::Nothing,
                     },
-                    Mouse::Hover(line, _) => match self.item_index(slot_id, *line) {
+                    Mouse::Hover(line, _) => match self.item_index(slot_id, *line, meters) {
                         Some(index) => self.select(slot_id, index),
                         None => RenderResponse::Nothing,
                     },
@@ -673,31 +986,36 @@ impl TabMenu {
         let Some(slot) = self.slots.get(&slot_id) else {
             return;
         };
-        let tab = self.tab_of(slot);
-        if matches!(slot.of, MenuOf::Tab(_)) && tab.is_none() {
+        if matches!(slot.of, MenuOf::Tab(_)) && self.tab_of(slot).is_none() {
             return;
         }
-        let info_lines = slot.of.info_lines(meters);
         let pad = |text: &str| format!(" {:<width$}", text, width = cols.saturating_sub(1));
-        for (line, info) in info_lines.iter().enumerate() {
-            print_text_with_coordinates(Text::from(pad(info)).dim_all(), 0, line, Some(cols), None);
-        }
-        for (index, item) in self.items_of(slot).iter().enumerate() {
-            let (label, key) = item_text(
-                *item,
-                tab.map(|(tab, _)| tab),
-                slot.locked,
-                slot.lock_key.as_deref(),
-            );
-            let mut text = match key {
-                // the key at the right end, dimmed
-                Some(key) => {
-                    let label_width = cols.saturating_sub(key.chars().count() + 2);
-                    let line = format!(" {:<width$}{} ", label, key, width = label_width);
-                    let key_start = line.len() - key.len() - 1;
-                    Text::from(line).dim_range(key_start..key_start + key.len())
+        let mut index = 0;
+        for (y, line) in self.lines_of(slot, meters).iter().enumerate() {
+            let item = match line {
+                Line::Info(info) => {
+                    print_text_with_coordinates(
+                        Text::from(pad(info)).dim_all(),
+                        0,
+                        y,
+                        Some(cols),
+                        None,
+                    );
+                    continue;
                 },
-                None => Text::from(pad(label)),
+                Line::Item(item) => *item,
+            };
+            let (label, key) = self.item_text(slot, item);
+            let mut text = match key {
+                // the key (or how the AI task is going) at the right end, dimmed
+                Some(key) => {
+                    let key_len = key.chars().count();
+                    let label_width = cols.saturating_sub(key_len + 2);
+                    let line = format!(" {:<width$}{} ", label, key, width = label_width);
+                    let key_start = line.chars().count() - key_len - 1;
+                    Text::from(line).dim_range(key_start..key_start + key_len)
+                },
+                None => Text::from(pad(&label)),
             };
             if item.is_destructive() {
                 text = text.error_color_all();
@@ -705,7 +1023,8 @@ impl TabMenu {
             if index == slot.selected {
                 text = text.selected();
             }
-            print_text_with_coordinates(text, 0, info_lines.len() + index, Some(cols), None);
+            print_text_with_coordinates(text, 0, y, Some(cols), None);
+            index += 1;
         }
     }
 }
@@ -739,8 +1058,78 @@ mod tests {
         );
         let mut synced = tab(1);
         synced.is_sync_panes_active = true;
-        assert_eq!(ToggleSync.label(Some(&synced), false), "Stop syncing panes");
-        assert_eq!(ToggleLock.label(None, true), "Unlock");
+        assert_eq!(
+            ToggleSync.label(Some(&synced), false, false),
+            "Stop syncing panes"
+        );
+        assert_eq!(ToggleLock.label(None, true, false), "Unlock");
+        assert_eq!(TogglePin.label(None, false, true), "Unpin");
+    }
+
+    #[test]
+    fn the_ai_tasks_are_read_from_what_the_palette_sent() {
+        let long = "x".repeat(MAX_AI_TASK_LABEL + 5);
+        let payload = format!(
+            "3	running Bash	Fix the build
+7		{}
+not a task",
+            long
+        );
+        let tasks = AiTask::parse_all(&payload);
+        assert_eq!(tasks.len(), 2);
+        assert_eq!(
+            tasks[0],
+            AiTask {
+                pane: 3,
+                badge: "running Bash".to_owned(),
+                label: "Fix the build".to_owned(),
+            }
+        );
+        assert_eq!(tasks[1].pane, 7);
+        assert_eq!(tasks[1].label.chars().count(), MAX_AI_TASK_LABEL);
+        let (label, badge) = item_text(MenuItem::GoToAiTask(1), None, false, None, false, &tasks);
+        assert_eq!((label, badge), (tasks[1].label.clone(), None));
+    }
+
+    #[test]
+    fn the_claude_usage_menu_starts_with_what_clicking_does_and_lists_the_ai_tasks() {
+        use MenuItem::*;
+        let menu = MenuOf::Meter(MeterMenu::ClaudeUsage);
+        let meters = SystemMeters::default();
+        assert_eq!(
+            menu.items(None, 2),
+            vec![
+                ShowAiTasks,
+                ShowClaudeUsage,
+                TogglePin,
+                GoToAiTask(0),
+                GoToAiTask(1)
+            ]
+        );
+        let lines = menu.lines(None, &meters, 2);
+        // the usage, three items, a heading and the tasks
+        assert_eq!(lines.len(), 7);
+        assert!(matches!(lines[0], Line::Info(_)));
+        assert!(matches!(lines[4], Line::Info(_)));
+        assert_eq!(lines[5], Line::Item(GoToAiTask(0)));
+        // with no tasks, a line says so
+        assert!(matches!(
+            menu.lines(None, &meters, 0).last(),
+            Some(Line::Info(_))
+        ));
+        assert_eq!(
+            MenuOf::Meter(MeterMenu::Git).items(None, 2),
+            vec![OpenLazygit, ShowGitProjects]
+        );
+        // the other meters' menus only do what clicking them does, for now
+        assert_eq!(MenuOf::Meter(MeterMenu::Disk).items(None, 2), vec![OpenYazi]);
+        for meter in [MeterMenu::Cpu, MeterMenu::Ram, MeterMenu::Net] {
+            assert_eq!(MenuOf::Meter(meter).items(None, 2), vec![OpenTaskManager]);
+        }
+        for meter in MeterMenu::ALL {
+            let first = MenuOf::Meter(meter).items(None, 0)[0];
+            assert_eq!(first.palette_message(), Some(meter.click_message()));
+        }
     }
 
     #[test]

@@ -1,10 +1,13 @@
 //! The bridge, as Zellij runs it: `zellij --remote <palette cache folder> <command>`, which the
 //! command palette's "Zellij Remote" items run.
 //!
-//! - `setup [--server <url>]`: registers with the server (once), then pairs a device and starts
-//!   the bridge.
-//! - `pair`: shows a pairing code and QR code, and waits for a device to pair with it.
-//! - `run`: the bridge itself (one at a time: a lock file sees to it).
+//! - `setup [--server <url>] [--no-bridge]`: registers with the server (once), then pairs a
+//!   device and starts the bridge (unless `--no-bridge`: the palette starts it, owned by its
+//!   session).
+//! - `pair [--no-bridge]`: shows a pairing code and QR code, and waits for a device to pair with
+//!   it.
+//! - `run [--owned] [--session <name>]`: the bridge itself (one at a time: a lock file sees to
+//!   it). With `--owned`, it belongs to the session that ran it (see `owned`).
 //! - `start` / `stop`: starts it in the background (if it is not running) / stops it.
 //! - `status`, `devices`, `revoke <device id>`.
 
@@ -34,6 +37,21 @@ use config::{Config, Files, PairedDevice, LOG_FILE, STATUS_FILE};
 const LOCK_FILE: &str = "bridge.lock";
 const PAIR_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
+/// Where `log!` writes: the log file, for an owned bridge (whose stderr is its session's, which
+/// it may outlive), else stderr.
+static LOG: std::sync::OnceLock<std::sync::Mutex<File>> = std::sync::OnceLock::new();
+
+pub fn log_line(line: &str) {
+    match LOG.get() {
+        Some(file) => {
+            if let Ok(mut file) = file.lock() {
+                let _ = writeln!(file, "{}", line);
+            }
+        },
+        None => eprintln!("{}", line),
+    }
+}
+
 /// The time of day (UTC), for the log.
 pub fn timestamp() -> String {
     let seconds = state::now() % 86400;
@@ -49,10 +67,11 @@ pub fn main(args: &[String]) -> i32 {
     let files = Files {
         cache_dir: PathBuf::from(cache_dir),
     };
+    let no_bridge = args.iter().skip(2).any(|arg| arg == "--no-bridge");
     let result = match command.unwrap_or("status") {
-        "setup" => setup(&files, option(&args[2..], "--server")),
-        "pair" => pair(&files, true),
-        "run" => run(&files, starting_session(&args[2..])),
+        "setup" => setup(&files, option(&args[2..], "--server"), !no_bridge),
+        "pair" => pair(&files, !no_bridge),
+        "run" => run(&files, starting_session(&args[2..]), args[2..].iter().any(|a| a == "--owned")),
         "start" => start(&files, starting_session(&args[2..])).map(|message| println!("{}", message)),
         "stop" => stop(&files),
         "status" => status(&files),
@@ -91,8 +110,7 @@ fn zellij_program() -> String {
         .unwrap_or_else(|_| "zellij".to_owned())
 }
 
-/// The session that starts the bridge: `--session <name>`, else the one this runs in. It stops
-/// with it when `keep_running` is off.
+/// The session that starts the bridge: `--session <name>`, else the one this runs in.
 fn starting_session(args: &[String]) -> Option<String> {
     option(args, "--session")
         .map(str::to_owned)
@@ -143,7 +161,7 @@ fn http_json(response: Result<ureq::http::Response<ureq::Body>, ureq::Error>) ->
 }
 
 /// Registers with the server, then pairs a device and starts the bridge.
-fn setup(files: &Files, server: Option<&str>) -> Result<()> {
+fn setup(files: &Files, server: Option<&str>, start_bridge: bool) -> Result<()> {
     println!("Zellij Remote: AI tasks and panes on your phone and watch.\n");
     let config = match files.load_config() {
         Ok(config) => {
@@ -182,7 +200,9 @@ fn setup(files: &Files, server: Option<&str>) -> Result<()> {
             config
         },
     };
-    println!("{}", start(files, starting_session(&[]))?);
+    if start_bridge {
+        println!("{}", start(files, starting_session(&[]))?);
+    }
     let _ = config;
     println!();
     pair(files, false)
@@ -287,15 +307,55 @@ fn lock(files: &Files) -> Result<Option<File>> {
     }
 }
 
-fn run(files: &Files, session: Option<String>) -> Result<()> {
+/// Runs the bridge. An owned one (`--owned`) belongs to the session that ran it, which keeps its
+/// stdin open (see `ProcessOwnership` in zellij-server):
+///
+/// - it prints a line once it runs - or, when another session's bridge runs, which one - which
+///   the session hands to the palette as the result;
+/// - it logs to the log file rather than to the session;
+/// - once its stdin closes (the session ended, or the server is gone), it stops - unless
+///   `keep_running` is on, when it prints `detached` (so the session lets it be) and goes on.
+fn run(files: &Files, session: Option<String>, owned: bool) -> Result<()> {
     let Some(_lock) = lock(files)? else {
+        if owned {
+            // (not a failure: the session that owns it stops it)
+            println!("{}", running_message(files));
+            return Ok(());
+        }
         bail!("the bridge is already running");
     };
     let _ = fs::remove_file(files.path(bridge::STOP_FILE));
+    if owned {
+        let log = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(files.path(LOG_FILE))?;
+        let _ = LOG.set(std::sync::Mutex::new(log));
+    }
     let runtime = tokio::runtime::Runtime::new()?;
-    let result = runtime.block_on(bridge::run(files.clone(), zellij_program(), session));
+    let result = runtime.block_on(async {
+        if owned {
+            println!("Started the bridge (log: {}).", files.path(LOG_FILE).display());
+            let _ = io::stdout().flush();
+            bridge::set_owner(session.clone());
+            tokio::spawn(bridge::stop_with_owner(files.clone(), session.clone()));
+        }
+        bridge::run(files.clone(), zellij_program()).await
+    });
     let _ = fs::remove_file(files.path(STATUS_FILE));
     result
+}
+
+/// What to say when the bridge already runs: and for which session, if it is owned.
+fn running_message(files: &Files) -> String {
+    let session = fs::read_to_string(files.path(STATUS_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|status| status["session"].as_str().map(str::to_owned));
+    match session {
+        Some(session) => format!("The bridge is running (owned by session {}).", session),
+        None => "The bridge is running.".to_owned(),
+    }
 }
 
 /// Starts the bridge in the background, unless it runs. Returns what happened.
@@ -304,7 +364,7 @@ fn start(files: &Files, session: Option<String>) -> Result<String> {
     match lock(files)? {
         // (released right away: the bridge takes it)
         Some(lock) => drop(lock),
-        None => return Ok("The bridge is running.".to_owned()),
+        None => return Ok(running_message(files)),
     }
     let log = OpenOptions::new()
         .create(true)

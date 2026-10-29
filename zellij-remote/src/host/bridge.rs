@@ -6,11 +6,13 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::fs;
+use std::io::Write;
 use std::time::{Duration, SystemTime};
 
 use anyhow::{anyhow, bail, Context, Result};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
+use tokio::io::AsyncReadExt;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
@@ -26,8 +28,6 @@ use crate::punch::{self, PeerAddresses};
 use crate::wire::{self, decode, decode_key, encode};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
-/// How often the bridge checks that the session that started it still runs (see `keep_running`).
-const SESSION_CHECK_INTERVAL: Duration = Duration::from_secs(15);
 /// The state is sent again this often even when the files did not change, since what it says
 /// about scheduled tasks changes with time (eg. a task is missed).
 const REFRESH_INTERVAL: Duration = Duration::from_secs(30);
@@ -41,8 +41,19 @@ pub const STOP_FILE: &str = "stop";
 #[macro_export]
 macro_rules! log {
     ($($arg:tt)*) => {
-        eprintln!("[{}] {}", $crate::host::timestamp(), format!($($arg)*))
+        $crate::host::log_line(&format!("[{}] {}", $crate::host::timestamp(), format!($($arg)*)))
     };
+}
+
+/// Told when the session that owns the bridge ended (see `stop_with_owner`).
+static OWNER_GONE: tokio::sync::Notify = tokio::sync::Notify::const_new();
+/// The session that owns the bridge, while one does (see `status.json`).
+static OWNER: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+pub fn set_owner(session: Option<String>) {
+    if let Ok(mut owner) = OWNER.lock() {
+        *owner = session;
+    }
 }
 
 /// What the bridge knows about the tasks and sessions.
@@ -101,17 +112,10 @@ fn without_time(state: &Value) -> Value {
 }
 
 /// Runs the bridge until it is asked to stop (`stop`, Ctrl+C).
-pub async fn run(files: Files, zellij: String, session: Option<String>) -> Result<()> {
+pub async fn run(files: Files, zellij: String) -> Result<()> {
     let config = files.load_config()?;
     let identity = config.identity()?;
     log!("watching {}", files.cache_dir.display());
-    if let Some(session) = session {
-        tokio::spawn(stop_after_session(
-            files.clone(),
-            Zellij { program: zellij.clone() },
-            session,
-        ));
-    }
     let mut watch = Watch {
         files: state::Files { cache_dir: files.cache_dir.clone() },
         host: json!({"name": config.name, "os": std::env::consts::OS, "version": env!("CARGO_PKG_VERSION")}),
@@ -147,6 +151,7 @@ pub async fn run(files: Files, zellij: String, session: Option<String>) -> Resul
             tokio::select! {
                 _ = tokio::time::sleep(POLL_INTERVAL) => {},
                 _ = tokio::signal::ctrl_c() => return Ok(()),
+                _ = OWNER_GONE.notified() => return Ok(()),
             }
             if take_stop(&files) {
                 return Ok(());
@@ -160,28 +165,34 @@ pub async fn run(files: Files, zellij: String, session: Option<String>) -> Resul
     }
 }
 
-/// Stops the bridge once `session` (the one that started it) is gone, unless `keep_running` is
-/// on (read again each time, so that turning it off applies to a running bridge).
-async fn stop_after_session(files: Files, zellij: Zellij, session: String) {
-    loop {
-        tokio::time::sleep(SESSION_CHECK_INTERVAL).await;
-        let keep_running = files.load_config().map_or(true, |config| config.keep_running);
-        if keep_running {
-            continue;
+/// For an owned bridge: waits for its stdin to close - which the session that owns it does when
+/// it ends (and which happens anyway when the server is gone) - then stops the bridge, unless
+/// `keep_running` is on: then it says `detached`, so that the session does not kill it.
+pub async fn stop_with_owner(files: Files, session: Option<String>) {
+    let mut stdin = tokio::io::stdin();
+    let mut buffer = [0u8; 64];
+    // (nothing is sent on it: it only closes)
+    while matches!(stdin.read(&mut buffer).await, Ok(n) if n > 0) {}
+    let session = session.unwrap_or_else(|| "that owns it".to_owned());
+    if files.load_config().map_or(false, |config| config.keep_running) {
+        log!("session {} ended, keeping running (keep_running is on)", session);
+        set_owner(None);
+        // (no session owns it now)
+        let path = files.path(STATUS_FILE);
+        if let Some(mut status) = fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        {
+            status["session"] = Value::Null;
+            let _ = fs::write(&path, status.to_string());
         }
-        // (when zellij cannot be asked, it is not known to be gone)
-        let Ok(sessions) = zellij.sessions().await else {
-            continue;
-        };
-        let alive = sessions.iter().any(|s| {
-            s["name"].as_str() == Some(session.as_str()) && !s["exited"].as_bool().unwrap_or(false)
-        });
-        if !alive {
-            log!("session {} exited, stopping (keep_running is off)", session);
-            let _ = fs::write(files.path(STOP_FILE), "");
-            return;
-        }
+        let mut stdout = std::io::stdout();
+        let _ = writeln!(stdout, "detached");
+        let _ = stdout.flush();
+        return;
     }
+    log!("session {} ended, stopping", session);
+    OWNER_GONE.notify_one();
 }
 
 fn take_stop(files: &Files) -> bool {
@@ -210,8 +221,10 @@ fn write_status(files: &Files, config: &Config, connected: bool, peers: &HashMap
             (id.clone(), json!({"name": peer.device.name, "path": peer.path(), "since": peer.since}))
         })
         .collect();
+    let owner = OWNER.lock().ok().and_then(|owner| owner.clone());
     let status = json!({
         "pid": std::process::id(),
+        "session": owner,
         "server": config.server,
         "connected": connected,
         "updated": state::now(),
@@ -362,6 +375,7 @@ impl<'a> Bridge<'a> {
                 },
                 _ = refresh.tick() => { sent_state = Value::Null; },
                 _ = tokio::signal::ctrl_c() => return Ok(Stop::Asked),
+                _ = OWNER_GONE.notified() => return Ok(Stop::Asked),
                 Some(()) = reloads.recv() => watch.poll(true),
                 Some((device, message)) = outgoing.recv() => {
                     self.send(&mut sink, &device, &message).await?;

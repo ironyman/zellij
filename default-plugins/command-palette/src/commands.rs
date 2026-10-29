@@ -79,6 +79,11 @@ pub const OPEN_YAZI_MESSAGE: &str = "open_yazi";
 /// The name of the message that opens lazygit in the working directory of the focused pane (eg.
 /// when the git meter is clicked).
 pub const OPEN_LAZYGIT_MESSAGE: &str = "open_lazygit";
+/// The name of the message that asks for the AI tasks open in this session, for the menu of the
+/// Claude usage meters (its payload is the id of the plugin to send them to, then and whenever
+/// they change), and of the message that sends them (see `State::send_ai_task_menu`).
+pub const AI_TASK_MENU_MESSAGE: &str = "ai_task_menu";
+pub const AI_TASK_MENU_ITEMS_MESSAGE: &str = "ai_task_menu_items";
 /// The names of the messages that switch the bottom bar between shown and hidden, and compact
 /// tabs on and off (eg. from the menu of the new tab button).
 pub const TOGGLE_BOTTOM_BAR_MESSAGE: &str = "toggle_bottom_bar";
@@ -358,7 +363,10 @@ pub fn all() -> Vec<Command> {
         kind: CommandKind::TrackClaudeSessions(false),
     });
     for (name, command) in [
-        ("Zellij Remote: Set up (pair a device)", RemoteCommand::Setup),
+        (
+            "Zellij Remote: Set up (pair a device)",
+            RemoteCommand::Setup,
+        ),
         ("Zellij Remote: Pair a device", RemoteCommand::Pair),
         ("Zellij Remote: Status and devices", RemoteCommand::Status),
         ("Zellij Remote: Start bridge", RemoteCommand::Start),

@@ -27,7 +27,7 @@ formats are in [PROTOCOL.md](PROTOCOL.md), the TLS certificate authority is in
 
 | Part | Runs as | Lifetime |
 | --- | --- | --- |
-| **Bridge** | `zellij --remote <palette cache folder> run`, a detached background process | One per machine (`remote/bridge.lock`). The palette starts it whenever a Zellij session starts. It outlives the session that started it and stops on the palette's **Stop bridge** (a `stop` file). |
+| **Bridge** | `zellij --remote <palette cache folder> run --owned`, a process the Zellij session that started it owns | One per machine (`remote/bridge.lock`). The palette starts it whenever a Zellij session starts (`run_command` with `OWNED_BY_SESSION_CONTEXT_KEY`, see `zellij-server/src/owned_processes.rs`). When that session ends it closes the bridge's stdin, and kills it after 5 seconds unless it exited or (with `keep_running`) answered `detached`. It also stops on the palette's **Stop bridge** (a `stop` file). |
 | **Pairing process** | `zellij --remote … setup` / `pair`, in a palette pane | It lasts until a device pairs or the code expires (5 minutes). It opens a second server connection (`purpose=pair`), so the running bridge stays connected. |
 | **Server** | systemd service `zellij-remote`, Node 24 | Always on. It keeps no session keys and holds no state that the bridge or a device can't rebuild, apart from pairings and push tokens. |
 | **Mobile app** | Flutter UI plus the Rust native library (`remote/mobile/native`) | The library runs the connection on its own threads. The UI polls it for events. |

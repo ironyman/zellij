@@ -387,10 +387,12 @@ pub fn print_sessions(
                 return;
             }
             if no_formatting {
-                let suffix = if curr_session == *session_name {
-                    format!("(current)")
-                } else if *is_dead {
+                // (a dead session is not the current one, even when it is the one named in the
+                // environment, eg. of a process started from it that outlived it)
+                let suffix = if *is_dead {
                     format!("(EXITED - attach to resurrect)")
+                } else if curr_session == *session_name {
+                    format!("(current)")
                 } else {
                     String::new()
                 };
@@ -398,10 +400,10 @@ pub fn print_sessions(
                 println!("{} {} {}", session_name, timestamp, suffix);
             } else {
                 let formatted_session_name = format!("\u{1b}[32;1m{}\u{1b}[m", session_name);
-                let suffix = if curr_session == *session_name {
-                    format!("(current)")
-                } else if *is_dead {
+                let suffix = if *is_dead {
                     format!("(\u{1b}[31;1mEXITED\u{1b}[m - attach to resurrect)")
+                } else if curr_session == *session_name {
+                    format!("(current)")
                 } else {
                     String::new()
                 };
