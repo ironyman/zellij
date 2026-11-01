@@ -901,6 +901,7 @@ pub enum ScreenInstruction {
         ai_notifications: String,
         notification_duration: String,
         ai_notifications_focused_pane: bool,
+        sticky_pinned_panes: bool,
         bottom_bar_style: BottomBarStyle,
         border_style: BorderStyle,
         floating_border_style: BorderStyle,
@@ -978,6 +979,7 @@ pub enum ScreenInstruction {
     ListClientsToPlugin(PluginId, ClientId),
     RequestDiagnostics(DiagnosticsRequest, DiagnosticsReplyTo),
     TogglePanePinned(ClientId, Option<NotificationEnd>),
+    TogglePaneSticky(ClientId, Option<NotificationEnd>),
     SetFloatingPanePinned(PaneId, bool),
     StackPanes(Vec<PaneId>, ClientId, Option<NotificationEnd>),
     ChangeFloatingPanesCoordinates(
@@ -1605,6 +1607,7 @@ impl From<&ScreenInstruction> for ScreenContext {
             ScreenInstruction::ListClientsToPlugin(..) => ScreenContext::ListClientsToPlugin,
             ScreenInstruction::RequestDiagnostics(..) => ScreenContext::RequestDiagnostics,
             ScreenInstruction::TogglePanePinned(..) => ScreenContext::TogglePanePinned,
+            ScreenInstruction::TogglePaneSticky(..) => ScreenContext::TogglePaneSticky,
             ScreenInstruction::SetFloatingPanePinned(..) => ScreenContext::SetFloatingPanePinned,
             ScreenInstruction::StackPanes(..) => ScreenContext::StackPanes,
             ScreenInstruction::ChangeFloatingPanesCoordinates(..) => {
@@ -2124,6 +2127,14 @@ pub(crate) struct Screen {
     stacked_resize: Rc<RefCell<bool>>,
     stacked_pane_list: Rc<RefCell<bool>>,
     stacked_pane_list_orientation: StackListOrientation,
+    // sticky floating panes are shown in every tab: they follow the clients as they switch tabs
+    // (to the tab a client last switched to, see `gather_sticky_panes`). A floating pane is sticky
+    // if its configuration says so, or if it is pinned while `sticky_pinned_panes` is on - unless
+    // the `TogglePaneSticky` action said otherwise (`sticky_pane_overrides`).
+    sticky_pinned_panes: bool,
+    sticky_pane_overrides: HashMap<PaneId, bool>,
+    sticky_panes_tab: Option<usize>,
+    sticky_panes_need_gathering: bool,
     sixel_image_store: Rc<RefCell<SixelImageStore>>,
     kitty_image_store: Rc<RefCell<KittyImageStore>>,
     kitty_host_capabilities: Rc<RefCell<HashMap<ClientId, KittyHostCapability>>>,
@@ -2509,6 +2520,10 @@ impl Screen {
             stacked_resize: Rc::new(RefCell::new(stacked_resize)),
             stacked_pane_list: Rc::new(RefCell::new(stacked_pane_list)),
             stacked_pane_list_orientation,
+            sticky_pinned_panes: false,
+            sticky_pane_overrides: HashMap::new(),
+            sticky_panes_tab: None,
+            sticky_panes_need_gathering: false,
             sixel_image_store: Rc::new(RefCell::new(SixelImageStore::default())),
             kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
             kitty_host_capabilities: Rc::new(RefCell::new(HashMap::new())),
@@ -2765,6 +2780,8 @@ impl Screen {
             if let Some(client_previous_tab) = client_tab_history.pop() {
                 if let Some(client_active_tab) = self.tabs.get_mut(&client_previous_tab) {
                     self.active_tab_ids.insert(client_id, client_previous_tab);
+                    self.sticky_panes_tab = Some(client_previous_tab);
+                    self.sticky_panes_need_gathering = true;
                     client_active_tab
                         .add_client(client_id, Some(client_mode_info))
                         .with_context(err_context)?;
@@ -2776,6 +2793,7 @@ impl Screen {
                 }
             }
             self.active_tab_ids.insert(client_id, first_tab_index);
+            self.sticky_panes_follow_to_tab(first_tab_index);
             self.tabs
                 .get_mut(&first_tab_index)
                 .with_context(err_context)?
@@ -2883,6 +2901,7 @@ impl Screen {
             },
             _ => {},
         }
+        self.sticky_panes_follow_to_tab(new_tab_index);
         match self.active_tab_ids.remove(&client_id) {
             Some(old_active_index) => {
                 self.active_tab_ids.insert(client_id, new_tab_index);
@@ -3125,6 +3144,15 @@ impl Screen {
         self.attention.remove_tab(tab_id);
         let popups_of_closed_tab = tab_to_close.drain_popups();
         self.close_popups_of_closed_tab(popups_of_closed_tab);
+        // its sticky panes are not closed with it: they go on to the tab its clients go to
+        let sticky_panes: Vec<Box<dyn Pane>> = if self.tabs.is_empty() {
+            vec![]
+        } else {
+            self.sticky_floating_pane_ids(&tab_to_close)
+                .into_iter()
+                .filter_map(|pane_id| tab_to_close.extract_pane(pane_id, true))
+                .collect()
+        };
         let mut pane_ids = tab_to_close.get_all_pane_ids();
 
         // here we extract the suppressed panes (these are background panes that don't care which
@@ -3168,6 +3196,15 @@ impl Screen {
                 .with_context(err_context)?;
             self.move_suppressed_panes_from_closed_tab(suppressed_panes)
                 .with_context(err_context)?;
+            let sticky_panes_tab = self
+                .sticky_panes_tab
+                .filter(|tab_id| self.tabs.contains_key(tab_id))
+                .or_else(|| self.tabs.keys().next().copied());
+            if let Some(tab) = sticky_panes_tab.and_then(|tab_id| self.tabs.get_mut(&tab_id)) {
+                for pane in sticky_panes {
+                    Self::add_sticky_pane_to_tab(tab, pane);
+                }
+            }
             let visible_tab_indices: HashSet<usize> =
                 self.active_tab_ids.values().copied().collect();
             for t in self.tabs.values_mut() {
@@ -5917,6 +5954,7 @@ impl Screen {
     }
 
     pub fn render(&mut self, plugin_render_assets: Option<Vec<PluginRenderAsset>>) -> Result<()> {
+        self.gather_sticky_panes();
         // here we schedule the RenderToClients background job which debounces renders every 10ms
         // rather than actually rendering
         //
@@ -9861,6 +9899,7 @@ impl Screen {
         ai_notifications: String,
         notification_duration: String,
         ai_notifications_focused_pane: bool,
+        sticky_pinned_panes: bool,
         bottom_bar_style: BottomBarStyle,
         border_style: BorderStyle,
         floating_border_style: BorderStyle,
@@ -9942,6 +9981,12 @@ impl Screen {
         self.default_mode_info
             .update_ai_notifications_focused_pane(ai_notifications_focused_pane);
         self.default_mode_info
+            .update_sticky_pinned_panes(sticky_pinned_panes);
+        if self.sticky_pinned_panes != sticky_pinned_panes {
+            self.sticky_pinned_panes = sticky_pinned_panes;
+            self.sticky_panes_need_gathering = true;
+        }
+        self.default_mode_info
             .update_bottom_bar_style(bottom_bar_style);
         {
             *self.stacked_resize.borrow_mut() = stacked_resize;
@@ -9999,6 +10044,7 @@ impl Screen {
             mode_info.update_ai_notifications(ai_notifications.clone());
             mode_info.update_notification_duration(notification_duration.clone());
             mode_info.update_ai_notifications_focused_pane(ai_notifications_focused_pane);
+            mode_info.update_sticky_pinned_panes(sticky_pinned_panes);
             mode_info.update_bottom_bar_style(bottom_bar_style);
             for tab in self.tabs.values_mut() {
                 tab.change_mode_info(mode_info.clone(), client_id);
@@ -10205,6 +10251,118 @@ impl Screen {
             }
         );
         self.render(None)
+    }
+    /// Sticky panes follow the clients to `tab_id` (the next render gathers them there).
+    fn sticky_panes_follow_to_tab(&mut self, tab_id: usize) {
+        self.sticky_panes_tab = Some(tab_id);
+        self.sticky_panes_need_gathering = true;
+    }
+    /// The ids of the floating panes of `tab` that are sticky: shown in every tab.
+    fn sticky_floating_pane_ids(&self, tab: &Tab) -> Vec<PaneId> {
+        tab.floating_panes_pinned_and_sticky_by_configuration()
+            .into_iter()
+            .filter(|(pane_id, is_pinned, is_sticky_by_configuration)| {
+                self.sticky_pane_overrides.get(pane_id).copied().unwrap_or(
+                    *is_sticky_by_configuration || (self.sticky_pinned_panes && *is_pinned),
+                )
+            })
+            .map(|(pane_id, _, _)| pane_id)
+            .collect()
+    }
+    /// Moves the sticky panes of the other tabs to the tab the clients last switched to, where
+    /// they keep their place and size (and whether they are pinned). A sticky pane that is not
+    /// pinned is with the tab's other floating panes: it shows when they are shown.
+    fn gather_sticky_panes(&mut self) {
+        if !self.sticky_panes_need_gathering {
+            return;
+        }
+        self.sticky_panes_need_gathering = false;
+        let Some(target_tab_id) = self.sticky_panes_tab else {
+            return;
+        };
+        if !self.tabs.contains_key(&target_tab_id) {
+            return;
+        }
+        let mut sticky_panes = vec![];
+        let tab_ids: Vec<usize> = self.tabs.keys().copied().collect();
+        for tab_id in tab_ids {
+            if tab_id == target_tab_id {
+                continue;
+            }
+            let Some(sticky_pane_ids) = self
+                .tabs
+                .get(&tab_id)
+                .map(|tab| self.sticky_floating_pane_ids(tab))
+            else {
+                continue;
+            };
+            if let Some(tab) = self.tabs.get_mut(&tab_id) {
+                for pane_id in sticky_pane_ids {
+                    if let Some(pane) = tab.extract_pane(pane_id, true) {
+                        sticky_panes.push(pane);
+                    }
+                }
+            }
+        }
+        if sticky_panes.is_empty() {
+            return;
+        }
+        if let Some(target_tab) = self.tabs.get_mut(&target_tab_id) {
+            for pane in sticky_panes {
+                Self::add_sticky_pane_to_tab(target_tab, pane);
+            }
+            target_tab.set_force_render();
+        }
+        let _ = self.log_and_report_session_state();
+    }
+    fn add_sticky_pane_to_tab(tab: &mut Tab, pane: Box<dyn Pane>) {
+        let pane_id = pane.pid();
+        let floating_pane_coordinates = FloatingPaneCoordinates {
+            x: Some(PercentOrFixed::Fixed(pane.x())),
+            y: Some(PercentOrFixed::Fixed(pane.y())),
+            width: Some(PercentOrFixed::Fixed(pane.cols())),
+            height: Some(PercentOrFixed::Fixed(pane.rows())),
+            pinned: Some(pane.current_geom().is_pinned),
+            borderless: Some(pane.borderless()),
+            border_style: None,
+        };
+        let should_focus = false;
+        let _ = tab
+            .add_floating_pane(
+                pane,
+                pane_id,
+                Some(floating_pane_coordinates),
+                should_focus,
+                None,
+            )
+            .with_context(|| format!("failed to move sticky pane {pane_id:?}"))
+            .non_fatal();
+    }
+    /// Toggles whether the focused pane of `client_id` is sticky, if it is a floating pane.
+    pub fn toggle_pane_sticky(&mut self, client_id: ClientId) {
+        let Ok(tab) = self.get_active_tab(client_id) else {
+            return;
+        };
+        let tab_id = tab.id;
+        let Some(pane_id) = tab.get_active_pane_id(client_id) else {
+            return;
+        };
+        if !tab.pane_id_is_floating(&pane_id) {
+            log::info!("Only floating panes can be sticky, not {:?}", pane_id);
+            return;
+        }
+        let is_sticky = self.sticky_floating_pane_ids(tab).contains(&pane_id);
+        // (forget the panes that are gone)
+        let all_pane_ids: HashSet<PaneId> = self
+            .tabs
+            .values()
+            .flat_map(|tab| tab.get_all_pane_ids())
+            .collect();
+        self.sticky_pane_overrides
+            .retain(|pane_id, _| all_pane_ids.contains(pane_id));
+        self.sticky_pane_overrides.insert(pane_id, !is_sticky);
+        // (it is where the client is, which is where the sticky panes go)
+        self.sticky_panes_follow_to_tab(tab_id);
     }
     pub fn set_floating_pane_pinned(
         &mut self,
@@ -11477,6 +11635,10 @@ pub(crate) fn screen_thread_main(
         .update_ai_notifications_focused_pane(
             config_options.ai_notifications_focused_pane.unwrap_or(true),
         );
+    screen.sticky_pinned_panes = config_options.sticky_pinned_panes.unwrap_or(false);
+    screen
+        .default_mode_info
+        .update_sticky_pinned_panes(screen.sticky_pinned_panes);
     screen
         .default_mode_info
         .update_bottom_bar_style(bottom_bar_style);
@@ -15413,6 +15575,7 @@ pub(crate) fn screen_thread_main(
                 ai_notifications,
                 notification_duration,
                 ai_notifications_focused_pane,
+                sticky_pinned_panes,
                 bottom_bar_style,
                 border_style,
                 floating_border_style,
@@ -15462,6 +15625,7 @@ pub(crate) fn screen_thread_main(
                         ai_notifications,
                         notification_duration,
                         ai_notifications_focused_pane,
+                        sticky_pinned_panes,
                         bottom_bar_style,
                         border_style,
                         floating_border_style,
@@ -15913,6 +16077,14 @@ pub(crate) fn screen_thread_main(
                                 // waiting for it
             ) => {
                 screen.toggle_pane_pinned(client_id)?;
+            },
+            ScreenInstruction::TogglePaneSticky(
+                client_id,
+                _completion_tx, // the action ends here, dropping this will release anything
+                                // waiting for it
+            ) => {
+                screen.toggle_pane_sticky(client_id);
+                screen.render(None)?;
             },
             ScreenInstruction::SetFloatingPanePinned(pane_id, should_be_pinned) => {
                 screen.set_floating_pane_pinned(pane_id, should_be_pinned)?;

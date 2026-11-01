@@ -629,6 +629,7 @@ enum ActionName {
     OpenLastCommandOutput = 237;
     ToggleDebugLogging = 238;
     DetectedPath = 239;
+    TogglePaneSticky = 240;
 }
 
 message Position {

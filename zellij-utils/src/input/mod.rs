@@ -84,6 +84,7 @@ mod not_wasm {
             ai_notifications: None,
             notification_duration: None,
             ai_notifications_focused_pane: None,
+            sticky_pinned_panes: None,
         }
     }
 

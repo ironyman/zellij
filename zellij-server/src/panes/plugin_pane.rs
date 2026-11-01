@@ -897,6 +897,15 @@ impl Pane for PluginPane {
     fn set_pinned(&mut self, should_be_pinned: bool) {
         self.geom.is_pinned = should_be_pinned;
     }
+    fn is_sticky_by_configuration(&self) -> bool {
+        let configuration = match &self.invoked_with {
+            Some(Run::Plugin(run_plugin)) => run_plugin.get_configuration(),
+            _ => None,
+        };
+        configuration.map_or(false, |configuration| {
+            configuration.inner().get("sticky").map(|s| s.as_str()) == Some("true")
+        })
+    }
     fn intercept_left_mouse_click(&mut self, position: &Position, client_id: ClientId) -> bool {
         if self.position_is_on_frame(position) {
             let relative_position = self.relative_position(position);

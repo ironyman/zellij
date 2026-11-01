@@ -946,6 +946,7 @@ message ModeUpdatePayload {
   optional string ai_notifications = 151;
   optional string notification_duration = 152;
   optional bool ai_notifications_focused_pane = 153;
+  optional bool sticky_pinned_panes = 154;
 }
 
 enum WebSharing {

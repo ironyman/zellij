@@ -24,6 +24,9 @@ const CONFIG_LOCK_KEY: &str = "lock_key";
 const CONFIG_CLIENT_ID: &str = "client_id";
 // what the server reads to hide the pin checkbox from the frame of the menus that cannot be pinned
 const CONFIG_PINNABLE: &str = "pinnable";
+// what the server reads to make a menu sticky: shown in every tab, following the client as it
+// switches tabs (once pinned, the menu stays open as it does)
+const CONFIG_STICKY: &str = "sticky";
 // makes every menu a new slot rather than the one opened before (the server sends the launch
 // message to an existing slot with the same configuration)
 const CONFIG_LAUNCH: &str = "launch";
@@ -748,6 +751,9 @@ impl TabMenu {
         }
         if !of.is_pinnable() {
             config.insert(CONFIG_PINNABLE.to_owned(), "false".to_owned());
+        }
+        if of == MenuOf::Meter(MeterMenu::AiUsage) {
+            config.insert(CONFIG_STICKY.to_owned(), "true".to_owned());
         }
         config.insert(CONFIG_CLIENT_ID.to_owned(), client_id.to_string());
         config.insert(CONFIG_LAUNCH.to_owned(), self.launches.to_string());

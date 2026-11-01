@@ -1445,6 +1445,7 @@ impl SessionMetaData {
                         .options
                         .ai_notifications_focused_pane
                         .unwrap_or(true),
+                    sticky_pinned_panes: new_config.options.sticky_pinned_panes.unwrap_or(false),
                     bottom_bar_style: new_config
                         .options
                         .bottom_bar_style

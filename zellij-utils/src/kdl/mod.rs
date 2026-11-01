@@ -1505,6 +1505,7 @@ impl Action {
                 Some(node)
             },
             Action::TogglePanePinned => Some(KdlNode::new("TogglePanePinned")),
+            Action::TogglePaneSticky => Some(KdlNode::new("TogglePaneSticky")),
             Action::TogglePaneInGroup => Some(KdlNode::new("TogglePaneInGroup")),
             Action::ToggleGroupMarking => Some(KdlNode::new("ToggleGroupMarking")),
             Action::SetDarkTheme => Some(KdlNode::new("SetDarkTheme")),
@@ -2892,6 +2893,7 @@ impl TryFrom<(&KdlNode, &Options)> for Action {
                 })? as u64;
                 Ok(Action::MoveTabToPosition { id, position })
             },
+            "TogglePaneSticky" => Ok(Action::TogglePaneSticky),
             "TogglePaneInGroup" => Ok(Action::TogglePaneInGroup),
             "ToggleGroupMarking" => Ok(Action::ToggleGroupMarking),
             _ => Err(ConfigError::new_kdl_error(
@@ -3463,6 +3465,9 @@ impl Options {
         let ai_notifications_focused_pane =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "ai_notifications_focused_pane")
                 .map(|(v, _)| v);
+        let sticky_pinned_panes =
+            kdl_property_first_arg_as_bool_or_error!(kdl_options, "sticky_pinned_panes")
+                .map(|(v, _)| v);
         let bottom_bar_style =
             match kdl_property_first_arg_as_string_or_error!(kdl_options, "bottom_bar_style") {
                 Some((string, entry)) => Some(BottomBarStyle::from_str(string).map_err(|_| {
@@ -3897,6 +3902,7 @@ impl Options {
             ai_notifications,
             notification_duration,
             ai_notifications_focused_pane,
+            sticky_pinned_panes,
             path_detection,
             path_editor,
             bottom_bar_style,
@@ -4563,6 +4569,33 @@ impl Options {
             let mut node = create_node(false);
             node.set_leading(format!("{}
 // ", comment_text));
+            Some(node)
+        } else {
+            None
+        }
+    }
+    fn sticky_pinned_panes_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}\n{}\n{}\n{}",
+            " ",
+            "// Whether pinned floating panes are also sticky: shown in every tab, following you as",
+            "// you switch tabs",
+            "// default is false",
+        );
+        let create_node = |node_value: bool| -> KdlNode {
+            let mut node = KdlNode::new("sticky_pinned_panes");
+            node.push(KdlValue::Bool(node_value));
+            node
+        };
+        if let Some(enabled) = self.sticky_pinned_panes {
+            let mut node = create_node(enabled);
+            if add_comments {
+                node.set_leading(format!("{}\n", comment_text));
+            }
+            Some(node)
+        } else if add_comments {
+            let mut node = create_node(true);
+            node.set_leading(format!("{}\n// ", comment_text));
             Some(node)
         } else {
             None
@@ -6879,6 +6912,9 @@ impl Options {
         }
         if let Some(focused_pane) = self.ai_notifications_focused_pane_to_kdl(add_comments) {
             nodes.push(focused_pane);
+        }
+        if let Some(sticky_pinned_panes) = self.sticky_pinned_panes_to_kdl(add_comments) {
+            nodes.push(sticky_pinned_panes);
         }
         if let Some(path_detection) = self.path_detection_to_kdl(add_comments) {
             nodes.push(path_detection);

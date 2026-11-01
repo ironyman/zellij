@@ -364,6 +364,7 @@ message Action {
     ToggleDebugLoggingAction toggle_debug_logging = 278;
     DetectedPathAction detected_path = 279;
     MarkPaneAttentionAction mark_pane_attention = 280;
+    TogglePaneStickyAction toggle_pane_sticky = 281;
   }
 }
 
@@ -489,6 +490,7 @@ message CurrentTabInfoAction {
   bool output_json = 1;
 }
 message TogglePanePinnedAction {}
+message TogglePaneStickyAction {}
 message TogglePaneInGroupAction {}
 message ToggleGroupMarkingAction {}
 
@@ -1425,6 +1427,7 @@ message Options {
   optional string notification_duration = 221;
   optional string system_meters_hide_from = 222;
   optional bool ai_notifications_focused_pane = 223;
+  optional bool sticky_pinned_panes = 224;
 }
 
 enum OnForceClose {

@@ -719,6 +719,9 @@ pub enum Action {
     },
     TogglePanePinned,
     ToggleMirrorResize,
+    /// Toggle whether the focused floating pane is sticky: shown in every tab, following you as
+    /// you switch tabs
+    TogglePaneSticky,
     StackPanes {
         pane_ids: Vec<PaneId>,
     },
@@ -2419,6 +2422,7 @@ impl Action {
                 None => Ok(vec![Action::TogglePanePinned]),
             },
             CliAction::ToggleMirrorResize => Ok(vec![Action::ToggleMirrorResize]),
+            CliAction::TogglePaneSticky => Ok(vec![Action::TogglePaneSticky]),
             CliAction::StackPanes { pane_ids } => {
                 let mut malformed_ids = vec![];
                 let pane_ids = pane_ids

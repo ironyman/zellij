@@ -21584,3 +21584,145 @@ pub fn the_queues_section_covers_the_screen_and_the_threads_it_sends_to() {
     assert_eq!(names.first(), Some(&"screen"));
     assert!(names.contains(&"plugin"), "{names:?}");
 }
+
+fn new_floating_pane_in_active_tab(screen: &mut Screen, pid: u32, pinned: bool) {
+    let active_tab = screen.get_active_tab_mut(1).unwrap();
+    active_tab
+        .new_pane(
+            PaneId::Terminal(pid),
+            None,
+            None,
+            false,
+            true,
+            NewPanePlacement::Floating(Some(FloatingPaneCoordinates {
+                x: Some(PercentOrFixed::Fixed(10)),
+                y: Some(PercentOrFixed::Fixed(5)),
+                width: Some(PercentOrFixed::Fixed(20)),
+                height: Some(PercentOrFixed::Fixed(6)),
+                pinned: Some(pinned),
+                borderless: Some(false),
+                border_style: None,
+            })),
+            Some(1),
+            None,
+        )
+        .unwrap();
+}
+
+fn tab_position_of_pane(screen: &Screen, pane_id: PaneId) -> Option<usize> {
+    screen
+        .tabs
+        .values()
+        .find(|tab| tab.pane_id_is_floating(&pane_id))
+        .map(|tab| tab.position)
+}
+
+#[test]
+fn sticky_floating_pane_follows_tab_switches() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut screen = create_new_screen(size, true, true);
+    new_tab(&mut screen, 1, 0);
+    new_tab(&mut screen, 2, 1);
+    new_floating_pane_in_active_tab(&mut screen, 3, false);
+    let sticky_pane = PaneId::Terminal(3);
+    screen.toggle_pane_sticky(1);
+
+    screen.switch_tab_prev(None, true, 1).expect("TEST");
+    assert_eq!(
+        tab_position_of_pane(&screen, sticky_pane),
+        Some(0),
+        "sticky pane followed the client to the first tab"
+    );
+    let pane = screen
+        .get_active_tab(1)
+        .unwrap()
+        .get_pane_with_id(sticky_pane)
+        .unwrap();
+    assert_eq!(
+        (pane.x(), pane.y(), pane.cols(), pane.rows()),
+        (10, 5, 20, 6),
+        "sticky pane kept its place and size"
+    );
+    assert!(
+        !pane.current_geom().is_pinned,
+        "sticky pane was not pinned by moving"
+    );
+
+    // no longer sticky: it stays where it is
+    screen
+        .get_active_tab_mut(1)
+        .unwrap()
+        .focus_pane_with_id(sticky_pane, false, false, 1)
+        .unwrap();
+    screen.toggle_pane_sticky(1);
+    screen.switch_tab_next(None, true, 1).expect("TEST");
+    assert_eq!(
+        tab_position_of_pane(&screen, sticky_pane),
+        Some(0),
+        "pane that is no longer sticky stayed in its tab"
+    );
+}
+
+#[test]
+fn pinned_floating_panes_are_sticky_only_with_sticky_pinned_panes() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut screen = create_new_screen(size, true, true);
+    new_tab(&mut screen, 1, 0);
+    new_tab(&mut screen, 2, 1);
+    new_floating_pane_in_active_tab(&mut screen, 3, true);
+    let pinned_pane = PaneId::Terminal(3);
+
+    screen.switch_tab_prev(None, true, 1).expect("TEST");
+    assert_eq!(
+        tab_position_of_pane(&screen, pinned_pane),
+        Some(1),
+        "pinned pane is not sticky by default"
+    );
+
+    screen.sticky_pinned_panes = true;
+    screen.switch_tab_next(None, true, 1).expect("TEST");
+    screen.switch_tab_prev(None, true, 1).expect("TEST");
+    assert_eq!(
+        tab_position_of_pane(&screen, pinned_pane),
+        Some(0),
+        "pinned pane is sticky with sticky_pinned_panes"
+    );
+    assert!(
+        screen
+            .get_active_tab(1)
+            .unwrap()
+            .get_pane_with_id(pinned_pane)
+            .unwrap()
+            .current_geom()
+            .is_pinned,
+        "sticky pane stayed pinned"
+    );
+}
+
+#[test]
+fn sticky_floating_pane_outlives_its_tab() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut screen = create_new_screen(size, true, true);
+    new_tab(&mut screen, 1, 0);
+    new_tab(&mut screen, 2, 1);
+    new_floating_pane_in_active_tab(&mut screen, 3, false);
+    let sticky_pane = PaneId::Terminal(3);
+    screen.toggle_pane_sticky(1);
+
+    screen.close_tab(1).expect("TEST");
+    assert_eq!(screen.tabs.len(), 1, "tab was closed");
+    assert_eq!(
+        tab_position_of_pane(&screen, sticky_pane),
+        Some(0),
+        "sticky pane moved to the remaining tab"
+    );
+}

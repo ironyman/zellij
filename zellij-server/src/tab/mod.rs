@@ -1160,6 +1160,11 @@ pub trait Pane {
     }
     fn toggle_pinned(&mut self) {}
     fn set_pinned(&mut self, _should_be_pinned: bool) {}
+    /// Whether it was opened to be sticky (shown in every tab) - eg. a plugin pane opened with
+    /// `sticky "true"` in its configuration. The `TogglePaneSticky` action can still change it.
+    fn is_sticky_by_configuration(&self) -> bool {
+        false
+    }
     fn reset_logical_position(&mut self) {}
     fn set_mouse_selection_support(&mut self, _selection_support: bool) {}
     fn pane_contents(
@@ -3183,6 +3188,22 @@ impl Tab {
     }
     pub fn pane_id_is_floating(&self, pane_id: &PaneId) -> bool {
         self.floating_panes.panes_contain(pane_id)
+    }
+    /// Its floating panes, each with whether it is pinned and whether its configuration makes it
+    /// sticky (see `Screen::gather_sticky_panes`).
+    pub fn floating_panes_pinned_and_sticky_by_configuration(&self) -> Vec<(PaneId, bool, bool)> {
+        self.floating_panes
+            .pane_ids()
+            .filter_map(|pane_id| {
+                self.floating_panes.get(pane_id).map(|pane| {
+                    (
+                        *pane_id,
+                        pane.current_geom().is_pinned,
+                        pane.is_sticky_by_configuration(),
+                    )
+                })
+            })
+            .collect()
     }
     pub fn toggle_pane_embed_or_floating(&mut self, client_id: ClientId) -> Result<()> {
         let err_context =

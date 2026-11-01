@@ -2886,6 +2886,7 @@ impl TryFrom<ProtobufModeUpdatePayload> for ModeInfo {
         let notification_duration = protobuf_mode_update_payload.notification_duration;
         let ai_notifications_focused_pane =
             protobuf_mode_update_payload.ai_notifications_focused_pane;
+        let sticky_pinned_panes = protobuf_mode_update_payload.sticky_pinned_panes;
         let bottom_bar_style = protobuf_mode_update_payload
             .bottom_bar_style
             .as_deref()
@@ -2927,6 +2928,7 @@ impl TryFrom<ProtobufModeUpdatePayload> for ModeInfo {
             ai_notifications,
             notification_duration,
             ai_notifications_focused_pane,
+            sticky_pinned_panes,
         };
         Ok(mode_info)
     }
@@ -2981,6 +2983,7 @@ impl TryFrom<ModeInfo> for ProtobufModeUpdatePayload {
         let ai_notifications = mode_info.ai_notifications;
         let notification_duration = mode_info.notification_duration;
         let ai_notifications_focused_pane = mode_info.ai_notifications_focused_pane;
+        let sticky_pinned_panes = mode_info.sticky_pinned_panes;
         let bottom_bar_style = mode_info.bottom_bar_style.map(|s| s.name().to_owned());
         let protobuf_input_mode_keybinds = keybinds_to_protobuf(mode_info.keybinds);
         Ok(ProtobufModeUpdatePayload {
@@ -3019,6 +3022,7 @@ impl TryFrom<ModeInfo> for ProtobufModeUpdatePayload {
             ai_notifications,
             notification_duration,
             ai_notifications_focused_pane,
+            sticky_pinned_panes,
         })
     }
 }
@@ -3435,6 +3439,7 @@ fn serialize_mode_update_event_with_non_default_values() {
         ai_notifications: Some("tasks".to_owned()),
         notification_duration: Some("persistent".to_owned()),
         ai_notifications_focused_pane: Some(false),
+        sticky_pinned_panes: Some(true),
         bottom_bar_style: Some(crate::input::options::BottomBarStyle::Hidden),
         session_dimmed: Some(true),
         session_ancestry: vec!["work".to_owned(), "prod".to_owned()],

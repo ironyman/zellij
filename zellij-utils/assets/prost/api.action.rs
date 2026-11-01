@@ -1329,6 +1329,7 @@ pub enum ActionName {
     OpenLastCommandOutput = 237,
     ToggleDebugLogging = 238,
     DetectedPath = 239,
+    TogglePaneSticky = 240,
 }
 impl ActionName {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -1494,6 +1495,7 @@ impl ActionName {
             ActionName::OpenLastCommandOutput => "OpenLastCommandOutput",
             ActionName::ToggleDebugLogging => "ToggleDebugLogging",
             ActionName::DetectedPath => "DetectedPath",
+            ActionName::TogglePaneSticky => "TogglePaneSticky",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -1656,6 +1658,7 @@ impl ActionName {
             "OpenLastCommandOutput" => Some(Self::OpenLastCommandOutput),
             "ToggleDebugLogging" => Some(Self::ToggleDebugLogging),
             "DetectedPath" => Some(Self::DetectedPath),
+            "TogglePaneSticky" => Some(Self::TogglePaneSticky),
             _ => None,
         }
     }

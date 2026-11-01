@@ -2335,6 +2335,9 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
         #[clap(long, help = "Only mark the panes of the current session")]
         this_session: bool,
     },
+    /// Toggle whether the focused floating pane is sticky: shown in every tab, following you as
+    /// you switch tabs
+    TogglePaneSticky,
     /// Stack pane ids
     /// Ids are a space separated list of pane ids.
     /// They should either be in the form of `terminal_<int>` (eg. terminal_1), `plugin_<int>` (eg.

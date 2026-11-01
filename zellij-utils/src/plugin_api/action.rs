@@ -1300,6 +1300,10 @@ impl TryFrom<ProtobufAction> for Action {
                 Some(_) => Err("TogglePanePinned should not have a payload"),
                 None => Ok(Action::TogglePanePinned),
             },
+            Some(ProtobufActionName::TogglePaneSticky) => match protobuf_action.optional_payload {
+                Some(_) => Err("TogglePaneSticky should not have a payload"),
+                None => Ok(Action::TogglePaneSticky),
+            },
             Some(ProtobufActionName::TogglePaneInGroup) => match protobuf_action.optional_payload {
                 Some(_) => Err("TogglePaneInGroup should not have a payload"),
                 None => Ok(Action::TogglePaneInGroup),
@@ -2645,6 +2649,10 @@ impl TryFrom<Action> for ProtobufAction {
             }),
             Action::TogglePanePinned { .. } => Ok(ProtobufAction {
                 name: ProtobufActionName::TogglePanePinned as i32,
+                optional_payload: None,
+            }),
+            Action::TogglePaneSticky => Ok(ProtobufAction {
+                name: ProtobufActionName::TogglePaneSticky as i32,
                 optional_payload: None,
             }),
             Action::TogglePaneInGroup { .. } => Ok(ProtobufAction {

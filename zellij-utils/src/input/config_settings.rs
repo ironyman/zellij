@@ -196,6 +196,7 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         notification_duration,
         system_meters_hide_from,
         ai_notifications_focused_pane,
+        sticky_pinned_panes,
         client_async_worker_tasks,
         nested_session_handling,
         dangerously_enable_paste_buffer_read,
@@ -409,6 +410,7 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         (SettingKey::NotificationDuration, notification_duration.clone()),
         (SettingKey::SystemMetersHideFrom, system_meters_hide_from.clone()),
         (SettingKey::AiNotificationsFocusedPane, display_text(ai_notifications_focused_pane)),
+        (SettingKey::StickyPinnedPanes, display_text(sticky_pinned_panes)),
         (
             SettingKey::ClientAsyncWorkerTasks,
             display_text(client_async_worker_tasks),
@@ -1117,6 +1119,7 @@ pub fn copy_setting(target: &mut Config, source: &Config, key: SettingKey) {
         SettingKey::NotificationDuration => options.notification_duration = from.notification_duration.clone(),
         SettingKey::SystemMetersHideFrom => options.system_meters_hide_from = from.system_meters_hide_from.clone(),
         SettingKey::AiNotificationsFocusedPane => options.ai_notifications_focused_pane = from.ai_notifications_focused_pane,
+        SettingKey::StickyPinnedPanes => options.sticky_pinned_panes = from.sticky_pinned_panes,
         SettingKey::ClientAsyncWorkerTasks => {
             options.client_async_worker_tasks = from.client_async_worker_tasks
         },

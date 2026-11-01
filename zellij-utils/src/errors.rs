@@ -554,6 +554,7 @@ pub enum ScreenContext {
     ListClientsToPlugin,
     RequestDiagnostics,
     TogglePanePinned,
+    TogglePaneSticky,
     SetFloatingPanePinned,
     StackPanes,
     ChangeFloatingPanesCoordinates,

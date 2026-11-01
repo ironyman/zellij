@@ -283,6 +283,7 @@ struct State {
     ai_notifications: Option<String>,
     notification_duration: Option<String>,
     ai_notifications_focused_pane: Option<bool>,
+    sticky_pinned_panes: Option<bool>,
     // the plugin that shows the AI tasks open in this session (the bars, in the menu of the Claude
     // usage meters), and what it was last sent (see `send_ai_task_menu`)
     ai_task_menu: Option<(u32, Option<String>)>,
@@ -385,6 +386,7 @@ impl Default for State {
             ai_notifications: None,
             notification_duration: None,
             ai_notifications_focused_pane: None,
+            sticky_pinned_panes: None,
             ai_task_menu: None,
             start_bridge_once_set_up: false,
             meters: None,
@@ -626,6 +628,7 @@ impl State {
                 self.ai_notifications = mode_info.ai_notifications.clone();
                 self.notification_duration = mode_info.notification_duration.clone();
                 self.ai_notifications_focused_pane = mode_info.ai_notifications_focused_pane;
+                self.sticky_pinned_panes = mode_info.sticky_pinned_panes;
                 let unconfirmed = std::mem::take(&mut self.unconfirmed_values);
                 self.unconfirmed_values = unconfirmed
                     .into_iter()
@@ -2126,6 +2129,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             "ai_notifications_focused_pane" => self
                 .ai_notifications_focused_pane
                 .map(|enabled| enabled.to_string()),
+            "sticky_pinned_panes" => self.sticky_pinned_panes.map(|enabled| enabled.to_string()),
             _ => None,
         }
     }

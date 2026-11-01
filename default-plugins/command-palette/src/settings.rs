@@ -218,6 +218,11 @@ pub const SETTINGS: &[Setting] = &[
         kind: SettingKind::Bool,
     },
     Setting {
+        key: "sticky_pinned_panes",
+        label: "Set sticky pinned panes (pinned floating panes follow you to every tab)",
+        kind: SettingKind::Bool,
+    },
+    Setting {
         key: "notification_duration",
         label: "Set notification duration (how long system notifications stay on screen)",
         kind: SettingKind::Choice(zellij_utils::input::options::NOTIFICATION_DURATION_CHOICES),

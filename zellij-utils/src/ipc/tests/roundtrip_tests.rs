@@ -584,6 +584,7 @@ fn test_client_messages() {
                 ai_notifications: Some("tasks".to_owned()),
                 notification_duration: Some("short".to_owned()),
                 ai_notifications_focused_pane: Some(false),
+                sticky_pinned_panes: Some(true),
                 path_detection: Some("scroll".to_owned()),
                 path_editor: Some("zed".to_owned()),
                 bottom_bar_style: Some(crate::input::options::BottomBarStyle::Hidden),
@@ -3431,6 +3432,12 @@ fn test_client_messages() {
     });
     test_client_roundtrip!(ClientToServerMsg::Action {
         action: Action::ListClients,
+        terminal_id: Some(1),
+        client_id: Some(100),
+        is_cli_client: true,
+    });
+    test_client_roundtrip!(ClientToServerMsg::Action {
+        action: Action::TogglePaneSticky,
         terminal_id: Some(1),
         client_id: Some(100),
         is_cli_client: true,

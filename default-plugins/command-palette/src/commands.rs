@@ -182,6 +182,11 @@ const COMMANDS: &[(&str, &str, &str)] = &[
     ("Toggle floating panes", "pane", "ToggleFloatingPanes"),
     ("Float or embed pane", "pane", "TogglePaneEmbedOrFloating"),
     ("Pin floating pane", "pane", "TogglePanePinned"),
+    (
+        "Toggle sticky floating pane (show in all tabs)",
+        "pane",
+        "TogglePaneSticky",
+    ),
     ("Toggle pane frames", "pane", "TogglePaneFrames"),
     (
         "Rename pane",

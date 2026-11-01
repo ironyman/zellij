@@ -2518,6 +2518,14 @@ fn route_action_with_origin(
                 ))
                 .with_context(err_context)?;
         },
+        Action::TogglePaneSticky => {
+            senders
+                .send_to_screen(ScreenInstruction::TogglePaneSticky(
+                    client_id,
+                    Some(NotificationEnd::new(completion_tx)),
+                ))
+                .with_context(err_context)?;
+        },
         Action::StackPanes {
             pane_ids: pane_ids_to_stack,
         } => {
