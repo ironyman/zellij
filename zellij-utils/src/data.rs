@@ -1703,6 +1703,8 @@ impl SystemStats {
                     SystemMeter::Disk if self.disk_busy_percent.is_none() => {
                         system_meter_rate(self.disk_bytes_per_second())
                     },
+                    // (rounded down, so that a limit shows 100% only once it is reached)
+                    _ if meter.is_claude_usage() => format!("{:>3}%", percent.floor()),
                     _ => format!("{:>3.0}%", percent),
                 },
             };

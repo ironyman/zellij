@@ -5,6 +5,10 @@
 //! format). Being part of Zellij, it cannot go missing the way a script in the cache folder can,
 //! and the folder is created if it was removed.
 //!
+//! It then tells the palette in its Zellij session that there is an event (`EVENT_MESSAGE`), so
+//! that it reads it now rather than on its next check - but not for the events of tool calls,
+//! which come often and change little.
+//!
 //! When Claude finished (`Stop`, or `StopFailure` on an API error), it also asks its Zellij session to make the tab of its pane blink
 //! in the tab bar until it is switched to (see `Action::MarkPaneAttention`), and adds the
 //! session's title (from its transcript) to the event, for the palette's notification.
@@ -22,6 +26,11 @@ const EVENTS_DIR: &str = "claude_session_events";
 /// How much of an event is kept: the fields the palette reads come first, what may be long (eg. a
 /// tool's input or output) after them, and the palette reads JSON cut short.
 const MAX_EVENT_BYTES: usize = 8192;
+/// The message that tells the palette there is an event (see `CLAUDE_SESSION_EVENT_MESSAGE` in
+/// the palette's `commands`).
+const EVENT_MESSAGE: &str = "claude_session_event";
+/// The events the palette is not told about (it reads them on its next check).
+const QUIET_EVENTS: &[&str] = &["PreToolUse", "PostToolUse"];
 
 pub fn run(args: &[String]) {
     let Some(cache_dir) = args.first() else {
@@ -36,10 +45,8 @@ pub fn run(args: &[String]) {
         std::process::exit(1);
     }
     let env = |key: &str| std::env::var(key).unwrap_or_default();
-    let stopped = matches!(
-        event_name(&String::from_utf8_lossy(&input)).as_deref(),
-        Some("Stop" | "StopFailure")
-    );
+    let name = event_name(&String::from_utf8_lossy(&input));
+    let stopped = matches!(name.as_deref(), Some("Stop" | "StopFailure"));
     // for the palette's notification that Claude finished
     let title = if stopped {
         transcript_path(&input)
@@ -64,9 +71,31 @@ pub fn run(args: &[String]) {
         time,
         std::process::id(),
     );
+    let mut actions = vec![];
     if stopped {
-        mark_pane(header.zellij_session, header.zellij_pane);
+        if let Ok(pane) = header.zellij_pane.trim().parse::<u32>() {
+            actions.push(Action::MarkPaneAttention {
+                pane_id: PaneId::Terminal(pane),
+            });
+        }
     }
+    if saved.is_ok() && !name.as_deref().map_or(false, |name| QUIET_EVENTS.contains(&name)) {
+        actions.push(Action::KeybindPipe {
+            name: Some(EVENT_MESSAGE.to_owned()),
+            payload: None,
+            args: None,
+            plugin: Some("zellij:command-palette".to_owned()),
+            plugin_id: None,
+            configuration: None,
+            launch_new: false,
+            skip_cache: false,
+            floating: Some(false),
+            in_place: None,
+            cwd: None,
+            pane_title: None,
+        });
+    }
+    tell_session(header.zellij_session, actions);
     match saved {
         Ok(_) => std::process::exit(0),
         Err(e) => {
@@ -127,13 +156,11 @@ fn session_title(transcript: &Path) -> Option<String> {
     custom.or(generated)
 }
 
-/// Asks the Zellij session to make the tab of the pane blink until it is switched to. Claude Code
-/// should not see this fail (the event is saved either way), so nothing is reported.
-fn mark_pane(session: &str, pane: &str) {
-    let Ok(pane) = pane.trim().parse::<u32>() else {
-        return;
-    };
-    if session.is_empty() {
+/// Sends the actions to the Zellij session (eg. to make the tab of the pane blink until it is
+/// switched to). Claude Code should not see this fail (the event is saved either way), so nothing
+/// is reported.
+fn tell_session(session: &str, actions: Vec<Action>) {
+    if session.is_empty() || actions.is_empty() {
         return;
     }
     std::panic::set_hook(Box::new(|_| {}));
@@ -144,9 +171,7 @@ fn mark_pane(session: &str, pane: &str) {
         zellij_client::cli_client::start_cli_client(
             Box::new(os_input),
             session,
-            vec![Action::MarkPaneAttention {
-                pane_id: PaneId::Terminal(pane),
-            }],
+            actions,
         );
     });
 }

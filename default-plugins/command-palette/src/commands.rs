@@ -84,6 +84,9 @@ pub const OPEN_LAZYGIT_MESSAGE: &str = "open_lazygit";
 /// they change), and of the message that sends them (see `State::send_ai_task_menu`).
 pub const AI_TASK_MENU_MESSAGE: &str = "ai_task_menu";
 pub const AI_TASK_MENU_ITEMS_MESSAGE: &str = "ai_task_menu_items";
+/// The name of the message that the hook of a Claude session sends when it saved an event (see
+/// `claude_sessions`), so that it is read now rather than on the next check.
+pub const CLAUDE_SESSION_EVENT_MESSAGE: &str = "claude_session_event";
 /// The names of the messages that switch the bottom bar between shown and hidden, and compact
 /// tabs on and off (eg. from the menu of the new tab button).
 pub const TOGGLE_BOTTOM_BAR_MESSAGE: &str = "toggle_bottom_bar";

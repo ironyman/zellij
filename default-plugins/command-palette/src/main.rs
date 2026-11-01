@@ -536,7 +536,16 @@ impl State {
                 .as_deref()
                 .and_then(|id| id.trim().parse().ok())
                 .map(|plugin_id| (plugin_id, None));
+            // (a session started since the last check would be missing until the next one)
+            if self.ai_task_menu.is_some() {
+                self.update_claude_sessions();
+            }
             self.send_ai_task_menu();
+        } else if pipe_message.name == commands::CLAUDE_SESSION_EVENT_MESSAGE {
+            self.update_claude_sessions();
+            self.flush_notifications();
+            self.send_ai_task_menu();
+            return self.render_task_views();
         } else if pipe_message.name == commands::SHOW_KEYBINDINGS_MESSAGE {
             let mode = pipe_message
                 .payload
@@ -3758,7 +3767,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             (Some(usage), None) if !usage.is_outdated(now) => {
                 let mut note = String::new();
                 if let Some(session) = usage.session {
-                    note.push_str(&format!("session {:.0}%", session.percent));
+                    note.push_str(&format!("session {}%", session.percent.floor()));
                     if let Some(resets_at) = session.resets_at {
                         note.push_str(&format!(
                             ", resets {}",
@@ -3770,7 +3779,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                     if !note.is_empty() {
                         note.push_str(" · ");
                     }
-                    note.push_str(&format!("week {:.0}%", weekly.percent));
+                    note.push_str(&format!("week {}%", weekly.percent.floor()));
                 }
                 note
             },

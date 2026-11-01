@@ -168,7 +168,7 @@ impl MenuOf {
         let mut lines = vec![];
         if self == MenuOf::Meter(MeterMenu::ClaudeUsage) {
             let weekly = match meters.claude_weekly_percent() {
-                Some(percent) => format!("{:.0}%", percent),
+                Some(percent) => format!("{}%", percent.floor()),
                 None => "-".to_owned(),
             };
             lines.push(Line::Info(format!("Weekly usage: {}", weekly)));
