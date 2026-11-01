@@ -4190,6 +4190,9 @@ pub struct PaneInfo {
     pub attention: crate::attention::PaneAttention,
     pub command_state: crate::attention::CommandState,
     pub program_status: Vec<crate::attention::ProgramStatusRecord>,
+    /// Whether a floating pane is pinned (stays on top, and shown while the floating panes are
+    /// hidden)
+    pub is_pinned: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]

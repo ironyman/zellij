@@ -21,10 +21,10 @@ pub const YAZI_MESSAGE: &str = "open_yazi";
 pub const TASK_MANAGER_MESSAGE: &str = "launch_task_manager";
 
 /// The meters as clicking them goes: each has a menu, which right clicking it opens (the two
-/// Claude usage meters share one).
+/// AI usage meters share one).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MeterMenu {
-    ClaudeUsage,
+    AiUsage,
     Git,
     Cpu,
     Ram,
@@ -34,7 +34,7 @@ pub enum MeterMenu {
 
 impl MeterMenu {
     pub const ALL: [MeterMenu; 6] = [
-        MeterMenu::ClaudeUsage,
+        MeterMenu::AiUsage,
         MeterMenu::Git,
         MeterMenu::Cpu,
         MeterMenu::Ram,
@@ -43,7 +43,7 @@ impl MeterMenu {
     ];
     fn of_meter(meter: SystemMeter) -> MeterMenu {
         match meter {
-            SystemMeter::ClaudeSession | SystemMeter::ClaudeWeekly => MeterMenu::ClaudeUsage,
+            SystemMeter::ClaudeSession | SystemMeter::ClaudeWeekly => MeterMenu::AiUsage,
             SystemMeter::Git => MeterMenu::Git,
             SystemMeter::Cpu => MeterMenu::Cpu,
             SystemMeter::Ram => MeterMenu::Ram,
@@ -51,12 +51,12 @@ impl MeterMenu {
             SystemMeter::Net => MeterMenu::Net,
         }
     }
-    /// The message to the command palette that clicking the meter sends: the Claude usage meters
+    /// The message to the command palette that clicking the meter sends: the AI usage meters
     /// show the AI tasks, the disk and git meters open yazi and lazygit in the working directory
     /// of the focused pane, and the others launch a task manager.
     pub fn click_message(self) -> &'static str {
         match self {
-            MeterMenu::ClaudeUsage => AI_TASKS_MESSAGE,
+            MeterMenu::AiUsage => AI_TASKS_MESSAGE,
             MeterMenu::Git => LAZYGIT_MESSAGE,
             MeterMenu::Disk => YAZI_MESSAGE,
             MeterMenu::Cpu | MeterMenu::Ram | MeterMenu::Net => TASK_MANAGER_MESSAGE,
@@ -488,7 +488,7 @@ mod tests {
         assert_eq!(fitted(&meters, 15).unwrap(), " AI  65% ");
         assert_eq!(
             meters.click_targets(15),
-            vec![((1, 8), MeterMenu::ClaudeUsage)]
+            vec![((1, 8), MeterMenu::AiUsage)]
         );
     }
 
@@ -539,20 +539,20 @@ mod tests {
             [
                 ("c  95%".to_owned(), MeterMenu::Cpu),
                 ("d  40%".to_owned(), MeterMenu::Disk),
-                ("AI  65%".to_owned(), MeterMenu::ClaudeUsage),
-                ("AI7   -%".to_owned(), MeterMenu::ClaudeUsage),
+                ("AI  65%".to_owned(), MeterMenu::AiUsage),
+                ("AI7   -%".to_owned(), MeterMenu::AiUsage),
                 (texts[4].0.clone(), MeterMenu::Net),
             ]
         );
         let ranges = MetersRanges::new(Some((100, 100 + output.len())), targets);
         assert_eq!(ranges.targets[1].0, (108, 114));
-        // the Claude usage meters share a menu, opened where the first starts
+        // the AI usage meters share a menu, opened where the first starts
         let meters_end = 100 + output.len();
         let (ai_start, _) = ranges.targets[2].0;
         let (_, ai_end) = ranges.targets[3].0;
         assert_eq!(
             ranges.menu_at(ai_end - 1),
-            Some((MeterMenu::ClaudeUsage, ai_start, meters_end))
+            Some((MeterMenu::AiUsage, ai_start, meters_end))
         );
         assert_eq!(ranges.menu_at(108), Some((MeterMenu::Disk, 108, meters_end)));
         // (between the meters)

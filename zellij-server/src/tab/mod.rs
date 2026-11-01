@@ -10551,6 +10551,7 @@ pub fn pane_info_for_pane(
     let (default_fg, default_bg) = pane.get_pane_default_colors();
     pane_info.default_fg = default_fg;
     pane_info.default_bg = default_bg;
+    pane_info.is_pinned = pane.current_geom().is_pinned;
     if pane.is_nested_guest() {
         pane_info.nested_session_name = pane.guest_session_name();
     }

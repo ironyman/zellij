@@ -877,6 +877,7 @@ message PaneInfo {
     PaneAttention attention = 28;
     CommandState command_state = 29;
     repeated ProgramStatusRecord program_status = 30;
+    bool is_pinned = 147;
 }
 
 message IndexInPaneGroup {

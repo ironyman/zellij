@@ -173,6 +173,8 @@ pub struct PaneFrame {
     pane_is_stacked: bool,
     should_draw_pane_frames: bool,
     is_pinned: bool,
+    // whether the pin checkbox is shown (and can be clicked) on a floating pane
+    show_pin: bool,
     is_floating: bool,
     content_offset: Offset,
     mouse_is_hovering_over_pane: bool,
@@ -223,6 +225,7 @@ impl PaneFrame {
             pane_is_stacked: frame_params.pane_is_stacked,
             should_draw_pane_frames: frame_params.should_draw_pane_frames,
             is_pinned: false,
+            show_pin: true,
             is_floating: frame_params.pane_is_floating,
             content_offset: frame_params.content_offset,
             mouse_is_hovering_over_pane: frame_params.mouse_is_hovering_over_pane,
@@ -248,6 +251,10 @@ impl PaneFrame {
     }
     pub fn is_pinned(mut self, is_pinned: bool) -> Self {
         self.is_pinned = is_pinned;
+        self
+    }
+    pub fn show_pin(mut self, show_pin: bool) -> Self {
+        self.show_pin = show_pin;
         self
     }
     pub fn add_exit_status(&mut self, exit_status: Option<i32>) {
@@ -357,7 +364,7 @@ impl PaneFrame {
         let has_scroll = self.scroll_position.0 > 0 || self.scroll_position.1 > 0;
         if has_scroll && self.is_selectable {
             // TODO: don't show SCROLL at all for plugins
-            let pin_indication = if self.is_floating && self.is_selectable {
+            let pin_indication = if self.is_floating && self.is_selectable && self.show_pin {
                 self.render_pinned_indication(max_length)
             } else {
                 None
@@ -382,7 +389,7 @@ impl PaneFrame {
                 (None, Some(scroll_indication)) => Some(scroll_indication),
                 _ => None,
             }
-        } else if self.is_floating && self.is_selectable {
+        } else if self.is_floating && self.is_selectable && self.show_pin {
             self.render_pinned_indication(max_length)
         } else {
             None
@@ -1458,7 +1465,7 @@ impl PaneFrame {
             && position.column() <= x_position + 1
     }
     pub fn clicked_on_pinned(&self, position: Position) -> bool {
-        if self.is_floating {
+        if self.is_floating && self.show_pin {
             // TODO: this is not entirely accurate because our relative position calculation in
             // itself isn't - when that is fixed, we should adjust this as well
             let close_button_len = if self.close_button_drawn.0.get() {

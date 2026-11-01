@@ -424,6 +424,7 @@ impl Pane for PluginPane {
         let frame_geom = frame_params
             .frame_geom_override
             .unwrap_or_else(|| self.current_geom());
+        let show_pin = self.is_pinnable();
         let grid = get_or_create_grid!(self, client_id);
         let err_context = || format!("failed to render frame for client {client_id}");
         let pane_title = if frame_params.blank_title {
@@ -454,7 +455,8 @@ impl Pane for PluginPane {
             pane_title,
             frame_params,
         )
-        .is_pinned(is_pinned);
+        .is_pinned(is_pinned)
+        .show_pin(show_pin);
         if let Some((frame_color_override, _text)) = self.pane_frame_color_override.as_ref() {
             frame.override_color(*frame_color_override);
         }
@@ -997,6 +999,17 @@ impl Pane for PluginPane {
 }
 
 impl PluginPane {
+    /// Whether its frame offers to pin it: unless it was opened with `pinnable "false"` in its
+    /// configuration (eg. a menu that closes once it loses focus).
+    fn is_pinnable(&self) -> bool {
+        let configuration = match &self.invoked_with {
+            Some(Run::Plugin(run_plugin)) => run_plugin.get_configuration(),
+            _ => None,
+        };
+        configuration.map_or(true, |configuration| {
+            configuration.inner().get("pinnable").map(|p| p.as_str()) != Some("false")
+        })
+    }
     fn resize_grids(&mut self) {
         let content_rows = self.get_content_rows();
         let content_columns = self.get_content_columns();

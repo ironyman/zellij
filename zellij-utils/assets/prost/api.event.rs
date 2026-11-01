@@ -1222,6 +1222,8 @@ pub struct PaneInfo {
     pub command_state: ::core::option::Option<CommandState>,
     #[prost(message, repeated, tag="30")]
     pub program_status: ::prost::alloc::vec::Vec<ProgramStatusRecord>,
+    #[prost(bool, tag="147")]
+    pub is_pinned: bool,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
