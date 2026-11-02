@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
-use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio::process::{Child, Command};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::process::{Child, ChildStdin, Command};
 
 /// How much a device may write to a pane at once (it is passed on the command line).
 const MAX_INPUT_BYTES: usize = 4096;
@@ -193,20 +193,69 @@ impl Zellij {
         Ok(())
     }
 
-    /// Follows what a pane shows: `zellij subscribe` prints a JSON line per render.
-    pub fn subscribe(&self, session: &str, pane: &str, scrollback: Option<usize>) -> Result<Subscription> {
+    /// Follows what a pane shows: `zellij subscribe` prints a JSON line per render. With a
+    /// `size`, the pane's tab is fitted to it, as for a terminal of that size;
+    /// [`Subscription::resize`] changes it.
+    pub fn subscribe(
+        &self,
+        session: &str,
+        pane: &str,
+        scrollback: Option<usize>,
+        size: Option<PaneSize>,
+    ) -> Result<Subscription> {
         let (session, pane) = (check_session_name(session)?, check_pane_id(pane)?);
         let mut command = self.command(Some(session));
         command.args(["subscribe", "--format", "json", "--ansi", "--pane-id", pane]);
         if let Some(lines) = scrollback {
             command.arg("--scrollback").arg(lines.to_string());
         }
+        if let Some(size) = size {
+            command.arg("--size").arg(size.to_string()).stdin(Stdio::piped());
+        }
         let mut child = command.spawn().with_context(|| format!("failed to run {}", self.program))?;
         let stdout = child.stdout.take().expect("piped");
+        let stdin = child.stdin.take();
         Ok(Subscription {
             child,
+            stdin,
             lines: BufReader::new(stdout).lines(),
         })
+    }
+}
+
+/// The size a device views a pane at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PaneSize {
+    pub columns: u16,
+    pub rows: u16,
+}
+
+impl PaneSize {
+    pub const MAX: u16 = 1000;
+
+    /// `columns` and `rows`, from a device's params.
+    pub fn from_params(params: &Value) -> Result<Option<PaneSize>> {
+        let (columns, rows) = (&params["columns"], &params["rows"]);
+        if columns.is_null() && rows.is_null() {
+            return Ok(None);
+        }
+        let dimension = |value: &Value, name: &str| {
+            value
+                .as_u64()
+                .filter(|n| (1..=Self::MAX as u64).contains(n))
+                .map(|n| n as u16)
+                .ok_or_else(|| anyhow!("{name}: expected 1 to {}", Self::MAX))
+        };
+        Ok(Some(PaneSize {
+            columns: dimension(columns, "columns")?,
+            rows: dimension(rows, "rows")?,
+        }))
+    }
+}
+
+impl std::fmt::Display for PaneSize {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}x{}", self.columns, self.rows)
     }
 }
 
@@ -214,10 +263,20 @@ pub struct Subscription {
     // (killed when dropped)
     #[allow(dead_code)]
     child: Child,
+    /// (only when viewed at a size)
+    stdin: Option<ChildStdin>,
     lines: tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
 }
 
 impl Subscription {
+    /// Views the pane at another size (only a subscription made with a size can be resized).
+    pub async fn resize(&mut self, size: PaneSize) -> Result<()> {
+        let stdin = self.stdin.as_mut().ok_or_else(|| anyhow!("not attached with a size"))?;
+        stdin.write_all(format!("{size}\n").as_bytes()).await?;
+        stdin.flush().await?;
+        Ok(())
+    }
+
     /// The next event (`pane_update` or `pane_closed`), or `None` when it ended.
     pub async fn next(&mut self) -> Option<Value> {
         loop {
@@ -232,6 +291,20 @@ impl Subscription {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pane_sizes_are_checked() {
+        assert_eq!(PaneSize::from_params(&json!({})).unwrap(), None);
+        assert_eq!(
+            PaneSize::from_params(&json!({"columns": 60, "rows": 30})).unwrap(),
+            Some(PaneSize { columns: 60, rows: 30 })
+        );
+        assert!(PaneSize::from_params(&json!({"columns": 60})).is_err());
+        assert!(PaneSize::from_params(&json!({"columns": 0, "rows": 30})).is_err());
+        assert!(PaneSize::from_params(&json!({"columns": 60, "rows": "--x"})).is_err());
+        assert!(PaneSize::from_params(&json!({"columns": 5000, "rows": 30})).is_err());
+        assert_eq!(PaneSize { columns: 60, rows: 30 }.to_string(), "60x30");
+    }
 
     #[test]
     fn pane_ids_and_session_names_are_checked() {

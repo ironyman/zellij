@@ -827,6 +827,28 @@ pub struct SubscribeCli {
     /// Preserve ANSI styling in the output
     #[clap(long)]
     pub ansi: bool,
+
+    /// Count this size (eg. 60x30) for the pane's tab, as for a client of a terminal this size:
+    /// the tab fits it while subscribed (its layout is otherwise left as it is). Later sizes can
+    /// be written to stdin, one COLSxROWS per line. Takes a single pane.
+    #[clap(long, value_parser = parse_subscribe_size)]
+    pub size: Option<(usize, usize)>,
+}
+
+/// `COLSxROWS`, eg. `60x30`.
+pub fn parse_subscribe_size(text: &str) -> Result<(usize, usize), String> {
+    let (cols, rows) = text
+        .trim()
+        .split_once(['x', 'X'])
+        .ok_or_else(|| format!("expected COLSxROWS, got '{}'", text))?;
+    let parse = |part: &str| {
+        part.trim()
+            .parse::<usize>()
+            .ok()
+            .filter(|n| (1..=10_000).contains(n))
+            .ok_or_else(|| format!("expected COLSxROWS, got '{}'", text))
+    };
+    Ok((parse(cols)?, parse(rows)?))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ValueEnum)]
@@ -2587,6 +2609,17 @@ mod tests {
             "100",
         ]);
         assert_eq!(s.scrollback, Some(100));
+    }
+
+    #[test]
+    fn subscribe_size() {
+        let s = parse_subscribe(&["subscribe", "--pane-id", "terminal_1", "--size", "60x30"]);
+        assert_eq!(s.size, Some((60, 30)));
+        let s = parse_subscribe(&["subscribe", "--pane-id", "terminal_1"]);
+        assert_eq!(s.size, None);
+        assert!(parse_subscribe_size("60").is_err());
+        assert!(parse_subscribe_size("0x30").is_err());
+        assert_eq!(parse_subscribe_size(" 80X24 "), Ok((80, 24)));
     }
 
     #[test]

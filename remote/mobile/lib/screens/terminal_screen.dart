@@ -65,6 +65,12 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
   Future<List<ZellijPane>>? _panes;
 
+  // [TerminalFit.resize]: the size that fits the screen, and the size the pane was asked for
+  ({int columns, int rows})? _fits;
+  ({int columns, int rows})? _asked;
+  Timer? _resizeSoon;
+  TerminalFit _attachedFit = TerminalFit.screen;
+
   // what is typed is sent in batches, since every send runs a Zellij command on the host
   final _typed = StringBuffer();
   Timer? _flush;
@@ -81,7 +87,45 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
   void _onSettings() {
     _applySystemBars();
+    // into or out of resizing: attached afresh, with or without a size
+    final resizing = _settings.fit == TerminalFit.resize;
+    if (resizing != (_attachedFit == TerminalFit.resize)) _reattach();
     setState(() {});
+  }
+
+  bool get _resizing => _settings.fit == TerminalFit.resize;
+
+  /// What fits [area] at the chosen text size, when resizing: the pane follows it (a little
+  /// after the last change, so that a keyboard sliding in does not resize it at every frame).
+  void _fitTo(Size area) {
+    if (!_resizing || area.isEmpty) return;
+    final cell = cellSize(TerminalStyle(fontSize: _settings.fontSize));
+    final fits = (
+      columns: (area.width / cell.width).floor().clamp(20, 1000),
+      rows: (area.height / cell.height).floor().clamp(5, 1000),
+    );
+    if (fits == _fits) return;
+    _fits = fits;
+    _resizeSoon?.cancel();
+    _resizeSoon = Timer(Duration(milliseconds: _stream == null && _asked == null ? 0 : 250), _resizeToFit);
+  }
+
+  Future<void> _resizeToFit() async {
+    final fits = _fits;
+    if (!mounted || !_resizing || fits == null || fits == _asked) return;
+    final stream = _stream;
+    if (stream == null || _attachedFit != TerminalFit.resize) {
+      // (the first size: attached with it)
+      if (_problem == null && _stream == null && _asked == null) _attach();
+      return;
+    }
+    _asked = fits;
+    setState(() => _columns = fits.columns);
+    try {
+      await widget.client.resize(stream, fits.columns, fits.rows);
+    } on RequestError catch (e) {
+      if (mounted) setState(() => _problem = e.message);
+    }
   }
 
   void _applySystemBars() {
@@ -89,10 +133,19 @@ class _TerminalScreenState extends State<TerminalScreen> {
   }
 
   Future<void> _attach() async {
-    setState(() => _problem = null);
-    if (widget.columns == null) _lookUpSize();
+    // resizing: attached once the screen's size is known (see [_fitTo])
+    final fits = _resizing ? _fits : null;
+    if (_resizing && fits == null) return;
+    _attachedFit = _settings.fit;
+    _asked = fits;
+    setState(() {
+      _problem = null;
+      if (fits != null) _columns = fits.columns;
+    });
+    if (widget.columns == null && fits == null) _lookUpSize();
     try {
-      final stream = await widget.client.attach(widget.session, widget.paneId);
+      final stream = await widget.client.attach(widget.session, widget.paneId,
+          columns: fits?.columns, rows: fits?.rows);
       if (!mounted) {
         widget.client.detach(stream);
         return;
@@ -122,9 +175,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
     }
     final viewport = [for (final line in (event['viewport'] as List? ?? const [])) '$line'];
     if (viewport.isEmpty) return;
-    // (without the pane's size, as wide as its widest line)
+    // (without the pane's size, as wide as its widest line; resized, the size asked for)
     final widest = viewport.map(_visibleLength).fold(0, (a, b) => a > b ? a : b);
-    final columns = widest > _columns ? widest : _columns;
+    final asked = _attachedFit == TerminalFit.resize ? _asked : null;
+    final columns = asked != null ? asked.columns : (widest > _columns ? widest : _columns);
     if (columns != _columns || viewport.length != _rows || !_rendered) {
       setState(() {
         _columns = columns;
@@ -133,9 +187,14 @@ class _TerminalScreenState extends State<TerminalScreen> {
       });
     }
     if (_terminal.viewWidth != _columns || _terminal.viewHeight != _rows) _terminal.resize(_columns, _rows);
-    // the whole screen, every time: home, clear, then the lines (and no cursor: where it is in the
-    // pane is not sent, and the end of the last line would be wrong)
-    _terminal.write('\x1b[0m\x1b[H\x1b[2J${viewport.join('\x1b[0m\r\n')}\x1b[0m\x1b[?25l');
+    // the whole screen, every time: home, clear, then the lines, then the cursor where it is in
+    // the pane (hidden when the pane hides it, or the host does not say where it is)
+    final cursor = event['cursor'];
+    final x = cursor is Map ? cursor['x'] : null;
+    final y = cursor is Map ? cursor['y'] : null;
+    final showCursor = x is int && y is int && x < _columns && y < _rows;
+    _terminal.write('\x1b[0m\x1b[H\x1b[2J${viewport.join('\x1b[0m\r\n')}\x1b[0m'
+        '${showCursor ? '\x1b[${y + 1};${x + 1}H\x1b[?25h' : '\x1b[?25l'}');
   }
 
   static final _ansi = RegExp(r'\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07');
@@ -197,12 +256,15 @@ class _TerminalScreenState extends State<TerminalScreen> {
     _events?.cancel();
     if (_stream != null) widget.client.detach(_stream!);
     _stream = null;
+    _asked = null;
+    if (!_resizing) _columns = widget.columns ?? 0;
     _attach();
   }
 
   @override
   void dispose() {
     _flush?.cancel();
+    _resizeSoon?.cancel();
     if (_typed.isNotEmpty) _send();
     _events?.cancel();
     final stream = _stream;
@@ -322,7 +384,11 @@ class _TerminalScreenState extends State<TerminalScreen> {
               Text('Pane size $_columns×$_rows', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 4),
               Text(
-                'The pane keeps its size on the host. Pinch to zoom, drag to pan, double-tap to zoom in or back.',
+                _resizing
+                    ? 'The pane is resized on the host to fit this screen at the text size below, as if '
+                        'Zellij were attached from a terminal this size: the tab on the computer shrinks to it '
+                        'while you are here.'
+                    : 'The pane keeps its size on the host. Pinch to zoom, drag to pan, double-tap to zoom in or back.',
                 style: TextStyle(color: TerminalLook.dim, fontSize: 13),
               ),
               const SizedBox(height: 16),
@@ -332,13 +398,14 @@ class _TerminalScreenState extends State<TerminalScreen> {
                   ButtonSegment(value: TerminalFit.screen, icon: Icon(Icons.fit_screen), label: Text('Screen')),
                   ButtonSegment(value: TerminalFit.width, icon: Icon(Icons.swap_horiz), label: Text('Width')),
                   ButtonSegment(value: TerminalFit.original, icon: Icon(Icons.crop_original), label: Text('Original')),
+                  ButtonSegment(value: TerminalFit.resize, icon: Icon(Icons.aspect_ratio), label: Text('Resize')),
                 ],
                 selected: {_settings.fit},
                 onSelectionChanged: (fit) => _setFit(fit.first),
               ),
               const SizedBox(height: 16),
               Row(children: [
-                const Text('Original text size'),
+                Text(_resizing ? 'Text size' : 'Original text size'),
                 Expanded(
                   child: Slider(
                     value: _settings.fontSize,
@@ -550,6 +617,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
                     TerminalFit.screen => Icons.fit_screen,
                     TerminalFit.width => Icons.swap_horiz,
                     TerminalFit.original => Icons.crop_original,
+                    TerminalFit.resize => Icons.aspect_ratio,
                   },
             color: TerminalLook.white,
             size: 22,
@@ -682,7 +750,12 @@ class _TerminalScreenState extends State<TerminalScreen> {
                 child: Padding(
                   // a little room at the sides
                   padding: const EdgeInsets.symmetric(horizontal: 3),
-                  child: Stack(fit: StackFit.expand, children: [
+                  child: LayoutBuilder(builder: (context, area) {
+                    final size = area.biggest;
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (mounted) _fitTo(size);
+                    });
+                    return Stack(fit: StackFit.expand, children: [
                     if (_columns > 0)
                       ZoomTerminalView(
                         key: _zoomKey,
@@ -714,7 +787,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
                           child: CircularProgressIndicator(strokeWidth: 2, color: TerminalLook.dim),
                         ),
                       ),
-                  ]),
+                    ]);
+                  }),
                 ),
               ),
               _toolbarPages(),

@@ -124,6 +124,10 @@ message PaneRenderUpdateMsg {
   repeated string scrollback = 3;
   bool has_scrollback = 4;
   bool is_initial = 5;
+  // where the cursor is in the viewport, when it is shown
+  bool has_cursor = 126;
+  uint32 cursor_x = 127;
+  uint32 cursor_y = 128;
 }
 
 message SubscribedPaneClosedMsg {

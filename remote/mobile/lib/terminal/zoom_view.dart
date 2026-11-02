@@ -123,7 +123,7 @@ class ZoomTerminalViewState extends State<ZoomTerminalView> with TickerProviderS
     return switch (fit) {
       TerminalFit.screen => math.min(_viewport.width / content.width, _viewport.height / content.height),
       TerminalFit.width => _viewport.width / content.width,
-      TerminalFit.original => 1,
+      TerminalFit.original || TerminalFit.resize => 1,
     };
   }
 

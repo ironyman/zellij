@@ -14,6 +14,7 @@ use zellij_utils::{
     errors::prelude::*,
     input::actions::Action,
     ipc::{ClientToServerMsg, ExitReason, IpcReceiveError, ServerToClientMsg},
+    pane_size::Size,
     prompt::{self, ChoiceItem, PromptElement},
     session_events::CliEventFilter,
 };
@@ -844,6 +845,34 @@ pub fn start_subscribe_client(
         ansi: subscribe_cli.ansi,
     });
 
+    // Sized: the first size now, and any later ones as they are written to stdin
+    if let Some((cols, rows)) = subscribe_cli.size {
+        if pane_ids.len() != 1 {
+            eprintln!("--size takes a single --pane-id");
+            process::exit(2);
+        }
+        os_input.send_to_server(ClientToServerMsg::SetSubscriberSize {
+            size: Size { rows, cols },
+        });
+        let sizes_input = os_input.box_clone();
+        std::thread::spawn(move || {
+            for line in io::stdin().lock().lines() {
+                let Ok(line) = line else { break };
+                if line.trim().is_empty() {
+                    continue;
+                }
+                match zellij_utils::cli::parse_subscribe_size(&line) {
+                    Ok((cols, rows)) => {
+                        sizes_input.send_to_server(ClientToServerMsg::SetSubscriberSize {
+                            size: Size { rows, cols },
+                        })
+                    },
+                    Err(e) => eprintln!("{}", e),
+                }
+            }
+        });
+    }
+
     // Track remaining panes for exit-on-all-closed
     let mut remaining_panes: HashSet<PaneId> = pane_ids.into_iter().collect();
 
@@ -859,6 +888,7 @@ pub fn start_subscribe_client(
                     viewport,
                     scrollback,
                     is_initial,
+                    cursor,
                 },
                 _,
             )) => match subscribe_cli.format {
@@ -880,6 +910,7 @@ pub fn start_subscribe_client(
                         "viewport": viewport,
                         "scrollback": scrollback,
                         "is_initial": is_initial,
+                        "cursor": cursor.map(|(x, y)| serde_json::json!({"x": x, "y": y})),
                     });
                     let _ = writeln!(stdout, "{}", json);
                     let _ = stdout.flush();

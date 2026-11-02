@@ -15,7 +15,7 @@ use crate::{
         HostTerminalFocusChangedMsg, HostTerminalThemeChangedMsg,
         HostTerminalThemeIndication as ProtoHostTerminalThemeIndication, HostThemeModeMsg,
         InputMode as ProtoInputMode, KeyMsg, KillSessionMsg, KittyGraphicsSupportMsg,
-        KittyZlibSupportMsg, LayoutMetadata as ProtoLayoutMetadata, LogErrorMsg, LogMsg,
+        KittyZlibSupportMsg, SetSubscriberSizeMsg, LayoutMetadata as ProtoLayoutMetadata, LogErrorMsg, LogMsg,
         MobileActivePaneMsg, MobilePaneMsg, MobileRenderPrefsMsg, MobileSessionMsg, MobileSizeMsg,
         MobileStateMsg, MobileTabMsg, NestedSessionFrameFromHostMsg,
         PaneMetadata as ProtoPaneMetadata, PaneRenderUpdateMsg, PasteFromClipboardMsg,
@@ -173,6 +173,11 @@ impl From<ClientToServerMsg> for ProtoClientToServerMsg {
             }),
             ClientToServerMsg::KittyZlibSupport { supported } => {
                 client_to_server_msg::Message::KittyZlibSupport(KittyZlibSupportMsg { supported })
+            },
+            ClientToServerMsg::SetSubscriberSize { size } => {
+                client_to_server_msg::Message::SetSubscriberSize(SetSubscriberSizeMsg {
+                    size: Some(size.into()),
+                })
             },
             ClientToServerMsg::SixelSupport { supported } => {
                 client_to_server_msg::Message::SixelSupport(SixelSupportMsg { supported })
@@ -416,6 +421,14 @@ impl TryFrom<ProtoClientToServerMsg> for ClientToServerMsg {
                     supported: msg.supported,
                 })
             },
+            Some(client_to_server_msg::Message::SetSubscriberSize(msg)) => {
+                Ok(ClientToServerMsg::SetSubscriberSize {
+                    size: msg
+                        .size
+                        .ok_or_else(|| anyhow!("Missing size"))?
+                        .try_into()?,
+                })
+            },
             Some(client_to_server_msg::Message::SixelSupport(msg)) => {
                 Ok(ClientToServerMsg::SixelSupport {
                     supported: msg.supported,
@@ -589,12 +602,16 @@ impl From<ServerToClientMsg> for ProtoServerToClientMsg {
                 viewport,
                 scrollback,
                 is_initial,
+                cursor,
             } => server_to_client_msg::Message::PaneRenderUpdate(PaneRenderUpdateMsg {
                 pane_id: Some(pane_id.into()),
                 viewport,
                 scrollback: scrollback.clone().unwrap_or_default(),
                 has_scrollback: scrollback.is_some(),
                 is_initial,
+                has_cursor: cursor.is_some(),
+                cursor_x: cursor.map(|(x, _)| x as u32).unwrap_or(0),
+                cursor_y: cursor.map(|(_, y)| y as u32).unwrap_or(0),
             }),
             ServerToClientMsg::SubscribedPaneClosed { pane_id } => {
                 server_to_client_msg::Message::SubscribedPaneClosed(SubscribedPaneClosedMsg {
@@ -885,6 +902,9 @@ impl TryFrom<ProtoServerToClientMsg> for ServerToClientMsg {
                     viewport: msg.viewport,
                     scrollback,
                     is_initial: msg.is_initial,
+                    cursor: msg
+                        .has_cursor
+                        .then(|| (msg.cursor_x as usize, msg.cursor_y as usize)),
                 })
             },
             Some(server_to_client_msg::Message::SubscribedPaneClosed(msg)) => {

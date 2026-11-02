@@ -6335,11 +6335,13 @@ fn subscriber_no_update_on_unchanged_viewport() {
         false,
     );
 
-    let initial_viewport = {
+    let (initial_viewport, initial_cursor) = {
         let msgs = messages.lock().unwrap();
         let client_msgs = msgs.get(&100).unwrap();
         match &client_msgs[0] {
-            ServerToClientMsg::PaneRenderUpdate { viewport, .. } => viewport.clone(),
+            ServerToClientMsg::PaneRenderUpdate {
+                viewport, cursor, ..
+            } => (viewport.clone(), *cursor),
             _ => panic!("Expected PaneRenderUpdate"),
         }
     };
@@ -6349,6 +6351,7 @@ fn subscriber_no_update_on_unchanged_viewport() {
         zellij_utils::data::PaneId::Terminal(1),
         PaneContents {
             viewport: initial_viewport,
+            cursor: initial_cursor,
             ..Default::default()
         },
     );
@@ -6357,6 +6360,51 @@ fn subscriber_no_update_on_unchanged_viewport() {
     let msgs = messages.lock().unwrap();
     let client_msgs = msgs.get(&100).unwrap();
     assert_eq!(client_msgs.len(), 1);
+}
+
+#[test]
+fn subscriber_receives_update_on_moved_cursor() {
+    let size = Size { cols: 80, rows: 20 };
+    let (mut screen, messages) = create_new_screen_with_message_capture(size);
+    new_tab(&mut screen, 1, 0);
+
+    screen.subscribe_to_pane_renders(
+        100,
+        vec![zellij_utils::data::PaneId::Terminal(1)],
+        None,
+        false,
+    );
+
+    let initial_viewport = {
+        let msgs = messages.lock().unwrap();
+        let client_msgs = msgs.get(&100).unwrap();
+        match &client_msgs[0] {
+            ServerToClientMsg::PaneRenderUpdate { viewport, .. } => viewport.clone(),
+            _ => panic!("Expected PaneRenderUpdate"),
+        }
+    };
+
+    // the same viewport, the cursor elsewhere
+    let mut pane_map = HashMap::new();
+    pane_map.insert(
+        zellij_utils::data::PaneId::Terminal(1),
+        PaneContents {
+            viewport: initial_viewport,
+            cursor: Some((5, 3)),
+            ..Default::default()
+        },
+    );
+    screen.deliver_subscriber_updates_from_map(&pane_map, None);
+    // and again unchanged: nothing more
+    screen.deliver_subscriber_updates_from_map(&pane_map, None);
+
+    let msgs = messages.lock().unwrap();
+    let client_msgs = msgs.get(&100).unwrap();
+    assert_eq!(client_msgs.len(), 2);
+    match &client_msgs[1] {
+        ServerToClientMsg::PaneRenderUpdate { cursor, .. } => assert_eq!(*cursor, Some((5, 3))),
+        other => panic!("Expected PaneRenderUpdate, got {:?}", other),
+    }
 }
 
 #[test]
@@ -21724,5 +21772,88 @@ fn sticky_floating_pane_outlives_its_tab() {
         tab_position_of_pane(&screen, sticky_pane),
         Some(0),
         "sticky pane moved to the remaining tab"
+    );
+}
+
+#[test]
+fn sized_subscriber_fits_tab_and_leaves_its_layout_alone() {
+    let mut screen = create_new_screen(Size { cols: 80, rows: 20 }, true, true);
+    new_tab(&mut screen, 1, 0);
+    screen.set_client_size(1, Size { cols: 80, rows: 20 });
+    let pane_id = screen
+        .get_active_tab(1)
+        .unwrap()
+        .get_active_pane_id(1)
+        .unwrap();
+    let subscribed_pane = match pane_id {
+        PaneId::Terminal(id) => zellij_utils::data::PaneId::Terminal(id),
+        PaneId::Plugin(id) => zellij_utils::data::PaneId::Plugin(id),
+    };
+    screen.subscribe_to_pane_renders(100, vec![subscribed_pane], None, false);
+
+    screen
+        .set_subscriber_size(100, Size { cols: 40, rows: 10 })
+        .expect("TEST");
+    let tab = screen.tabs.get(&0).unwrap();
+    assert_eq!(
+        tab.size,
+        Size { cols: 40, rows: 10 },
+        "the subscriber's size counts in the smallest-client rule"
+    );
+    assert!(!tab.is_fullscreen_active(), "only the size changes");
+
+    screen
+        .set_subscriber_size(100, Size { cols: 60, rows: 15 })
+        .expect("TEST");
+    assert_eq!(screen.tabs.get(&0).unwrap().size, Size { cols: 60, rows: 15 });
+
+    screen
+        .set_subscriber_size(100, Size { cols: 200, rows: 50 })
+        .expect("TEST");
+    assert_eq!(
+        screen.tabs.get(&0).unwrap().size,
+        Size { cols: 80, rows: 20 },
+        "a larger subscriber leaves the tab at the desktop's size"
+    );
+
+    screen.remove_client(100).expect("TEST");
+    let tab = screen.tabs.get(&0).unwrap();
+    assert_eq!(tab.size, Size { cols: 80, rows: 20 });
+    assert!(!tab.is_fullscreen_active());
+}
+
+#[test]
+fn unsized_subscriber_leaves_tab_alone() {
+    let mut screen = create_new_screen(Size { cols: 80, rows: 20 }, true, true);
+    new_tab(&mut screen, 1, 0);
+    screen.set_client_size(1, Size { cols: 80, rows: 20 });
+    screen
+        .set_subscriber_size(100, Size { cols: 40, rows: 10 })
+        .expect("TEST");
+    let tab = screen.tabs.get(&0).unwrap();
+    assert_eq!(tab.size, Size { cols: 80, rows: 20 });
+    assert!(!tab.is_fullscreen_active());
+}
+
+#[test]
+fn sized_subscriber_on_tab_without_clients_restores_tab_size() {
+    let mut screen = create_new_screen(Size { cols: 120, rows: 40 }, true, true);
+    new_tab(&mut screen, 1, 0);
+    new_tab(&mut screen, 2, 1);
+    screen.set_client_size(1, Size { cols: 120, rows: 40 });
+    // the computer is on the second tab, the phone views the pane of the first one
+    assert_eq!(screen.active_tab_ids.get(&1), Some(&1));
+    screen.subscribe_to_pane_renders(100, vec![zellij_utils::data::PaneId::Terminal(1)], None, false);
+    screen
+        .set_subscriber_size(100, Size { cols: 40, rows: 15 })
+        .expect("TEST");
+    assert_eq!(screen.tabs.get(&0).unwrap().size, Size { cols: 40, rows: 15 });
+    assert_eq!(screen.tabs.get(&1).unwrap().size, Size { cols: 120, rows: 40 });
+
+    screen.remove_client(100).expect("TEST");
+    assert_eq!(
+        screen.tabs.get(&0).unwrap().size,
+        Size { cols: 120, rows: 40 },
+        "a tab nobody else is viewing goes back to the session's size, not the phone's"
     );
 }

@@ -217,12 +217,22 @@ class RemoteClient extends ChangeNotifier {
     ];
   }
 
-  Future<PaneStream> attach(String session, String pane) async {
-    final result = await request('pane.attach', {'session': session, 'pane': pane}) as Map;
+  /// Follows a pane. With [columns] and [rows], the pane's tab on the host is fitted to that
+  /// size, as for a terminal of that size: see [resize].
+  Future<PaneStream> attach(String session, String pane, {int? columns, int? rows}) async {
+    final result = await request('pane.attach', {
+      'session': session,
+      'pane': pane,
+      if (columns != null && rows != null) ...{'columns': columns, 'rows': rows},
+    }) as Map;
     final stream = PaneStream(result['sub'] as String);
     _streams[stream.sub] = stream;
     return stream;
   }
+
+  /// Views a pane attached with a size at another size.
+  Future<void> resize(PaneStream stream, int columns, int rows) =>
+      request('pane.resize', {'sub': stream.sub, 'columns': columns, 'rows': rows});
 
   Future<void> detach(PaneStream stream) async {
     _streams.remove(stream.sub);

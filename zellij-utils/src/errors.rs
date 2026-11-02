@@ -626,6 +626,7 @@ pub enum ScreenContext {
     ClearPluginHighlights,
     DesktopNotificationResponse,
     SubscribeToPaneRenders,
+    SetSubscriberSize,
     NotifyPaneClosedToSubscribers,
     SubscribeToEvents,
     NotifyEventSubscribers,

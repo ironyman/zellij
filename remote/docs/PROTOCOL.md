@@ -138,7 +138,8 @@ Details: [LIMITS.md](LIMITS.md).
 Device -> bridge: `{t: "hello"}` first (the bridge answers with `state` and `notifications`), then
 requests `{t: "req", id, method, params}`, answered with `{t: "res", id, ok, result | error}`.
 Bridge -> device: `{t: "state", state}` on every change, `{t: "notify", notification}`,
-`{t: "stream", sub, kind: "render" | "closed", ...}` for attached panes.
+`{t: "stream", sub, kind: "render" | "closed", ...}` for attached panes; a render has `viewport`,
+`scrollback`, `initial` and `cursor` (`{x, y}` in the viewport, or `null` when the pane hides it).
 
 | Method | Params | Result |
 | --- | --- | --- |
@@ -150,7 +151,8 @@ Bridge -> device: `{t: "state", state}` on every change, `{t: "notify", notifica
 | `session.send` | `{id, text, submit?}` | `{}` (typed into the Claude session's pane) |
 | `zellij.sessions` | - | `{sessions: [{name, current, exited}]}` |
 | `zellij.panes` | `{session}` | `{panes: [{id, kind, title, tab_name, tab_position, command, cwd, focused, floating, exited, rows, columns}]}` |
-| `pane.attach` | `{session, pane, scrollback?}` | `{sub}`, then `stream` messages |
+| `pane.attach` | `{session, pane, scrollback?, columns?, rows?}` | `{sub}`, then `stream` messages; with `columns` and `rows`, the pane's tab is fitted to that size, as for a terminal of that size |
+| `pane.resize` | `{sub, columns, rows}` | `{}` (a pane attached with a size, at another size) |
 | `pane.detach` | `{sub}` | `{}` |
 | `pane.input` | `{session, pane, data}` | `{}` (UTF-8 written as is, eg. `"\u001b[A"`) |
 | `pane.keys` | `{session, pane, keys}` | `{}` (eg. `["Ctrl c"]`) |

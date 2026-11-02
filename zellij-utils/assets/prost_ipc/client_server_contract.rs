@@ -4369,7 +4369,7 @@ impl AppStartupMode {
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ClientToServerMsg {
-    #[prost(oneof="client_to_server_msg::Message", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39")]
+    #[prost(oneof="client_to_server_msg::Message", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 149")]
     pub message: ::core::option::Option<client_to_server_msg::Message>,
 }
 /// Nested message and enum types in `ClientToServerMsg`.
@@ -4451,6 +4451,8 @@ pub mod client_to_server_msg {
         SubscribeToEvents(super::SubscribeToEventsMsg),
         #[prost(message, tag="39")]
         SetWebSharing(super::SetWebSharingMsg),
+        #[prost(message, tag="149")]
+        SetSubscriberSize(super::SetSubscriberSizeMsg),
     }
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
@@ -4627,6 +4629,12 @@ pub struct KittyGraphicsSupportMsg {
 pub struct KittyZlibSupportMsg {
     #[prost(bool, tag="1")]
     pub supported: bool,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SetSubscriberSizeMsg {
+    #[prost(message, optional, tag="1")]
+    pub size: ::core::option::Option<Size>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -5125,6 +5133,13 @@ pub struct PaneRenderUpdateMsg {
     pub has_scrollback: bool,
     #[prost(bool, tag="5")]
     pub is_initial: bool,
+    /// where the cursor is in the viewport, when it is shown
+    #[prost(bool, tag="126")]
+    pub has_cursor: bool,
+    #[prost(uint32, tag="127")]
+    pub cursor_x: u32,
+    #[prost(uint32, tag="128")]
+    pub cursor_y: u32,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

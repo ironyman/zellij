@@ -21,7 +21,7 @@ use tokio_tungstenite::tungstenite::Message;
 use super::config::{Config, Files, PairedDevice, PushContent, STATUS_FILE};
 use super::notify::{self, Notification};
 use super::state::{self, Session as ClaudeSession, Task, TaskInput, Titles};
-use super::zellij::Zellij;
+use super::zellij::{PaneSize, Zellij};
 use crate::crypto::{host_handshake, Identity, Kind, Reassembler, Session};
 use crate::link::{self, Candidate, DirectPath, Path};
 use crate::punch::{self, PeerAddresses};
@@ -272,6 +272,8 @@ impl Drop for Peer {
 struct Subscription {
     device: String,
     task: JoinHandle<()>,
+    /// (only when attached with a size)
+    resize: Option<mpsc::UnboundedSender<PaneSize>>,
 }
 
 /// What request handlers need, cheap to clone into their tasks.
@@ -647,6 +649,7 @@ impl<'a> Bridge<'a> {
                     "state.get" => Some(Ok(watch.state())),
                     "pane.attach" => Some(self.attach(device, &params, out)),
                     "pane.detach" => Some(self.detach(device, &params)),
+                    "pane.resize" => Some(self.resize(device, &params)),
                     _ => None,
                 };
                 match answer {
@@ -678,11 +681,17 @@ impl<'a> Bridge<'a> {
         let session = param(params, "session")?;
         let pane = pane_param(params)?;
         let scrollback = params["scrollback"].as_u64().map(|lines| lines.min(10_000) as usize);
+        // (a size changes the tab's size on the host, for everyone: like typing into it)
+        let size = PaneSize::from_params(params)?;
+        if size.is_some() && !self.shared.allow_pane_input {
+            bail!("changing panes is turned off on this computer");
+        }
         self.subscriptions.retain(|_, s| !s.task.is_finished());
         if self.subscriptions.values().filter(|s| s.device == device).count() >= MAX_SUBSCRIPTIONS_PER_DEVICE {
             bail!("too many attached panes");
         }
-        let mut subscription = self.shared.zellij.subscribe(session, &pane, scrollback)?;
+        let mut subscription = self.shared.zellij.subscribe(session, &pane, scrollback, size)?;
+        let (resize, mut resizes) = mpsc::unbounded_channel::<PaneSize>();
         self.next_subscription += 1;
         let sub = format!("s{}", self.next_subscription);
         let (out, device_id, sub_id) = (out.clone(), device.to_owned(), sub.clone());
@@ -693,7 +702,7 @@ impl<'a> Bridge<'a> {
                 out.send((device_id.clone(), body)).is_ok()
             };
             let render = |event: &Value| {
-                json!({"kind": "render", "viewport": event["viewport"], "scrollback": event["scrollback"], "initial": event["is_initial"]})
+                json!({"kind": "render", "viewport": event["viewport"], "scrollback": event["scrollback"], "initial": event["is_initial"], "cursor": event["cursor"]})
             };
             // renders can come much faster than a phone needs them: the last one at most every
             // `RENDER_INTERVAL` (the first one, which has the scrollback, right away)
@@ -718,6 +727,9 @@ impl<'a> Bridge<'a> {
                             if !stream(render(&event)) { return; }
                         }
                     },
+                    Some(size) = resizes.recv() => {
+                        if subscription.resize(size).await.is_err() { break; }
+                    },
                 }
             }
             if let Some(event) = latest.take() {
@@ -725,8 +737,22 @@ impl<'a> Bridge<'a> {
             }
             stream(json!({"kind": "closed"}));
         });
-        self.subscriptions.insert(sub.clone(), Subscription { device: device.to_owned(), task });
+        let resize = size.map(|_| resize);
+        self.subscriptions.insert(sub.clone(), Subscription { device: device.to_owned(), task, resize });
         Ok(json!({"sub": sub}))
+    }
+
+    fn resize(&mut self, device: &str, params: &Value) -> Result<Value> {
+        let sub = param(params, "sub")?;
+        let size = PaneSize::from_params(params)?.ok_or_else(|| anyhow!("missing columns and rows"))?;
+        match self.subscriptions.get(sub) {
+            Some(subscription) if subscription.device == device => {
+                let resize = subscription.resize.as_ref().ok_or_else(|| anyhow!("not attached with a size"))?;
+                resize.send(size).map_err(|_| anyhow!("the pane closed"))?;
+                Ok(json!({}))
+            },
+            _ => bail!("no such subscription"),
+        }
     }
 
     fn detach(&mut self, device: &str, params: &Value) -> Result<Value> {

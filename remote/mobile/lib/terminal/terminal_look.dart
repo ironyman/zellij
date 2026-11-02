@@ -24,7 +24,8 @@ class TerminalLook {
 
   /// The 16 colors, white on black.
   static const theme = TerminalTheme(
-    cursor: Color(0xFFFFFFFF),
+    // (see-through: the block is painted over the character under it)
+    cursor: Color(0x99FFFFFF),
     selection: Color(0x66FFFFFF),
     foreground: Color(0xFFFFFFFF),
     background: Color(0xFF000000),

@@ -1164,6 +1164,10 @@ pub enum ScreenInstruction {
         scrollback: Option<usize>,
         ansi: bool,
     },
+    SetSubscriberSize {
+        client_id: ClientId,
+        size: Size,
+    },
     NotifyPaneClosedToSubscribers {
         pane_id: zellij_utils::data::PaneId,
     },
@@ -1722,6 +1726,7 @@ impl From<&ScreenInstruction> for ScreenContext {
             ScreenInstruction::SubscribeToPaneRenders { .. } => {
                 ScreenContext::SubscribeToPaneRenders
             },
+            ScreenInstruction::SetSubscriberSize { .. } => ScreenContext::SetSubscriberSize,
             ScreenInstruction::NotifyPaneClosedToSubscribers { .. } => {
                 ScreenContext::NotifyPaneClosedToSubscribers
             },
@@ -1966,8 +1971,25 @@ impl WatcherState {
 struct PaneRenderSubscription {
     pane_ids: HashSet<zellij_utils::data::PaneId>,
     previous_viewports: HashMap<zellij_utils::data::PaneId, Vec<String>>,
+    // where the cursor was in the last update sent, so that a cursor moving over an unchanged
+    // viewport is sent too
+    previous_cursors: HashMap<zellij_utils::data::PaneId, Option<(usize, usize)>>,
     ansi: bool,
 }
+
+/// A pane render subscriber that views its pane at a size of its own (`zellij subscribe --size`),
+/// as a client of a terminal that size would: its tab counts this size in the smallest-client
+/// rule.
+#[derive(Debug, Clone, Copy)]
+struct SizedSubscriber {
+    pane_id: PaneId,
+    size: Size,
+    /// The tab's size before the subscriber sized it, for when nobody else views the tab.
+    tab_size_before: Option<Size>,
+}
+
+const MIN_SUBSCRIBER_COLS: usize = 20;
+const MIN_SUBSCRIBER_ROWS: usize = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NestedGuestChoice {
@@ -2227,6 +2249,7 @@ pub(crate) struct Screen {
     cached_layout_errors: Vec<LayoutWithError>,
     pane_render_subscribers: HashMap<ClientId, PaneRenderSubscription>,
     event_subscribers: event_subscribers::EventSubscribers,
+    sized_subscribers: HashMap<ClientId, SizedSubscriber>,
     background_plugin_subscriptions: HashMap<(PluginId, ClientId), HashSet<EventType>>,
     last_reported_plugin_tab_indices: HashMap<PluginId, usize>,
     pub(crate) pending_session_card: Option<ClientId>,
@@ -2616,6 +2639,7 @@ impl Screen {
             pane_mirrors: Default::default(),
             mirror_connector: Arc::new(zellij_utils::remote_mirror::RoutingConnector),
             live_views: Default::default(),
+            sized_subscribers: HashMap::new(),
             background_plugin_subscriptions: HashMap::new(),
             last_reported_plugin_tab_indices: HashMap::new(),
             pending_session_card: None,
@@ -3312,6 +3336,14 @@ impl Screen {
             if let Some(reference) = self.reference_size_for_client(client_id) {
                 rows.push(reference.rows);
                 cols.push(reference.cols);
+            }
+        }
+        if let Some(tab) = self.tabs.get(&tab_id) {
+            for subscriber in self.sized_subscribers.values() {
+                if tab.has_pane_with_pid(&subscriber.pane_id) {
+                    rows.push(subscriber.size.rows);
+                    cols.push(subscriber.size.cols);
+                }
             }
         }
         if rows.is_empty() || cols.is_empty() {
@@ -7207,6 +7239,8 @@ impl Screen {
             self.recompute_tab_size(prev_tab_id)
                 .with_context(err_context)?;
         }
+        self.remove_sized_subscriber(client_id)
+            .with_context(err_context)?;
         self.mode_info.remove(&client_id);
         self.client_keybinds.remove(&client_id);
         self.held_keybinds_requests.remove(&client_id);
@@ -11107,6 +11141,7 @@ impl Screen {
         ansi: bool,
     ) {
         let mut previous_viewports = HashMap::new();
+        let mut previous_cursors = HashMap::new();
         let mut valid_pane_ids = HashSet::new();
 
         // Get a regular client ID for plugin pane content queries
@@ -11154,10 +11189,12 @@ impl Screen {
                                 viewport: contents.viewport.clone(),
                                 scrollback: scrollback_data,
                                 is_initial: true,
+                                cursor: contents.cursor,
                             },
                         );
                     }
 
+                    previous_cursors.insert(*pane_id, contents.cursor);
                     previous_viewports.insert(*pane_id, contents.viewport);
                     valid_pane_ids.insert(*pane_id);
                     found = true;
@@ -11183,11 +11220,78 @@ impl Screen {
                 PaneRenderSubscription {
                     pane_ids: valid_pane_ids,
                     previous_viewports,
+                    previous_cursors,
                     ansi,
                 },
             );
         }
     }
+    /// Counts `size` for the subscriber's tab in the smallest-client rule (as when `zellij attach`
+    /// runs in a terminal of that size). Nothing else about the tab changes.
+    pub fn set_subscriber_size(&mut self, client_id: ClientId, size: Size) -> Result<()> {
+        let err_context = || format!("failed to set the size of subscriber {client_id}");
+        let Some(pane_id) = self
+            .pane_render_subscribers
+            .get(&client_id)
+            .and_then(|subscription| subscription.pane_ids.iter().next().copied())
+            .map(PaneId::from)
+        else {
+            return Ok(());
+        };
+        let size = Size {
+            rows: size.rows.max(MIN_SUBSCRIBER_ROWS),
+            cols: size.cols.max(MIN_SUBSCRIBER_COLS),
+        };
+        let tab_size_before = match self.sized_subscribers.get(&client_id) {
+            Some(previous) if previous.pane_id == pane_id => previous.tab_size_before,
+            _ => self
+                .tab_id_containing_pane(pane_id)
+                .and_then(|tab_id| self.tabs.get(&tab_id))
+                .map(|tab| tab.size),
+        };
+        self.sized_subscribers.insert(
+            client_id,
+            SizedSubscriber {
+                pane_id,
+                size,
+                tab_size_before,
+            },
+        );
+        if let Some(tab_id) = self.tab_id_containing_pane(pane_id) {
+            self.recompute_tab_size(tab_id).with_context(err_context)?;
+        }
+        self.render(None).with_context(err_context)?;
+        Ok(())
+    }
+
+    fn remove_sized_subscriber(&mut self, client_id: ClientId) -> Result<()> {
+        let Some(subscriber) = self.sized_subscribers.remove(&client_id) else {
+            return Ok(());
+        };
+        if let Some(tab_id) = self.tab_id_containing_pane(subscriber.pane_id) {
+            self.recompute_tab_size(tab_id)?;
+            // with nobody else viewing the tab, the smallest-client rule has no size to give it, and
+            // it would keep the subscriber's until a client comes to it (plugins, eg. the command
+            // palette, would place their panes for that size meanwhile)
+            let viewed = self.active_tab_ids.values().any(|id| *id == tab_id)
+                || self.sized_subscribers.values().any(|other| {
+                    self.tab_id_containing_pane(other.pane_id) == Some(tab_id)
+                });
+            if !viewed {
+                let session_size = Some(self.size_for_client(None))
+                    .filter(|size| size.rows > 0 && size.cols > 0)
+                    .or(subscriber.tab_size_before);
+                if let (Some(size), Some(tab)) = (session_size, self.tabs.get_mut(&tab_id)) {
+                    if tab.size != size {
+                        tab.resize_whole_tab(size)?;
+                        tab.set_force_render();
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn deliver_to_pane_subscribers_from_report(&mut self, report: &PaneRenderReport) {
         let Some(pane_map) = report.all_pane_contents.values().next() else {
             return;
@@ -11251,7 +11355,8 @@ impl Screen {
                         .previous_viewports
                         .get(pane_id)
                         .map(|prev| prev != &contents.viewport)
-                        .unwrap_or(true);
+                        .unwrap_or(true)
+                        || subscription.previous_cursors.get(pane_id) != Some(&contents.cursor);
 
                     if changed {
                         updates_to_send.push((
@@ -11261,6 +11366,7 @@ impl Screen {
                                 viewport: contents.viewport.clone(),
                                 scrollback: None,
                                 is_initial: false,
+                                cursor: contents.cursor,
                             },
                         ));
                     }
@@ -11286,10 +11392,14 @@ impl Screen {
                 continue;
             }
             if let ServerToClientMsg::PaneRenderUpdate {
-                pane_id, viewport, ..
+                pane_id,
+                viewport,
+                cursor,
+                ..
             } = msg
             {
                 if let Some(subscription) = self.pane_render_subscribers.get_mut(&subscriber_id) {
+                    subscription.previous_cursors.insert(pane_id, cursor);
                     subscription.previous_viewports.insert(pane_id, viewport);
                 }
             }
@@ -11304,6 +11414,9 @@ impl Screen {
         if let zellij_utils::data::PaneId::Plugin(plugin_pane_id) = pane_id {
             self.forget_live_views_of_closed_pane(plugin_pane_id);
         }
+        let server_pane_id: PaneId = pane_id.into();
+        self.sized_subscribers
+            .retain(|_, subscriber| subscriber.pane_id != server_pane_id);
         let mut dead_subscribers = Vec::new();
 
         for (subscriber_id, subscription) in &mut self.pane_render_subscribers {
@@ -16696,6 +16809,10 @@ pub(crate) fn screen_thread_main(
                 ansi,
             } => {
                 screen.subscribe_to_pane_renders(client_id, pane_ids, scrollback, ansi);
+            },
+            ScreenInstruction::SetSubscriberSize { client_id, size } => {
+                screen.set_subscriber_size(client_id, size)?;
+                screen.log_and_report_session_state()?;
             },
             ScreenInstruction::NotifyPaneClosedToSubscribers { pane_id } => {
                 screen.notify_pane_closed_to_subscribers(pane_id);

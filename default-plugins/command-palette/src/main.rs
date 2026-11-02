@@ -808,7 +808,9 @@ impl State {
                 },
             },
             Event::TabUpdate(tab_info) => {
-                if let Some(tab) = tab_info.first() {
+                // (the tab of the client this update is for: tabs can differ in size, eg. one a
+                // phone views at its own size)
+                if let Some(tab) = tab_info.iter().find(|tab| tab.active).or(tab_info.first()) {
                     self.tab_size = Some((tab.display_area_columns, tab.display_area_rows));
                 }
                 // each client gets its own update (they may be in different tabs)

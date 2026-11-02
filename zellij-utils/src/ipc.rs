@@ -238,6 +238,11 @@ pub enum ClientToServerMsg {
     KittyZlibSupport {
         supported: bool,
     },
+    /// Sent by a pane render subscriber (`zellij subscribe --size`): view the subscribed pane
+    /// tab fits this size, as for a client of a terminal this size (nothing else changes).
+    SetSubscriberSize {
+        size: Size,
+    },
     SixelSupport {
         supported: bool,
     },
@@ -342,6 +347,8 @@ pub enum ServerToClientMsg {
         viewport: Vec<String>,
         scrollback: Option<Vec<String>>,
         is_initial: bool,
+        /// where the cursor is in the viewport (column, line), when it is shown
+        cursor: Option<(usize, usize)>,
     },
     SubscribedPaneClosed {
         pane_id: PaneId,

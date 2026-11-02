@@ -14,7 +14,11 @@ enum TerminalFit {
   width('Fit width'),
 
   /// Its text at the chosen size, scrolling both ways.
-  original('Original size');
+  original('Original size'),
+
+  /// The pane resized on the host to what fits the screen at the chosen text size, as if Zellij
+  /// were attached from a terminal this size (the tab on the computer shrinks to it too).
+  resize('Resize pane');
 
   const TerminalFit(this.label);
   final String label;

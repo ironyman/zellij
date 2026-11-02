@@ -388,6 +388,9 @@ fn test_client_messages() {
     });
     test_client_roundtrip!(ClientToServerMsg::KittyZlibSupport { supported: true });
     test_client_roundtrip!(ClientToServerMsg::KittyZlibSupport { supported: false });
+    test_client_roundtrip!(ClientToServerMsg::SetSubscriberSize {
+        size: Size { rows: 30, cols: 60 },
+    });
     test_client_roundtrip!(ClientToServerMsg::SixelSupport { supported: true });
     test_client_roundtrip!(ClientToServerMsg::SixelSupport { supported: false });
     test_client_roundtrip!(ClientToServerMsg::BackgroundColor {
@@ -4614,18 +4617,21 @@ fn test_server_messages() {
         viewport: vec!["hello".to_string(), "world".to_string()],
         scrollback: Some(vec!["line1".to_string()]),
         is_initial: true,
+        cursor: Some((3, 1)),
     });
     test_server_roundtrip!(ServerToClientMsg::PaneRenderUpdate {
         pane_id: PaneId::Plugin(2),
         viewport: vec!["viewport line".to_string()],
         scrollback: None,
         is_initial: false,
+        cursor: None,
     });
     test_server_roundtrip!(ServerToClientMsg::PaneRenderUpdate {
         pane_id: PaneId::Terminal(0),
         viewport: vec![],
         scrollback: Some(vec![]),
         is_initial: true,
+        cursor: Some((0, 0)),
     });
     test_server_roundtrip!(ServerToClientMsg::SubscribedPaneClosed {
         pane_id: PaneId::Terminal(1),
