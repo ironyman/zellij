@@ -44,8 +44,11 @@ const QUIET_WITHOUT_EVENTS_SECONDS: u64 = FORGET_ENDED_AFTER_SECONDS;
 /// `start_process_check`).
 const PROCESSES_FLAG: &str = "--claude-session-processes";
 const PROCESS_CHECK_CONTEXT_KEY: &str = "command_palette_claude_session_processes";
+/// How long the events the hooks saved are kept (and applied again), see `read_events`.
+const KEEP_EVENTS_SECONDS: u64 = 120;
 const MAX_SESSIONS: usize = 200;
 const MAX_TEXT_CHARS: usize = 500;
+const MAX_ERROR_CHARS: usize = 200;
 
 /// The events the hooks are installed for.
 pub const HOOK_EVENTS: &[&str] = &[
@@ -224,6 +227,42 @@ impl Session {
     }
 }
 
+impl Session {
+    /// Why the session ended, or why its last turn did not finish (an API error), to show.
+    pub fn outcome(&self) -> Option<String> {
+        match &self.state {
+            SessionState::Ended(reason) => Some(format!(
+                "ended: {}",
+                describe_end_reason(reason.as_deref().unwrap_or("other"))
+            )),
+            SessionState::Idle => self
+                .activity
+                .as_ref()
+                .filter(|a| a.starts_with("API error"))
+                .cloned(),
+            _ => None,
+        }
+    }
+}
+
+/// An end reason as people read it: those of Claude Code's `SessionEnd`, and ours (see `end`).
+pub fn describe_end_reason(reason: &str) -> String {
+    match reason {
+        "clear" => "/clear (continued as a new session)",
+        "resume" => "/resume (switched to another session)",
+        "logout" => "logged out",
+        "prompt_input_exit" => "exited",
+        "bypass_permissions_disabled" => "bypass permissions disabled",
+        "other" => "exited",
+        "pane closed" => "its pane was closed",
+        "Zellij session exited" => "its Zellij session exited",
+        "process exited" => "Claude exited without ending the session (killed, or its terminal was closed)",
+        "no events" => "no events for a long time (presumed gone)",
+        other => other,
+    }
+    .to_owned()
+}
+
 fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -250,6 +289,8 @@ pub struct HookEvent {
     pub title: Option<String>,
     // the Claude Code process (pid, start time), not on tool calls
     pub process: Option<(u32, u64)>,
+    // the API error a turn ended on (`StopFailure`: its kind, and details if any)
+    pub error: Option<String>,
 }
 
 /// Reads an event file: named `<time in nanoseconds>-<pid>.evt`, holding `key value` lines (where
@@ -295,6 +336,18 @@ pub fn parse_event(file_name: &str, contents: &str) -> Option<HookEvent> {
     event.notification_type = json_string_field(json, "notification_type");
     event.message = json_string_field(json, "message").map(|m| truncate_chars(&m, MAX_TEXT_CHARS));
     event.reason = json_string_field(json, "reason").or_else(|| json_string_field(json, "source"));
+    // (only there: the input of other events may hold an `error` of a tool's)
+    if event.name == "StopFailure" {
+        let kind = json_string_field(json, "error").filter(|e| !e.trim().is_empty());
+        let details = json_string_field(json, "error_details")
+            .map(|d| one_line(&d))
+            .filter(|d| !d.is_empty());
+        event.error = match (kind, details) {
+            (Some(kind), Some(details)) => Some(format!("{}: {}", kind, details)),
+            (kind, details) => kind.or(details),
+        }
+        .map(|error| truncate_chars(&error, MAX_ERROR_CHARS));
+    }
     Some(event)
 }
 
@@ -370,8 +423,13 @@ fn decode_json_string(s: &str) -> String {
     out
 }
 
-/// Takes the events the hooks saved since the last time, oldest first.
-pub fn take_events() -> Vec<HookEvent> {
+/// Reads the events the hooks saved, oldest first, removing those older than `KEEP_EVENTS_SECONDS`.
+///
+/// They are kept for a while rather than removed once read: every Zellij session's palette reads
+/// them and saves the sessions file, and one may save over what another just saved (or fail to
+/// save) - an event read only once would then be lost for good (eg. a `Stop`, leaving the session
+/// working forever). Applying an event again changes nothing (see `apply`).
+pub fn read_events(now: u64) -> Vec<HookEvent> {
     let Ok(entries) = fs::read_dir(EVENTS_DIR) else {
         return vec![];
     };
@@ -382,10 +440,18 @@ pub fn take_events() -> Vec<HookEvent> {
         if !name.ends_with(".evt") {
             continue;
         }
+        let saved = name
+            .split('-')
+            .next()
+            .and_then(|time| time.parse::<u64>().ok())
+            .map(|time| time / 1_000_000_000);
+        if saved.map_or(true, |saved| saved + KEEP_EVENTS_SECONDS < now) {
+            let _ = fs::remove_file(entry.path());
+            continue;
+        }
         let contents = fs::read(entry.path())
             .map(|bytes| String::from_utf8_lossy(&bytes).replace("\r\n", "\n"))
             .unwrap_or_default();
-        let _ = fs::remove_file(entry.path());
         if let Some(event) = parse_event(&name, &contents) {
             events.push(event);
         }
@@ -394,7 +460,8 @@ pub fn take_events() -> Vec<HookEvent> {
     events
 }
 
-/// Applies an event to the sessions. Returns whether anything changed.
+/// Applies an event to the sessions. Returns whether anything changed: not for an event that is
+/// not newer than the last one applied to its session (it arrived late, or was applied already).
 pub fn apply(sessions: &mut Vec<Session>, event: &HookEvent) -> bool {
     let seconds = event.time / 1_000_000_000;
     let index = match sessions.iter().position(|s| s.id == event.session_id) {
@@ -420,7 +487,7 @@ pub fn apply(sessions: &mut Vec<Session>, event: &HookEvent) -> bool {
         },
     };
     let session = &mut sessions[index];
-    if event.time < session.last_event {
+    if event.time <= session.last_event {
         return false;
     }
     session.last_event = event.time;
@@ -498,7 +565,10 @@ pub fn apply(sessions: &mut Vec<Session>, event: &HookEvent) -> bool {
         // the turn ended on an API error (eg. a rate limit)
         "StopFailure" => {
             session.state = SessionState::Idle;
-            session.activity = Some("API error".to_owned());
+            session.activity = Some(match &event.error {
+                Some(error) => format!("API error ({})", error),
+                None => "API error".to_owned(),
+            });
         },
         "SessionEnd" => {
             session.state = SessionState::Ended(event.reason.clone());
@@ -1478,6 +1548,44 @@ mod tests {
         );
         // ended sessions are not checked again
         assert!(!end_gone_processes(&mut sessions, &[(4242, 1791817000)], NOW + 120));
+    }
+
+    #[test]
+    fn why_a_session_ended_or_failed_is_kept() {
+        let t = NOW * NS;
+        let mut sessions = vec![];
+        apply(&mut sessions, &event(t, "UserPromptSubmit", r#","prompt":"go""#));
+        // applying an event again (they are read on every check for a while) changes nothing
+        let again = event(t, "UserPromptSubmit", r#","prompt":"go""#);
+        assert!(!apply(&mut sessions, &again));
+        let failure = event(
+            t + 1,
+            "StopFailure",
+            r#","error":"rate_limit","error_details":"429\nToo many requests","last_assistant_message":"{\"error\":\"no\"}""#,
+        );
+        assert_eq!(failure.error.as_deref(), Some("rate_limit: 429 Too many requests"));
+        apply(&mut sessions, &failure);
+        assert_eq!(
+            sessions[0].outcome().as_deref(),
+            Some("API error (rate_limit: 429 Too many requests)")
+        );
+        // other events' errors (eg. a tool's) are not taken for it
+        let tool = event(t + 2, "PostToolUse", r#","error":"tool failed""#);
+        assert_eq!(tool.error, None);
+        apply(&mut sessions, &event(t + 3, "Stop", ""));
+        assert_eq!(sessions[0].outcome(), None);
+        apply(
+            &mut sessions,
+            &event(t + 4, "SessionEnd", r#","reason":"prompt_input_exit""#),
+        );
+        assert_eq!(sessions[0].outcome().as_deref(), Some("ended: exited"));
+        end(&mut sessions, "abc", "process exited", NOW + 10);
+        assert!(sessions[0]
+            .outcome()
+            .unwrap()
+            .starts_with("ended: Claude exited without ending the session"));
+        // (an ended session's events, read again, do not bring it back)
+        assert!(!apply(&mut sessions, &event(t + 3, "Stop", "")));
     }
 
     #[test]

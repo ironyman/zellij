@@ -450,6 +450,15 @@ fn task_item(
         Some(below) => info.push(format!("when usage < {}%", below)),
         None => {},
     }
+    // why the last run ended (or failed), as its session told
+    if matches!(
+        task.run_status,
+        Some(RunStatus::Failed | RunStatus::Exited(_))
+    ) {
+        if let Some(outcome) = run.and_then(Session::outcome) {
+            info.push(outcome);
+        }
+    }
     let more = vec![info.join(" · "), task.cwd.clone()];
     let item = Item {
         label: task.prompt.split_whitespace().collect::<Vec<_>>().join(" "),
@@ -501,8 +510,8 @@ fn session_task_item(
             (None, _) => "outside Zellij".to_owned(),
         });
     }
-    if let SessionState::Ended(Some(reason)) = &session.state {
-        info.push(format!("ended: {}", reason));
+    if let Some(outcome) = session.outcome() {
+        info.push(outcome);
     }
     let mut more = vec![info.join(" · "), session.cwd.clone()];
     if let Some(last) = session

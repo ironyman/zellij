@@ -4089,21 +4089,32 @@ dd bs=1 count=1 >/dev/null 2>&1"#
     /// sessions whose pane (or Zellij session) is gone - Claude does not always get to report
     /// that (eg. its terminal was closed).
     fn update_claude_sessions(&mut self) {
-        let events = claude_sessions::take_events();
         let now = tasks::now();
-        let mut sessions = claude_sessions::load();
+        // (also those applied already, see `read_events`: applying them again changes nothing)
+        let events = claude_sessions::read_events(now);
+        let saved = claude_sessions::load();
+        let mut sessions = saved.clone();
         for event in &events {
             claude_sessions::apply(&mut sessions, event);
         }
         let gone = self.gone_claude_sessions(&sessions);
-        if events.is_empty() && gone.is_empty() {
-            claude_sessions::prune(&mut sessions, now);
+        for (id, reason) in &gone {
+            claude_sessions::end(&mut sessions, id, reason, now);
+        }
+        claude_sessions::prune(&mut sessions, now);
+        let mut pruned_saved = saved;
+        claude_sessions::prune(&mut pruned_saved, now);
+        if sessions == pruned_saved {
             self.claude_sessions = sessions;
             return;
         }
+        // the events that changed the sessions as they are on disk now
+        let mut applied = vec![];
         match claude_sessions::update(|sessions| {
             for event in &events {
-                claude_sessions::apply(sessions, event);
+                if claude_sessions::apply(sessions, event) {
+                    applied.push(event.clone());
+                }
             }
             for (id, reason) in &gone {
                 claude_sessions::end(sessions, id, reason, now);
@@ -4111,17 +4122,22 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             claude_sessions::prune(sessions, now);
         }) {
             Ok(sessions) => self.claude_sessions = sessions,
-            Err(e) => self.status = Some(Status::Error(e)),
+            Err(e) => {
+                // (they are applied again on the next check)
+                applied.clear();
+                self.status = Some(Status::Error(e));
+            },
         }
-        // tell when a session finished its turn (the events are taken by one palette only, so
-        // this is told once); runs of AI tasks are told about by `report_run`
+        // tell when a session finished its turn (only the palette that applied the event first
+        // tells); runs of AI tasks are told about by `report_run`
         if self.ai_notifications.as_deref() == Some("tasks") {
             return;
         }
-        for event in &events {
-            let title = match event.name.as_str() {
-                "Stop" => "Claude finished",
-                "StopFailure" => "Claude stopped (API error)",
+        for event in &applied {
+            let title = match (event.name.as_str(), &event.error) {
+                ("Stop", _) => "Claude finished".to_owned(),
+                ("StopFailure", Some(error)) => format!("Claude stopped (API error: {})", error),
+                ("StopFailure", None) => "Claude stopped (API error)".to_owned(),
                 _ => continue,
             };
             let Some(session) = self
