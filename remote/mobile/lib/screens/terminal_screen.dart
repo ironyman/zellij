@@ -11,6 +11,7 @@ import 'package:xterm/xterm.dart';
 
 import '../api/client.dart';
 import '../api/models.dart';
+import '../app_settings.dart';
 import '../terminal/extra_keys.dart';
 import '../terminal/terminal_look.dart';
 import '../terminal/view_settings.dart';
@@ -447,7 +448,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
                   return EmptyState(icon: Icons.error_outline, text: '${snapshot.error}');
                 }
                 if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-                final panes = [...snapshot.data!]..sort((a, b) => a.tabPosition.compareTo(b.tabPosition));
+                final panes = AppSettings.instance.visiblePanes(snapshot.data!)
+                  ..sort((a, b) => a.tabPosition.compareTo(b.tabPosition));
                 final children = <Widget>[];
                 String? tab;
                 var index = 0;

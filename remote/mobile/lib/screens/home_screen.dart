@@ -6,6 +6,7 @@ import '../api/client.dart';
 import '../notifications.dart';
 import 'activity_screen.dart';
 import 'sessions_screen.dart';
+import 'settings_screen.dart';
 import 'tasks_screen.dart';
 import 'zellij_screen.dart';
 
@@ -82,6 +83,7 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (context, _) {
         final hostName = client.state?.hostName ?? client.pairing.hostName;
         return Scaffold(
+          drawer: ZellijDrawer(client: client),
           appBar: AppBar(
             title: Row(children: [
               _LinkDot(client: client),
@@ -117,6 +119,7 @@ class _HomeScreenState extends State<HomeScreen> {
             SessionsScreen(client: client),
             ZellijScreen(client: client),
             ActivityScreen(client: client, onOpen: _open),
+            const SettingsScreen(),
           ]),
           bottomNavigationBar: NavigationBar(
             selectedIndex: _tab,
@@ -132,6 +135,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const NavigationDestination(icon: Icon(Icons.terminal), label: 'Zellij'),
               const NavigationDestination(icon: Icon(Icons.notifications_outlined), label: 'Activity'),
+              const NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Settings'),
             ],
           ),
         );

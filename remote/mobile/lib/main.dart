@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'api/client.dart';
 import 'api/pairing.dart';
+import 'app_settings.dart';
 import 'notifications.dart';
 import 'screens/home_screen.dart';
 import 'screens/pair_screen.dart';
@@ -14,6 +15,7 @@ Future<void> main() async {
   final notifications = Notifications();
   await notifications.init();
   final pairing = await loadPairing();
+  await AppSettings.instance.load();
   runApp(ZellijRemoteApp(notifications: notifications, pairing: pairing));
 }
 

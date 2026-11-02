@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../api/client.dart';
 import '../api/models.dart';
+import '../app_settings.dart';
 import '../widgets.dart';
 import 'terminal_screen.dart';
 
@@ -123,6 +124,13 @@ class _PanesScreenState extends State<PanesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: AppSettings.instance,
+      builder: (context, _) => _build(context),
+    );
+  }
+
+  Widget _build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.session),
@@ -135,7 +143,8 @@ class _PanesScreenState extends State<PanesScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError) return EmptyState(icon: Icons.error_outline, text: '${snapshot.error}');
-          final panes = snapshot.data!..sort((a, b) => a.tabPosition.compareTo(b.tabPosition));
+          final panes = AppSettings.instance.visiblePanes(snapshot.data!)
+            ..sort((a, b) => a.tabPosition.compareTo(b.tabPosition));
           if (panes.isEmpty) return const EmptyState(icon: Icons.terminal, text: 'No panes.');
           // grouped by tab
           final children = <Widget>[];
@@ -181,6 +190,138 @@ class _PanesScreenState extends State<PanesScreen> {
           return ListView(children: children);
         },
       ),
+    );
+  }
+}
+
+/// The main screen's sidebar: the running Zellij sessions, each opening to its panes.
+class ZellijDrawer extends StatefulWidget {
+  const ZellijDrawer({super.key, required this.client});
+  final RemoteClient client;
+
+  @override
+  State<ZellijDrawer> createState() => _ZellijDrawerState();
+}
+
+class _ZellijDrawerState extends State<ZellijDrawer> {
+  // (the drawer's state lives only while it is open, so every opening loads afresh)
+  late Future<List<ZellijSession>> _sessions = widget.client.zellijSessions();
+
+  void _reload() => setState(() => _sessions = widget.client.zellijSessions());
+
+  @override
+  Widget build(BuildContext context) {
+    return Drawer(
+      child: SafeArea(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 4, 4),
+            child: Row(children: [
+              Expanded(child: Text('Zellij sessions', style: Theme.of(context).textTheme.titleMedium)),
+              IconButton(tooltip: 'Refresh', onPressed: _reload, icon: const Icon(Icons.refresh)),
+            ]),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: FutureBuilder<List<ZellijSession>>(
+              future: _sessions,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return EmptyState(icon: Icons.error_outline, text: '${snapshot.error}');
+                }
+                if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+                final sessions = snapshot.data!.where((s) => !s.exited).toList();
+                if (sessions.isEmpty) {
+                  return const EmptyState(icon: Icons.terminal, text: 'No running Zellij sessions.');
+                }
+                return ListView(padding: EdgeInsets.zero, children: [
+                  for (final session in sessions)
+                    ExpansionTile(
+                      leading: const Icon(Icons.terminal),
+                      title: Text(session.name, overflow: TextOverflow.ellipsis),
+                      initiallyExpanded: session.current || sessions.length == 1,
+                      children: [_DrawerPanes(client: widget.client, session: session.name)],
+                    ),
+                ]);
+              },
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+class _DrawerPanes extends StatefulWidget {
+  const _DrawerPanes({required this.client, required this.session});
+  final RemoteClient client;
+  final String session;
+
+  @override
+  State<_DrawerPanes> createState() => _DrawerPanesState();
+}
+
+class _DrawerPanesState extends State<_DrawerPanes> {
+  late final Future<List<ZellijPane>> _panes = widget.client.panes(widget.session);
+
+  void _open(ZellijPane pane) {
+    final navigator = Navigator.of(context);
+    navigator.pop(); // the drawer
+    navigator.push(MaterialPageRoute(
+      builder: (_) => TerminalScreen(
+        client: widget.client,
+        session: widget.session,
+        paneId: pane.id,
+        title: pane.title,
+        columns: pane.columns,
+        rows: pane.rows,
+      ),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<ZellijPane>>(
+      future: _panes,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return ListTile(dense: true, title: Text('${snapshot.error}'));
+        }
+        if (!snapshot.hasData) {
+          return const Padding(
+            padding: EdgeInsets.all(12),
+            child: Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))),
+          );
+        }
+        return ListenableBuilder(
+          listenable: AppSettings.instance,
+          builder: (context, _) {
+            final panes = AppSettings.instance.visiblePanes(snapshot.data!)
+              ..sort((a, b) => a.tabPosition.compareTo(b.tabPosition));
+            if (panes.isEmpty) return const ListTile(dense: true, title: Text('No panes.'));
+            return Column(children: [
+              for (final pane in panes)
+                ListTile(
+                  dense: true,
+                  contentPadding: const EdgeInsets.only(left: 32, right: 16),
+                  leading: Icon(pane.isTerminal ? Icons.chevron_right : Icons.extension_outlined, size: 18),
+                  title: Text(pane.title.isEmpty ? pane.id : pane.title, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(
+                    [
+                      pane.tabName,
+                      if (pane.focused) 'focused',
+                      if (pane.floating) 'floating',
+                      if (pane.exited) 'exited',
+                    ].where((part) => part.isNotEmpty).join(' · '),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  enabled: pane.isTerminal && !pane.exited,
+                  onTap: () => _open(pane),
+                ),
+            ]);
+          },
+        );
+      },
     );
   }
 }
