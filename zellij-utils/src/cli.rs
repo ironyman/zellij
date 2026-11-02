@@ -112,6 +112,12 @@ pub struct CliArgs {
     #[clap(long, hide = true, num_args = 1..=2, value_names = ["CACHE_DIR", "RUN"])]
     pub claude_session_hook: Option<Vec<String>>,
 
+    /// Print the given Claude Code processes (`<pid>:<start time>`, as the hook saved them) that
+    /// are no longer running, as `gone <pid>:<start time>` lines (what the command palette runs
+    /// to end the sessions that went away without telling)
+    #[clap(long, hide = true, num_args = 0.., value_names = ["PROCESS"])]
+    pub claude_session_processes: Option<Vec<String>>,
+
     /// Zellij Remote (the mobile and Pebble apps): `--remote <CACHE_DIR> setup|pair|run|start|stop|
     /// status|devices|revoke <id>`, with the command palette's cache folder (what the palette's
     /// "Zellij Remote" items run)

@@ -80,6 +80,9 @@ fn main() {
     if let Some(args) = &opts.claude_session_hook {
         claude_session_hook::run(args);
     }
+    if let Some(processes) = &opts.claude_session_processes {
+        claude_session_hook::check_processes(processes);
+    }
     if let Some(args) = &opts.remote {
         std::process::exit(zellij_remote::host::main(args));
     }

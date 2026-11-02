@@ -34,6 +34,16 @@ const SETTINGS_CURRENT_FILE: &str = "claude_settings.current.json";
 const SETTINGS_NEW_FILE: &str = "claude_settings.new.json";
 /// Ended sessions are forgotten after this long.
 const FORGET_ENDED_AFTER_SECONDS: u64 = 7 * 86400;
+/// A session that is working sends events all the time (on every tool call): one whose process
+/// is not known (see `Session::process`) and that sent none for this long is taken to be gone.
+const WORKING_WITHOUT_EVENTS_SECONDS: u64 = 6 * 3600;
+/// A session whose process and pane are not known, and that sent no event for this long, is taken
+/// to be gone.
+const QUIET_WITHOUT_EVENTS_SECONDS: u64 = FORGET_ENDED_AFTER_SECONDS;
+/// What the palette runs to find the processes of sessions that are gone (see
+/// `start_process_check`).
+const PROCESSES_FLAG: &str = "--claude-session-processes";
+const PROCESS_CHECK_CONTEXT_KEY: &str = "command_palette_claude_session_processes";
 const MAX_SESSIONS: usize = 200;
 const MAX_TEXT_CHARS: usize = 500;
 
@@ -85,6 +95,9 @@ pub struct Session {
     pub transcript: Option<String>,
     // the run of an AI task it is (`(task id, run)`), see `hook_command_for_run`
     pub task_run: Option<(u64, u64)>,
+    // the Claude Code process it runs in (pid, start time in seconds since the epoch), as its hook
+    // found it: when it is gone, so is the session (see `start_process_check`)
+    pub process: Option<(u32, u64)>,
 }
 
 /// What a session used and changed so far, added up from its transcript (and its subagents'
@@ -235,6 +248,8 @@ pub struct HookEvent {
     pub task_run: Option<(u64, u64)>,
     // the session's title as Claude Code shows it (only on `Stop` and `StopFailure`)
     pub title: Option<String>,
+    // the Claude Code process (pid, start time), not on tool calls
+    pub process: Option<(u32, u64)>,
 }
 
 /// Reads an event file: named `<time in nanoseconds>-<pid>.evt`, holding `key value` lines (where
@@ -263,6 +278,11 @@ pub fn parse_event(file_name: &str, contents: &str) -> Option<HookEvent> {
                     .and_then(|(id, run)| Some((id.parse().ok()?, run.parse().ok()?)))
             },
             "title" if !value.is_empty() => event.title = Some(value.to_owned()),
+            "process" => {
+                event.process = value
+                    .split_once(' ')
+                    .and_then(|(pid, start)| Some((pid.parse().ok()?, start.parse().ok()?)))
+            },
             _ => {},
         }
     }
@@ -394,6 +414,7 @@ pub fn apply(sessions: &mut Vec<Session>, event: &HookEvent) -> bool {
                 last_event: 0,
                 transcript: None,
                 task_run: None,
+                process: None,
             });
             sessions.len() - 1
         },
@@ -409,6 +430,10 @@ pub fn apply(sessions: &mut Vec<Session>, event: &HookEvent) -> bool {
     }
     if event.task_run.is_some() {
         session.task_run = event.task_run;
+    }
+    // (a resumed session runs in another process)
+    if event.process.is_some() {
+        session.process = event.process;
     }
     if let Some(cwd) = &event.cwd {
         session.cwd = cwd.clone();
@@ -492,6 +517,90 @@ pub fn end(sessions: &mut [Session], id: &str, reason: &str, now: u64) {
         session.updated = now;
         session.last_event = session.last_event.max(now * 1_000_000_000);
     }
+}
+
+/// The live sessions that are taken to be gone because they have been quiet for too long, and
+/// why: only those whose process is not known (their hooks ran before it was saved) - that were
+/// working without sending events, or that are not in a pane either (so that nothing else tells).
+pub fn quiet_sessions(sessions: &[Session], now: u64) -> Vec<(String, &'static str)> {
+    sessions
+        .iter()
+        .filter(|s| s.is_live() && s.process.is_none())
+        .filter(|s| {
+            let quiet = now.saturating_sub(s.updated);
+            match s.state {
+                SessionState::Working => quiet > WORKING_WITHOUT_EVENTS_SECONDS,
+                _ => s.pane.is_none() && quiet > QUIET_WITHOUT_EVENTS_SECONDS,
+            }
+        })
+        .map(|s| (s.id.clone(), "no events"))
+        .collect()
+}
+
+/// Asks Zellij which of the processes of live sessions are gone (see `Session::process`), if any
+/// is known. Returns whether it did. The result should be passed to `handle_process_check_result`.
+pub fn start_process_check(sessions: &[Session]) -> bool {
+    let mut processes: Vec<String> = sessions
+        .iter()
+        .filter(|s| s.is_live())
+        .filter_map(|s| s.process)
+        .map(|(pid, start)| format!("{}:{}", pid, start))
+        .collect();
+    processes.sort();
+    processes.dedup();
+    if processes.is_empty() {
+        return false;
+    }
+    let mut command = vec!["zellij", PROCESSES_FLAG];
+    command.extend(processes.iter().map(String::as_str));
+    let mut context = BTreeMap::new();
+    context.insert(PROCESS_CHECK_CONTEXT_KEY.to_owned(), String::new());
+    run_command_with_env_variables_and_cwd(
+        &command,
+        BTreeMap::new(),
+        std::path::PathBuf::from("/cache"),
+        context,
+    );
+    true
+}
+
+/// The processes that are gone, if this result belongs to `start_process_check` (none if the
+/// check failed: only what Zellij said is gone is).
+pub fn handle_process_check_result(
+    exit_code: Option<i32>,
+    stdout: &[u8],
+    context: &BTreeMap<String, String>,
+) -> Option<Vec<(u32, u64)>> {
+    context.get(PROCESS_CHECK_CONTEXT_KEY)?;
+    if exit_code != Some(0) {
+        return Some(vec![]);
+    }
+    Some(parse_gone_processes(&String::from_utf8_lossy(stdout)))
+}
+
+/// Reads the `gone <pid>:<start time>` lines of `zellij --claude-session-processes`.
+pub fn parse_gone_processes(output: &str) -> Vec<(u32, u64)> {
+    output
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("gone "))
+        .filter_map(|process| {
+            let (pid, start) = process.split_once(':')?;
+            Some((pid.parse().ok()?, start.parse().ok()?))
+        })
+        .collect()
+}
+
+/// Ends the live sessions whose process is gone. Returns whether any was.
+pub fn end_gone_processes(sessions: &mut [Session], gone: &[(u32, u64)], now: u64) -> bool {
+    let ids: Vec<String> = sessions
+        .iter()
+        .filter(|s| s.is_live() && s.process.map_or(false, |p| gone.contains(&p)))
+        .map(|s| s.id.clone())
+        .collect();
+    for id in &ids {
+        end(sessions, id, "process exited", now);
+    }
+    !ids.is_empty()
 }
 
 /// Forgets what is not worth listing: sessions that ended without a prompt (eg. `claude -p
@@ -589,6 +698,9 @@ pub fn to_kdl(sessions: &[Session]) -> String {
         if let Some((task_id, run)) = s.task_run {
             kdl.push_str(&format!("    task_run {} {}\n", task_id, run));
         }
+        if let Some((pid, start)) = s.process {
+            kdl.push_str(&format!("    process {} {}\n", pid, start));
+        }
         kdl.push_str("}\n");
     }
     kdl
@@ -643,6 +755,10 @@ pub fn from_kdl(kdl: &str) -> Result<Vec<Session>, String> {
             task_run: children.get("task_run").and_then(|node| {
                 let number = |i: usize| Some(node.entries().get(i)?.value().as_i64()? as u64);
                 Some((number(0)?, number(1)?))
+            }),
+            process: children.get("process").and_then(|node| {
+                let number = |i: usize| Some(node.entries().get(i)?.value().as_i64()? as u64);
+                Some((number(0)? as u32, number(1)?))
             }),
         });
     }
@@ -1328,6 +1444,84 @@ mod tests {
         assert_eq!(
             stop.title.as_deref(),
             Some("OS notification display duration")
+        );
+    }
+
+    #[test]
+    fn sessions_whose_process_is_gone_end() {
+        let t = NOW * NS;
+        let json = r#"{"session_id":"abc","hook_event_name":"SessionStart"}"#;
+        let with_process = parse_event(
+            &format!("{}-77.evt", t),
+            &format!("zellij_session \nzellij_pane \ntask_run \nprocess 4242 1791817000\n--\n{}", json),
+        )
+        .unwrap();
+        assert_eq!(with_process.process, Some((4242, 1791817000)));
+        let mut sessions = vec![];
+        apply(&mut sessions, &with_process);
+        // tool calls do not tell the process: it is kept
+        apply(&mut sessions, &event(t + 1, "PreToolUse", r#","tool_name":"Bash""#));
+        assert_eq!(sessions[0].process, Some((4242, 1791817000)));
+        // saved and read back
+        assert_eq!(from_kdl(&to_kdl(&sessions)).unwrap(), sessions);
+        assert_eq!(
+            parse_gone_processes("gone 4242:1791817000\r\ngone x:1\nsomething else\n"),
+            vec![(4242, 1791817000)]
+        );
+        // another process (eg. the pid was reused) ends nothing
+        assert!(!end_gone_processes(&mut sessions, &[(4242, 5)], NOW));
+        assert!(sessions[0].is_live());
+        assert!(end_gone_processes(&mut sessions, &[(4242, 1791817000)], NOW + 60));
+        assert_eq!(
+            sessions[0].state,
+            SessionState::Ended(Some("process exited".to_owned()))
+        );
+        // ended sessions are not checked again
+        assert!(!end_gone_processes(&mut sessions, &[(4242, 1791817000)], NOW + 120));
+    }
+
+    #[test]
+    fn sessions_that_went_quiet_are_taken_to_be_gone() {
+        let session = |id: &str, state: SessionState, pane: Option<u32>, process| Session {
+            id: id.to_owned(),
+            cwd: String::new(),
+            zellij_session: pane.map(|_| "main".to_owned()),
+            pane,
+            state,
+            activity: None,
+            first_prompt: Some("p".to_owned()),
+            last_prompt: None,
+            started: NOW,
+            updated: NOW,
+            last_event: NOW * NS,
+            transcript: None,
+            task_run: None,
+            process,
+        };
+        let sessions = vec![
+            session("working", SessionState::Working, None, None),
+            session("working-in-pane", SessionState::Working, Some(3), None),
+            session("idle", SessionState::Idle, None, None),
+            session("idle-in-pane", SessionState::Idle, Some(4), None),
+            session("needs-input", SessionState::NeedsInput, None, None),
+            // its process is checked instead
+            session("known", SessionState::Working, None, Some((1, 2))),
+            session("ended", SessionState::Ended(None), None, None),
+        ];
+        let ids = |now: u64| -> Vec<String> {
+            quiet_sessions(&sessions, now)
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect()
+        };
+        assert!(ids(NOW + 3600).is_empty());
+        assert_eq!(
+            ids(NOW + WORKING_WITHOUT_EVENTS_SECONDS + 1),
+            vec!["working", "working-in-pane"]
+        );
+        assert_eq!(
+            ids(NOW + QUIET_WITHOUT_EVENTS_SECONDS + 1),
+            vec!["working", "working-in-pane", "idle", "needs-input"]
         );
     }
 

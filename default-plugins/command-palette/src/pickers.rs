@@ -719,6 +719,7 @@ mod tests {
             last_event: 0,
             transcript: None,
             task_run: None,
+            process: None,
         };
         // the run of a task: shown as the task, which needs input like its session
         let task = Task {

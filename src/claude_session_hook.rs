@@ -12,12 +12,18 @@
 //! When Claude finished (`Stop`, or `StopFailure` on an API error), it also asks its Zellij session to make the tab of its pane blink
 //! in the tab bar until it is switched to (see `Action::MarkPaneAttention`), and adds the
 //! session's title (from its transcript) to the event, for the palette's notification.
+//!
+//! On the events other than tool calls, it also saves the Claude Code process it ran under (its
+//! pid and start time), so that the palette can tell when a session went away without a
+//! `SessionEnd` (eg. its terminal was closed or it was killed), wherever it ran:
+//! `zellij --claude-session-processes` (`check_processes`) prints which of these are gone.
 
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use zellij_utils::data::PaneId;
 use zellij_utils::input::actions::Action;
 
@@ -55,11 +61,19 @@ pub fn run(args: &[String]) {
     } else {
         String::new()
     };
+    let quiet = name.as_deref().map_or(false, |name| QUIET_EVENTS.contains(&name));
+    // (not on tool calls, which come often: the process stays the same)
+    let process = if quiet {
+        None
+    } else {
+        claude_process()
+    };
     let header = Header {
         zellij_session: &env("ZELLIJ_SESSION_NAME"),
         zellij_pane: &env("ZELLIJ_PANE_ID"),
         task_run: run,
         title: &title,
+        process,
     };
     let time = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -79,7 +93,7 @@ pub fn run(args: &[String]) {
             });
         }
     }
-    if saved.is_ok() && !name.as_deref().map_or(false, |name| QUIET_EVENTS.contains(&name)) {
+    if saved.is_ok() && !quiet {
         actions.push(Action::KeybindPipe {
             name: Some(EVENT_MESSAGE.to_owned()),
             payload: None,
@@ -183,6 +197,8 @@ struct Header<'a> {
     task_run: &'a str,
     /// The session's title (empty if not known), see `session_title`.
     title: &'a str,
+    /// The Claude Code process (pid, start time), see `claude_process`.
+    process: Option<(u32, u64)>,
 }
 
 /// Saves an event as `<time in nanoseconds>-<pid>.evt`: `key value` lines, `--`, then the event
@@ -212,6 +228,9 @@ fn save_event(
     if !header.title.is_empty() {
         writeln!(out, "title {}", line(header.title))?;
     }
+    if let Some((pid, start)) = header.process {
+        writeln!(out, "process {} {}", pid, start)?;
+    }
     write!(out, "--\n")?;
     out.write_all(&event[..event.len().min(MAX_EVENT_BYTES)])?;
     drop(out);
@@ -219,9 +238,126 @@ fn save_event(
     Ok(file)
 }
 
+/// What runs between Claude Code and its hook (the shell it runs the hook command with).
+const SHELLS: &[&str] = &[
+    "sh", "bash", "dash", "zsh", "fish", "nu", "cmd", "powershell", "pwsh", "env", "conhost",
+];
+
+/// The name of a process without `.exe`, in lower case.
+fn process_name(name: &std::ffi::OsStr) -> String {
+    let name = name.to_string_lossy().to_lowercase();
+    name.strip_suffix(".exe").map(str::to_owned).unwrap_or(name)
+}
+
+/// The Claude Code process this hook runs under, as (pid, start time in seconds since the epoch):
+/// the nearest ancestor named `claude`, else the nearest one that is not a shell (Claude Code may
+/// run as `node`, or be renamed).
+fn claude_process() -> Option<(u32, u64)> {
+    let mut system = System::new();
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    let mut ancestors = vec![];
+    let mut pid = system.process(Pid::from_u32(std::process::id()))?.parent();
+    while let Some(current) = pid {
+        // (in case of a loop)
+        if ancestors.len() >= 16 {
+            break;
+        }
+        let Some(process) = system.process(current) else {
+            break;
+        };
+        ancestors.push((
+            current.as_u32(),
+            process.start_time(),
+            process_name(process.name()),
+        ));
+        pid = process.parent();
+    }
+    pick_claude(&ancestors)
+}
+
+/// The Claude Code process among the ancestors of the hook (pid, start time, name), nearest first.
+fn pick_claude(ancestors: &[(u32, u64, String)]) -> Option<(u32, u64)> {
+    ancestors
+        .iter()
+        .find(|(_, _, name)| name == "claude")
+        .or_else(|| {
+            ancestors
+                .iter()
+                .find(|(_, _, name)| !SHELLS.contains(&name.as_str()))
+        })
+        .map(|(pid, start, _)| (*pid, *start))
+}
+
+/// `zellij --claude-session-processes <pid>:<start time>...`: prints `gone <pid>:<start time>`
+/// for each of the processes that is not running (none with that pid, or one that started at
+/// another time, which got the pid of the one that exited). Only what is surely gone is printed,
+/// so that a failure ends no session.
+pub fn check_processes(processes: &[String]) {
+    let mut system = System::new();
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    let running = |pid: u32, start: u64| {
+        system
+            .process(Pid::from_u32(pid))
+            .map_or(false, |process| same_start(process.start_time(), start))
+    };
+    let mut out = io::stdout().lock();
+    for process in processes {
+        let Some((pid, start)) = process
+            .split_once(':')
+            .and_then(|(pid, start)| Some((pid.parse().ok()?, start.parse().ok()?)))
+        else {
+            continue;
+        };
+        if !running(pid, start) {
+            let _ = writeln!(out, "gone {}:{}", pid, start);
+        }
+    }
+    std::process::exit(0);
+}
+
+/// Whether two start times of a process are the same one (they are rounded to seconds, which may
+/// differ by one between reads).
+fn same_start(a: u64, b: u64) -> bool {
+    a.abs_diff(b) <= 1
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_claude_process_is_found_among_the_ancestors() {
+        let ancestors = |names: &[&str]| -> Vec<(u32, u64, String)> {
+            names
+                .iter()
+                .enumerate()
+                .map(|(i, name)| (i as u32 + 1, 100 + i as u64, name.to_string()))
+                .collect()
+        };
+        // claude.exe -> cmd -> pwsh -> the hook
+        assert_eq!(
+            pick_claude(&ancestors(&["pwsh", "cmd", "claude", "pwsh", "zellij"])),
+            Some((3, 102))
+        );
+        // Claude Code run with node
+        assert_eq!(
+            pick_claude(&ancestors(&["bash", "node", "zsh"])),
+            Some((2, 101))
+        );
+        assert_eq!(pick_claude(&ancestors(&["bash", "sh"])), None);
+        assert_eq!(process_name(std::ffi::OsStr::new("Claude.EXE")), "claude");
+        // the hook's own process is running
+        let mut system = System::new();
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing(),
+        );
+        let me = system.process(Pid::from_u32(std::process::id())).unwrap();
+        assert!(me.start_time() > 0);
+        assert!(same_start(me.start_time() + 1, me.start_time()));
+        assert!(!same_start(me.start_time() + 5, me.start_time()));
+    }
 
     #[test]
     fn the_event_name_is_read_from_the_hook_input() {
@@ -288,6 +424,7 @@ mod tests {
             zellij_pane: "12",
             task_run: "7-42",
             title: "",
+            process: None,
         };
         // the folder is created if it is not there
         let file = save_event(&cache_dir, &header, br#"{"session_id":"abc"}"#, 123, 77).unwrap();
@@ -302,12 +439,13 @@ mod tests {
             zellij_pane: "",
             task_run: "",
             title: "Fix the bug",
+            process: Some((4242, 1793614237)),
         };
         let file = save_event(&cache_dir, &header, &[b'x'; 10_000], 124, 77).unwrap();
         let contents = fs::read(&file).unwrap();
-        assert!(contents
-            .starts_with(b"zellij_session \nzellij_pane \ntask_run \ntitle Fix the bug\n--\n"));
-        assert_eq!(contents.len(), 60 + MAX_EVENT_BYTES);
+        let header = b"zellij_session \nzellij_pane \ntask_run \ntitle Fix the bug\nprocess 4242 1793614237\n--\n";
+        assert!(contents.starts_with(header));
+        assert_eq!(contents.len(), header.len() + MAX_EVENT_BYTES);
         let names: Vec<_> = fs::read_dir(cache_dir.join(EVENTS_DIR))
             .unwrap()
             .map(|entry| entry.unwrap().file_name())

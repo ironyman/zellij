@@ -38,6 +38,9 @@ const MIN_ROWS: usize = 14;
 const TASK_CHECK_INTERVAL: f64 = 10.0;
 // how often the local offset from UTC is checked again (eg. for daylight saving time), in checks
 const OFFSET_CHECK_EVERY: u64 = 240;
+// how often the processes of the live Claude sessions are checked (whether they are still
+// running), in checks
+const CLAUDE_PROCESS_CHECK_EVERY: u64 = 6;
 
 const MODE_ORDER: &[InputMode] = &[
     InputMode::Normal,
@@ -686,6 +689,11 @@ impl State {
                         self.host_cache_dir = Some(cache_dir);
                     }
                     return RenderResponse::Nothing;
+                }
+                if let Some(gone) =
+                    claude_sessions::handle_process_check_result(exit_code, &stdout, &context)
+                {
+                    return self.end_gone_claude_processes(&gone);
                 }
                 if let Some((session_id, result)) =
                     claude_sessions::handle_stats_result(exit_code, &stdout, &stderr, &context)
@@ -3609,6 +3617,9 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         if self.task_checks % OFFSET_CHECK_EVERY == 0 {
             tasks::start_offset_detection();
         }
+        if self.task_checks % CLAUDE_PROCESS_CHECK_EVERY == 0 {
+            claude_sessions::start_process_check(&self.claude_sessions);
+        }
         // what the hooks of runs (and of Claude sessions) reported since
         for report in tasks::take_status_reports() {
             self.report_run(report.task_id, report.run, report.status);
@@ -4143,7 +4154,8 @@ dd bs=1 count=1 >/dev/null 2>&1"#
     /// exited. (A Zellij session that is not listed may have been renamed - its panes still have
     /// the old name.)
     fn gone_claude_sessions(&self, sessions: &[Session]) -> Vec<(String, &'static str)> {
-        let mut gone = vec![];
+        // (those whose process is not known, and that went quiet: nothing else may tell)
+        let mut gone = claude_sessions::quiet_sessions(sessions, tasks::now());
         for session in sessions.iter().filter(|s| s.is_live()) {
             let (Some(name), Some(pane)) = (&session.zellij_session, session.pane) else {
                 continue;
@@ -4166,10 +4178,33 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 None
             };
             if let Some(reason) = reason {
-                gone.push((session.id.clone(), reason));
+                if !gone.iter().any(|(id, _)| id == &session.id) {
+                    gone.push((session.id.clone(), reason));
+                }
             }
         }
         gone
+    }
+    /// Ends the Claude sessions whose process is gone (see `claude_sessions::start_process_check`):
+    /// they went away without telling (eg. their terminal was closed).
+    fn end_gone_claude_processes(&mut self, gone: &[(u32, u64)]) -> RenderResponse {
+        let now = tasks::now();
+        let any_live = self
+            .claude_sessions
+            .iter()
+            .any(|s| s.is_live() && s.process.map_or(false, |p| gone.contains(&p)));
+        if !any_live {
+            return RenderResponse::Nothing;
+        }
+        match claude_sessions::update(|sessions| {
+            claude_sessions::end_gone_processes(sessions, gone, now);
+            claude_sessions::prune(sessions, now);
+        }) {
+            Ok(sessions) => self.claude_sessions = sessions,
+            Err(e) => self.status = Some(Status::Error(e)),
+        }
+        self.send_ai_task_menu();
+        self.render_task_views()
     }
     /// Ctrl r on the task list: run the selected task again (rather than go to its last run), or
     /// continue the selected Claude session in a new tab.
