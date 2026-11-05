@@ -20,6 +20,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 use super::config::{Config, Files, PairedDevice, PushContent, STATUS_FILE};
 use super::notify::{self, Notification};
+use super::rpc;
 use super::state::{self, Session as ClaudeSession, Task, TaskInput, Titles};
 use super::zellij::{PaneSize, Zellij};
 use crate::crypto::{host_handshake, Identity, Kind, Reassembler, Session};
@@ -31,6 +32,9 @@ const POLL_INTERVAL: Duration = Duration::from_secs(1);
 /// The state is sent again this often even when the files did not change, since what it says
 /// about scheduled tasks changes with time (eg. a task is missed).
 const REFRESH_INTERVAL: Duration = Duration::from_secs(30);
+/// The server pings every 30 s: this long without hearing from it, the connection is dead (a NAT
+/// or network change can drop it without a FIN, and an idle bridge would never write to notice).
+const SERVER_SILENCE: Duration = Duration::from_secs(95);
 const RENDER_INTERVAL: Duration = Duration::from_millis(100);
 const MAX_SUBSCRIPTIONS_PER_DEVICE: usize = 4;
 const KEPT_NOTIFICATIONS: usize = 50;
@@ -49,6 +53,70 @@ macro_rules! log {
 static OWNER_GONE: tokio::sync::Notify = tokio::sync::Notify::const_new();
 /// The session that owns the bridge, while one does (see `status.json`).
 static OWNER: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+/// Why the last connection to the server failed, until one works (for `status`).
+static LAST_ERROR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+fn set_last_error(error: Option<String>) {
+    if let Ok(mut last) = LAST_ERROR.lock() {
+        *last = error;
+    }
+}
+
+fn last_error() -> Option<String> {
+    LAST_ERROR.lock().ok().and_then(|error| error.clone())
+}
+
+/// How long connecting to the server may take, before it is tried again.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// The connected devices, as `status` shows them.
+fn devices_json(peers: &HashMap<String, Peer>) -> Value {
+    let devices: serde_json::Map<String, Value> = peers
+        .iter()
+        .filter(|(_, peer)| peer.confirmed)
+        .map(|(id, peer)| {
+            (id.clone(), json!({"name": peer.device.name, "path": peer.path(), "since": peer.since}))
+        })
+        .collect();
+    Value::Object(devices)
+}
+
+/// An answer to `status` (see `rpc`): what is always said, and `extra` for the phase it is in.
+fn status_answer(config: &Config, connected: bool, peers: &HashMap<String, Peer>, extra: Value) -> Value {
+    let mut answer = json!({
+        "pid": std::process::id(),
+        "session": OWNER.lock().ok().and_then(|owner| owner.clone()),
+        "server": config.server,
+        "version": env!("CARGO_PKG_VERSION"),
+        "connected": connected,
+        "error": last_error(),
+        "devices": devices_json(peers),
+    });
+    if let (Some(answer), Value::Object(extra)) = (answer.as_object_mut(), extra) {
+        answer.extend(extra);
+    }
+    answer
+}
+
+/// Answers a request while not connected (connecting, or waiting to reconnect). Returns whether
+/// it asked the bridge to stop.
+fn answer_unconnected(config: &Config, request: rpc::Request, phase: Value) -> bool {
+    match request.command.as_str() {
+        "status" => {
+            let _ = request.reply.send(status_answer(config, false, &HashMap::new(), phase));
+            false
+        },
+        "stop" => {
+            log!("stopping, as asked");
+            let _ = request.reply.send(json!({"stopping": true}));
+            true
+        },
+        other => {
+            let _ = request.reply.send(json!({"error": format!("unknown command {}", other)}));
+            false
+        },
+    }
+}
 
 pub fn set_owner(session: Option<String>) {
     if let Ok(mut owner) = OWNER.lock() {
@@ -130,18 +198,32 @@ pub async fn run(files: Files, zellij: String) -> Result<()> {
     watch.poll(true);
     let mut history: VecDeque<Value> = VecDeque::new();
     let mut backoff = Duration::from_secs(1);
+    write_status(&files, &config, false, &HashMap::new());
+    // (without the control channel, `status` says it does not answer, and `stop` uses the file)
+    let (_no_rpc, mut requests) = match rpc::listen(&files).await {
+        Ok(requests) => (None, requests),
+        Err(e) => {
+            log!("no control channel: {:#}", e);
+            let (keep, requests) = mpsc::channel(1);
+            (Some(keep), requests)
+        },
+    };
     loop {
         if take_stop(&files) {
             return Ok(());
         }
         let mut bridge = Bridge::new(&files, &config, &identity, &zellij);
-        match bridge.serve(&mut watch, &mut history).await {
+        match bridge.serve(&mut watch, &mut history, &mut requests).await {
             Ok(Stop::Asked) => return Ok(()),
             Ok(Stop::Lost) => {
                 log!("disconnected");
+                set_last_error(Some("the server closed the connection".to_owned()));
                 backoff = Duration::from_secs(1);
             },
-            Err(e) => log!("disconnected: {:#}", e),
+            Err(e) => {
+                log!("disconnected: {:#}", e);
+                set_last_error(Some(format!("{:#}", e)));
+            },
         }
         drop(bridge);
         write_status(&files, &config, false, &HashMap::new());
@@ -152,6 +234,12 @@ pub async fn run(files: Files, zellij: String) -> Result<()> {
                 _ = tokio::time::sleep(POLL_INTERVAL) => {},
                 _ = tokio::signal::ctrl_c() => return Ok(()),
                 _ = OWNER_GONE.notified() => return Ok(()),
+                Some(request) = requests.recv() => {
+                    let left = until.saturating_duration_since(Instant::now()).as_secs();
+                    if answer_unconnected(&config, request, json!({"phase": "waiting to reconnect", "reconnect_in": left})) {
+                        return Ok(());
+                    }
+                },
             }
             if take_stop(&files) {
                 return Ok(());
@@ -193,7 +281,20 @@ pub async fn stop_with_owner(files: Files, session: Option<String>) {
     }
     log!("session {} ended, stopping", session);
     OWNER_GONE.notify_one();
+    // Whatever the loop is stuck on, the bridge must not outlive its session: the session kills it
+    // when it ends properly, but not when it crashed or was killed (its stdin closes then too).
+    let files = files.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(OWNER_GONE_EXIT);
+        log!("still running {} s after the session ended: exiting", OWNER_GONE_EXIT.as_secs());
+        let _ = fs::remove_file(files.path(STATUS_FILE));
+        rpc::remove(&files);
+        std::process::exit(1);
+    });
 }
+
+/// How long a bridge whose session ended has to stop by itself, before it exits regardless.
+const OWNER_GONE_EXIT: Duration = Duration::from_secs(10);
 
 fn take_stop(files: &Files) -> bool {
     let path = files.path(STOP_FILE);
@@ -214,19 +315,15 @@ fn remember(history: &mut VecDeque<Value>, notification: &Notification) {
 
 /// How the devices are connected, for `status` and the palette.
 fn write_status(files: &Files, config: &Config, connected: bool, peers: &HashMap<String, Peer>) {
-    let devices: serde_json::Map<String, Value> = peers
-        .iter()
-        .filter(|(_, peer)| peer.confirmed)
-        .map(|(id, peer)| {
-            (id.clone(), json!({"name": peer.device.name, "path": peer.path(), "since": peer.since}))
-        })
-        .collect();
+    let devices = devices_json(peers);
     let owner = OWNER.lock().ok().and_then(|owner| owner.clone());
+    let error = last_error();
     let status = json!({
         "pid": std::process::id(),
         "session": owner,
         "server": config.server,
         "connected": connected,
+        "error": error,
         "updated": state::now(),
         "devices": devices,
     });
@@ -328,13 +425,39 @@ impl<'a> Bridge<'a> {
         }
     }
 
-    async fn serve(&mut self, watch: &mut Watch, history: &mut VecDeque<Value>) -> Result<Stop> {
+    async fn serve(
+        &mut self,
+        watch: &mut Watch,
+        history: &mut VecDeque<Value>,
+        requests: &mut mpsc::Receiver<rpc::Request>,
+    ) -> Result<Stop> {
         let url = wire::ws_url(&self.config.server, &self.config.token, &[])?;
-        let (socket, _) =
-            tokio_tungstenite::connect_async_tls_with_config(url.as_str(), None, false, Some(wire::tls_connector()))
-                .await
-                .with_context(|| format!("failed to connect to {}", self.config.server))?;
+        // (answering requests meanwhile, and giving up after a while rather than hang)
+        let connecting =
+            tokio_tungstenite::connect_async_tls_with_config(url.as_str(), None, false, Some(wire::tls_connector()));
+        tokio::pin!(connecting);
+        let deadline = tokio::time::sleep(CONNECT_TIMEOUT);
+        tokio::pin!(deadline);
+        let (socket, _) = loop {
+            tokio::select! {
+                result = &mut connecting => {
+                    break result.with_context(|| format!("failed to connect to {}", self.config.server))?;
+                },
+                _ = &mut deadline => bail!("could not connect to {} within {} s", self.config.server, CONNECT_TIMEOUT.as_secs()),
+                Some(request) = requests.recv() => {
+                    if answer_unconnected(self.config, request, json!({"phase": "connecting"})) {
+                        return Ok(Stop::Asked);
+                    }
+                },
+            }
+        };
         log!("connected to {}", self.config.server);
+        set_last_error(None);
+        let connected_at = state::now();
+        let mut registered = Value::Null;
+        // `status` requests waiting for the server's pong: (payload, when sent, reply)
+        let mut probes: Vec<(Vec<u8>, Instant, tokio::sync::oneshot::Sender<Value>)> = vec![];
+        let mut next_probe: u64 = 0;
         let (mut sink, mut stream) = socket.split();
         let (out, mut outgoing) = mpsc::unbounded_channel::<Outgoing>();
         let (reload, mut reloads) = mpsc::unbounded_channel::<()>();
@@ -344,6 +467,7 @@ impl<'a> Bridge<'a> {
         let mut refresh = tokio::time::interval(REFRESH_INTERVAL);
         let mut sent_state = Value::Null;
         let mut punch_port: Option<u16> = None;
+        let mut heard = Instant::now();
         write_status(self.files, self.config, true, &self.peers);
 
         loop {
@@ -373,12 +497,47 @@ impl<'a> Bridge<'a> {
                     if take_stop(self.files) {
                         return Ok(Stop::Asked);
                     }
+                    if heard.elapsed() > SERVER_SILENCE {
+                        bail!("nothing from the server for {} s (not even its pings): the connection is dead", heard.elapsed().as_secs());
+                    }
+                    if probes.iter().any(|(_, sent, _)| sent.elapsed() > rpc::PING_TIMEOUT) {
+                        let error = format!(
+                            "the server did not answer a ping within {} s: the connection is dead, reconnecting",
+                            rpc::PING_TIMEOUT.as_secs()
+                        );
+                        set_last_error(Some(error.clone()));
+                        for (_, _, reply) in probes.drain(..) {
+                            let _ = reply.send(status_answer(self.config, false, &HashMap::new(), json!({"phase": "connection lost"})));
+                        }
+                        bail!("{}", error);
+                    }
                     watch.poll(false);
                 },
-                _ = refresh.tick() => { sent_state = Value::Null; },
+                _ = refresh.tick() => {
+                    sent_state = Value::Null;
+                    // (the pid and devices, for a bridge that does not answer `status`)
+                    write_status(self.files, self.config, true, &self.peers);
+                },
                 _ = tokio::signal::ctrl_c() => return Ok(Stop::Asked),
                 _ = OWNER_GONE.notified() => return Ok(Stop::Asked),
                 Some(()) = reloads.recv() => watch.poll(true),
+                Some(request) = requests.recv() => match request.command.as_str() {
+                    // answered once the pong is back (or not, see `poll`)
+                    "status" => {
+                        next_probe += 1;
+                        let payload = format!("status {}", next_probe).into_bytes();
+                        sink.send(Message::Ping(payload.clone().into())).await?;
+                        probes.push((payload, Instant::now(), request.reply));
+                    },
+                    "stop" => {
+                        log!("stopping, as asked");
+                        let _ = request.reply.send(json!({"stopping": true}));
+                        return Ok(Stop::Asked);
+                    },
+                    other => {
+                        let _ = request.reply.send(json!({"error": format!("unknown command {}", other)}));
+                    },
+                },
                 Some((device, message)) = outgoing.recv() => {
                     self.send(&mut sink, &device, &message).await?;
                 },
@@ -409,8 +568,23 @@ impl<'a> Bridge<'a> {
                     }
                 },
                 message = stream.next() => {
+                    // (pings too: tungstenite answers them, and they are what an idle link hears)
+                    heard = Instant::now();
                     let text = match message {
                         Some(Ok(Message::Text(text))) => text,
+                        Some(Ok(Message::Pong(payload))) => {
+                            if let Some(index) = probes.iter().position(|(sent, _, _)| sent.as_slice() == payload.as_ref()) {
+                                let (_, sent, reply) = probes.remove(index);
+                                let _ = reply.send(status_answer(self.config, true, &self.peers, json!({
+                                    "phase": "connected",
+                                    "ping_ms": sent.elapsed().as_millis() as u64,
+                                    "connected_since": connected_at,
+                                    "host": registered,
+                                    "punch_port": punch_port,
+                                })));
+                            }
+                            continue;
+                        },
                         Some(Ok(Message::Close(frame))) => {
                             bail!("closed by the server{}", frame.map(|f| format!(": {}", f.reason)).unwrap_or_default());
                         },
@@ -422,6 +596,7 @@ impl<'a> Bridge<'a> {
                     match message["t"].as_str().unwrap_or("") {
                         "welcome" => {
                             punch_port = message["punch_port"].as_u64().map(|p| p as u16);
+                            registered = json!({"id": message["id"], "name": message["host"]["name"]});
                             log!("registered as {} ({}){}", message["host"]["name"], message["id"],
                                 if punch_port.is_some() { "" } else { ", the server does not do hole punching" });
                         },

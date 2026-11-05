@@ -70,7 +70,8 @@ $ErrorActionPreference = 'Stop'
 # Runs the script it is sent as root. It reads all of it before running it (with `bash -s`, a
 # command that reads stdin, such as loginctl, would swallow the rest of the script), without the
 # carriage returns PowerShell adds when piping to a program (`touch x` would make "x\r").
-$RemoteBash = 'sudo bash -c "$(tr -d ''\r'')"'
+# No double quotes in it: Windows PowerShell 5.1 strips them from a native command's arguments.
+$RemoteBash = 'f=$(mktemp) && tr -d ''\r'' > $f && sudo bash $f; r=$?; rm -f $f; exit $r'
 
 if ($RegistrationKey -notmatch '^[A-Za-z0-9._-]*$') {
     throw 'The registration key may only have letters, digits, dots, dashes and underscores.'

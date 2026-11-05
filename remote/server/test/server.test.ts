@@ -266,6 +266,20 @@ test("the rendezvous port tells each side the address the other's NAT gave it", 
     // tickets work once
     const reused = rendezvous(server.punchPort!, { ticket: ticket.ticket, local: null });
     assert.match((await reused.reply).error, /ticket/);
+
+    // the status (on loopback only) shows the bridge, its device, and the punch
+    const status = (await (await fetch(`${base}/v1/admin/status`)).json()) as any;
+    assert.equal(status.bridges.length, 1);
+    assert.equal(status.bridges[0].name, "desktop");
+    assert.match(status.bridges[0].address, /^127\.0\.0\.1:\d+$/);
+    assert.equal(status.bridges[0].punches, 1);
+    const listed = status.bridges[0].devices.find((d: any) => d.id === paired.body.device_id);
+    assert.equal(listed.connections.length, 1);
+    assert.equal(status.punches[0].id, ticket.punch_id);
+    assert.equal(status.punches[0].outcome, "exchanged");
+    assert.equal(status.punches[0].host.local, "10.0.0.7:50000");
+    const proxied = await fetch(`${base}/v1/admin/status`, { headers: { "x-forwarded-for": "1.2.3.4" } });
+    assert.equal(proxied.status, 404);
     for (const socket of [fromDevice.socket, fromHost.socket, reused.socket]) socket.destroy();
     host.close();
     device.close();

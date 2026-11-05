@@ -14,6 +14,7 @@
 pub mod bridge;
 pub mod config;
 pub mod notify;
+pub mod rpc;
 pub mod state;
 pub mod zellij;
 
@@ -317,12 +318,17 @@ fn lock(files: &Files) -> Result<Option<File>> {
 ///   `keep_running` is on, when it prints `detached` (so the session lets it be) and goes on.
 fn run(files: &Files, session: Option<String>, owned: bool) -> Result<()> {
     let Some(_lock) = lock(files)? else {
+        let state = ask_status(files);
+        if let BridgeState::Unresponsive { .. } = state {
+            // (one that hangs keeps the lock: say so, rather than that it runs)
+            bail!("{}", summary(&state));
+        }
         if owned {
             // (not a failure: the session that owns it stops it)
-            println!("{}", running_message(files));
+            println!("{}", summary(&state));
             return Ok(());
         }
-        bail!("the bridge is already running");
+        bail!("{}", summary(&state));
     };
     let _ = fs::remove_file(files.path(bridge::STOP_FILE));
     if owned {
@@ -335,26 +341,175 @@ fn run(files: &Files, session: Option<String>, owned: bool) -> Result<()> {
     let runtime = tokio::runtime::Runtime::new()?;
     let result = runtime.block_on(async {
         if owned {
-            println!("Started the bridge (log: {}).", files.path(LOG_FILE).display());
-            let _ = io::stdout().flush();
             bridge::set_owner(session.clone());
             tokio::spawn(bridge::stop_with_owner(files.clone(), session.clone()));
+            // the first line is what the palette shows: what came of the first connection
+            let files = files.clone();
+            let pid = Some(u64::from(std::process::id()));
+            tokio::task::spawn_blocking(move || {
+                let state = settle(&files, |state| started(state, pid)).unwrap_or(BridgeState::NotRunning);
+                let line = if started(&state, pid) {
+                    format!("Started. {}", summary(&state))
+                } else {
+                    "Started the bridge; still connecting to the server.".to_owned()
+                };
+                println!("{} (log: {})", line, files.path(LOG_FILE).display());
+                let _ = io::stdout().flush();
+            });
         }
         bridge::run(files.clone(), zellij_program()).await
     });
     let _ = fs::remove_file(files.path(STATUS_FILE));
+    rpc::remove(files);
+    // Not a plain drop: that waits for the blocking pool, where `stop_with_owner` is still reading
+    // stdin (which only closes when the owning session ends) - so a bridge that was asked to stop
+    // would hang there forever, holding the lock, and no new bridge could start.
+    runtime.shutdown_background();
     result
 }
 
-/// What to say when the bridge already runs: and for which session, if it is owned.
-fn running_message(files: &Files) -> String {
-    let session = fs::read_to_string(files.path(STATUS_FILE))
-        .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .and_then(|status| status["session"].as_str().map(str::to_owned));
-    match session {
-        Some(session) => format!("The bridge is running (owned by session {}).", session),
-        None => "The bridge is running.".to_owned(),
+/// How long `start` and `stop` wait to see what came of them.
+const SETTLE_TIMEOUT: Duration = Duration::from_secs(10);
+const SETTLE_POLL: Duration = Duration::from_millis(200);
+
+/// What the bridge is doing: from its lock, and then from what it answers (see `rpc`).
+#[derive(Debug, PartialEq)]
+enum BridgeState {
+    NotRunning,
+    /// It answered `status` (with whether the server answered its ping just now).
+    Running(Value),
+    /// It holds the lock, but does not answer: it hangs (or is just starting).
+    Unresponsive { pid: Option<u64>, why: String },
+}
+
+fn bridge_state(files: &Files) -> Result<BridgeState> {
+    if lock(files)?.is_some() {
+        return Ok(BridgeState::NotRunning);
+    }
+    Ok(ask_status(files))
+}
+
+/// Asks a bridge that holds the lock (once more after a moment: a request it was answering when
+/// its connection dropped goes unanswered).
+fn ask_status(files: &Files) -> BridgeState {
+    let mut asked = rpc::ask(files, "status");
+    if asked.is_err() {
+        std::thread::sleep(Duration::from_millis(500));
+        asked = rpc::ask(files, "status");
+    }
+    match asked {
+        Ok(answer) => BridgeState::Running(answer),
+        Err(e) => BridgeState::Unresponsive { pid: rpc::pid(files), why: format!("{:#}", e) },
+    }
+}
+
+/// "3h 2m", "4m 5s", "6s".
+fn ago(seconds: u64) -> String {
+    match seconds {
+        s if s < 60 => format!("{}s", s),
+        s if s < 3600 => format!("{}m {}s", s / 60, s % 60),
+        s if s < 86_400 => format!("{}h {}m", s / 3600, s / 60 % 60),
+        s => format!("{}d {}h", s / 86_400, s / 3600 % 24),
+    }
+}
+
+/// Ends a process (a bridge that does not stop when asked).
+fn kill(pid: u64) -> Result<()> {
+    let mut command = if cfg!(windows) {
+        let mut command = std::process::Command::new("taskkill");
+        command.args(["/PID", &pid.to_string(), "/F"]);
+        command
+    } else {
+        let mut command = std::process::Command::new("kill");
+        command.args(["-9", &pid.to_string()]);
+        command
+    };
+    let output = command.stdin(Stdio::null()).output().context("could not run taskkill/kill")?;
+    if !output.status.success() {
+        bail!(
+            "could not end the bridge (pid {}): {}",
+            pid,
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    Ok(())
+}
+
+/// How to end a process by hand.
+fn kill_hint(pid: Option<u64>) -> String {
+    match (pid, cfg!(windows)) {
+        (Some(pid), true) => format!("end it (taskkill /PID {} /F), then start it again", pid),
+        (Some(pid), false) => format!("end it (kill {}), then start it again", pid),
+        (None, _) => "end the zellij process running `--remote ... run`, then start it again".to_owned(),
+    }
+}
+
+/// The bridge's state in one line, as `status`, `start`, `stop` and the palette say it.
+fn summary(state: &BridgeState) -> String {
+    match state {
+        BridgeState::NotRunning => "The bridge is not running.".to_owned(),
+        BridgeState::Unresponsive { pid, why } => format!(
+            "The bridge is not responding{} ({}): {}.",
+            pid.map(|pid| format!(", pid {}", pid)).unwrap_or_default(),
+            why,
+            kill_hint(*pid),
+        ),
+        BridgeState::Running(status) => {
+            let owner = match status["session"].as_str() {
+                Some(session) => format!("owned by session {}, ", session),
+                None => String::new(),
+            };
+            let pid = status["pid"].as_u64().map(|pid| format!("pid {}", pid)).unwrap_or_default();
+            let server = status["server"].as_str().unwrap_or("the server");
+            if status["connected"] != true {
+                let phase = match (status["phase"].as_str(), status["reconnect_in"].as_u64()) {
+                    (Some("waiting to reconnect"), Some(s)) => format!("reconnecting in {}s", s),
+                    (Some(phase), _) => phase.to_owned(),
+                    (None, _) => "it keeps trying".to_owned(),
+                };
+                let error = status["error"].as_str().map(|e| format!(": {}", e)).unwrap_or_default();
+                return format!("The bridge is running ({}{}) but not connected to {}{} - {}.", owner, pid, server, error, phase);
+            }
+            let ping = match (status["ping_ms"].as_u64(), status["connected_since"].as_u64()) {
+                (Some(ms), Some(since)) => format!(" (ping {} ms, for {})", ms, ago(state::now().saturating_sub(since))),
+                (Some(ms), None) => format!(" (ping {} ms)", ms),
+                _ => String::new(),
+            };
+            let devices = status["devices"].as_object().cloned().unwrap_or_default();
+            let devices = if devices.is_empty() {
+                "no device connected".to_owned()
+            } else {
+                let list: Vec<String> = devices
+                    .values()
+                    .map(|d| format!("{} ({})", d["name"].as_str().unwrap_or("?"), d["path"].as_str().unwrap_or("?")))
+                    .collect();
+                list.join(", ")
+            };
+            format!("The bridge is running ({}{}), connected to {}{}: {}.", owner, pid, server, ping, devices)
+        },
+    }
+}
+
+/// Waits until `done` says the state settled, or the time is up; returns the last state.
+fn settle(files: &Files, mut done: impl FnMut(&BridgeState) -> bool) -> Result<BridgeState> {
+    let until = std::time::Instant::now() + SETTLE_TIMEOUT;
+    loop {
+        let state = bridge_state(files)?;
+        if done(&state) || std::time::Instant::now() >= until {
+            return Ok(state);
+        }
+        std::thread::sleep(SETTLE_POLL);
+    }
+}
+
+/// Whether a bridge just started has come to something: connected, or failed to (with `pid`, so
+/// that an older status file does not count).
+fn started(state: &BridgeState, pid: Option<u64>) -> bool {
+    match state {
+        BridgeState::Running(status) => {
+            (pid.is_none() || status["pid"].as_u64() == pid) && (status["connected"] == true || status["error"].is_string())
+        },
+        _ => false,
     }
 }
 
@@ -364,7 +519,13 @@ fn start(files: &Files, session: Option<String>) -> Result<String> {
     match lock(files)? {
         // (released right away: the bridge takes it)
         Some(lock) => drop(lock),
-        None => return Ok(running_message(files)),
+        None => {
+            let state = bridge_state(files)?;
+            if let BridgeState::Unresponsive { .. } = state {
+                bail!("{}", summary(&state));
+            }
+            return Ok(summary(&state));
+        },
     }
     let log = OpenOptions::new()
         .create(true)
@@ -395,41 +556,86 @@ fn start(files: &Files, session: Option<String>) -> Result<String> {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
-    command.spawn().context("could not start the bridge")?;
-    Ok(format!(
-        "Started the bridge (log: {}).",
-        files.path(LOG_FILE).display()
-    ))
+    let mut child = command.spawn().context("could not start the bridge")?;
+    let pid = Some(u64::from(child.id()));
+    let log = files.path(LOG_FILE).display().to_string();
+    // (by the child itself, not the lock: it is free until the child gets to take it)
+    let exited = std::cell::Cell::new(false);
+    let state = settle(files, |state| {
+        exited.set(matches!(child.try_wait(), Ok(Some(_))));
+        exited.get() || started(state, pid)
+    })?;
+    if exited.get() {
+        bail!("the bridge exited right after starting (see {})", log);
+    }
+    Ok(if started(&state, pid) {
+        format!("Started. {} (log: {})", summary(&state), log)
+    } else {
+        format!("Started the bridge; still connecting to the server (log: {}).", log)
+    })
 }
 
 fn stop(files: &Files) -> Result<()> {
-    if lock(files)?.is_some() {
-        println!("The bridge is not running.");
+    let before = bridge_state(files)?;
+    if before == BridgeState::NotRunning {
+        println!("{}", summary(&before));
         return Ok(());
     }
-    fs::write(files.path(bridge::STOP_FILE), "")?;
-    println!("Asked the bridge to stop.");
-    Ok(())
+    // asked directly when it answers; the file for one that does not (it may only be slow)
+    if rpc::ask(files, "stop").is_err() {
+        fs::write(files.path(bridge::STOP_FILE), "")?;
+    }
+    match settle(files, |state| *state == BridgeState::NotRunning)? {
+        BridgeState::NotRunning => {
+            println!("Stopped the bridge.");
+            Ok(())
+        },
+        state => {
+            let pid = match &state {
+                BridgeState::Running(status) => status["pid"].as_u64(),
+                BridgeState::Unresponsive { pid, .. } => *pid,
+                BridgeState::NotRunning => None,
+            };
+            // It hangs: end it. (The pid is the one the lock holder wrote, and the lock is still
+            // held, so it is that bridge's, not a process that got its number since.)
+            let Some(pid) = pid else {
+                bail!("the bridge did not stop within {} s: {}", SETTLE_TIMEOUT.as_secs(), kill_hint(None));
+            };
+            kill(pid)?;
+            let until = std::time::Instant::now() + Duration::from_secs(3);
+            while lock(files)?.is_none() {
+                if std::time::Instant::now() >= until {
+                    bail!("the bridge (pid {}) did not stop, and could not be ended: {}", pid, kill_hint(Some(pid)));
+                }
+                std::thread::sleep(SETTLE_POLL);
+            }
+            let _ = fs::remove_file(files.path(STATUS_FILE));
+            rpc::remove(files);
+            let _ = fs::remove_file(files.path(bridge::STOP_FILE));
+            println!("The bridge (pid {}) did not stop within {} s, so it was ended.", pid, SETTLE_TIMEOUT.as_secs());
+            Ok(())
+        },
+    }
 }
 
 fn status(files: &Files) -> Result<()> {
     let config = files.load_config()?;
-    let running = lock(files)?.is_none();
+    let state = bridge_state(files)?;
     println!("Zellij Remote");
     println!("  server         {}", config.server);
     println!("  this machine   {}", config.name);
-    println!("  bridge         {}", if running { "running" } else { "not running" });
+    println!("  bridge         {}", summary(&state));
     println!(
         "  devices may    {}{}",
         if config.allow_pane_input { "type into panes, " } else { "" },
         if config.allow_task_changes { "change tasks" } else { "not change tasks" }
     );
     println!("  pushes say     {:?}", config.push_content);
-    let status: Value = fs::read_to_string(files.path(STATUS_FILE))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or(Value::Null);
-    let connected = status["devices"].as_object().cloned().unwrap_or_default();
+    // (only a live bridge's: a hung one's file says what was, not what is)
+    let connected = match &state {
+        BridgeState::Running(status) => status["devices"].as_object().cloned().unwrap_or_default(),
+        _ => Default::default(),
+    };
     println!("\nPaired devices:");
     let devices = files.load_devices();
     if devices.is_empty() {
@@ -467,5 +673,40 @@ fn revoke(files: &Files, id: &str) -> Result<()> {
             Ok(())
         },
         (false, Err(e)) => Err(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bridge_that_does_not_answer_is_not_responding() {
+        let dir = std::env::temp_dir().join(format!("zellij-remote-unresponsive-{}", std::process::id()));
+        let files = Files { cache_dir: dir.clone() };
+        fs::create_dir_all(files.dir()).unwrap();
+        // a bridge that hung: its rpc.json names a port nothing answers on
+        let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = dead.local_addr().unwrap().port();
+        drop(dead);
+        fs::write(files.path(rpc::RPC_FILE), json!({"port": port, "token": "t", "pid": 7}).to_string()).unwrap();
+        let state = ask_status(&files);
+        assert!(matches!(state, BridgeState::Unresponsive { pid: Some(7), .. }), "{:?}", state);
+        assert!(summary(&state).contains("not responding, pid 7"));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_summary_says_how_it_is_connected() {
+        let running = |status: Value| summary(&BridgeState::Running(status));
+        let connected = json!({"pid": 7, "session": "s1", "server": "https://s", "connected": true, "ping_ms": 42,
+            "devices": {"d": {"name": "Phone", "path": "direct"}}});
+        assert_eq!(running(connected), "The bridge is running (owned by session s1, pid 7), connected to https://s (ping 42 ms): Phone (direct).");
+        let down = json!({"pid": 7, "server": "https://s", "connected": false, "error": "refused",
+            "phase": "waiting to reconnect", "reconnect_in": 8});
+        assert_eq!(running(down), "The bridge is running (pid 7) but not connected to https://s: refused - reconnecting in 8s.");
+        assert!(started(&BridgeState::Running(json!({"pid": 7, "connected": false, "error": "x"})), Some(7)));
+        assert!(!started(&BridgeState::Running(json!({"pid": 6, "connected": true})), Some(7)));
+        assert!(!started(&BridgeState::Running(json!({"pid": 7, "connected": false})), Some(7)));
     }
 }

@@ -652,6 +652,9 @@ impl State {
                             self.status = Some(Status::Error(format!("Zellij Remote: {}", error)))
                         },
                     }
+                    if remote::shows_status(&context) {
+                        self.open_remote_pane(remote::RemoteCommand::Status);
+                    }
                     return self.render_panels();
                 }
                 if let Some(outcome) = projects::handle_result(
@@ -1924,7 +1927,8 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             // (checked first: a pane whose command fails closes before its error can be read)
             remote::check_then(&cache_dir, command);
         } else {
-            remote::run_in_background(&cache_dir, command, self.session_name.as_deref());
+            // (start and stop then show the status, as it is after them)
+            remote::run_then_show_status(&cache_dir, command, self.session_name.as_deref());
         }
     }
     fn open_remote_pane(&mut self, command: remote::RemoteCommand) {

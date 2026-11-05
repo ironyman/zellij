@@ -52,6 +52,8 @@ const HANDSHAKES_PAST_BUDGET = 4;
 const MAX_HANDSHAKE_BYTES = 1024;
 /** How often the month's relayed bytes are saved (and when the server closes). */
 const SAVE_USAGE_MS = 60_000;
+/** Punches remembered for the status. */
+const RECENT_PUNCHES = 50;
 const PLATFORMS: Platform[] = ["android", "ios", "pebble"];
 
 interface Peer {
@@ -70,6 +72,29 @@ interface Peer {
   refused: boolean;
   /** Handshake messages relayed past a used-up budget. */
   handshakes: number;
+  /** Where it connected from ("1.2.3.4:5"), for the logs and the status. */
+  remote: string;
+  /** When it connected (ms). */
+  since: number;
+  /** Relayed bytes it sent, and that were delivered to it. */
+  relayedIn: number;
+  relayedOut: number;
+  /** Punches it took part in. */
+  punches: number;
+}
+
+/** What became of a punch, as the server sees it. It only brokers the addresses, so "exchanged"
+ * means both sides got each other's: whether the direct stream then holds is up to the NATs. */
+export interface PunchRecord {
+  id: string;
+  hostId: string;
+  deviceId: string;
+  started: number;
+  device?: { public: string; local: string | null };
+  host?: { public: string; local: string | null };
+  /** ms from punch.start until both sides had the addresses. */
+  took?: number;
+  outcome: "waiting for the device" | "waiting for the bridge" | "exchanged" | "expired" | "host offline" | "device gone";
 }
 
 interface Punch {
@@ -81,6 +106,7 @@ interface Punch {
   expires: number;
   deviceSocket?: Socket;
   device?: { public: string; local: string | null };
+  record: PunchRecord;
 }
 
 interface PendingPairing {
@@ -119,6 +145,25 @@ export function socketAddress(ip: string | undefined, port: number | undefined):
 
 const ticket = () => randomBytes(18).toString("base64url");
 
+/** "1h 2m", "3m 4s", "5s". */
+export function duration(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
+  if (s < 86_400) return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+  return `${Math.floor(s / 86_400)}d ${Math.floor((s % 86_400) / 3600)}h`;
+}
+
+/** "512 B", "1.5 KiB", "3.2 MiB". */
+export function bytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 ** 2) return `${(n / 1024).toFixed(1)} KiB`;
+  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MiB`;
+  return `${(n / 1024 ** 3).toFixed(2)} GiB`;
+}
+
+const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+
 /** Compares secrets in constant time: their SHA-256s, so that lengths don't matter either. */
 const sameSecret = (given: unknown, expected: string) =>
   typeof given === "string" &&
@@ -136,6 +181,8 @@ export async function startServer(options: Options): Promise<RunningServer> {
   const pairFailures = new Map<string, { count: number; since: number }>();
   const pendingPairings = new Map<string, PendingPairing>();
   const punches = new Map<string, Punch>();
+  const recentPunches: PunchRecord[] = [];
+  const started = Date.now();
   let punchPort: number | null = null;
   const limits: Limits = { ...DEFAULT_LIMITS, ...options.limits };
   const relayMeters = new RelayMeters(limits);
@@ -158,6 +205,19 @@ export async function startServer(options: Options): Promise<RunningServer> {
   const sendToDevice = (deviceId: string, message: object) => {
     for (const peer of devices.get(deviceId) ?? []) send(peer, message);
   };
+  /** Relays to a peer, counting what it is given. */
+  const relayTo = (peer: Peer, message: object) => {
+    if (peer.socket.readyState !== WebSocket.OPEN) return;
+    const data = JSON.stringify(message);
+    peer.relayedOut += data.length;
+    peer.socket.send(data);
+  };
+  const hostName = (hostId: string) => store.getHost(hostId)?.name ?? "?";
+  const deviceName = (deviceId: string) => store.getDevice(deviceId)?.name ?? "?";
+  const describe = (peer: Peer) =>
+    peer.role === "host"
+      ? `host ${peer.id} (${hostName(peer.id)})${peer.pairing ? "'s pairing connection" : ""}`
+      : `device ${peer.id} (${deviceName(peer.id)}) of host ${peer.hostId}`;
   const sendToDevicesOf = (hostId: string, message: object) => {
     for (const device of store.devicesOf(hostId)) sendToDevice(device.id, message);
   };
@@ -325,6 +385,14 @@ export async function startServer(options: Options): Promise<RunningServer> {
     if (method === "GET" && path === "/v1/health") {
       return { ok: true, fcm: pusher.fcmEnabled, punch_port: punchPort };
     }
+    if (method === "GET" && path === "/v1/admin/status") {
+      // only from the machine itself (zellij-remote-admin), and never through a proxy, which
+      // would make every request look local
+      if (!LOOPBACK.has(request.socket.remoteAddress ?? "") || request.headers["x-forwarded-for"]) {
+        throw new HttpError(404, "not found");
+      }
+      return status();
+    }
     if (method === "POST" && path === "/v1/hosts") {
       if (options.registrationKey && !sameSecret(request.headers["x-registration-key"], options.registrationKey)) {
         throw new HttpError(401, "registration key required");
@@ -379,6 +447,42 @@ export async function startServer(options: Options): Promise<RunningServer> {
     log(`unpaired device ${device.id}`);
   };
 
+  const connection = (peer: Peer) => ({
+    address: peer.remote,
+    since: peer.since,
+    relayed_in: peer.relayedIn,
+    relayed_out: peer.relayedOut,
+    punches: peer.punches,
+  });
+
+  /** Who is connected, and what became of recent punches (GET /v1/admin/status, from loopback). */
+  const status = () => ({
+    now: Date.now(),
+    started,
+    punch_port: punchPort,
+    relay_month: { month: relayMeters.month, bytes: relayMeters.monthUsed, budget: limits.relayMonthlyTotal },
+    bridges: [...hosts.values()].map((peer) => ({
+      id: peer.id,
+      name: hostName(peer.id),
+      ...connection(peer),
+      pairing_connections: pairers.get(peer.id)?.size ?? 0,
+      devices: store.devicesOf(peer.id).map((device) => ({
+        id: device.id,
+        name: device.name,
+        platform: device.platform,
+        seen: device.seen,
+        connections: [...(devices.get(device.id) ?? [])].map(connection),
+      })),
+    })),
+    // connected devices whose bridge is not
+    orphans: [...devices.entries()].flatMap(([id, set]) => {
+      const peers = [...set];
+      if (peers.length === 0 || hosts.has(peers[0].hostId)) return [];
+      return [{ id, name: deviceName(id), host_id: peers[0].hostId, host_name: hostName(peers[0].hostId), connections: peers.map(connection) }];
+    }),
+    punches: recentPunches,
+  });
+
   const onRequest = async (request: IncomingMessage, response: ServerResponse) => {
     const url = new URL(request.url ?? "/", "http://localhost");
     response.setHeader("content-type", "application/json");
@@ -425,12 +529,33 @@ export async function startServer(options: Options): Promise<RunningServer> {
       return;
     }
     const address = clientAddress(request);
+    const forwarded = request.headers["x-forwarded-for"];
+    const remote =
+      options.trustProxy && typeof forwarded === "string" && forwarded
+        ? forwarded.split(",")[0].trim()
+        : (socketAddress(request.socket.remoteAddress, request.socket.remotePort) ?? "?");
     wss.handleUpgrade(request, socket, head, (ws) => {
       if (!hostId) {
         ws.close(4001, "unpaired");
         return;
       }
-      connected({ socket: ws, role: who.role, id: who.id, hostId, pairing, alive: true, address, paused: false, refused: false, handshakes: 0 });
+      connected({
+        socket: ws,
+        role: who.role,
+        id: who.id,
+        hostId,
+        pairing,
+        alive: true,
+        address,
+        paused: false,
+        refused: false,
+        handshakes: 0,
+        remote,
+        since: Date.now(),
+        relayedIn: 0,
+        relayedOut: 0,
+        punches: 0,
+      });
     });
   };
 
@@ -448,13 +573,15 @@ export async function startServer(options: Options): Promise<RunningServer> {
     if (peer.role === "host" && peer.pairing) {
       if (!pairers.has(peer.id)) pairers.set(peer.id, new Set());
       pairers.get(peer.id)!.add(peer);
+      log(`${describe(peer)} connected from ${peer.remote}`);
       send(peer, { t: "welcome", role: "host", id: peer.id, host: { id: host.id, name: host.name, online: true } });
     } else if (peer.role === "host") {
       // a host's bridge connects once: the newest connection wins
-      hosts.get(peer.id)?.socket.close(4000, "replaced");
+      const replaced = hosts.get(peer.id);
+      replaced?.socket.close(4000, "replaced");
       hosts.set(peer.id, peer);
       store.touchHosts([peer.id]);
-      log(`host ${peer.id} connected`);
+      log(`${describe(peer)} connected from ${peer.remote}${replaced ? `, replacing its connection from ${replaced.remote}` : ""}`);
       send(peer, {
         t: "welcome",
         role: "host",
@@ -469,6 +596,7 @@ export async function startServer(options: Options): Promise<RunningServer> {
       if (firstConnection) devices.set(peer.id, new Set());
       devices.get(peer.id)!.add(peer);
       store.touchDevice(peer.id);
+      log(`${describe(peer)} connected from ${peer.remote}${hosts.has(peer.hostId) ? "" : " (its bridge is offline)"}`);
       send(peer, {
         t: "welcome",
         role: "device",
@@ -496,7 +624,10 @@ export async function startServer(options: Options): Promise<RunningServer> {
         send(peer, { t: "error", error: "missing type" });
         return;
       }
-      if (message.t === "relay" && !relayAllowed(peer, (data as Buffer).length, typeof message.hs === "string")) return;
+      if (message.t === "relay") {
+        if (!relayAllowed(peer, (data as Buffer).length, typeof message.hs === "string")) return;
+        peer.relayedIn += (data as Buffer).length;
+      }
       try {
         if (peer.role === "host") fromHost(peer, message);
         else fromDevice(peer, message);
@@ -505,7 +636,11 @@ export async function startServer(options: Options): Promise<RunningServer> {
         send(peer, { t: "error", error: "internal error" });
       }
     });
-    peer.socket.on("close", () => {
+    peer.socket.on("close", (code, reason) => {
+      const why = `code ${code}${reason.length ? ` ${reason.toString()}` : ""}`;
+      const relayed = peer.relayedIn || peer.relayedOut ? `, relayed ${bytes(peer.relayedIn)} in / ${bytes(peer.relayedOut)} out` : "";
+      const punched = peer.punches ? `, ${peer.punches} punch${peer.punches === 1 ? "" : "es"}` : "";
+      log(`${describe(peer)} from ${peer.remote} disconnected after ${duration(Date.now() - peer.since)} (${why})${relayed}${punched}`);
       if (counted(peer)) {
         const count = (connectionCounts.get(peer.hostId) ?? 1) - 1;
         if (count > 0) connectionCounts.set(peer.hostId, count);
@@ -519,7 +654,6 @@ export async function startServer(options: Options): Promise<RunningServer> {
         if (hosts.get(peer.id) === peer) {
           hosts.delete(peer.id);
           store.touchHosts([peer.id]);
-          log(`host ${peer.id} disconnected`);
           sendToDevicesOf(peer.id, { t: "presence", online: false });
         }
         return;
@@ -581,7 +715,7 @@ export async function startServer(options: Options): Promise<RunningServer> {
         const to = message.to;
         // only to its own devices
         if (typeof to !== "string" || store.getDevice(to)?.hostId !== peer.id) return;
-        sendToDevice(to, relayed(message));
+        for (const device of devices.get(to) ?? []) relayTo(device, relayed(message));
         return;
       }
       case "notify": {
@@ -630,21 +764,30 @@ export async function startServer(options: Options): Promise<RunningServer> {
     switch (message.t) {
       case "relay": {
         const hostPeer = hosts.get(peer.hostId);
-        if (hostPeer) send(hostPeer, { ...relayed(message), from: peer.id });
+        if (hostPeer) relayTo(hostPeer, { ...relayed(message), from: peer.id });
         return;
       }
       case "punch.start": {
+        const id = randomBytes(9).toString("base64url");
+        const record: PunchRecord = { id, hostId: peer.hostId, deviceId: peer.id, started: Date.now(), outcome: "waiting for the device" };
+        remember(record);
+        peer.punches++;
         if (punchPort === null || !hosts.has(peer.hostId)) {
+          record.outcome = "host offline";
+          log(`punch ${id}: ${describe(peer)} asked, but ${punchPort === null ? "hole punching is off" : "its bridge is offline"}`);
           send(peer, { t: "punch.error", error: punchPort === null ? "no hole punching" : "host offline" });
           return;
         }
+        hosts.get(peer.hostId)!.punches++;
+        log(`punch ${id}: ${describe(peer)} asks for a direct connection`);
         const punch: Punch = {
-          id: randomBytes(9).toString("base64url"),
+          id,
           deviceId: peer.id,
           hostId: peer.hostId,
           deviceTicket: ticket(),
           hostTicket: ticket(),
           expires: Date.now() + PUNCH_TTL_MS,
+          record,
         };
         punches.set(punch.deviceTicket, punch);
         punches.set(punch.hostTicket, punch);
@@ -659,6 +802,11 @@ export async function startServer(options: Options): Promise<RunningServer> {
   // The rendezvous port: length prefixed JSON frames, one from each side - the server sees the
   // address each side's NAT maps its port to, and tells the other.
 
+  const remember = (record: PunchRecord) => {
+    recentPunches.unshift(record);
+    if (recentPunches.length > RECENT_PUNCHES) recentPunches.length = RECENT_PUNCHES;
+  };
+
   const writeFrame = (socket: Socket, message: object) => {
     const body = Buffer.from(JSON.stringify(message));
     const length = Buffer.alloc(4);
@@ -669,6 +817,8 @@ export async function startServer(options: Options): Promise<RunningServer> {
   const onRendezvous = (socket: Socket, frame: any) => {
     const punch = typeof frame.ticket === "string" ? punches.get(frame.ticket) : undefined;
     if (!punch || punch.expires < Date.now()) {
+      const from = socketAddress(socket.remoteAddress, socket.remotePort);
+      log(`rendezvous from ${from}: ${punch ? `punch ${punch.id}'s ticket expired` : "unknown or used ticket"}`);
       writeFrame(socket, { error: "invalid or expired ticket" });
       socket.end();
       return;
@@ -683,8 +833,11 @@ export async function startServer(options: Options): Promise<RunningServer> {
     if (frame.ticket === punch.deviceTicket) {
       punch.deviceSocket = socket;
       punch.device = { public: seen, local };
+      punch.record.device = punch.device;
       const hostPeer = hosts.get(punch.hostId);
+      log(`punch ${punch.id}: the device is at ${seen} (local ${local ?? "?"})${hostPeer ? ", telling the bridge" : ", but its bridge is offline"}`);
       if (!hostPeer) {
+        punch.record.outcome = "host offline";
         writeFrame(socket, { error: "host offline" });
         socket.end();
         return;
@@ -697,10 +850,14 @@ export async function startServer(options: Options): Promise<RunningServer> {
         port: punchPort,
         peer: punch.device,
       });
+      punch.record.outcome = "waiting for the bridge";
       return;
     }
     // the host's side: each gets the other's addresses
-    if (!punch.deviceSocket || !punch.device) {
+    punch.record.host = { public: seen, local };
+    if (!punch.deviceSocket || !punch.device || punch.deviceSocket.destroyed) {
+      punch.record.outcome = "device gone";
+      log(`punch ${punch.id}: the bridge is at ${seen} (local ${local ?? "?"}), but the device's rendezvous connection is gone`);
       writeFrame(socket, { error: "the device is gone" });
       socket.end();
       return;
@@ -708,6 +865,13 @@ export async function startServer(options: Options): Promise<RunningServer> {
     writeFrame(punch.deviceSocket, { peer: { public: seen, local } });
     writeFrame(socket, { peer: punch.device });
     socket.end();
+    punch.record.outcome = "exchanged";
+    punch.record.took = Date.now() - punch.record.started;
+    const ip = (address: string) => address.replace(/:\d+$/, "");
+    log(
+      `punch ${punch.id}: the bridge is at ${seen} (local ${local ?? "?"}); addresses exchanged after ${punch.record.took} ms` +
+        (ip(punch.device.public) === ip(seen) ? " (both behind one public address: they should meet on their local ones)" : ""),
+    );
     // (the device keeps its connection while it punches; it is closed for it after a while)
     const deviceSocket = punch.deviceSocket;
     setTimeout(() => deviceSocket.destroy(), PUNCH_TTL_MS).unref();
@@ -745,7 +909,15 @@ export async function startServer(options: Options): Promise<RunningServer> {
   const sweep = setInterval(() => {
     const time = Date.now();
     for (const [key, punch] of punches) {
-      if (punch.expires < time) punches.delete(key);
+      if (punch.expires >= time) continue;
+      punches.delete(key);
+      // (each punch is in the map twice, under each ticket: report it once)
+      const { record } = punch;
+      if (record.outcome === "waiting for the device" || record.outcome === "waiting for the bridge") {
+        const who = record.outcome === "waiting for the device" ? "the device" : "the bridge";
+        log(`punch ${punch.id} expired: ${who} never reached the rendezvous port ${punchPort}`);
+        record.outcome = "expired";
+      }
     }
   }, PUNCH_TTL_MS);
 

@@ -13,6 +13,8 @@ use crate::tasks::HostCacheDir;
 const CONFIG_FILE: &str = "/cache/remote/bridge.json";
 const CONTEXT_KEY: &str = "command_palette_remote";
 const THEN_KEY: &str = "command_palette_remote_then";
+/// Set on a start or stop the user asked for: once it is done, the status opens in a pane.
+const SHOW_STATUS_KEY: &str = "command_palette_remote_show_status";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RemoteCommand {
@@ -138,17 +140,36 @@ pub fn autostart() -> bool {
 /// `session` is this one: it starts the bridge, which then belongs to it (see
 /// `start_owned_bridge`).
 pub fn run_in_background(cache_dir: &HostCacheDir, command: RemoteCommand, session: Option<&str>) {
+    run_quietly_or_not(cache_dir, command, session, false);
+}
+
+/// As `run_in_background`, for a start or stop the user asked for: then the status opens in a
+/// pane (see `shows_status`), whatever came of it.
+pub fn run_then_show_status(cache_dir: &HostCacheDir, command: RemoteCommand, session: Option<&str>) {
+    run_quietly_or_not(cache_dir, command, session, true);
+}
+
+fn run_quietly_or_not(cache_dir: &HostCacheDir, command: RemoteCommand, session: Option<&str>, show_status: bool) {
     if command == RemoteCommand::Start {
-        start_owned_bridge(cache_dir, session);
+        start_owned_bridge(cache_dir, session, show_status);
         return;
     }
-    run_args(command, args(cache_dir, command), None);
+    let mut context = BTreeMap::new();
+    if show_status {
+        context.insert(SHOW_STATUS_KEY.to_owned(), "1".to_owned());
+    }
+    run_args(command, args(cache_dir, command), None, context);
+}
+
+/// Whether the status should open now that this result is in.
+pub fn shows_status(context: &BTreeMap<String, String>) -> bool {
+    context.contains_key(CONTEXT_KEY) && context.contains_key(SHOW_STATUS_KEY)
 }
 
 /// Starts the bridge, owned by this session (`zellij --remote <cache folder> run --owned`): it
 /// runs until the session ends, which tells it to stop - unless `keep_running` is on. Only one
 /// session's bridge runs; started from another session, it says which one owns it.
-fn start_owned_bridge(cache_dir: &HostCacheDir, session: Option<&str>) {
+fn start_owned_bridge(cache_dir: &HostCacheDir, session: Option<&str>, show_status: bool) {
     let mut args = args(cache_dir, RemoteCommand::Run);
     args.push("--owned".to_owned());
     if let Some(session) = session {
@@ -164,6 +185,9 @@ fn start_owned_bridge(cache_dir: &HostCacheDir, session: Option<&str>) {
         OWNED_BY_SESSION_CONTEXT_KEY.to_owned(),
         "remote-bridge".to_owned(),
     );
+    if show_status {
+        context.insert(SHOW_STATUS_KEY.to_owned(), "1".to_owned());
+    }
     let mut full = vec!["zellij".to_owned()];
     full.extend(args);
     let full: Vec<&str> = full.iter().map(String::as_str).collect();
@@ -177,11 +201,15 @@ pub fn check_then(cache_dir: &HostCacheDir, then: RemoteCommand) {
 }
 
 fn run(cache_dir: &HostCacheDir, command: RemoteCommand, then: Option<RemoteCommand>) {
-    run_args(command, args(cache_dir, command), then);
+    run_args(command, args(cache_dir, command), then, BTreeMap::new());
 }
 
-fn run_args(command: RemoteCommand, args: Vec<String>, then: Option<RemoteCommand>) {
-    let mut context = BTreeMap::new();
+fn run_args(
+    command: RemoteCommand,
+    args: Vec<String>,
+    then: Option<RemoteCommand>,
+    mut context: BTreeMap<String, String>,
+) {
     context.insert(CONTEXT_KEY.to_owned(), command.name().to_owned());
     if let Some(then) = then {
         context.insert(THEN_KEY.to_owned(), then.name().to_owned());
@@ -280,6 +308,11 @@ mod tests {
             Some(Outcome::Done("Started.".to_owned()))
         );
         assert_eq!(handle_result(Some(0), b"ok", b"", &BTreeMap::new()), None);
+        // the status opens after a start or stop the user asked for, not after the autostart
+        assert!(!shows_status(&context));
+        let mut asked = context.clone();
+        asked.insert(SHOW_STATUS_KEY.to_owned(), "1".to_owned());
+        assert!(shows_status(&asked));
         // a pane opens once the check passed; an old zellij is said plainly
         context.insert(CONTEXT_KEY.to_owned(), "check".to_owned());
         context.insert(THEN_KEY.to_owned(), "pair".to_owned());

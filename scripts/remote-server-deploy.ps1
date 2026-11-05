@@ -20,7 +20,23 @@
     Never run the setup (remote-server-setup.ps1 passes it, having just run).
 
 .PARAMETER Logs
-    Only show the service's recent log (journalctl) and status; deploy nothing.
+    Only show the service's recent log (journalctl) and status; deploy nothing. With -Follow,
+    keep showing it as it comes (Ctrl+C to stop): connections, punches and their outcomes.
+
+.PARAMETER Follow
+    -Logs: follow the log live.
+
+.PARAMETER Lines
+    -Logs: how many lines of the log to show (50).
+
+.PARAMETER Bridges
+    Only show what the running server sees, deploy nothing: the connected bridges (from where, for
+    how long, what they relayed), their devices' connections, and the last punches with the
+    addresses each side was seen at. It runs zellij-remote-admin on the machine, which the deploy
+    installs; -Admin passes it other arguments ("punches 50", "json").
+
+.PARAMETER Admin
+    -Bridges: the arguments for zellij-remote-admin.
 
 .PARAMETER Test
     Only check the server from outside, as the clients reach it, without logging in: HTTPS
@@ -52,6 +68,15 @@
     .\scripts\remote-server-deploy.ps1 -Status
 
 .EXAMPLE
+    .\scripts\remote-server-deploy.ps1 -Bridges
+
+.EXAMPLE
+    .\scripts\remote-server-deploy.ps1 -Bridges -Admin 'punches 50'
+
+.EXAMPLE
+    .\scripts\remote-server-deploy.ps1 -Logs -Follow
+
+.EXAMPLE
     .\scripts\remote-server-deploy.ps1 -Test
 #>
 [CmdletBinding()]
@@ -60,6 +85,10 @@ param(
     [switch]$SkipTests,
     [switch]$NoSetup,
     [switch]$Logs,
+    [switch]$Follow,
+    [int]$Lines = 50,
+    [switch]$Bridges,
+    [string]$Admin = '',
     [switch]$Status,
     [switch]$Test,
     [int]$Port = 8787,
@@ -71,7 +100,9 @@ $ErrorActionPreference = 'Stop'
 # Runs the script it is sent as root. It reads all of it before running it (with `bash -s`, a
 # command that reads stdin, such as loginctl, would swallow the rest of the script), without the
 # carriage returns PowerShell adds when piping to a program (`touch x` would make "x\r").
-$RemoteBash = 'sudo bash -c "$(tr -d ''\r'')"'
+# No double quotes in it: Windows PowerShell 5.1 strips them from a native command's arguments, which
+# split the script into words ("!: -c: line 2: syntax error").
+$RemoteBash = 'f=$(mktemp) && tr -d ''\r'' > $f && sudo bash $f; r=$?; rm -f $f; exit $r'
 $repo = Split-Path -Parent $PSScriptRoot
 $server = Join-Path $repo 'remote\server'
 
@@ -207,6 +238,13 @@ if [ "${ZRS_PUNCH_PORT:-off}" != off ]; then
     fi
 fi
 
+section "connected (zellij-remote-admin)"
+if command -v zellij-remote-admin >/dev/null; then
+    zellij-remote-admin 2>&1 | sed 's/^/          /'
+else
+    echo "          zellij-remote-admin is not installed yet (deploy installs it)"
+fi
+
 section "database ($ZRS_DB)"
 if [ -f "$ZRS_DB" ]; then
     ls -la "$ZRS_DB"* | awk '{print "          " $5 " bytes  " $9}'
@@ -281,7 +319,24 @@ journalctl -u zellij-remote --no-pager -n 15 -o short-iso | sed 's/^/          /
 }
 
 if ($Logs) {
-    Invoke-Remote 'systemctl --no-pager status zellij-remote || true; journalctl --no-pager -u zellij-remote -n 50'
+    if ($Follow) {
+        # (a terminal, so that Ctrl+C stops journalctl on the machine too)
+        ssh -t -o ConnectTimeout=30 $Target "sudo journalctl --no-pager -u zellij-remote -n $Lines -f -o short-iso"
+        return
+    }
+    Invoke-Remote "systemctl --no-pager status zellij-remote || true; journalctl --no-pager -u zellij-remote -n $Lines -o short-iso"
+    return
+}
+
+if ($Bridges) {
+    if ($Admin -notmatch '^[A-Za-z0-9 ]*$') { throw "-Admin takes plain words and numbers, such as 'punches 50'" }
+    Invoke-Remote @"
+if ! command -v zellij-remote-admin >/dev/null; then
+    echo 'zellij-remote-admin is not installed: deploy first (.\scripts\remote-server-deploy.ps1)'
+    exit 1
+fi
+zellij-remote-admin $Admin
+"@
     return
 }
 
@@ -334,6 +389,15 @@ rm -rf "$BASE/app.old"
 [ -d "$BASE/app" ] && mv "$BASE/app" "$BASE/app.old"
 mv "$BASE/app.new" "$BASE/app"
 command -v restorecon >/dev/null && restorecon -R "$BASE/app" || true
+# what the running server sees (its status is only served on loopback): sudo zellij-remote-admin
+cat > /usr/local/bin/zellij-remote-admin <<'ADMIN'
+#!/bin/sh
+# Shows the connected bridges, their devices and recent punches (see remote/server/src/admin.ts).
+[ -r /etc/zellij-remote/env ] || { echo "cannot read /etc/zellij-remote/env: run it with sudo" >&2; exit 1; }
+set -a; . /etc/zellij-remote/env; set +a
+exec /opt/zellij-remote/node/bin/node /opt/zellij-remote/app/src/admin.ts "$@"
+ADMIN
+chmod 755 /usr/local/bin/zellij-remote-admin
 systemctl restart zellij-remote
 
 . /etc/zellij-remote/env
