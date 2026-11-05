@@ -18,7 +18,11 @@ const CRITICAL_PERCENT: f64 = 90.0;
 pub const AI_TASKS_MESSAGE: &str = "show_ai_tasks";
 pub const LAZYGIT_MESSAGE: &str = "open_lazygit";
 pub const YAZI_MESSAGE: &str = "open_yazi";
+pub const NVIM_MESSAGE: &str = "open_nvim";
 pub const TASK_MANAGER_MESSAGE: &str = "launch_task_manager";
+pub const BRIDGE_STATUS_MESSAGE: &str = "bridge_status";
+pub const START_BRIDGE_MESSAGE: &str = "start_bridge";
+pub const STOP_BRIDGE_MESSAGE: &str = "stop_bridge";
 
 /// The meters as clicking them goes: each has a menu, which right clicking it opens (the two
 /// AI usage meters share one).
@@ -53,13 +57,15 @@ impl MeterMenu {
     }
     /// The message to the command palette that clicking the meter sends: the AI usage meters
     /// show the AI tasks, the disk and git meters open yazi and lazygit in the working directory
-    /// of the focused pane, and the others launch a task manager.
+    /// of the focused pane, the network meter shows the status of the Zellij Remote bridge, and
+    /// the others launch a task manager.
     pub fn click_message(self) -> &'static str {
         match self {
             MeterMenu::AiUsage => AI_TASKS_MESSAGE,
             MeterMenu::Git => LAZYGIT_MESSAGE,
             MeterMenu::Disk => YAZI_MESSAGE,
-            MeterMenu::Cpu | MeterMenu::Ram | MeterMenu::Net => TASK_MANAGER_MESSAGE,
+            MeterMenu::Net => BRIDGE_STATUS_MESSAGE,
+            MeterMenu::Cpu | MeterMenu::Ram => TASK_MANAGER_MESSAGE,
         }
     }
 }

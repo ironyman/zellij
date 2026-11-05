@@ -10,7 +10,8 @@ use zellij_tile::prelude::*;
 
 use crate::meters::{
     message_palette, message_palette_with_payload, MeterMenu, MetersRanges, SystemMeters,
-    AI_TASKS_MESSAGE, LAZYGIT_MESSAGE, TASK_MANAGER_MESSAGE, YAZI_MESSAGE,
+    AI_TASKS_MESSAGE, BRIDGE_STATUS_MESSAGE, LAZYGIT_MESSAGE, NVIM_MESSAGE, START_BRIDGE_MESSAGE,
+    STOP_BRIDGE_MESSAGE, TASK_MANAGER_MESSAGE, YAZI_MESSAGE,
 };
 
 const CONFIG_ROLE: &str = "role";
@@ -157,10 +158,13 @@ impl MenuOf {
             MenuOf::Meter(MeterMenu::Git) => {
                 vec![MenuItem::OpenLazygit, MenuItem::ShowGitProjects]
             },
-            MenuOf::Meter(MeterMenu::Disk) => vec![MenuItem::OpenYazi],
-            MenuOf::Meter(MeterMenu::Cpu | MeterMenu::Ram | MeterMenu::Net) => {
-                vec![MenuItem::OpenTaskManager]
-            },
+            MenuOf::Meter(MeterMenu::Disk) => vec![MenuItem::OpenYazi, MenuItem::OpenNvim],
+            MenuOf::Meter(MeterMenu::Net) => vec![
+                MenuItem::ShowBridgeStatus,
+                MenuItem::StartBridge,
+                MenuItem::StopBridge,
+            ],
+            MenuOf::Meter(MeterMenu::Cpu | MeterMenu::Ram) => vec![MenuItem::OpenTaskManager],
         }
     }
     /// The lines of the menu: its items, and the lines that only show something among them.
@@ -218,7 +222,11 @@ pub enum MenuItem {
     OpenLazygit,
     ShowGitProjects,
     OpenYazi,
+    OpenNvim,
     OpenTaskManager,
+    ShowBridgeStatus,
+    StartBridge,
+    StopBridge,
 }
 
 impl MenuItem {
@@ -276,7 +284,11 @@ impl MenuItem {
             MenuItem::OpenLazygit => "Open lazygit",
             MenuItem::ShowGitProjects => "Show git projects",
             MenuItem::OpenYazi => "Open yazi",
+            MenuItem::OpenNvim => "Open nvim",
             MenuItem::OpenTaskManager => "Open task manager",
+            MenuItem::ShowBridgeStatus => "Bridge status",
+            MenuItem::StartBridge => "Start bridge",
+            MenuItem::StopBridge => "Stop bridge",
         }
     }
     /// Whether it closes something (it is shown in red).
@@ -298,7 +310,11 @@ impl MenuItem {
             MenuItem::ShowClaudeUsage => Some("show_claude_usage"),
             MenuItem::OpenLazygit => Some(LAZYGIT_MESSAGE),
             MenuItem::OpenYazi => Some(YAZI_MESSAGE),
+            MenuItem::OpenNvim => Some(NVIM_MESSAGE),
             MenuItem::OpenTaskManager => Some(TASK_MANAGER_MESSAGE),
+            MenuItem::ShowBridgeStatus => Some(BRIDGE_STATUS_MESSAGE),
+            MenuItem::StartBridge => Some(START_BRIDGE_MESSAGE),
+            MenuItem::StopBridge => Some(STOP_BRIDGE_MESSAGE),
             MenuItem::ShowGitProjects => Some("show_git_projects"),
             _ => None,
         }
@@ -1133,9 +1149,16 @@ not a task",
             MenuOf::Meter(MeterMenu::Git).items(None, 2),
             vec![OpenLazygit, ShowGitProjects]
         );
-        // the other meters' menus only do what clicking them does, for now
-        assert_eq!(MenuOf::Meter(MeterMenu::Disk).items(None, 2), vec![OpenYazi]);
-        for meter in [MeterMenu::Cpu, MeterMenu::Ram, MeterMenu::Net] {
+        // the CPU and memory meters' menus only do what clicking them does, for now
+        assert_eq!(
+            MenuOf::Meter(MeterMenu::Disk).items(None, 2),
+            vec![OpenYazi, OpenNvim]
+        );
+        assert_eq!(
+            MenuOf::Meter(MeterMenu::Net).items(None, 2),
+            vec![ShowBridgeStatus, StartBridge, StopBridge]
+        );
+        for meter in [MeterMenu::Cpu, MeterMenu::Ram] {
             assert_eq!(MenuOf::Meter(meter).items(None, 2), vec![OpenTaskManager]);
         }
         for meter in MeterMenu::ALL {

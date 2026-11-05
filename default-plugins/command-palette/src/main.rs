@@ -534,6 +534,14 @@ impl State {
             self.open_yazi(None);
         } else if pipe_message.name == commands::OPEN_LAZYGIT_MESSAGE {
             self.open_lazygit(None);
+        } else if pipe_message.name == commands::OPEN_NVIM_MESSAGE {
+            self.open_nvim(None);
+        } else if pipe_message.name == commands::BRIDGE_STATUS_MESSAGE {
+            self.run_remote(remote::RemoteCommand::Status);
+        } else if pipe_message.name == commands::START_BRIDGE_MESSAGE {
+            self.run_remote(remote::RemoteCommand::Start);
+        } else if pipe_message.name == commands::STOP_BRIDGE_MESSAGE {
+            self.run_remote(remote::RemoteCommand::Stop);
         } else if pipe_message.name == commands::AI_TASK_MENU_MESSAGE {
             // (no plugin id once the menu closed)
             self.ai_task_menu = pipe_message
@@ -1908,6 +1916,12 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         let cwd = PathBuf::from(self.default_task_cwd(client_id));
         let args = vec![cwd.display().to_string()];
         self.open_in_large_pane("yazi", args, cwd);
+    }
+    /// Runs nvim in a large floating pane, on the working directory of the focused pane.
+    fn open_nvim(&mut self, client_id: Option<ClientId>) {
+        let cwd = PathBuf::from(self.default_task_cwd(client_id));
+        let args = vec![cwd.display().to_string()];
+        self.open_in_large_pane("nvim", args, cwd);
     }
     /// Runs lazygit in a large floating pane, in the repository of the focused pane.
     fn open_lazygit(&mut self, client_id: Option<ClientId>) {

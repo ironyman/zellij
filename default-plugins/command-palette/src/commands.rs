@@ -79,6 +79,14 @@ pub const OPEN_YAZI_MESSAGE: &str = "open_yazi";
 /// The name of the message that opens lazygit in the working directory of the focused pane (eg.
 /// when the git meter is clicked).
 pub const OPEN_LAZYGIT_MESSAGE: &str = "open_lazygit";
+/// The name of the message that opens nvim in the working directory of the focused pane (eg.
+/// from the menu of the disk meter).
+pub const OPEN_NVIM_MESSAGE: &str = "open_nvim";
+/// The names of the messages that show the status of the Zellij Remote bridge, and start and
+/// stop it (eg. from the network meter and its menu).
+pub const BRIDGE_STATUS_MESSAGE: &str = "bridge_status";
+pub const START_BRIDGE_MESSAGE: &str = "start_bridge";
+pub const STOP_BRIDGE_MESSAGE: &str = "stop_bridge";
 /// The name of the message that asks for the AI tasks open in this session, for the menu of the
 /// Claude usage meters (its payload is the id of the plugin to send them to, then and whenever
 /// they change), and of the message that sends them (see `State::send_ai_task_menu`).
