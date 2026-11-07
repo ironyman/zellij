@@ -151,6 +151,7 @@ Bridge -> device: `{t: "state", state}` on every change, `{t: "notify", notifica
 | `session.send` | `{id, text, submit?}` | `{}` (typed into the Claude session's pane) |
 | `zellij.sessions` | - | `{sessions: [{name, current, exited}]}` |
 | `zellij.panes` | `{session}` | `{panes: [{id, kind, title, tab_name, tab_position, command, cwd, focused, floating, exited, rows, columns}]}` |
+| `zellij.new_tab` | `{session, name?, cwd?}` | `{panes}`: the new tab's panes, terminals first (`cwd` on the host, `~` its home folder) |
 | `pane.attach` | `{session, pane, scrollback?, columns?, rows?}` | `{sub}`, then `stream` messages; with `columns` and `rows`, the pane's tab is fitted to that size, as for a terminal of that size |
 | `pane.resize` | `{sub, columns, rows}` | `{}` (a pane attached with a size, at another size) |
 | `pane.detach` | `{sub}` | `{}` |
@@ -166,5 +167,33 @@ and `session_id`; a Claude session has `id, cwd, title, zellij_session, pane, st
 needs_input | idle | ended`), `end_reason, activity, first_prompt, last_prompt, started, updated,
 task_id`.
 
-Requests that type into panes or change tasks can be turned off in the bridge's configuration
-(`allow_pane_input`, `allow_task_changes`); they then fail with `"not allowed"`.
+Requests that type into panes (or open tabs) or change tasks can be turned off in the bridge's
+configuration (`allow_pane_input`, `allow_task_changes`); they then fail with `"not allowed"`.
+
+Subscriptions (`sub`) belong to a session: a new handshake - the device reconnected, or the
+bridge did (the server then says `presence` online again, without an offline first) - ends them
+on the bridge, which answers `no such subscription` for the old ids. The app attaches its panes
+again once the new session is up.
+
+### Port forwarding
+
+A device can carry TCP connections to the bridge's computer: the app listens on its own
+`127.0.0.1:<local port>`, and for each connection the bridge connects to `host:port` (only
+`localhost`, `127.x` and `::1` unless `forward_any_host`; none with `allow_forwarding: false`).
+Each connection is a tunnel with an id the device picks (see `zellij-remote/src/forward.rs`):
+
+| Message | From | |
+| --- | --- | --- |
+| `{t: "fwd.open", id, host, port}` | device | connect, answered with `fwd.opened` or `fwd.close` |
+| `{t: "fwd.opened", id}` | bridge | connected: the device may send |
+| `{t: "fwd.data", id, s, d}` | both | bytes (`d`, base64, at most 16 KiB), the `s`th piece in this direction |
+| `{t: "fwd.ack", id, n}` | both | `n` more bytes were written out: as many more may be sent |
+| `{t: "fwd.end", id, s}` | both | no more data after `s` pieces (a half close) |
+| `{t: "fwd.close", id, error?}` | both | the tunnel is gone |
+
+At most 256 KiB are on the way in each direction (unacknowledged), and pieces are put back in
+order (they can overtake each other when the session moves from the relay to the direct path).
+A device has at most 64 tunnels open; they end with the session. The native client's
+`Command::Forwards` (`zr_forwards` in the app's library) sets the listeners, and its `forwards`
+event says how each does: `{t: "forwards", forwards: [{local_port, host, port, listening, error,
+open}]}`.

@@ -59,6 +59,13 @@ pub struct Config {
     /// the sessions either way).
     #[serde(default)]
     pub keep_running: bool,
+    /// Whether devices may forward ports of this computer (eg. a web server on `localhost:3000`,
+    /// to open on the phone): see `forward`.
+    #[serde(default = "yes")]
+    pub allow_forwarding: bool,
+    /// Whether forwarded ports may be on other machines this one reaches, not only on itself.
+    #[serde(default)]
+    pub forward_any_host: bool,
 }
 
 fn yes() -> bool {
@@ -79,6 +86,8 @@ impl Config {
             push_content: PushContent::Full,
             autostart: false,
             keep_running: false,
+            allow_forwarding: true,
+            forward_any_host: false,
         }
     }
 
@@ -214,6 +223,7 @@ mod tests {
         .unwrap();
         assert!(config.allow_pane_input && config.notify_sessions);
         assert!(!config.autostart && !config.keep_running);
+        assert!(config.allow_forwarding && !config.forward_any_host);
         assert_eq!(config.push_content, PushContent::Full);
     }
 }

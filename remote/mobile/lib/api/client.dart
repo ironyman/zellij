@@ -29,12 +29,37 @@ class RequestError implements Exception {
   String toString() => message;
 }
 
-/// A followed pane: its renders and its end.
+/// A followed pane: its renders and its end. It outlives the session it was attached in: when
+/// the link comes back (or the bridge restarted), it is attached again by itself, and its
+/// events say so (`reconnecting`, then `reattached` and a first render). Only `closed` ends it.
 class PaneStream {
-  PaneStream(this.sub);
-  final String sub;
+  PaneStream._(this.sub, this.session, this.pane, this.columns, this.rows);
+
+  /// The bridge's id for it, which changes when it is attached again.
+  String sub;
+  final String session;
+  final String pane;
+
+  /// The size it is viewed at (when attached with one): kept for attaching it again.
+  int? columns;
+  int? rows;
+
+  /// Its session ended: it waits to be attached again.
+  bool _stale = false;
+  bool _closed = false;
+
   final _events = StreamController<Map<String, dynamic>>.broadcast();
   Stream<Map<String, dynamic>> get events => _events.stream;
+
+  void _add(Map<String, dynamic> event) {
+    if (!_closed) _events.add(event);
+  }
+
+  void _close([String? error]) {
+    if (_closed) return;
+    _events.add({'kind': 'closed', 'error': ?error});
+    _closed = true;
+  }
 }
 
 class RemoteClient extends ChangeNotifier {
@@ -64,6 +89,10 @@ class RemoteClient extends ChangeNotifier {
   /// Set when the server said this device is no longer paired.
   bool unpaired = false;
 
+  /// How each forwarded port is doing (the native client's listeners).
+  List<ForwardStatus> forwards = const [];
+  List<PortForward> _forwards = const [];
+
   Link? _link;
   StreamSubscription? _subscription;
   bool _started = false;
@@ -78,6 +107,7 @@ class RemoteClient extends ChangeNotifier {
       final link = await _connect(pairing.native);
       _link = link;
       _subscription = link.events.listen(_handle);
+      if (_forwards.isNotEmpty) _applyForwards();
     } catch (e) {
       stage = 'offline';
       status = LinkStatus.offline;
@@ -92,7 +122,28 @@ class RemoteClient extends ChangeNotifier {
     _link?.close();
     _link = null;
     _failPending('disconnected');
+    for (final stream in _streams.values) {
+      stream._close();
+    }
+    _streams.clear();
   }
+
+  /// The ports to forward (the enabled ones listen on the phone's localhost).
+  void setForwards(List<PortForward> forwards) {
+    _forwards = List.of(forwards);
+    _applyForwards();
+  }
+
+  void _applyForwards() {
+    _link?.setForwards([
+      for (final forward in _forwards)
+        if (forward.enabled) forward.toNative(),
+    ]);
+  }
+
+  /// How a forwarded port is doing, if it is forwarded.
+  ForwardStatus? forwardStatus(int localPort) =>
+      forwards.where((status) => status.localPort == localPort).firstOrNull;
 
   /// Tries the direct connection again (eg. when the app comes back, or on the user's ask).
   void reconnect() => _link?.retryDirect();
@@ -102,11 +153,55 @@ class RemoteClient extends ChangeNotifier {
       completer.completeError(RequestError(error));
     }
     _pending.clear();
-    for (final stream in _streams.values) {
-      stream._events.add({'kind': 'closed'});
-    }
-    _streams.clear();
   }
+
+  /// The session with the bridge is over (the link went down, or a new session is being set
+  /// up): what was asked of it will not be answered, and the panes followed in it are no longer
+  /// followed - they wait to be attached again (see [_reattach]).
+  void _sessionLost(String why) {
+    _failPending(why);
+    for (final stream in _streams.values) {
+      if (stream._stale) continue;
+      stream._stale = true;
+      stream._add({'kind': 'reconnecting', 'reason': why});
+    }
+  }
+
+  /// Attaches the panes that waited for a session again, now that there is one.
+  void _reattach() {
+    for (final stream in _streams.values.where((s) => s._stale).toList()) {
+      stream._stale = false;
+      final old = stream.sub;
+      request('pane.attach', _attachParams(stream.session, stream.pane, stream.columns, stream.rows)).then((result) {
+        if (stream._closed || _streams[old] != stream) {
+          request('pane.detach', {'sub': (result as Map)['sub']}).catchError((_) => null);
+          return;
+        }
+        _streams.remove(old);
+        stream.sub = (result as Map)['sub'] as String;
+        _streams[stream.sub] = stream;
+        stream._add({'kind': 'reattached'});
+      }, onError: (Object e) {
+        if (_streams[old] != stream) return;
+        if (e is RequestError && _transient(e.message)) {
+          // (the link went again before it answered: tried once it is back)
+          stream._stale = true;
+          return;
+        }
+        _streams.remove(old);
+        stream._close('$e');
+      });
+    }
+  }
+
+  static bool _transient(String error) =>
+      error == 'reconnecting' || error == 'not connected' || error == 'no answer' || error.contains('not running');
+
+  static Map<String, dynamic> _attachParams(String session, String pane, int? columns, int? rows) => {
+        'session': session,
+        'pane': pane,
+        if (columns != null && rows != null) ...{'columns': columns, 'rows': rows},
+      };
 
   void _handle(Map<String, dynamic> message) {
     switch (message['t']) {
@@ -117,28 +212,41 @@ class RemoteClient extends ChangeNotifier {
           case 'direct':
             path = LinkPath.direct;
             status = LinkStatus.connected;
+            _reattach();
           case 'relay':
             path = LinkPath.relay;
             status = LinkStatus.connected;
+            _reattach();
           case 'offline':
             path = null;
             status = LinkStatus.offline;
-            _failPending(linkDetail ?? 'offline');
+            _sessionLost(linkDetail ?? 'offline');
           case 'connecting':
             path = null;
             status = LinkStatus.connecting;
-            _failPending('reconnecting');
+            _sessionLost('reconnecting');
+          case 'securing':
+            // a new session (eg. the bridge reconnected to the server): the last one is over,
+            // and with it the bridge's subscriptions
+            path = null;
+            status = LinkStatus.connecting;
+            _sessionLost('reconnecting');
           default:
             // (securing, punching: the session is being set up)
             if (path == null) status = LinkStatus.connecting;
         }
       case 'presence':
         hostOnline = message['online'] == true;
-        if (!hostOnline) _failPending('the bridge is not running');
+        if (!hostOnline) _sessionLost('the bridge is not running');
       case 'unpaired':
         unpaired = true;
       case 'closed':
         status = LinkStatus.offline;
+      case 'forwards':
+        forwards = [
+          for (final f in (message['forwards'] as List? ?? const []))
+            ForwardStatus.fromJson(Map<String, dynamic>.from(f as Map)),
+        ];
       case 'state':
         state = HostState.fromJson(Map<String, dynamic>.from(message['state'] as Map));
       case 'notifications':
@@ -164,8 +272,14 @@ class RemoteClient extends ChangeNotifier {
         }
         return;
       case 'stream':
-        _streams[message['sub']]?._events.add(message);
-        if (message['kind'] == 'closed') _streams.remove(message['sub']);
+        final stream = _streams[message['sub']];
+        if (stream == null || stream._stale) return;
+        if (message['kind'] == 'closed') {
+          _streams.remove(message['sub']);
+          stream._close();
+        } else {
+          stream._add(message);
+        }
         return;
       default:
         return;
@@ -203,42 +317,77 @@ class RemoteClient extends ChangeNotifier {
   Future<void> sendToSession(String id, String text, {bool submit = true}) =>
       request('session.send', {'id': id, 'text': text, 'submit': submit});
 
+  /// The last Zellij sessions, and panes of each, listed: shown at once while they are listed
+  /// again (each listing runs a Zellij command on the host, which takes a moment).
+  List<ZellijSession>? lastSessions;
+  final Map<String, List<ZellijPane>> lastPanes = {};
+
   Future<List<ZellijSession>> zellijSessions() async {
     final result = await request('zellij.sessions') as Map;
-    return [
+    final sessions = [
       for (final s in result['sessions'] as List) ZellijSession.fromJson(Map<String, dynamic>.from(s as Map)),
     ];
+    lastSessions = sessions;
+    lastPanes.removeWhere((name, _) => !sessions.any((s) => s.name == name && !s.exited));
+    return sessions;
   }
 
   Future<List<ZellijPane>> panes(String session) async {
     final result = await request('zellij.panes', {'session': session}) as Map;
-    return [
+    final panes = [
       for (final p in result['panes'] as List) ZellijPane.fromJson(Map<String, dynamic>.from(p as Map)),
     ];
+    lastPanes[session] = panes;
+    return panes;
   }
 
   /// Follows a pane. With [columns] and [rows], the pane's tab on the host is fitted to that
   /// size, as for a terminal of that size: see [resize].
   Future<PaneStream> attach(String session, String pane, {int? columns, int? rows}) async {
-    final result = await request('pane.attach', {
-      'session': session,
-      'pane': pane,
-      if (columns != null && rows != null) ...{'columns': columns, 'rows': rows},
-    }) as Map;
-    final stream = PaneStream(result['sub'] as String);
+    final result = await request('pane.attach', _attachParams(session, pane, columns, rows)) as Map;
+    final stream = PaneStream._(result['sub'] as String, session, pane, columns, rows);
     _streams[stream.sub] = stream;
     return stream;
   }
 
-  /// Views a pane attached with a size at another size.
-  Future<void> resize(PaneStream stream, int columns, int rows) =>
-      request('pane.resize', {'sub': stream.sub, 'columns': columns, 'rows': rows});
+  /// Views a pane attached with a size at another size. While it waits to be attached again,
+  /// the size is kept for then.
+  Future<void> resize(PaneStream stream, int columns, int rows) async {
+    stream
+      ..columns = columns
+      ..rows = rows;
+    if (stream._stale || stream._closed) return;
+    try {
+      await request('pane.resize', {'sub': stream.sub, 'columns': columns, 'rows': rows});
+    } on RequestError catch (e) {
+      // (the bridge no longer knows it - eg. it restarted: attached again, at this size)
+      if (e.message != 'no such subscription' || _streams[stream.sub] != stream) rethrow;
+      stream._stale = true;
+      stream._add({'kind': 'reconnecting', 'reason': e.message});
+      _reattach();
+    }
+  }
 
   Future<void> detach(PaneStream stream) async {
-    _streams.remove(stream.sub);
+    if (_streams[stream.sub] == stream) _streams.remove(stream.sub);
+    stream._closed = true;
+    if (stream._stale) return;
     try {
       await request('pane.detach', {'sub': stream.sub});
     } catch (_) {}
+  }
+
+  /// Opens a new tab in a Zellij session, named and in a folder when given (`~` is the home
+  /// folder on the host); returns its panes.
+  Future<List<ZellijPane>> newTab(String session, {String? name, String? cwd}) async {
+    final result = await request('zellij.new_tab', {
+      'session': session,
+      if (name != null && name.trim().isNotEmpty) 'name': name.trim(),
+      if (cwd != null && cwd.trim().isNotEmpty) 'cwd': cwd.trim(),
+    }) as Map;
+    return [
+      for (final p in result['panes'] as List? ?? const []) ZellijPane.fromJson(Map<String, dynamic>.from(p as Map)),
+    ];
   }
 
   Future<void> paneInput(String session, String pane, String data) =>

@@ -7,6 +7,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::io::Write;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -24,6 +25,7 @@ use super::rpc;
 use super::state::{self, Session as ClaudeSession, Task, TaskInput, Titles};
 use super::zellij::{PaneSize, Zellij};
 use crate::crypto::{host_handshake, Identity, Kind, Reassembler, Session};
+use crate::forward::{self, Tunnels};
 use crate::link::{self, Candidate, DirectPath, Path};
 use crate::punch::{self, PeerAddresses};
 use crate::wire::{self, decode, decode_key, encode};
@@ -37,6 +39,8 @@ const REFRESH_INTERVAL: Duration = Duration::from_secs(30);
 const SERVER_SILENCE: Duration = Duration::from_secs(95);
 const RENDER_INTERVAL: Duration = Duration::from_millis(100);
 const MAX_SUBSCRIPTIONS_PER_DEVICE: usize = 4;
+/// Forwarded connections open at once, per device (a browser opens several per page).
+const MAX_TUNNELS_PER_DEVICE: usize = 64;
 const KEPT_NOTIFICATIONS: usize = 50;
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
 /// A file the bridge stops for (see `stop`).
@@ -373,12 +377,67 @@ struct Subscription {
     resize: Option<mpsc::UnboundedSender<PaneSize>>,
 }
 
+/// What is typed into a pane, waiting for its turn, and who to tell once it is written.
+type Typed = (Vec<u8>, tokio::sync::oneshot::Sender<Result<(), String>>);
+
+/// Typing into panes, one Zellij command at a time per pane: what is typed while one runs goes
+/// in the next one, all together. Each command takes a while (half a second on Windows), so
+/// that typing fast neither starts a dozen at once - which can stall the session until they
+/// time out - nor lets keys overtake each other.
+#[derive(Clone, Default)]
+struct Typist {
+    panes: Arc<std::sync::Mutex<HashMap<(String, String), mpsc::UnboundedSender<Typed>>>>,
+}
+
+impl Typist {
+    async fn write(&self, zellij: &Zellij, session: &str, pane: &str, data: Vec<u8>) -> Result<()> {
+        let (done, written) = tokio::sync::oneshot::channel();
+        let key = (session.to_owned(), pane.to_owned());
+        {
+            let mut panes = self.panes.lock().expect("not poisoned");
+            let queue = panes.entry(key.clone()).or_insert_with(|| spawn_typist(zellij.clone(), key.clone()));
+            if let Err(mpsc::error::SendError((data, done))) = queue.send((data, done)) {
+                // (its writer ended: a new one)
+                let queue = spawn_typist(zellij.clone(), key.clone());
+                let _ = queue.send((data, done));
+                panes.insert(key, queue);
+            }
+        }
+        match written.await {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(e)) => bail!("{}", e),
+            Err(_) => bail!("the bridge stopped"),
+        }
+    }
+}
+
+fn spawn_typist(zellij: Zellij, (session, pane): (String, String)) -> mpsc::UnboundedSender<Typed> {
+    let (queue, mut typed) = mpsc::unbounded_channel::<Typed>();
+    tokio::spawn(async move {
+        while let Some(first) = typed.recv().await {
+            let mut batch = vec![first];
+            while let Ok(more) = typed.try_recv() {
+                batch.push(more);
+            }
+            let data: Vec<u8> = batch.iter().flat_map(|(data, _)| data.iter().copied()).collect();
+            let result = zellij.write(&session, &pane, &data).await.map_err(|e| format!("{:#}", e));
+            for (_, done) in batch {
+                let _ = done.send(result.clone());
+            }
+        }
+    });
+    queue
+}
+
 /// What request handlers need, cheap to clone into their tasks.
 #[derive(Clone)]
 struct Shared {
     zellij: Zellij,
+    typist: Typist,
     allow_pane_input: bool,
     allow_task_changes: bool,
+    allow_forwarding: bool,
+    forward_any_host: bool,
     home: String,
 }
 
@@ -396,6 +455,8 @@ struct Bridge<'a> {
     next_path: u64,
     /// direct path id -> device
     paths: HashMap<u64, String>,
+    /// each device's forwarded connections (see `forward`)
+    tunnels: HashMap<String, Tunnels>,
 }
 
 impl<'a> Bridge<'a> {
@@ -409,8 +470,11 @@ impl<'a> Bridge<'a> {
             identity,
             shared: Shared {
                 zellij: Zellij { program: zellij.to_owned() },
+                typist: Typist::default(),
                 allow_pane_input: config.allow_pane_input,
                 allow_task_changes: config.allow_task_changes,
+                allow_forwarding: config.allow_forwarding,
+                forward_any_host: config.forward_any_host,
                 home,
             },
             server_host: url::Url::parse(&config.server)
@@ -422,6 +486,7 @@ impl<'a> Bridge<'a> {
             next_subscription: 0,
             next_path: 0,
             paths: HashMap::new(),
+            tunnels: HashMap::new(),
         }
     }
 
@@ -645,7 +710,9 @@ impl<'a> Bridge<'a> {
             .collect()
     }
 
+    /// Ends what a device had going (its session is over): attached panes, forwarded connections.
     fn end_subscriptions(&mut self, device: &str) {
+        self.tunnels.remove(device);
         self.subscriptions.retain(|_, subscription| {
             let keep = subscription.device != device;
             if !keep {
@@ -847,9 +914,52 @@ impl<'a> Bridge<'a> {
                     },
                 }
             },
+            kind if kind.starts_with("fwd.") => self.forward(device, &message, out),
             _ => {},
         }
         Ok(())
+    }
+
+    /// A forwarded connection's message: `fwd.open` connects to the port asked for (if allowed),
+    /// the others go to the connection's tunnel.
+    fn forward(&mut self, device: &str, message: &Value, out: &mpsc::UnboundedSender<Outgoing>) {
+        if message["t"] != "fwd.open" {
+            if let Some(tunnels) = self.tunnels.get_mut(device) {
+                tunnels.handle(message);
+            }
+            return;
+        }
+        let Some(id) = message["id"].as_u64() else { return };
+        let name = self.peers.get(device).map_or(device, |peer| peer.device.name.as_str()).to_owned();
+        let refuse = |error: &str| {
+            log!("{} asked to forward {}:{}: refused, {}", name, message["host"], message["port"], error);
+            let _ = out.send((device.to_owned(), json!({"t": "fwd.close", "id": id, "error": error})));
+        };
+        let host = message["host"].as_str().unwrap_or("localhost").trim().to_owned();
+        let Some(port) = message["port"].as_u64().filter(|p| (1..=65535).contains(p)) else {
+            return refuse("invalid port");
+        };
+        if !self.shared.allow_forwarding {
+            return refuse("port forwarding is turned off on this computer");
+        }
+        if host.is_empty() || host.chars().any(|c| c.is_control() || c.is_whitespace()) {
+            return refuse("invalid host");
+        }
+        if !self.shared.forward_any_host && !forward::is_loopback(&host) {
+            return refuse("only this computer's own ports (localhost) can be forwarded");
+        }
+        let tunnels = self.tunnels.entry(device.to_owned()).or_default();
+        tunnels.reap();
+        if tunnels.contains(id) {
+            return;
+        }
+        if tunnels.len() >= MAX_TUNNELS_PER_DEVICE {
+            return refuse("too many forwarded connections");
+        }
+        let (out, device_id) = (out.clone(), device.to_owned());
+        let send: forward::Out = Arc::new(move |message| out.send((device_id.clone(), message)).is_ok());
+        let host = host.trim_start_matches('[').trim_end_matches(']').to_owned();
+        tunnels.start(id, 0, forward::connect_to(host, port as u16), send, forward::WINDOW, true);
     }
 
     fn attach(&mut self, device: &str, params: &Value, out: &mpsc::UnboundedSender<Outgoing>) -> Result<Value> {
@@ -995,7 +1105,10 @@ async fn handle(
     method: &str,
     params: &Value,
 ) -> Result<Value> {
-    let types_into_panes = matches!(method, "task.send" | "session.send" | "pane.input" | "pane.keys" | "pane.focus");
+    let types_into_panes = matches!(
+        method,
+        "task.send" | "session.send" | "pane.input" | "pane.keys" | "pane.focus" | "zellij.new_tab"
+    );
     if types_into_panes && !shared.allow_pane_input {
         bail!("not allowed");
     }
@@ -1053,9 +1166,20 @@ async fn handle(
         },
         "zellij.sessions" => Ok(json!({"sessions": zellij.sessions().await?})),
         "zellij.panes" => Ok(json!({"panes": zellij.panes(param(params, "session")?).await?})),
+        "zellij.new_tab" => {
+            let text = |key: &str| params[key].as_str().map(str::trim).filter(|text| !text.is_empty());
+            // (`~` is the home folder, as in a shell)
+            let cwd = text("cwd").map(|cwd| match cwd.strip_prefix('~') {
+                Some(rest) => format!("{}{}", shared.home, rest),
+                None => cwd.to_owned(),
+            });
+            let panes = zellij.new_tab(param(params, "session")?, text("name"), cwd.as_deref()).await?;
+            Ok(json!({"panes": panes}))
+        },
         "pane.input" => {
             let data = param(params, "data")?;
-            zellij.write(param(params, "session")?, &pane_param(params)?, data.as_bytes()).await?;
+            let (session, pane) = (param(params, "session")?, pane_param(params)?);
+            shared.typist.write(zellij, session, &pane, data.as_bytes().to_vec()).await?;
             Ok(json!({}))
         },
         "pane.keys" => {

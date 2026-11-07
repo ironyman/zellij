@@ -119,7 +119,7 @@ class _HomeScreenState extends State<HomeScreen> {
             SessionsScreen(client: client),
             ZellijScreen(client: client),
             ActivityScreen(client: client, onOpen: _open),
-            const SettingsScreen(),
+            SettingsScreen(client: client),
           ]),
           bottomNavigationBar: NavigationBar(
             selectedIndex: _tab,

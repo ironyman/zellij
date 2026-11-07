@@ -8,6 +8,7 @@ pub mod punch;
 pub mod wire;
 pub mod device;
 pub mod link;
+pub mod forward;
 
 #[cfg(feature = "host")]
 pub mod host;

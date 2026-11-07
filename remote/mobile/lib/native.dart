@@ -30,6 +30,7 @@ class _Native {
         connect = library.lookupFunction<_ConnectC, _ConnectDart>('zr_connect'),
         send = library.lookupFunction<_SendC, _SendDart>('zr_send'),
         retryDirect = library.lookupFunction<_RetryC, _RetryDart>('zr_retry_direct'),
+        forwards = library.lookupFunction<_SendC, _SendDart>('zr_forwards'),
         poll = library.lookupFunction<_PollC, _PollDart>('zr_poll'),
         close = library.lookupFunction<_CloseC, _CloseDart>('zr_close'),
         free = library.lookupFunction<_FreeC, _FreeDart>('zr_free');
@@ -38,6 +39,7 @@ class _Native {
   final _ConnectDart connect;
   final _SendDart send;
   final _RetryDart retryDirect;
+  final _SendDart forwards;
   final _PollDart poll;
   final _CloseDart close;
   final _FreeDart free;
@@ -76,11 +78,14 @@ Future<Map<String, dynamic>> nativePair(Map<String, dynamic> request) async {
 }
 
 /// A session with the bridge: messages to it, events from it (what it sends, and `link`,
-/// `presence`, `unpaired` and `closed`).
+/// `presence`, `forwards`, `unpaired` and `closed`).
 abstract class Link {
   Stream<Map<String, dynamic>> get events;
   void send(Map<String, dynamic> message);
   void retryDirect();
+
+  /// The ports to forward (`[{local_port, host, port}]`), replacing the ones before.
+  void setForwards(List<Map<String, dynamic>> forwards);
   void close();
 }
 
@@ -137,6 +142,13 @@ class NativeLink implements Link {
 
   @override
   void retryDirect() => _Native.instance.retryDirect(_handle);
+
+  @override
+  void setForwards(List<Map<String, dynamic>> forwards) {
+    final input = jsonEncode(forwards).toNativeUtf8();
+    _Native.instance.forwards(_handle, input);
+    malloc.free(input);
+  }
 
   @override
   void close() {

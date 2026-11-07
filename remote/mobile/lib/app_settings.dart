@@ -21,6 +21,13 @@ class AppSettings extends ChangeNotifier {
   /// lists: on the phone only the terminals are worth attaching to.
   bool hideSystemPanes = true;
 
+  /// Keeps the connection (and the forwarded ports) up while the app is in the background, with
+  /// a foreground service and its ongoing notification (Android).
+  bool keepAlive = true;
+
+  /// The ports forwarded from the bridge's computer to this phone's localhost.
+  List<PortForward> forwards = [];
+
   bool _loaded = false;
 
   Future<void> load() async {
@@ -31,6 +38,11 @@ class AppSettings extends ChangeNotifier {
       if (text == null) return;
       final json = jsonDecode(text) as Map<String, dynamic>;
       hideSystemPanes = json['hideSystemPanes'] as bool? ?? hideSystemPanes;
+      keepAlive = json['keepAlive'] as bool? ?? keepAlive;
+      forwards = [
+        for (final f in json['forwards'] as List? ?? const [])
+          PortForward.fromJson(Map<String, dynamic>.from(f as Map)),
+      ];
       notifyListeners();
     } catch (_) {
       // (unreadable settings: the defaults)
@@ -42,7 +54,11 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
     _storage.write(
       key: _storageKey,
-      value: jsonEncode({'hideSystemPanes': hideSystemPanes}),
+      value: jsonEncode({
+        'hideSystemPanes': hideSystemPanes,
+        'keepAlive': keepAlive,
+        'forwards': [for (final forward in forwards) forward.toJson()],
+      }),
     );
   }
 

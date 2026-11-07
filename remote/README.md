@@ -131,12 +131,14 @@ The same from a shell: `zellij --remote <palette cache folder> <command>` (the c
 
 | Option | Default | |
 | --- | --- | --- |
-| `allow_pane_input` | `true` | devices may type into panes and message agents |
+| `allow_pane_input` | `true` | devices may type into panes, open tabs and message agents |
 | `allow_task_changes` | `true` | devices may add, change, delete and run tasks |
 | `notify_sessions` | `true` | tell about Claude sessions that are not AI tasks too |
 | `push_content` | `"full"` | what pushes say: `full`, `generic` (only what happened), `off` |
 | `autostart` | `false` | the palette starts the bridge with Zellij |
 | `keep_running` | `false` | the bridge keeps running once the session that started it exits (read when it does, so it applies to a running bridge) |
+| `allow_forwarding` | `true` | devices may forward this computer's ports (eg. a web server on `localhost:3000`) to their own localhost |
+| `forward_any_host` | `false` | forwarded ports may be on other machines this one reaches, not only on `localhost` |
 
 Its log is `remote/bridge.log`. Claude sessions are tracked once "Track Claude sessions" is on in
 the palette; tasks run from a device are started by the palette of a running Zellij session,

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'api/client.dart';
 import 'api/pairing.dart';
 import 'app_settings.dart';
+import 'background_service.dart';
 import 'notifications.dart';
 import 'screens/home_screen.dart';
 import 'screens/pair_screen.dart';
@@ -36,6 +37,7 @@ class _ZellijRemoteAppState extends State<ZellijRemoteApp> with WidgetsBindingOb
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    AppSettings.instance.addListener(_onSettings);
     if (widget.pairing != null) _connect(widget.pairing!);
   }
 
@@ -47,8 +49,43 @@ class _ZellijRemoteAppState extends State<ZellijRemoteApp> with WidgetsBindingOb
       if (!widget.notifications.pushEnabled) widget.notifications.show(notice);
     });
     client.addListener(_checkUnpaired);
+    client.addListener(_updateKeepAlive);
+    client.setForwards(AppSettings.instance.forwards);
     widget.notifications.registerWith(pairing);
     setState(() => _client = client);
+    _updateKeepAlive();
+  }
+
+  /// The settings changed: the forwarded ports, and whether to keep the link up in the background.
+  void _onSettings() {
+    _client?.setForwards(AppSettings.instance.forwards);
+    _updateKeepAlive();
+  }
+
+  /// Runs the foreground service while there is a link (and the setting is on), its
+  /// notification saying how the link is doing.
+  void _updateKeepAlive() {
+    final client = _client;
+    if (client == null || !AppSettings.instance.keepAlive) {
+      BackgroundService.stop();
+      return;
+    }
+    final host = client.state?.hostName ?? client.pairing.hostName;
+    final link = switch (client.status) {
+      LinkStatus.connected when !client.hostOnline => 'The bridge is not running',
+      LinkStatus.connected when client.path == LinkPath.direct => 'Connected, peer to peer',
+      LinkStatus.connected => 'Connected, relayed',
+      LinkStatus.connecting => 'Connecting…',
+      LinkStatus.offline => 'Offline, retrying',
+    };
+    final ports = [
+      for (final status in client.forwards)
+        if (status.listening) ':${status.localPort}',
+    ];
+    BackgroundService.show(
+      host.isEmpty ? 'Zellij Remote' : 'Zellij Remote: $host',
+      ports.isEmpty ? link : '$link · forwarding ${ports.join(', ')}',
+    );
   }
 
   void _checkUnpaired() {
@@ -60,8 +97,10 @@ class _ZellijRemoteAppState extends State<ZellijRemoteApp> with WidgetsBindingOb
     if (client == null) return;
     _notices?.cancel();
     client.removeListener(_checkUnpaired);
+    client.removeListener(_updateKeepAlive);
     client.dispose();
     setState(() => _client = null);
+    BackgroundService.stop();
     if (forget) await forgetPairing();
   }
 
@@ -80,6 +119,8 @@ class _ZellijRemoteAppState extends State<ZellijRemoteApp> with WidgetsBindingOb
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    AppSettings.instance.removeListener(_onSettings);
+    BackgroundService.stop();
     _notices?.cancel();
     _client?.dispose();
     super.dispose();

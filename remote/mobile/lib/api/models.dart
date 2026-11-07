@@ -266,3 +266,65 @@ class ZellijPane {
         columns: _int(json['columns']) ?? 80,
       );
 }
+
+/// A forwarded port: connections to `localhost:localPort` on the phone go to `host:port` as the
+/// bridge's computer sees it (eg. a web server on its `localhost:3000`).
+class PortForward {
+  PortForward({required this.localPort, this.host = 'localhost', required this.port, this.enabled = true, this.label = ''});
+
+  final int localPort;
+  final String host;
+  final int port;
+  final bool enabled;
+
+  /// What it is for (eg. "Vite"), shown in the list.
+  final String label;
+
+  /// What the phone opens.
+  String get url => 'http://localhost:$localPort';
+
+  /// As the native client takes it.
+  Map<String, dynamic> toNative() => {'local_port': localPort, 'host': host, 'port': port};
+
+  Map<String, dynamic> toJson() =>
+      {'localPort': localPort, 'host': host, 'port': port, 'enabled': enabled, 'label': label};
+
+  factory PortForward.fromJson(Map<String, dynamic> json) => PortForward(
+        localPort: _int(json['localPort']) ?? 0,
+        host: _string(json['host']) ?? 'localhost',
+        port: _int(json['port']) ?? 0,
+        enabled: json['enabled'] != false,
+        label: _string(json['label']) ?? '',
+      );
+
+  PortForward copyWith({int? localPort, String? host, int? port, bool? enabled, String? label}) => PortForward(
+        localPort: localPort ?? this.localPort,
+        host: host ?? this.host,
+        port: port ?? this.port,
+        enabled: enabled ?? this.enabled,
+        label: label ?? this.label,
+      );
+}
+
+/// How a forwarded port is doing, as the native client says (its `forwards` event).
+class ForwardStatus {
+  ForwardStatus({required this.localPort, required this.listening, this.error, this.lastError, this.open = 0});
+
+  final int localPort;
+  final bool listening;
+  final String? error;
+
+  /// Why its last connection failed (eg. nothing listens on the computer's port), until one works.
+  final String? lastError;
+
+  /// Connections open through it now.
+  final int open;
+
+  factory ForwardStatus.fromJson(Map<String, dynamic> json) => ForwardStatus(
+        localPort: _int(json['local_port']) ?? 0,
+        listening: json['listening'] == true,
+        error: _string(json['error']),
+        lastError: _string(json['last_error']),
+        open: _int(json['open']) ?? 0,
+      );
+}

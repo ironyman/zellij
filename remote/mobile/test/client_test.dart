@@ -28,6 +28,9 @@ class FakeLink implements Link {
 
   @override
   void retryDirect() => retries++;
+  List<Map<String, dynamic>>? forwards;
+  @override
+  void setForwards(List<Map<String, dynamic>> forwards) => this.forwards = forwards;
   @override
   void close() => closed = true;
 }
@@ -139,7 +142,109 @@ void main() {
     link.emit({'t': 'stream', 'sub': 's1', 'kind': 'render', 'viewport': ['\$ ls'], 'initial': true});
     expect((await events.next)['viewport'], ['\$ ls']);
     link.emit({'t': 'presence', 'online': false});
+    expect((await events.next)['kind'], 'reconnecting');
+    client.dispose();
     expect((await events.next)['kind'], 'closed');
+  });
+
+  test('a pane stream is attached again in the next session, at its last size', () async {
+    final (client, link) = await connected();
+    link.emit({'t': 'presence', 'online': true});
+    link.emit({'t': 'link', 'status': 'direct'});
+    await settle();
+    final attachSent = link.nextSent();
+    final attaching = client.attach('main', 'terminal_3', columns: 80, rows: 24);
+    final attach = await attachSent;
+    link.emit({'t': 'res', 'id': attach['id'], 'ok': true, 'result': {'sub': 's1'}});
+    final stream = await attaching;
+    final events = StreamQueue(stream.events);
+
+    // the bridge reconnected to the server: a new session, without the old subscriptions
+    link.emit({'t': 'presence', 'online': true});
+    link.emit({'t': 'link', 'status': 'securing'});
+    expect((await events.next)['kind'], 'reconnecting');
+    // resized meanwhile: kept for the new attach
+    await client.resize(stream, 100, 30);
+    // (renders for the old subscription are not passed on any more)
+    link.emit({'t': 'stream', 'sub': 's1', 'kind': 'render', 'viewport': ['old']});
+    final reattachSent = link.nextSent();
+    link.emit({'t': 'link', 'status': 'relay'});
+    final reattach = await reattachSent;
+    expect(reattach['method'], 'pane.attach');
+    expect(reattach['params'], {'session': 'main', 'pane': 'terminal_3', 'columns': 100, 'rows': 30});
+    link.emit({'t': 'res', 'id': reattach['id'], 'ok': true, 'result': {'sub': 's9'}});
+    expect((await events.next)['kind'], 'reattached');
+    expect(stream.sub, 's9');
+    link.emit({'t': 'stream', 'sub': 's9', 'kind': 'render', 'viewport': ['new'], 'initial': true});
+    expect((await events.next)['viewport'], ['new']);
+
+    // a bridge that forgot it (eg. restarted while the link stayed up): attached again too
+    final resizeSent = link.nextSent();
+    final resizing = client.resize(stream, 90, 30);
+    final resize = await resizeSent;
+    expect(resize['params']['sub'], 's9');
+    final againSent = link.nextSent();
+    link.emit({'t': 'res', 'id': resize['id'], 'ok': false, 'error': 'no such subscription'});
+    await resizing;
+    expect((await events.next)['kind'], 'reconnecting');
+    final again = await againSent;
+    expect(again['params']['columns'], 90);
+    link.emit({'t': 'res', 'id': again['id'], 'ok': false, 'error': 'the pane is gone'});
+    final closed = await events.next;
+    expect(closed['kind'], 'closed');
+    expect(closed['error'], 'the pane is gone');
+    client.dispose();
+  });
+
+  test('forwarded ports go to the native client, and their status comes back', () async {
+    final (client, link) = await connected();
+    client.setForwards([
+      PortForward(localPort: 3000, port: 3000),
+      PortForward(localPort: 8081, host: '127.0.0.1', port: 8080),
+      PortForward(localPort: 5173, port: 5173, enabled: false),
+    ]);
+    expect(link.forwards, [
+      {'local_port': 3000, 'host': 'localhost', 'port': 3000},
+      {'local_port': 8081, 'host': '127.0.0.1', 'port': 8080},
+    ]);
+    link.emit({
+      't': 'forwards',
+      'forwards': [
+        {'local_port': 3000, 'host': 'localhost', 'port': 3000, 'listening': true, 'error': null, 'open': 2},
+        {'local_port': 8081, 'host': '127.0.0.1', 'port': 8080, 'listening': false, 'error': 'cannot listen on port 8081'},
+      ],
+    });
+    await settle();
+    expect(client.forwardStatus(3000)!.open, 2);
+    expect(client.forwardStatus(8081)!.error, 'cannot listen on port 8081');
+    expect(client.forwardStatus(5173), isNull);
+    final saved = PortForward.fromJson(PortForward(localPort: 3001, port: 3000, label: 'Vite').toJson());
+    expect((saved.localPort, saved.port, saved.host, saved.label, saved.enabled), (3001, 3000, 'localhost', 'Vite', true));
+    client.dispose();
+  });
+
+  test('a new tab is opened, and its panes come back', () async {
+    final (client, link) = await connected();
+    link.emit({'t': 'presence', 'online': true});
+    link.emit({'t': 'link', 'status': 'direct'});
+    await settle();
+    final sent = link.nextSent();
+    final opening = client.newTab('main', name: ' build ', cwd: '~/src');
+    final request = await sent;
+    expect(request['method'], 'zellij.new_tab');
+    expect(request['params'], {'session': 'main', 'name': 'build', 'cwd': '~/src'});
+    link.emit({
+      't': 'res',
+      'id': request['id'],
+      'ok': true,
+      'result': {
+        'panes': [
+          {'id': 'terminal_7', 'kind': 'terminal', 'title': 'pwsh', 'tab_name': 'build', 'tab_position': 2},
+        ],
+      },
+    });
+    final panes = await opening;
+    expect(panes.single.id, 'terminal_7');
     client.dispose();
   });
 

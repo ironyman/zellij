@@ -6,18 +6,22 @@
 //! The app talks to it with JSON: what it sends goes to the bridge (requests, see remote/docs/PROTOCOL.md),
 //! and it gets back what the bridge sends plus `link` and `presence` events.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use tokio::net::TcpStream;
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 use tokio::time::{sleep_until, Instant};
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::crypto::{DeviceHandshake, Identity, Kind, Reassembler, Session};
+use crate::forward::{self, Forward, Tunnels};
 use crate::link::{self, Candidate, DirectPath, Path};
 use crate::pairing;
 use crate::punch;
@@ -89,6 +93,8 @@ pub enum Command {
     Send(Value),
     /// Try the direct connection again now.
     RetryDirect,
+    /// The ports to forward (replacing the ones before): see `forward`.
+    Forwards(Vec<Forward>),
     Stop,
 }
 
@@ -112,6 +118,98 @@ fn link_event(status: &str, detail: Option<&str>) -> Value {
     json!({"t": "link", "status": status, "detail": detail})
 }
 
+/// The device's listeners for its forwarded ports. They stay up while the link reconnects; a
+/// connection that comes in while there is no session is closed right away.
+struct Listeners {
+    listeners: HashMap<u16, Listener>,
+    accepted: mpsc::UnboundedSender<(Forward, TcpStream)>,
+}
+
+struct Listener {
+    forward: Forward,
+    error: Option<String>,
+    /// Why its last connection failed, until one works.
+    last_error: Option<String>,
+    task: Option<JoinHandle<()>>,
+}
+
+impl Drop for Listener {
+    fn drop(&mut self) {
+        if let Some(task) = self.task.take() {
+            task.abort();
+        }
+    }
+}
+
+impl Listeners {
+    fn set(&mut self, forwards: Vec<Forward>) {
+        self.listeners
+            .retain(|port, listener| forwards.iter().any(|f| f.local_port == *port && *f == listener.forward));
+        for forward in forwards {
+            if self.listeners.contains_key(&forward.local_port) {
+                continue;
+            }
+            let bound = std::net::TcpListener::bind(("127.0.0.1", forward.local_port))
+                .and_then(|listener| listener.set_nonblocking(true).map(|_| listener))
+                .and_then(tokio::net::TcpListener::from_std);
+            let (task, error) = match bound {
+                Ok(listener) => {
+                    let (accepted, forward) = (self.accepted.clone(), forward.clone());
+                    let task = tokio::spawn(async move {
+                        while let Ok((stream, _)) = listener.accept().await {
+                            if accepted.send((forward.clone(), stream)).is_err() {
+                                return;
+                            }
+                        }
+                    });
+                    (Some(task), None)
+                },
+                Err(e) => (None, Some(format!("cannot listen on port {}: {}", forward.local_port, e))),
+            };
+            self.listeners.insert(forward.local_port, Listener { forward, error, last_error: None, task });
+        }
+    }
+
+    /// Notes how a tunnel's connection went (a `fwd.opened` or `fwd.close` about it); whether that
+    /// changed what the status says.
+    fn note(&mut self, tunnels: &Tunnels, message: &Value) -> bool {
+        let Some(port) = message["id"].as_u64().and_then(|id| tunnels.tag(id)) else { return false };
+        let Some(listener) = self.listeners.get_mut(&port) else { return false };
+        let last_error = match message["t"].as_str() {
+            Some("fwd.opened") => None,
+            Some("fwd.close") => match message["error"].as_str() {
+                Some(error) => Some(error.to_owned()),
+                None => return false,
+            },
+            _ => return false,
+        };
+        let changed = listener.last_error != last_error;
+        listener.last_error = last_error;
+        changed
+    }
+
+    /// The `forwards` event: each port, whether it listens, and its open connections.
+    fn status(&self, tunnels: Option<&Tunnels>) -> Value {
+        let mut ports: Vec<&Listener> = self.listeners.values().collect();
+        ports.sort_by_key(|l| l.forward.local_port);
+        let forwards: Vec<Value> = ports
+            .into_iter()
+            .map(|l| {
+                json!({
+                    "local_port": l.forward.local_port,
+                    "host": l.forward.host,
+                    "port": l.forward.port,
+                    "listening": l.task.is_some(),
+                    "error": l.error,
+                    "last_error": l.last_error,
+                    "open": tunnels.map_or(0, |t| t.count(l.forward.local_port)),
+                })
+            })
+            .collect();
+        json!({"t": "forwards", "forwards": forwards})
+    }
+}
+
 const MAX_QUEUED: usize = 100;
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
 
@@ -124,9 +222,21 @@ async fn run(
 ) {
     let mut backoff = Duration::from_secs(1);
     let mut queued: VecDeque<Value> = VecDeque::new();
+    let (accepted_tx, mut accepted) = mpsc::unbounded_channel();
+    let mut listeners = Listeners { listeners: HashMap::new(), accepted: accepted_tx };
     loop {
         let _ = events.send(link_event("connecting", None));
-        let outcome = connect_once(&pairing, &identity, host_public, &mut commands, &events, &mut queued).await;
+        let outcome = connect_once(
+            &pairing,
+            &identity,
+            host_public,
+            &mut commands,
+            &events,
+            &mut queued,
+            &mut listeners,
+            &mut accepted,
+        )
+        .await;
         match outcome {
             Ok(Outcome::Stopped) => return,
             Ok(Outcome::Unpaired) => {
@@ -144,15 +254,22 @@ async fn run(
             },
         }
         let _ = events.send(json!({"t": "presence", "online": false}));
+        let _ = events.send(listeners.status(None));
         // wait, but keep taking commands (and stop when asked)
         let wake = Instant::now() + backoff;
         loop {
             tokio::select! {
                 _ = sleep_until(wake) => break,
+                // (no session to carry it: closed)
+                Some(_) = accepted.recv() => {},
                 command = commands.recv() => match command {
                     None | Some(Command::Stop) => return,
                     Some(Command::Send(message)) => {
                         if queued.len() < MAX_QUEUED { queued.push_back(message); }
+                    },
+                    Some(Command::Forwards(forwards)) => {
+                        listeners.set(forwards);
+                        let _ = events.send(listeners.status(None));
                     },
                     Some(Command::RetryDirect) => break,
                 },
@@ -168,7 +285,20 @@ enum Outcome {
     Lost,
 }
 
+/// Passes on a message from the bridge: to its tunnel when it is about one, else to the app.
+fn deliver(message: Value, tunnels: &mut Tunnels, listeners: &mut Listeners, events: &mpsc::UnboundedSender<Value>) {
+    let noted = listeners.note(tunnels, &message);
+    if tunnels.handle(&message) {
+        if noted || message["t"] == "fwd.close" {
+            let _ = events.send(listeners.status(Some(tunnels)));
+        }
+        return;
+    }
+    let _ = events.send(message);
+}
+
 /// One connection to the server, for as long as it lasts.
+#[allow(clippy::too_many_arguments)]
 async fn connect_once(
     pairing: &DevicePairing,
     identity: &Identity,
@@ -176,6 +306,8 @@ async fn connect_once(
     commands: &mut mpsc::UnboundedReceiver<Command>,
     events: &mpsc::UnboundedSender<Value>,
     queued: &mut VecDeque<Value>,
+    listeners: &mut Listeners,
+    accepted: &mut mpsc::UnboundedReceiver<(Forward, TcpStream)>,
 ) -> Result<Outcome> {
     let url = wire::ws_url(&pairing.server, &pairing.token, &[])?;
     let (socket, _) = tokio_tungstenite::connect_async_tls_with_config(
@@ -208,6 +340,11 @@ async fn connect_once(
     // that nothing goes through the relay while a direct connection may still come.
     let mut ready = false;
     let far = || Instant::now() + Duration::from_secs(3600);
+    // the forwarded connections of this session, and what they send
+    let mut tunnels = Tunnels::default();
+    let (tunnel_tx, mut tunnel_out) = mpsc::unbounded_channel::<Value>();
+    let mut next_tunnel: u64 = 0;
+    let mut reap = tokio::time::interval(Duration::from_secs(2));
 
     loop {
         // what to send now: queued messages once there is a session and a path
@@ -252,6 +389,8 @@ async fn connect_once(
                         let _ = events.send(json!({"t": "presence", "online": online}));
                         state.reset();
                         ready = false;
+                        tunnels.close_all();
+                        let _ = events.send(listeners.status(Some(&tunnels)));
                         punch_tasks.drain(..).for_each(|task| task.abort());
                         punch_at = None;
                         punch_deadline = None;
@@ -277,7 +416,7 @@ async fn connect_once(
                             }
                         } else if let Some(data) = message["d"].as_str() {
                             for message in state.open(Path::Relay, &decode(data)?) {
-                                let _ = events.send(message);
+                                deliver(message, &mut tunnels, listeners, events);
                             }
                         }
                     },
@@ -316,7 +455,7 @@ async fn connect_once(
                 Some(frame) => {
                     if state.direct.as_ref().map(|d| d.id) == Some(path_id) {
                         for message in state.open(Path::Direct, &frame) {
-                            let _ = events.send(message);
+                            deliver(message, &mut tunnels, listeners, events);
                         }
                     }
                 },
@@ -352,8 +491,48 @@ async fn connect_once(
                     punch_at = Some(Instant::now() + link::RETRY_DIRECT_AFTER);
                 }
             },
+            Some((forward, stream)) = accepted.recv() => {
+                // (without a session to carry it, the connection is closed: dropped)
+                if state.session.is_none() || !ready {
+                    continue;
+                }
+                next_tunnel += 1;
+                let tx = tunnel_tx.clone();
+                let out: forward::Out = Arc::new(move |message| tx.send(message).is_ok());
+                // (it sends nothing before the bridge's `fwd.opened`, which comes after this)
+                tunnels.start(next_tunnel, forward.local_port, async move { Ok(stream) }, out, 0, false);
+                let open = json!({"t": "fwd.open", "id": next_tunnel, "host": forward.host, "port": forward.port});
+                for out in state.seal(&open) {
+                    if let Some(relayed) = out {
+                        sink.send(Message::text(relayed.to_string())).await?;
+                    }
+                }
+                let _ = events.send(listeners.status(Some(&tunnels)));
+            },
+            Some(message) = tunnel_out.recv() => {
+                // (a connection of this side's that failed, eg. the bridge never answered)
+                if listeners.note(&tunnels, &message) {
+                    let _ = events.send(listeners.status(Some(&tunnels)));
+                }
+                if state.session.is_some() && ready {
+                    for out in state.seal(&message) {
+                        if let Some(relayed) = out {
+                            sink.send(Message::text(relayed.to_string())).await?;
+                        }
+                    }
+                }
+            },
+            _ = reap.tick() => {
+                if tunnels.reap() {
+                    let _ = events.send(listeners.status(Some(&tunnels)));
+                }
+            },
             command = commands.recv() => match command {
                 None | Some(Command::Stop) => return Ok(Outcome::Stopped),
+                Some(Command::Forwards(forwards)) => {
+                    listeners.set(forwards);
+                    let _ = events.send(listeners.status(Some(&tunnels)));
+                },
                 Some(Command::RetryDirect) => {
                     if state.direct.is_none() && punch_deadline.is_none() {
                         punch_at = Some(Instant::now());

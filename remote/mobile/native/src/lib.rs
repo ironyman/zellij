@@ -7,6 +7,9 @@
 //! - `zr_connect(pairing)` starts a client and returns its handle (0 on error).
 //! - `zr_send(handle, message)` sends a message to the bridge; `zr_retry_direct(handle)` tries the
 //!   direct connection again.
+//! - `zr_forwards(handle, forwards)` sets the forwarded ports: `[{local_port, host, port}]`
+//!   (connections to `127.0.0.1:local_port` on the phone go to `host:port` on the bridge's
+//!   computer); `forwards` events say how each is doing.
 //! - `zr_poll(handle, timeout_ms)` returns the next event, or null when none came in time (a
 //!   `{"t":"closed"}` event ends the client).
 //! - `zr_close(handle)`; `zr_free(string)` frees every string this library returns.
@@ -22,6 +25,7 @@ use serde_json::{json, Value};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 use zellij_remote::device::{self, Command, DevicePairing};
+use zellij_remote::forward::Forward;
 
 struct Slot {
     commands: mpsc::UnboundedSender<Command>,
@@ -120,6 +124,14 @@ pub extern "C" fn zr_send(handle: u64, message: *const c_char) -> i32 {
 #[no_mangle]
 pub extern "C" fn zr_retry_direct(handle: u64) -> i32 {
     command(handle, Command::RetryDirect)
+}
+
+#[no_mangle]
+pub extern "C" fn zr_forwards(handle: u64, forwards: *const c_char) -> i32 {
+    match read(forwards).and_then(|text| serde_json::from_str::<Vec<Forward>>(&text).ok()) {
+        Some(forwards) => command(handle, Command::Forwards(forwards)),
+        None => -2,
+    }
 }
 
 /// The next event, or null if none came within `timeout_ms`. Blocking: call it from a background

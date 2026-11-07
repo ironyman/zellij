@@ -3,11 +3,24 @@
 //!
 //!   device pair <server> <code> <pairing.json>   pairs, and saves the pairing
 //!   device connect <pairing.json>                connects; JSON lines on stdin go to the bridge,
-//!                                                events come out as JSON lines on stdout
+//!                                                events come out as JSON lines on stdout;
+//!                                                `forward 3000:localhost:3000 ...` sets the
+//!                                                forwarded ports (`forward` alone: none)
 
 use std::io::BufRead;
 
 use zellij_remote::device::{self, Command, DevicePairing};
+use zellij_remote::forward::Forward;
+
+fn forwards(specs: &str) -> Option<Vec<Forward>> {
+    specs
+        .split_whitespace()
+        .map(|spec| match spec.split(':').collect::<Vec<_>>()[..] {
+            [local, host, port] => Some(Forward { local_port: local.parse().ok()?, host: host.into(), port: port.parse().ok()? }),
+            _ => None,
+        })
+        .collect()
+}
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -29,6 +42,13 @@ fn main() -> anyhow::Result<()> {
                         let command = match line.trim() {
                             "" => continue,
                             "retry" => Command::RetryDirect,
+                            line if line.starts_with("forward") => match forwards(&line["forward".len()..]) {
+                                Some(forwards) => Command::Forwards(forwards),
+                                None => {
+                                    eprintln!("forward <local port>:<host>:<port> ...");
+                                    continue;
+                                },
+                            },
                             line => match serde_json::from_str(line) {
                                 Ok(message) => Command::Send(message),
                                 Err(e) => {

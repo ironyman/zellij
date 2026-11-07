@@ -12,7 +12,9 @@ use tokio::process::{Child, ChildStdin, Command};
 /// How much a device may write to a pane at once (it is passed on the command line).
 const MAX_INPUT_BYTES: usize = 4096;
 const MAX_MESSAGE_CHARS: usize = 16_000;
-const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
+/// (generous: a busy session can take a few seconds to take a command, and a command that
+/// timed out may still have been carried out - typed twice, if it is sent again)
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(20);
 
 #[derive(Clone)]
 pub struct Zellij {
@@ -164,6 +166,43 @@ impl Zellij {
         let mut args = vec!["action", "send-keys", "--pane-id", pane, "--"];
         args.extend(keys.iter().map(String::as_str));
         self.run(Some(session), &args).await.map(|_| ())
+    }
+
+    /// Opens a new tab in a session (named, and in a folder, when given), and returns its panes:
+    /// the panes that were not there before.
+    pub async fn new_tab(&self, session: &str, name: Option<&str>, cwd: Option<&str>) -> Result<Vec<Value>> {
+        let session = check_session_name(session)?;
+        for text in [name, cwd].into_iter().flatten() {
+            if text.chars().any(char::is_control) {
+                bail!("invalid tab name or folder");
+            }
+        }
+        let before: Vec<Value> = self.panes(session).await?.into_iter().map(|p| p["id"].clone()).collect();
+        // (`--name=...`: a value that starts with a dash is not taken for an option)
+        let mut args = vec!["action".to_owned(), "new-tab".to_owned()];
+        if let Some(name) = name {
+            args.push(format!("--name={}", name));
+        }
+        if let Some(cwd) = cwd {
+            args.push(format!("--cwd={}", cwd));
+        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        self.run(Some(session), &args).await?;
+        // (its panes may take a moment to be listed)
+        for attempt in 0..5 {
+            let mut new: Vec<Value> = self
+                .panes(session)
+                .await?
+                .into_iter()
+                .filter(|p| !before.contains(&p["id"]))
+                .collect();
+            if !new.is_empty() || attempt == 4 {
+                new.sort_by_key(|p| p["kind"] != "terminal");
+                return Ok(new);
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        Ok(vec![])
     }
 
     pub async fn focus(&self, session: &str, pane: &str) -> Result<()> {

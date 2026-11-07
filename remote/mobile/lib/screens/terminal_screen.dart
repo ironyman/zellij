@@ -11,12 +11,12 @@ import 'package:xterm/xterm.dart';
 
 import '../api/client.dart';
 import '../api/models.dart';
-import '../app_settings.dart';
 import '../terminal/extra_keys.dart';
 import '../terminal/terminal_look.dart';
 import '../terminal/view_settings.dart';
 import '../terminal/zoom_view.dart';
 import '../widgets.dart';
+import 'zellij_screen.dart';
 
 class TerminalScreen extends StatefulWidget {
   const TerminalScreen({
@@ -55,6 +55,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
   String? _problem;
   bool _rendered = false;
 
+  /// The link went down (or the bridge restarted): the pane is attached again once it is back.
+  String? _reconnecting;
+
   /// The pane's size on the host.
   late int _columns = widget.columns ?? 0;
   late int _rows = widget.rows ?? 24;
@@ -80,10 +83,14 @@ class _TerminalScreenState extends State<TerminalScreen> {
     super.initState();
     _terminal.onOutput = (data) => _type(_modifiers.apply(data));
     _settings.addListener(_onSettings);
-    _settings.load();
     _applySystemBars();
-    _attach();
+    // (attached once the view settings are known: with a size, or not, at the right text size)
+    _settings.load().whenComplete(() {
+      if (mounted && _stream == null && !_attaching) _attach();
+    });
   }
+
+  bool _attaching = false;
 
   void _onSettings() {
     _applySystemBars();
@@ -98,14 +105,16 @@ class _TerminalScreenState extends State<TerminalScreen> {
   /// What fits [area] at the chosen text size, when resizing: the pane follows it (a little
   /// after the last change, so that a keyboard sliding in does not resize it at every frame).
   void _fitTo(Size area) {
-    if (!_resizing || area.isEmpty) return;
+    if (area.isEmpty) return;
     final cell = cellSize(TerminalStyle(fontSize: _settings.fontSize));
     final fits = (
       columns: (area.width / cell.width).floor().clamp(20, 1000),
       rows: (area.height / cell.height).floor().clamp(5, 1000),
     );
     if (fits == _fits) return;
+    // (kept up to date in every mode: switching to resizing attaches at the size of now)
     _fits = fits;
+    if (!_resizing) return;
     _resizeSoon?.cancel();
     _resizeSoon = Timer(Duration(milliseconds: _stream == null && _asked == null ? 0 : 250), _resizeToFit);
   }
@@ -116,7 +125,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
     final stream = _stream;
     if (stream == null || _attachedFit != TerminalFit.resize) {
       // (the first size: attached with it)
-      if (_problem == null && _stream == null && _asked == null) _attach();
+      if (_problem == null && _stream == null && _asked == null && !_attaching) _attach();
       return;
     }
     _asked = fits;
@@ -143,6 +152,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
       if (fits != null) _columns = fits.columns;
     });
     if (widget.columns == null && fits == null) _lookUpSize();
+    _attaching = true;
     try {
       final stream = await widget.client.attach(widget.session, widget.paneId,
           columns: fits?.columns, rows: fits?.rows);
@@ -152,8 +162,12 @@ class _TerminalScreenState extends State<TerminalScreen> {
       }
       _stream = stream;
       _events = stream.events.listen(_onEvent);
+      // the screen (or the text size) changed while it was being attached: fitted to it now
+      if (_attachedFit == TerminalFit.resize && _resizing && _fits != _asked) _resizeToFit();
     } on RequestError catch (e) {
       if (mounted) setState(() => _problem = e.message);
+    } finally {
+      _attaching = false;
     }
   }
 
@@ -169,16 +183,35 @@ class _TerminalScreenState extends State<TerminalScreen> {
   }
 
   void _onEvent(Map<String, dynamic> event) {
-    if (event['kind'] == 'closed') {
-      setState(() => _problem = 'The pane closed, or the connection was lost.');
-      return;
+    switch (event['kind']) {
+      case 'closed':
+        final error = event['error'];
+        setState(() {
+          _stream = null;
+          _reconnecting = null;
+          _problem = error is String ? 'Could not attach again: $error' : 'The pane closed.';
+        });
+        return;
+      case 'reconnecting':
+        setState(() => _reconnecting = '${event['reason'] ?? 'reconnecting'}');
+        return;
+      case 'reattached':
+        setState(() {
+          _reconnecting = null;
+          _problem = null;
+        });
+        return;
     }
     final viewport = [for (final line in (event['viewport'] as List? ?? const [])) '$line'];
     if (viewport.isEmpty) return;
     // (without the pane's size, as wide as its widest line; resized, the size asked for)
     final widest = viewport.map(_visibleLength).fold(0, (a, b) => a > b ? a : b);
     final asked = _attachedFit == TerminalFit.resize ? _asked : null;
-    final columns = asked != null ? asked.columns : (widest > _columns ? widest : _columns);
+    // (resizing: the size asked for - or wider, for a render from before the host took it, so that
+    // it shows as it is rather than wrapped)
+    final columns = asked != null
+        ? (widest > asked.columns ? widest : asked.columns)
+        : (widest > _columns ? widest : _columns);
     if (columns != _columns || viewport.length != _rows || !_rendered) {
       setState(() {
         _columns = columns;
@@ -257,6 +290,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
     if (_stream != null) widget.client.detach(_stream!);
     _stream = null;
     _asked = null;
+    _reconnecting = null;
     if (!_resizing) _columns = widget.columns ?? 0;
     _attach();
   }
@@ -465,9 +499,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
     _setFit(TerminalFit.values[(_settings.fit.index + 1) % TerminalFit.values.length]);
   }
 
-  // the drawer: the session's panes
+  // the drawer: the main screen's, with this pane highlighted
 
-  void _openPane(ZellijPane pane) {
+  /// Opens another pane in place of this one.
+  void _openPane(String session, ZellijPane pane) {
     Navigator.pushReplacement(
       context,
       PageRouteBuilder(
@@ -475,7 +510,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
         reverseTransitionDuration: Duration.zero,
         pageBuilder: (_, _, _) => TerminalScreen(
           client: widget.client,
-          session: widget.session,
+          session: session,
           paneId: pane.id,
           title: pane.title,
           columns: pane.columns,
@@ -486,103 +521,31 @@ class _TerminalScreenState extends State<TerminalScreen> {
   }
 
   Widget _drawer() {
-    return Drawer(
-      width: 260,
-      child: SafeArea(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 4, 4),
-            child: Row(children: [
-              Expanded(
-                child: Text(widget.session,
-                    style: _mono(15).copyWith(fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis),
-              ),
-              IconButton(
-                tooltip: 'View',
-                icon: const Icon(Icons.settings, color: TerminalLook.white),
-                onPressed: () {
-                  Navigator.pop(context);
-                  _showViewSettings();
-                },
-              ),
-            ]),
+    return Theme(
+      // (the app's own look: this context is above the terminal's theme)
+      data: Theme.of(context),
+      child: ZellijDrawer(
+        client: widget.client,
+        current: (session: widget.session, pane: widget.paneId),
+        onOpen: _openPane,
+        actions: [
+          TextButton.icon(
+            icon: const Icon(Icons.tune, size: 18),
+            label: const Text('View'),
+            onPressed: () {
+              Navigator.pop(context);
+              _showViewSettings();
+            },
           ),
-          Expanded(
-            child: FutureBuilder<List<ZellijPane>>(
-              future: _panes,
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return EmptyState(icon: Icons.error_outline, text: '${snapshot.error}');
-                }
-                if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-                final panes = AppSettings.instance.visiblePanes(snapshot.data!)
-                  ..sort((a, b) => a.tabPosition.compareTo(b.tabPosition));
-                final children = <Widget>[];
-                String? tab;
-                var index = 0;
-                for (final pane in panes) {
-                  if (pane.tabName != tab) {
-                    tab = pane.tabName;
-                    children.add(Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-                      child: Text(tab.toUpperCase(), style: const TextStyle(color: TerminalLook.dim, fontSize: 11, letterSpacing: 1)),
-                    ));
-                  }
-                  index++;
-                  final current = pane.id == widget.paneId;
-                  children.add(Material(
-                    color: current ? TerminalLook.drawerSelected : Colors.transparent,
-                    child: InkWell(
-                      onTap: current || !pane.isTerminal ? null : () => _openPane(pane),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(
-                            '[$index] ${pane.title.isEmpty ? pane.id : pane.title}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: _mono(14).copyWith(
-                              color: pane.isTerminal && !pane.exited ? TerminalLook.white : TerminalLook.dim,
-                            ),
-                          ),
-                          Text(
-                            [
-                              '${pane.columns}×${pane.rows}',
-                              if (pane.focused) 'focused',
-                              if (pane.floating) 'floating',
-                              if (pane.exited) 'exited',
-                              if (!pane.isTerminal) 'plugin',
-                            ].join(' · '),
-                            style: const TextStyle(color: TerminalLook.dim, fontSize: 11),
-                          ),
-                        ]),
-                      ),
-                    ),
-                  ));
-                }
-                return ListView(padding: EdgeInsets.zero, children: children);
-              },
-            ),
+          TextButton.icon(
+            icon: const Icon(Icons.keyboard_outlined, size: 18),
+            label: const Text('Keyboard'),
+            onPressed: () {
+              Navigator.pop(context);
+              _toggleKeyboard();
+            },
           ),
-          const Divider(height: 1),
-          Row(children: [
-            Expanded(
-              child: TextButton(
-                onPressed: () {
-                  Navigator.pop(context);
-                  _toggleKeyboard();
-                },
-                child: const Text('KEYBOARD', style: TextStyle(color: TerminalLook.white)),
-              ),
-            ),
-            Expanded(
-              child: TextButton(
-                onPressed: () => setState(() => _panes = widget.client.panes(widget.session)),
-                child: const Text('REFRESH', style: TextStyle(color: TerminalLook.white)),
-              ),
-            ),
-          ]),
-        ]),
+        ],
       ),
     );
   }
@@ -732,14 +695,32 @@ class _TerminalScreenState extends State<TerminalScreen> {
           backgroundColor: TerminalLook.black,
           drawer: _drawer(),
           drawerEdgeDragWidth: 24,
-          onDrawerChanged: (open) {
-            if (open) setState(() => _panes ??= widget.client.panes(widget.session));
-          },
           body: SafeArea(
             top: !_settings.fullScreen,
             bottom: !_settings.fullScreen,
             child: Column(children: [
               if (!_settings.fullScreen) _titleBar(),
+              if (_reconnecting != null && _problem == null)
+                Container(
+                  width: double.infinity,
+                  color: const Color(0xFF1C1C1C),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  child: Row(children: [
+                    const SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(strokeWidth: 1.5, color: TerminalLook.dim),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Reconnecting (${_reconnecting!}): the pane comes back by itself',
+                        style: const TextStyle(color: TerminalLook.dim, fontSize: 12),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ]),
+                ),
               if (_problem != null)
                 MaterialBanner(
                   backgroundColor: const Color(0xFF1C1C1C),
