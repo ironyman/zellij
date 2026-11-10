@@ -81,6 +81,9 @@ windows-sys = { workspace = true, features = [
     "Win32_System_Performance",
 ] }
 
+[build-dependencies]
+sha2 = "0.10"
+
 [dev-dependencies]
 insta = "1.48"
 tempfile = "3.2.0"
@@ -88,6 +91,6 @@ wasmi = { version = "1.1.0", features = ["std"] }
 
 [features]
 web_server_capability = ["zellij-utils/web_server_capability"]
-# Windows: use a conpty.dll + OpenConsole.exe placed next to the zellij binary as the console
-# host for panes (see src/console_host_windows.rs, and scripts/build.ps1 -BundledConpty)
+# Windows: embed Microsoft's conpty.dll + OpenConsole.exe (downloaded from NuGet by build.rs)
+# and use them as the console host for panes, see src/console_host_windows.rs
 bundled_conpty = []

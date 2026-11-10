@@ -55,15 +55,15 @@ use crate::os_input_output_windows::conpty_api;
 /// Value of the `windows_console_host` option.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConsoleHost {
-    /// A `conpty.dll` set up for the conpty.dll loader (`ZELLIJ_CONPTY_DLL`, next to zellij.exe or on
-    /// PATH) if there is one, then `bundled` if this build includes it and the files are present,
-    /// otherwise `openconsole` (which itself falls back to `conhost`).
+    /// A `conpty.dll` found by the conpty.dll loader (`ZELLIJ_CONPTY_DLL`, next to zellij.exe or
+    /// on PATH) if there is one, then `bundled` in builds that include it, otherwise
+    /// `openconsole` (which itself falls back to `conhost`).
     Auto,
     /// The `OpenConsole.exe` of the installed Windows Terminal.
     OpenConsole,
     /// The console host that ships with Windows.
     Conhost,
-    /// `conpty.dll` + `OpenConsole.exe` next to the zellij binary (`bundled_conpty` builds).
+    /// The `conpty.dll` + `OpenConsole.exe` embedded in `bundled_conpty` builds.
     Bundled,
     /// A specific `OpenConsole.exe`.
     Path(PathBuf),
@@ -631,11 +631,21 @@ fn package_version(full_name: &str) -> Vec<u32> {
 #[cfg(feature = "bundled_conpty")]
 mod bundled {
     use super::{to_wide, COORD, HANDLE, HPCON};
-    use std::{io, path::PathBuf, sync::OnceLock};
+    use std::{
+        io,
+        path::{Path, PathBuf},
+        sync::OnceLock,
+    };
     use windows_sys::core::HRESULT;
     use windows_sys::Win32::System::LibraryLoader::{
         GetProcAddress, LoadLibraryExW, LOAD_WITH_ALTERED_SEARCH_PATH,
     };
+    use zellij_utils::consts::ZELLIJ_CACHE_DIR;
+
+    // Downloaded and verified by build.rs.
+    const VERSION: &str = env!("ZELLIJ_CONPTY_VERSION");
+    const CONPTY_DLL: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/conpty.dll"));
+    const OPENCONSOLE_EXE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/OpenConsole.exe"));
 
     type CreateFn = unsafe extern "system" fn(COORD, HANDLE, HANDLE, u32, *mut HPCON) -> HRESULT;
     type ResizeFn = unsafe extern "system" fn(HPCON, COORD) -> HRESULT;
@@ -647,19 +657,22 @@ mod bundled {
         pub close: CloseFn,
     }
 
-    /// `conpty.dll` from next to the zellij binary (or `ZELLIJ_CONPTY_DLL`). It starts the
-    /// `OpenConsole.exe` next to itself.
+    /// The `conpty.dll` embedded in the binary, extracted on first use together with the
+    /// `OpenConsole.exe` it starts (it looks for it next to itself) to
+    /// `<cache>/conpty/<version>/`. `ZELLIJ_CONPTY_DLL` overrides it with another conpty.dll.
     pub(super) fn api() -> io::Result<&'static Api> {
         static API: OnceLock<Option<Api>> = OnceLock::new();
         API.get_or_init(|| {
-            let path = std::env::var_os("ZELLIJ_CONPTY_DLL")
-                .map(PathBuf::from)
-                .or_else(|| {
-                    std::env::current_exe()
-                        .ok()
-                        .and_then(|exe| exe.parent().map(|dir| dir.join("conpty.dll")))
-                })
-                .filter(|p| p.is_file())?;
+            let path = match std::env::var_os("ZELLIJ_CONPTY_DLL") {
+                Some(path) => PathBuf::from(path),
+                None => match extract() {
+                    Ok(path) => path,
+                    Err(e) => {
+                        log::warn!("Failed to extract the bundled ConPTY: {}", e);
+                        return None;
+                    },
+                },
+            };
             let api = load(&path);
             match &api {
                 Some(_) => log::info!("Loaded bundled ConPTY from {}", path.display()),
@@ -671,7 +684,47 @@ mod bundled {
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "bundled conpty.dll not loaded"))
     }
 
-    fn load(path: &std::path::Path) -> Option<Api> {
+    /// Writes the embedded files unless identical copies are already there, and returns the
+    /// path of conpty.dll.
+    fn extract() -> io::Result<PathBuf> {
+        let dir = ZELLIJ_CACHE_DIR.join("conpty").join(VERSION);
+        std::fs::create_dir_all(&dir)?;
+        for (name, bytes) in [
+            ("conpty.dll", CONPTY_DLL),
+            ("OpenConsole.exe", OPENCONSOLE_EXE),
+        ] {
+            write_if_changed(&dir.join(name), bytes)?;
+        }
+        if let Ok(entries) = std::fs::read_dir(dir.parent().unwrap_or(&dir)) {
+            for entry in entries.flatten() {
+                if entry.file_name() != VERSION {
+                    // fails while a session still uses that version, it's retried next time
+                    let _ = std::fs::remove_dir_all(entry.path());
+                }
+            }
+        }
+        Ok(dir.join("conpty.dll"))
+    }
+
+    fn write_if_changed(path: &Path, bytes: &[u8]) -> io::Result<()> {
+        if std::fs::read(path).map_or(false, |existing| existing == bytes) {
+            return Ok(());
+        }
+        // Write under a temporary name so a concurrent server never loads a partial file.
+        let partial = path.with_extension(format!("{}.partial", std::process::id()));
+        std::fs::write(&partial, bytes)?;
+        if let Err(e) = std::fs::rename(&partial, path) {
+            let _ = std::fs::remove_file(&partial);
+            // another server may have just written it (and have it open)
+            if !std::fs::read(path).map_or(false, |existing| existing == bytes) {
+                return Err(e);
+            }
+        }
+        log::info!("Extracted {}", path.display());
+        Ok(())
+    }
+
+    fn load(path: &Path) -> Option<Api> {
         let wide_path = to_wide(&path.to_string_lossy());
         let module = unsafe {
             LoadLibraryExW(
