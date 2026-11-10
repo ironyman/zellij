@@ -163,6 +163,7 @@ pub(crate) fn start_server(path: PathBuf, debug: bool) {
     zellij_utils::consts::DEBUG_MODE.set(debug).unwrap();
     register_app_starter();
     let os_input = get_os_input(get_server_os_input);
+    zellij_utils::startup_profile::mark("server os input ready");
     start_server_impl(Box::new(os_input), path);
 }
 
@@ -798,8 +799,10 @@ pub(crate) fn start_client(opts: CliArgs) {
         },
     };
 
+    zellij_utils::startup_profile::mark("client config and layout loaded (Setup::from_cli_args)");
     let mut reconnect_to_session: Option<ConnectToSession> = None;
     let os_input = get_os_input(get_client_os_input);
+    zellij_utils::startup_profile::mark("client os input ready");
     loop {
         let os_input = os_input.clone();
         let mut config = config.clone();
@@ -1410,4 +1413,53 @@ mod tests {
         );
         assert_eq!(self_attach_refusal(&client, false, Some("elsewhere")), None);
     }
+}
+
+/// `zellij --startup-profile [SESSION] [--wait]`: prints the startup profile of the session (see
+/// `zellij_utils::startup_profile`), and waits for a key with `--wait` (in a pane that closes when
+/// it exits).
+pub(crate) fn print_startup_profile(args: &[String]) -> i32 {
+    let wait = args.iter().any(|arg| arg == "--wait");
+    let session_name = args
+        .iter()
+        .find(|arg| *arg != "--wait")
+        .cloned()
+        .or_else(|| envs::get_session_name().ok());
+    let code = match session_name {
+        // profiles are kept by session id (the session's socket file name)
+        Some(session_name) => match zellij_utils::startup_profile::report(
+            &zellij_utils::consts::session_socket_path(&session_name)
+                .file_name()
+                .map(|id| id.to_string_lossy().into_owned())
+                .unwrap_or_else(|| session_name.clone()),
+        ) {
+            Ok(report) => {
+                println!(
+                    "Session \"{}\"
+",
+                    session_name
+                );
+                print!("{}", report);
+                0
+            },
+            Err(e) => {
+                eprintln!("{}", e);
+                1
+            },
+        },
+        None => {
+            eprintln!("Not in a Zellij session: give the name of the session to profile.");
+            2
+        },
+    };
+    if wait {
+        use std::io::Write;
+        print!(
+            "
+Press Enter to close"
+        );
+        let _ = std::io::stdout().flush();
+        let _ = std::io::stdin().read_line(&mut String::new());
+    }
+    code
 }

@@ -136,6 +136,8 @@ impl<'a> PluginLoader<'a> {
         self
     }
     pub fn start_plugin(&mut self) -> Result<()> {
+        let name = self.profile_name();
+        zellij_utils::startup_profile::mark(format!("plugin {}: loading", name));
         self.record_plugin_metadata();
         let module = if self.skip_cache {
             self.interpret_module()?
@@ -143,21 +145,36 @@ impl<'a> PluginLoader<'a> {
             self.load_module_from_memory()
                 .or_else(|_e| self.interpret_module())?
         };
+        zellij_utils::startup_profile::mark(format!("plugin {}: module ready", name));
         let (store, instance) = self.create_plugin_environment(module)?;
         self.load_plugin_instance(store, &instance, false)?;
         self.clone_instance_for_other_clients()?;
+        zellij_utils::startup_profile::mark(format!("plugin {}: loaded", name));
         Ok(())
     }
+    /// The plugin's name in the startup profile.
+    fn profile_name(&self) -> String {
+        format!(
+            "{} (id {})",
+            self.plugin_config.path.display(),
+            self.plugin_id
+        )
+    }
     pub fn start_shared_plugin(&mut self) -> Result<Arc<Mutex<RunningPlugin>>> {
+        let name = self.profile_name();
+        zellij_utils::startup_profile::mark(format!("shared plugin {}: loading", name));
         let module = if self.skip_cache {
             self.interpret_module()?
         } else {
             self.load_module_from_memory()
                 .or_else(|_e| self.interpret_module())?
         };
+        zellij_utils::startup_profile::mark(format!("shared plugin {}: module ready", name));
         let (mut store, instance) = self.create_plugin_environment(module)?;
         store.data_mut().shared = Some(SharedEnv::default());
-        self.load_plugin_instance(store, &instance, true)
+        let running = self.load_plugin_instance(store, &instance, true);
+        zellij_utils::startup_profile::mark(format!("shared plugin {}: loaded", name));
+        running
     }
     fn record_plugin_metadata(&mut self) {
         self.plugin_map.insert_metadata(

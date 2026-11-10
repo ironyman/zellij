@@ -1277,9 +1277,11 @@ pub fn start_client(
         }
     }
 
+    zellij_utils::startup_profile::mark("connecting to server");
     if let Err(e) = os_input.connect_to_server(&*ipc_pipe) {
         exit_after_startup_error(Some(terminal_teardown), connect_error_message(e));
     }
+    zellij_utils::startup_profile::mark("connected to server");
     os_input.send_to_server(first_msg);
 
     let mut command_is_executing = CommandIsExecuting::new();
@@ -1551,6 +1553,7 @@ pub fn start_client(
                 handle_error(backtrace, outer_grapheme_cluster_mode.is_enabled());
             },
             ClientInstruction::Render(output) => {
+                zellij_utils::startup_profile::mark_first_render();
                 // TEMP: render trace for diagnosing flicker
                 if let Ok(trace_path) = std::env::var("ZELLIJ_RENDER_TRACE") {
                     use std::io::Write as _;
@@ -1920,10 +1923,12 @@ pub fn start_server_detached(
         },
     };
 
+    zellij_utils::startup_profile::mark("connecting to server");
     if let Err(e) = os_input.connect_to_server(&*ipc_pipe) {
         eprintln!("{}", connect_error_message(e));
         std::process::exit(1);
     }
+    zellij_utils::startup_profile::mark("connected to server");
     os_input.send_to_server(first_msg);
 }
 

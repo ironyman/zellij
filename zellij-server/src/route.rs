@@ -3586,6 +3586,9 @@ pub(crate) fn route_thread_main(
                             cli_assets,
                             is_web_client,
                         } => {
+                            zellij_utils::startup_profile::mark(
+                                "FirstClientConnected: received by router",
+                            );
                             let new_client_instruction = ServerInstruction::FirstClientConnected(
                                 cli_assets,
                                 is_web_client,

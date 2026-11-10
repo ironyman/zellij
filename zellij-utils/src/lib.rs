@@ -9,8 +9,8 @@ pub mod diagnostics;
 pub mod distribution;
 pub mod envs;
 pub mod errors;
-pub mod graphemes;
 pub mod git_projects;
+pub mod graphemes;
 pub mod home;
 #[cfg(not(windows))]
 mod home_unix;
@@ -29,6 +29,7 @@ pub mod session_history;
 pub mod session_serialization;
 pub mod setup;
 pub mod shared;
+pub mod startup_profile;
 pub mod structured_render;
 
 // The following modules can't be used when targeting wasm

@@ -1351,6 +1351,12 @@ impl State {
                         self.show_claude_usage();
                         return;
                     },
+                    CommandKind::ShowStartupProfile => {
+                        let client_id = panel.client_id;
+                        close(slot_id);
+                        self.show_startup_profile(client_id);
+                        return;
+                    },
                     CommandKind::OpenYazi => {
                         let client_id = panel.client_id;
                         close(slot_id);
@@ -1912,6 +1918,16 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         run_action(action, BTreeMap::new());
     }
     /// Runs yazi in a large floating pane, in the working directory of the focused pane.
+    /// Shows how long each step of starting this session took, in a large floating pane.
+    fn show_startup_profile(&mut self, client_id: Option<ClientId>) {
+        let cwd = PathBuf::from(self.default_task_cwd(client_id));
+        let mut args = vec!["--startup-profile".to_owned()];
+        if let Some(session_name) = &self.session_name {
+            args.push(session_name.clone());
+        }
+        args.push("--wait".to_owned());
+        self.open_in_large_pane("zellij", args, cwd);
+    }
     fn open_yazi(&mut self, client_id: Option<ClientId>) {
         let cwd = PathBuf::from(self.default_task_cwd(client_id));
         let args = vec![cwd.display().to_string()];

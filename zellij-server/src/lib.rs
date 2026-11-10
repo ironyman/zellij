@@ -4041,6 +4041,11 @@ pub fn start_server_impl(
     socket_path: PathBuf,
     install_panic_hook: bool,
 ) {
+    use zellij_utils::startup_profile;
+    startup_profile::mark("start_server_impl");
+    if let Some(session_name) = socket_path.file_name() {
+        startup_profile::finish_when_settled(session_name.to_string_lossy().into_owned());
+    }
     envs::set_zellij("0".to_string());
 
     // The socket/pipe filename is the stable session id, decoupled from the
@@ -4101,6 +4106,7 @@ pub fn start_server_impl(
                         return;
                     },
                 };
+                zellij_utils::startup_profile::mark("ipc listener bound");
                 // set the sticky bit to avoid the socket file being potentially cleaned up
                 // https://specifications.freedesktop.org/basedir-spec/basedir-spec-latest.html states that for XDG_RUNTIME_DIR:
                 // "To ensure that your files are not removed, they should have their access time timestamp modified at least once every 6 hours of monotonic time or the 'sticky' bit should be set on the file. "
@@ -4150,7 +4156,12 @@ pub fn start_server_impl(
                 #[cfg(not(windows))]
                 for stream in listener.incoming() {
                     match stream {
-                        Ok(stream) => route(stream),
+                        Ok(stream) => {
+                            zellij_utils::startup_profile::mark_once(
+                                "first client connection accepted",
+                            );
+                            route(stream)
+                        },
                         Err(err) => {
                             log::error!("Failed to accept connection: {:?}", err);
                             thread::sleep(ACCEPT_ERROR_BACKOFF);
@@ -4187,6 +4198,7 @@ pub fn start_server_impl(
         err_ctx.add_call(ContextType::IPCServer((&instruction).into()));
         match instruction {
             ServerInstruction::FirstClientConnected(cli_assets, is_web_client, client_id) => {
+                startup_profile::mark("FirstClientConnected: received by server main loop");
                 let is_resumed_session = match &cli_assets.layout {
                     Some(LayoutInfo::File(path, _)) => Path::new(path)
                         .starts_with(&*zellij_utils::consts::ZELLIJ_SESSION_INFO_CACHE_DIR),
@@ -4200,6 +4212,7 @@ pub fn start_server_impl(
                 let mut initial_panes = cli_assets.initial_panes.clone();
                 let (config, mut layout) = cli_assets.load_config_and_layout();
                 layout.populate_plugin_aliases_in_swap_layouts(&config.plugins);
+                startup_profile::mark("FirstClientConnected: server config and layout loaded");
                 let layout_is_welcome_screen = cli_assets.layout
                     == Some(LayoutInfo::BuiltIn("welcome".to_owned()))
                     || config.options.default_layout == Some(PathBuf::from("welcome"));
@@ -4213,6 +4226,7 @@ pub fn start_server_impl(
                             &cli_assets.config_file_path,
                         )
                     };
+                startup_profile::mark("FirstClientConnected: config file written if missing");
                 let created_from_welcome_screen = switch_context.startup_card
                     == Some(zellij_utils::input::attention::StartupCard::Never);
                 let runtime_config_options = match &cli_assets.configuration_options {
@@ -4254,6 +4268,7 @@ pub fn start_server_impl(
                 };
 
                 info!("FirstClientConnected: initializing session");
+                startup_profile::mark("init_session: start");
                 let mut session = init_session(
                     os_input.clone(),
                     to_server.clone(),
@@ -4267,6 +4282,7 @@ pub fn start_server_impl(
                     session_id.clone(),
                 );
                 info!("FirstClientConnected: session initialized, spawning tabs");
+                startup_profile::mark("init_session: done");
                 let mut runtime_configuration = config.clone();
                 runtime_configuration.options = runtime_config_options.clone();
                 session
@@ -4884,6 +4900,7 @@ pub fn start_server_impl(
                 }
             },
             ServerInstruction::Render(serialized_output) => {
+                startup_profile::mark_once("first render sent to clients");
                 let client_ids = session_state.read().unwrap().client_ids();
                 // If `Some(_)`- unwrap it and forward it to the clients to render.
                 // If `None`- Send an exit instruction. This is the case when a user closes the last Tab/Pane.

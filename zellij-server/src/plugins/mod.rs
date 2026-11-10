@@ -430,6 +430,7 @@ pub(crate) fn plugin_thread_main(
     redact_diagnostics: bool,
 ) -> Result<()> {
     info!("Wasm main thread starts");
+    zellij_utils::startup_profile::mark("wasm main thread starts");
     let plugin_dir = data_dir.join("plugins/");
     let plugin_global_data_dir = plugin_dir.join("data");
     layout.populate_plugin_aliases_in_layout(&plugin_aliases);
@@ -757,6 +758,7 @@ pub(crate) fn plugin_thread_main(
                 (client_id, is_web_client),
                 completion_tx,
             ) => {
+                zellij_utils::startup_profile::mark_once("plugin thread: NewTab received");
                 // prefer connected clients so as to avoid opening plugins in the background for
                 // CLI clients unless no-one else is connected
                 let client_id = if wasm_bridge.client_is_connected(&client_id) {
@@ -851,6 +853,9 @@ pub(crate) fn plugin_thread_main(
                         }
                     }
                 }
+                zellij_utils::startup_profile::mark_once(
+                    "plugin thread: NewTab plugins started, sending to pty",
+                );
                 drop(bus.senders.send_to_pty(PtyInstruction::NewTab(
                     cwd,
                     terminal_action,

@@ -13680,6 +13680,7 @@ pub(crate) fn screen_thread_main(
                 (client_id, is_web_client),
                 completion_tx,
             ) => {
+                zellij_utils::startup_profile::mark_once("screen thread: NewTab received");
                 let tab_index = screen.get_new_tab_id();
                 pending_tab_ids.insert(tab_index);
                 let client_id_for_new_tab = if should_change_focus_to_new_tab {
@@ -13735,6 +13736,7 @@ pub(crate) fn screen_thread_main(
                     "ScreenInstruction::ApplyLayout: applying layout for tab {}",
                     tab_id
                 );
+                zellij_utils::startup_profile::mark_once("screen thread: ApplyLayout received");
                 if screen.tabs.contains_key(&tab_id) {
                     completion_tx
                         .as_mut()

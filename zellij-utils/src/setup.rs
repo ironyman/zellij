@@ -399,7 +399,9 @@ impl Setup {
     ) -> Result<(Config, Option<LayoutInfo>, Options, Config, Options), ConfigError> {
         // note that this can potentially exit the process
         Setup::handle_setup_commands(cli_args);
+        crate::startup_profile::mark("setup: setup commands handled");
         let config = Config::try_from(cli_args)?;
+        crate::startup_profile::mark("setup: config parsed");
         let cli_config_options: Option<Options> =
             if let Some(Command::Options(options)) = cli_args.command.clone() {
                 Some(options.into())
@@ -427,13 +429,17 @@ impl Setup {
             }
         }
 
+        crate::startup_profile::mark("setup: layout parsed");
+
         let config_options =
             apply_themes_to_config(&mut config, cli_config_options.clone(), cli_args)?;
+        crate::startup_profile::mark("setup: themes applied to config");
         let config_options_without_layout = apply_themes_to_config(
             &mut config_without_layout,
             cli_config_options.clone(),
             cli_args,
         )?;
+        crate::startup_profile::mark("setup: themes applied to config without layout");
         if let Some(cli_config_options) = cli_config_options.as_ref() {
             for config in [&mut config, &mut config_without_layout] {
                 config.apply_command_line_keybinds(cli_config_options);

@@ -123,6 +123,12 @@ pub struct CliArgs {
     /// "Zellij Remote" items run)
     #[clap(long, hide = true, num_args = 1.., allow_hyphen_values = true, value_names = ["CACHE_DIR", "COMMAND"])]
     pub remote: Option<Vec<String>>,
+
+    /// Print how long each step of starting the given session took (the current session if none
+    /// is given), then wait for a key if `--wait` follows (what the command palette's "Show
+    /// startup profile" runs)
+    #[clap(long, hide = true, num_args = 0..=2, allow_hyphen_values = true, value_names = ["SESSION", "--wait"])]
+    pub startup_profile: Option<Vec<String>>,
 }
 
 impl CliArgs {

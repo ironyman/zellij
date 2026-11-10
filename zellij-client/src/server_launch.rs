@@ -79,7 +79,17 @@ pub fn spawn_server(socket_path: &Path, debug: bool) -> io::Result<()> {
 }
 
 pub fn spawn_server_with(launch: &ServerLaunch) -> io::Result<()> {
+    if let Some(session_id) = launch.socket_path.file_name() {
+        zellij_utils::startup_profile::report_client_marks_for(
+            session_id.to_string_lossy().into_owned(),
+        );
+    }
+    zellij_utils::startup_profile::mark("spawning server");
     let mut cmd = launch.command();
+    cmd.env(
+        zellij_utils::startup_profile::ENV_VAR,
+        zellij_utils::startup_profile::export(),
+    );
     match launch_style(cfg!(windows)) {
         LaunchStyle::WaitForDaemon => {
             let status = cmd.status()?;
@@ -103,6 +113,7 @@ pub fn spawn_server_with(launch: &ServerLaunch) -> io::Result<()> {
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()?;
+            zellij_utils::startup_profile::mark("server spawned");
             Ok(())
         },
     }

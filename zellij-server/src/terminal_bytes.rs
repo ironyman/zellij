@@ -60,6 +60,10 @@ impl TerminalBytes {
                     break;
                 },
                 Ok(bytes) => {
+                    zellij_utils::startup_profile::mark_terminal_output(
+                        self.terminal_id,
+                        bytes.len(),
+                    );
                     self.activity_flag.store(true, Ordering::Relaxed);
                     if self.debug {
                         let _ = debug_to_file(&bytes, self.terminal_id as i32);

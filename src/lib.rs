@@ -51,15 +51,24 @@ pub(crate) fn socket_dir_override(opts: &CliArgs) -> Option<&std::path::Path> {
 }
 
 fn main() {
+    use zellij_utils::startup_profile;
+    let is_server = std::env::args().any(|arg| arg == "--server");
+    startup_profile::start_process(if is_server { "server" } else { "client" });
+    if is_server {
+        startup_profile::import_from_env();
+    }
     #[cfg(target_os = "macos")]
     let login_environment_problem = macos_app::adopt_login_environment();
     configure_logger();
+    startup_profile::mark("logger configured");
     create_config_and_cache_folders();
+    startup_profile::mark("config and cache folders created");
     #[cfg(target_os = "macos")]
     if let Some(problem) = login_environment_problem {
         log::warn!("{}", problem);
     }
     let opts = double_click::reroute(CliArgs::parse_for_distribution());
+    startup_profile::mark("command line parsed");
     if let Some(socket_dir) = socket_dir_override(&opts) {
         std::env::set_var(zellij_utils::envs::SOCKET_DIR_ENV_KEY, socket_dir);
     }
@@ -86,9 +95,13 @@ fn main() {
     if let Some(args) = &opts.remote {
         std::process::exit(zellij_remote::host::main(args));
     }
+    if let Some(args) = &opts.startup_profile {
+        std::process::exit(commands::print_startup_profile(args));
+    }
 
     {
         let config = Config::try_from(&opts).ok();
+        startup_profile::mark("config parsed (for CLI subcommands)");
         if let Some(Command::Action(cli_action)) = opts.command {
             commands::send_action_to_session(*cli_action, opts.session, config);
             std::process::exit(0);

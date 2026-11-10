@@ -687,6 +687,10 @@ impl WindowsPtyBackend {
             CloseHandle(input_write);
         };
         let spawned = PseudoConsole::create(80, 24, input_read, output_write).and_then(|pty| {
+            zellij_utils::startup_profile::mark(format!(
+                "pane {}: pseudo console created",
+                terminal_id
+            ));
             match spawn_child_process(pty.hpcon(), &cmd, terminal_id, pane_env) {
                 Ok(spawned) => Ok((pty, spawned)),
                 Err(e) if !pty.is_system() => {
@@ -765,9 +769,17 @@ impl WindowsPtyBackend {
         terminal_id: u32,
         pane_env: &PaneEnv,
     ) -> Result<(Box<dyn AsyncReader>, u32)> {
+        zellij_utils::startup_profile::mark(format!(
+            "pane {}: spawning {}",
+            terminal_id,
+            cmd.command.display()
+        ));
         if let Some(resolved) = resolve_command(&cmd, pane_env) {
+            zellij_utils::startup_profile::mark(format!("pane {}: command resolved", terminal_id));
             cmd.command = resolved;
-            return self.do_spawn(cmd, quit_cb, terminal_id, pane_env);
+            let spawned = self.do_spawn(cmd, quit_cb, terminal_id, pane_env);
+            zellij_utils::startup_profile::mark(format!("pane {}: spawned", terminal_id));
+            return spawned;
         }
         if let Some(mut failover) = failover_cmd {
             if let Some(resolved) = resolve_command(&failover, pane_env) {

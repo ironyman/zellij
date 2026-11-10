@@ -34,6 +34,8 @@ pub enum CommandKind {
     RemoteSetting(RemoteSetting),
     // switches a setting between its two values, see `TOGGLED_SETTINGS`
     ToggleSetting(&'static str),
+    // how long each step of starting this session took (`zellij --startup-profile`)
+    ShowStartupProfile,
 }
 
 impl CommandKind {
@@ -474,6 +476,11 @@ pub fn all() -> Vec<Command> {
         name: "Show keybindings",
         category: "help",
         kind: CommandKind::ShowKeybindings,
+    });
+    commands.push(Command {
+        name: "Show startup profile",
+        category: "help",
+        kind: CommandKind::ShowStartupProfile,
     });
     commands
 }

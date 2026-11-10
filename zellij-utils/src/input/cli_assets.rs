@@ -128,6 +128,7 @@ impl CliAssets {
             config.resolve_keybinds();
         }
 
+        crate::startup_profile::mark("load_config_and_layout: config parsed");
         let (mut layout, mut config_with_merged_layout_opts) = {
             let layout_dir = self
                 .configuration_options
