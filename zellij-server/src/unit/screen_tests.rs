@@ -21805,10 +21805,19 @@ fn sized_subscriber_fits_tab_and_leaves_its_layout_alone() {
     screen
         .set_subscriber_size(100, Size { cols: 60, rows: 15 })
         .expect("TEST");
-    assert_eq!(screen.tabs.get(&0).unwrap().size, Size { cols: 60, rows: 15 });
+    assert_eq!(
+        screen.tabs.get(&0).unwrap().size,
+        Size { cols: 60, rows: 15 }
+    );
 
     screen
-        .set_subscriber_size(100, Size { cols: 200, rows: 50 })
+        .set_subscriber_size(
+            100,
+            Size {
+                cols: 200,
+                rows: 50,
+            },
+        )
         .expect("TEST");
     assert_eq!(
         screen.tabs.get(&0).unwrap().size,
@@ -21837,23 +21846,53 @@ fn unsized_subscriber_leaves_tab_alone() {
 
 #[test]
 fn sized_subscriber_on_tab_without_clients_restores_tab_size() {
-    let mut screen = create_new_screen(Size { cols: 120, rows: 40 }, true, true);
+    let mut screen = create_new_screen(
+        Size {
+            cols: 120,
+            rows: 40,
+        },
+        true,
+        true,
+    );
     new_tab(&mut screen, 1, 0);
     new_tab(&mut screen, 2, 1);
-    screen.set_client_size(1, Size { cols: 120, rows: 40 });
+    screen.set_client_size(
+        1,
+        Size {
+            cols: 120,
+            rows: 40,
+        },
+    );
     // the computer is on the second tab, the phone views the pane of the first one
     assert_eq!(screen.active_tab_ids.get(&1), Some(&1));
-    screen.subscribe_to_pane_renders(100, vec![zellij_utils::data::PaneId::Terminal(1)], None, false);
+    screen.subscribe_to_pane_renders(
+        100,
+        vec![zellij_utils::data::PaneId::Terminal(1)],
+        None,
+        false,
+    );
     screen
         .set_subscriber_size(100, Size { cols: 40, rows: 15 })
         .expect("TEST");
-    assert_eq!(screen.tabs.get(&0).unwrap().size, Size { cols: 40, rows: 15 });
-    assert_eq!(screen.tabs.get(&1).unwrap().size, Size { cols: 120, rows: 40 });
+    assert_eq!(
+        screen.tabs.get(&0).unwrap().size,
+        Size { cols: 40, rows: 15 }
+    );
+    assert_eq!(
+        screen.tabs.get(&1).unwrap().size,
+        Size {
+            cols: 120,
+            rows: 40
+        }
+    );
 
     screen.remove_client(100).expect("TEST");
     assert_eq!(
         screen.tabs.get(&0).unwrap().size,
-        Size { cols: 120, rows: 40 },
+        Size {
+            cols: 120,
+            rows: 40
+        },
         "a tab nobody else is viewing goes back to the session's size, not the phone's"
     );
 }

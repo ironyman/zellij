@@ -588,6 +588,7 @@ fn test_client_messages() {
                 notification_duration: Some("short".to_owned()),
                 ai_notifications_focused_pane: Some(false),
                 sticky_pinned_panes: Some(true),
+                windows_console_host: Some("openconsole".to_owned()),
                 path_detection: Some("scroll".to_owned()),
                 path_editor: Some("zed".to_owned()),
                 bottom_bar_style: Some(crate::input::options::BottomBarStyle::Hidden),

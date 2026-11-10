@@ -11274,9 +11274,10 @@ impl Screen {
             // it would keep the subscriber's until a client comes to it (plugins, eg. the command
             // palette, would place their panes for that size meanwhile)
             let viewed = self.active_tab_ids.values().any(|id| *id == tab_id)
-                || self.sized_subscribers.values().any(|other| {
-                    self.tab_id_containing_pane(other.pane_id) == Some(tab_id)
-                });
+                || self
+                    .sized_subscribers
+                    .values()
+                    .any(|other| self.tab_id_containing_pane(other.pane_id) == Some(tab_id));
             if !viewed {
                 let session_size = Some(self.size_for_client(None))
                     .filter(|size| size.rows > 0 && size.cols > 0)

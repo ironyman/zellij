@@ -121,6 +121,7 @@ fn every_option_set() -> Options {
         system_meters_hide_from: Some("left".to_owned()),
         ai_notifications_focused_pane: Some(false),
         sticky_pinned_panes: Some(true),
+        windows_console_host: Some("conhost".to_string()),
     }
 }
 

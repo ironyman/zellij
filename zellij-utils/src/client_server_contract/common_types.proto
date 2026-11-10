@@ -1428,6 +1428,7 @@ message Options {
   optional string system_meters_hide_from = 222;
   optional bool ai_notifications_focused_pane = 223;
   optional bool sticky_pinned_panes = 224;
+  optional string windows_console_host = 225;
 }
 
 enum OnForceClose {

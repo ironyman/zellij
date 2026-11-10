@@ -1,3 +1,4 @@
+use crate::console_host_windows::PseudoConsole;
 use crate::os_input_output::{resolve_command, AsyncReader, PaneEnv};
 use crate::panes::PaneId;
 
@@ -17,9 +18,7 @@ use std::{
 use tokio::net::windows::named_pipe::NamedPipeServer;
 
 use windows_sys::core::HRESULT;
-use windows_sys::Win32::Foundation::{
-    CloseHandle, FreeLibrary, HANDLE, INVALID_HANDLE_VALUE, S_OK,
-};
+use windows_sys::Win32::Foundation::{CloseHandle, FreeLibrary, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, FlushFileBuffers, WriteFile, FILE_FLAG_OVERLAPPED, OPEN_EXISTING,
 };
@@ -139,15 +138,17 @@ fn conpty_dll_problem(dll: &Path) -> Option<String> {
     None
 }
 
-type CreatePseudoConsoleFn =
+pub(crate) type CreatePseudoConsoleFn =
     unsafe extern "system" fn(COORD, HANDLE, HANDLE, u32, *mut HPCON) -> HRESULT;
-type ResizePseudoConsoleFn = unsafe extern "system" fn(HPCON, COORD) -> HRESULT;
-type ClosePseudoConsoleFn = unsafe extern "system" fn(HPCON);
+pub(crate) type ResizePseudoConsoleFn = unsafe extern "system" fn(HPCON, COORD) -> HRESULT;
+pub(crate) type ClosePseudoConsoleFn = unsafe extern "system" fn(HPCON);
 
-struct ConptyApi {
-    create: CreatePseudoConsoleFn,
-    resize: ResizePseudoConsoleFn,
-    close: ClosePseudoConsoleFn,
+pub(crate) struct ConptyApi {
+    pub(crate) create: CreatePseudoConsoleFn,
+    pub(crate) resize: ResizePseudoConsoleFn,
+    pub(crate) close: ClosePseudoConsoleFn,
+    /// A `conpty.dll` was found and loaded (instead of kernel32's pseudoconsole).
+    pub(crate) from_dll: bool,
 }
 
 // The function pointers are plain fn pointers and thread-safe.
@@ -211,6 +212,7 @@ impl ConptyApi {
             create: CreatePseudoConsole,
             resize: ResizePseudoConsole,
             close: ClosePseudoConsole,
+            from_dll: false,
         }
     }
 
@@ -252,6 +254,7 @@ impl ConptyApi {
                 create: mem::transmute::<_, CreatePseudoConsoleFn>(create),
                 resize: mem::transmute::<_, ResizePseudoConsoleFn>(resize),
                 close: mem::transmute::<_, ClosePseudoConsoleFn>(close),
+                from_dll: true,
             })
         }
     }
@@ -279,14 +282,14 @@ unsafe fn module_path(hmod: *mut core::ffi::c_void) -> Option<String> {
     }
 }
 
-fn conpty_api() -> &'static ConptyApi {
+pub(crate) fn conpty_api() -> &'static ConptyApi {
     static API: OnceLock<ConptyApi> = OnceLock::new();
     API.get_or_init(ConptyApi::load)
 }
 
 /// Per-terminal ConPTY state.
 struct ConPtyTerminal {
-    hpcon: HPCON,
+    pty: Option<PseudoConsole>,
     input_write_handle: HANDLE,
 }
 
@@ -301,7 +304,7 @@ impl Drop for ConPtyTerminal {
             // Close the pseudo console first — it may write a final VT frame
             // to the output pipe. The async reader task (if still alive) will
             // drain it. Then close the remaining handle.
-            (conpty_api().close)(self.hpcon);
+            drop(self.pty.take());
             CloseHandle(self.input_write_handle);
         }
     }
@@ -518,27 +521,6 @@ fn create_overlapped_output_pipe(terminal_id: u32) -> io::Result<(HANDLE, HANDLE
     Ok((server, client))
 }
 
-/// Create a ConPTY pseudo console of the given size attached to the provided
-/// pipes.
-fn create_conpty(
-    cols: u16,
-    rows: u16,
-    input_read: HANDLE,
-    output_write: HANDLE,
-) -> io::Result<HPCON> {
-    let size = COORD {
-        X: cols as i16,
-        Y: rows as i16,
-    };
-    let mut hpcon: HPCON = 0;
-    let hr = unsafe { (conpty_api().create)(size, input_read, output_write, 0, &mut hpcon) };
-    if hr != S_OK {
-        Err(io::Error::from_raw_os_error(hr))
-    } else {
-        Ok(hpcon)
-    }
-}
-
 /// Spawn a child process attached to the given ConPTY.
 ///
 /// Returns `(process_handle, thread_handle, child_pid)`.
@@ -697,39 +679,43 @@ impl WindowsPtyBackend {
             return Err(io::Error::last_os_error()).with_context(|| err_context(&cmd));
         }
 
-        // 3. Create pseudo console
-        let hpcon = match create_conpty(80, 24, input_read, output_write) {
-            Ok(h) => h,
-            Err(e) => {
-                unsafe {
-                    CloseHandle(output_read);
-                    CloseHandle(output_write);
-                    CloseHandle(input_read);
-                    CloseHandle(input_write);
-                }
-                return Err(e).with_context(|| err_context(&cmd));
-            },
+        // 3. Create pseudo console and 5. spawn the child process in it. If that fails with a
+        // console host other than the system one (see `windows_console_host`), retry with the
+        // system one.
+        let close_pipes = || unsafe {
+            CloseHandle(output_read);
+            CloseHandle(input_write);
         };
+        let spawned = PseudoConsole::create(80, 24, input_read, output_write).and_then(|pty| {
+            match spawn_child_process(pty.hpcon(), &cmd, terminal_id, pane_env) {
+                Ok(spawned) => Ok((pty, spawned)),
+                Err(e) if !pty.is_system() => {
+                    log::warn!(
+                        "Failed to spawn a pane in the console host: {}, using conhost",
+                        e
+                    );
+                    drop(pty);
+                    let pty = PseudoConsole::create_system(80, 24, input_read, output_write)?;
+                    let spawned = spawn_child_process(pty.hpcon(), &cmd, terminal_id, pane_env)?;
+                    Ok((pty, spawned))
+                },
+                Err(e) => Err(e),
+            }
+        });
 
-        // 4. ConPTY duplicated the pipe ends it needs; close our copies.
+        // 4. The console host duplicated the pipe ends it needs; close our copies.
         unsafe {
             CloseHandle(input_read);
             CloseHandle(output_write);
         }
 
-        // 5. Spawn child process
-        let (process_handle, thread_handle, child_pid) =
-            match spawn_child_process(hpcon, &cmd, terminal_id, pane_env) {
-                Ok(r) => r,
-                Err(e) => {
-                    unsafe {
-                        (conpty_api().close)(hpcon);
-                        CloseHandle(input_write);
-                        CloseHandle(output_read);
-                    }
-                    return Err(e).with_context(|| err_context(&cmd));
-                },
-            };
+        let (pty, (process_handle, thread_handle, child_pid)) = match spawned {
+            Ok(r) => r,
+            Err(e) => {
+                close_pipes();
+                return Err(e).with_context(|| err_context(&cmd));
+            },
+        };
 
         // Thread handle is not needed after spawn.
         unsafe { CloseHandle(thread_handle) };
@@ -738,7 +724,7 @@ impl WindowsPtyBackend {
         self.terminals.lock().unwrap().insert(
             terminal_id,
             Some(ConPtyTerminal {
-                hpcon,
+                pty: Some(pty),
                 input_write_handle: input_write,
             }),
         );
@@ -820,13 +806,8 @@ impl WindowsPtyBackend {
         {
             Some(Some(term)) => {
                 if cols > 0 && rows > 0 {
-                    let size = COORD {
-                        X: cols as i16,
-                        Y: rows as i16,
-                    };
-                    let hr = unsafe { (conpty_api().resize)(term.hpcon, size) };
-                    if hr != S_OK {
-                        Err::<(), _>(anyhow!("ResizePseudoConsole failed: HRESULT 0x{:08x}", hr))
+                    if let Some(Err(e)) = term.pty.as_ref().map(|pty| pty.resize(cols, rows)) {
+                        Err::<(), _>(anyhow!("resizing the pseudo console failed: {}", e))
                             .with_context(err_context)
                             .non_fatal();
                     }

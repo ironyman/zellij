@@ -202,6 +202,8 @@ disable_automatic_asset_installation = ["zellij-utils/disable_automatic_asset_in
 vendored_curl = ["zellij-utils/vendored_curl"]
 unstable = ["zellij-client/unstable", "zellij-utils/unstable"]
 web_server_capability = ["zellij-client/web_server_capability", "zellij-server/web_server_capability", "zellij-utils/web_server_capability", "zellij-terminal?/web_server_capability"]
+# Windows only, off by default: see zellij-server/Cargo.toml
+bundled_conpty = ["zellij-server/bundled_conpty"]
 
 [profile.dev.package.zellij-terminal]
 opt-level = 2

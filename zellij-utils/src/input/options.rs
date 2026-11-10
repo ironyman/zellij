@@ -507,6 +507,14 @@ pub struct Options {
     #[clap(long, value_parser)]
     #[serde(default)]
     pub sticky_pinned_panes: Option<bool>,
+    /// Windows only: the console host panes run under. "auto" (default), "openconsole" (the
+    /// installed Windows Terminal's, which passes terminal queries such as Sixel detection
+    /// through), "conhost" (the one built into Windows), "bundled" (conpty.dll + OpenConsole.exe
+    /// next to zellij, in builds with the bundled_conpty feature) or the path to an
+    /// OpenConsole.exe. Anything that fails falls back to "conhost". Applies to new panes
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub windows_console_host: Option<String>,
     /// Detect the paths of files and folders that exist in the text of terminal panes, so they
     /// can be jumped to and opened (see the `DetectedPath` action): "off", "scroll" (while
     /// scrolled back or in scroll mode) or "buffer" (always)
@@ -1049,6 +1057,9 @@ impl Options {
             .ai_notifications_focused_pane
             .or(self.ai_notifications_focused_pane);
         let sticky_pinned_panes = other.sticky_pinned_panes.or(self.sticky_pinned_panes);
+        let windows_console_host = other
+            .windows_console_host
+            .or_else(|| self.windows_console_host.clone());
         let path_detection = other.path_detection.or(self.path_detection.clone());
         let path_editor = other.path_editor.or(self.path_editor.clone());
         let bottom_bar_style = other.bottom_bar_style.or(self.bottom_bar_style);
@@ -1237,6 +1248,7 @@ impl Options {
             notification_duration,
             ai_notifications_focused_pane,
             sticky_pinned_panes,
+            windows_console_host,
             path_detection,
             path_editor,
             bottom_bar_style,
@@ -1352,6 +1364,9 @@ impl Options {
             .ai_notifications_focused_pane
             .or(self.ai_notifications_focused_pane);
         let sticky_pinned_panes = other.sticky_pinned_panes.or(self.sticky_pinned_panes);
+        let windows_console_host = other
+            .windows_console_host
+            .or_else(|| self.windows_console_host.clone());
         let path_detection = other.path_detection.or(self.path_detection.clone());
         let path_editor = other.path_editor.or(self.path_editor.clone());
         let bottom_bar_style = other.bottom_bar_style.or(self.bottom_bar_style);
@@ -1543,6 +1558,7 @@ impl Options {
             notification_duration,
             ai_notifications_focused_pane,
             sticky_pinned_panes,
+            windows_console_host,
             path_detection,
             path_editor,
             bottom_bar_style,

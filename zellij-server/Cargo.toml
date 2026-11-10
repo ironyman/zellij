@@ -63,12 +63,17 @@ signal-hook = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [
+    "Wdk_Foundation",
+    "Wdk_Storage_FileSystem",
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Storage_FileSystem",
+    "Win32_Storage_Packaging_Appx",
     "Win32_System_Console",
     "Win32_System_LibraryLoader",
     "Win32_System_DataExchange",
+    "Win32_System_IO",
+    "Win32_System_LibraryLoader",
     "Win32_System_Memory",
     "Win32_System_Ole",
     "Win32_System_Pipes",
@@ -83,3 +88,6 @@ wasmi = { version = "1.1.0", features = ["std"] }
 
 [features]
 web_server_capability = ["zellij-utils/web_server_capability"]
+# Windows: use a conpty.dll + OpenConsole.exe placed next to the zellij binary as the console
+# host for panes (see src/console_host_windows.rs, and scripts/build.ps1 -BundledConpty)
+bundled_conpty = []

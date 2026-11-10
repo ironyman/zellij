@@ -1,3 +1,5 @@
+#[cfg(windows)]
+mod console_host_windows;
 #[cfg(not(windows))]
 #[path = "os_input_output_unix.rs"]
 mod os_input_output_unix;
@@ -1321,6 +1323,10 @@ impl SessionMetaData {
                 new_plugin_config = Some(new_config.plugins.clone());
             }
 
+            #[cfg(windows)]
+            console_host_windows::set_console_host(
+                new_config.options.windows_console_host.as_deref(),
+            );
             self.default_shell = new_config.options.default_shell.as_ref().map(|shell| {
                 TerminalAction::RunCommand(RunCommand {
                     command: shell.clone(),
@@ -5835,6 +5841,8 @@ fn init_session(
         .dangerously_allow_web_serving_without_a_certificate
         .unwrap_or(false);
 
+    #[cfg(windows)]
+    console_host_windows::set_console_host(config_options.windows_console_host.as_deref());
     let default_shell = config_options.default_shell.clone().map(|command| {
         TerminalAction::RunCommand(RunCommand {
             command,

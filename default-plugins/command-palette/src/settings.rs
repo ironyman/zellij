@@ -223,6 +223,11 @@ pub const SETTINGS: &[Setting] = &[
         kind: SettingKind::Bool,
     },
     Setting {
+        key: "windows_console_host",
+        label: "Set console host for new panes (Windows)",
+        kind: SettingKind::Choice(&["auto", "openconsole", "conhost", "bundled"]),
+    },
+    Setting {
         key: "notification_duration",
         label: "Set notification duration (how long system notifications stay on screen)",
         kind: SettingKind::Choice(zellij_utils::input::options::NOTIFICATION_DURATION_CHOICES),
@@ -400,6 +405,12 @@ pub fn choice_detail(key: &str, value: &str) -> Option<&'static str> {
     match (key, value) {
         ("ai_notifications", "all") => Some("All AI tasks"),
         ("ai_notifications", "tasks") => Some("Scheduled AI tasks (created using New AI task)"),
+        ("windows_console_host", "auto") => Some("bundled, then openconsole, then conhost"),
+        ("windows_console_host", "openconsole") => {
+            Some("Windows Terminal's, passes queries like Sixel detection through")
+        },
+        ("windows_console_host", "conhost") => Some("built into Windows"),
+        ("windows_console_host", "bundled") => Some("needs a bundled_conpty build"),
         _ => None,
     }
 }

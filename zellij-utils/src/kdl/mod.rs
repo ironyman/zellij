@@ -3468,6 +3468,9 @@ impl Options {
         let sticky_pinned_panes =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "sticky_pinned_panes")
                 .map(|(v, _)| v);
+        let windows_console_host =
+            kdl_property_first_arg_as_string_or_error!(kdl_options, "windows_console_host")
+                .map(|(host, _entry)| host.to_string());
         let bottom_bar_style =
             match kdl_property_first_arg_as_string_or_error!(kdl_options, "bottom_bar_style") {
                 Some((string, entry)) => Some(BottomBarStyle::from_str(string).map_err(|_| {
@@ -3903,6 +3906,7 @@ impl Options {
             notification_duration,
             ai_notifications_focused_pane,
             sticky_pinned_panes,
+            windows_console_host,
             path_detection,
             path_editor,
             bottom_bar_style,
@@ -4567,6 +4571,44 @@ impl Options {
             Some(node)
         } else if add_comments {
             let mut node = create_node(false);
+            node.set_leading(format!("{}
+// ", comment_text));
+            Some(node)
+        } else {
+            None
+        }
+    }
+    fn windows_console_host_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}
+{}
+{}
+{}
+{}
+{}
+{}",
+            " ",
+            "// Windows only: the console host panes run under (applies to new panes)",
+            "// \"openconsole\" - the installed Windows Terminal's, which passes terminal queries (eg.",
+            "//                 Sixel detection) through to Zellij",
+            "// \"conhost\"     - the one built into Windows",
+            "// \"bundled\" (builds with the bundled_conpty feature), or the path to an OpenConsole.exe",
+            "// default is \"auto\" (bundled, then openconsole, then conhost)",
+        );
+        let create_node = |node_value: &str| -> KdlNode {
+            let mut node = KdlNode::new("windows_console_host");
+            node.push(node_value.to_owned());
+            node
+        };
+        if let Some(host) = &self.windows_console_host {
+            let mut node = create_node(host);
+            if add_comments {
+                node.set_leading(format!("{}
+", comment_text));
+            }
+            Some(node)
+        } else if add_comments {
+            let mut node = create_node("openconsole");
             node.set_leading(format!("{}
 // ", comment_text));
             Some(node)
@@ -6915,6 +6957,9 @@ impl Options {
         }
         if let Some(sticky_pinned_panes) = self.sticky_pinned_panes_to_kdl(add_comments) {
             nodes.push(sticky_pinned_panes);
+        }
+        if let Some(windows_console_host) = self.windows_console_host_to_kdl(add_comments) {
+            nodes.push(windows_console_host);
         }
         if let Some(path_detection) = self.path_detection_to_kdl(add_comments) {
             nodes.push(path_detection);

@@ -1295,6 +1295,7 @@ impl From<crate::input::options::Options>
             notification_duration: options.notification_duration,
             ai_notifications_focused_pane: options.ai_notifications_focused_pane,
             sticky_pinned_panes: options.sticky_pinned_panes,
+            windows_console_host: options.windows_console_host,
             path_detection: options.path_detection,
             path_editor: options.path_editor,
             bottom_bar_style: options.bottom_bar_style.map(|s| s.name().to_owned()),
@@ -1507,6 +1508,7 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Options>
             notification_duration: options.notification_duration,
             ai_notifications_focused_pane: options.ai_notifications_focused_pane,
             sticky_pinned_panes: options.sticky_pinned_panes,
+            windows_console_host: options.windows_console_host,
             path_detection: options.path_detection,
             path_editor: options.path_editor,
             bottom_bar_style: options

@@ -2442,6 +2442,8 @@ pub struct Options {
     pub ai_notifications_focused_pane: ::core::option::Option<bool>,
     #[prost(bool, optional, tag="224")]
     pub sticky_pinned_panes: ::core::option::Option<bool>,
+    #[prost(string, optional, tag="225")]
+    pub windows_console_host: ::core::option::Option<::prost::alloc::string::String>,
 }
 /// Pane-targeting action messages
 #[allow(clippy::derive_partial_eq_without_eq)]

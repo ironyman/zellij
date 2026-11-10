@@ -3693,13 +3693,28 @@ mod tests {
         let paste = MouseAction::PasteClipboard { pane_id };
         let menu = open_menu(ContextMenuKind::Pane, pane_id, Position::new(3, 4));
         // copy-paste: copies or pastes, whether the context menu is on or off
-        assert_eq!(right_press_with(PaneRightClick::CopyPaste, true, true), copy);
-        assert_eq!(right_press_with(PaneRightClick::CopyPaste, true, false), paste);
-        assert_eq!(right_press_with(PaneRightClick::CopyPaste, false, false), paste);
+        assert_eq!(
+            right_press_with(PaneRightClick::CopyPaste, true, true),
+            copy
+        );
+        assert_eq!(
+            right_press_with(PaneRightClick::CopyPaste, true, false),
+            paste
+        );
+        assert_eq!(
+            right_press_with(PaneRightClick::CopyPaste, false, false),
+            paste
+        );
         // copy-menu: copies, else the context menu (pastes when the menu is off)
         assert_eq!(right_press_with(PaneRightClick::CopyMenu, true, true), copy);
-        assert_eq!(right_press_with(PaneRightClick::CopyMenu, true, false), menu);
-        assert_eq!(right_press_with(PaneRightClick::CopyMenu, false, false), paste);
+        assert_eq!(
+            right_press_with(PaneRightClick::CopyMenu, true, false),
+            menu
+        );
+        assert_eq!(
+            right_press_with(PaneRightClick::CopyMenu, false, false),
+            paste
+        );
         // menu: the context menu, as copy-paste when the menu is off
         assert_eq!(right_press_with(PaneRightClick::Menu, true, true), menu);
         assert_eq!(right_press_with(PaneRightClick::Menu, false, true), copy);

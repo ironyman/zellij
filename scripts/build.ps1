@@ -13,7 +13,9 @@
          zellij-utils/assets/plugins, and copies the result there. The zellij binary embeds these
          assets at compile time.
       3. Builds the zellij binary.
-      4. Optionally launches it.
+      4. With -BundledConpty, puts a conpty.dll + OpenConsole.exe (from the
+         Microsoft.Windows.Console.ConPTY NuGet package) next to the binary.
+      5. Optionally launches it.
 
 .PARAMETER Release
     Build the zellij binary in release mode (plugins are always built in release mode).
@@ -28,6 +30,11 @@
 .PARAMETER SkipPlugins
     Do not build plugins, use the assets that are already in zellij-utils/assets/plugins.
 
+.PARAMETER BundledConpty
+    Build with the `bundled_conpty` feature and put Microsoft's conpty.dll + OpenConsole.exe next
+    to the binary, to use as the console host for panes. Without it, panes use the installed
+    Windows Terminal's OpenConsole.exe, or conhost (see zellij-server/src/console_host_windows.rs).
+
 .PARAMETER VendoredCurl
     Build with the default `vendored_curl` feature (requires Perl, eg. `winget install StrawberryPerl.StrawberryPerl`).
 #>
@@ -38,7 +45,8 @@ param(
     [switch]$Launch,
     [switch]$AllPlugins,
     [switch]$SkipPlugins,
-    [switch]$VendoredCurl
+    [switch]$VendoredCurl,
+    [switch]$BundledConpty
 )
 $ZellijArgs = @($args)
 
@@ -116,13 +124,40 @@ try {
     # without `plugins_from_target` the binary embeds the assets from step 2
     $features = @('web_server_capability')
     if ($VendoredCurl) { $features += 'vendored_curl' }
+    if ($BundledConpty) { $features += 'bundled_conpty' }
     $cargoArgs = @('build', '--no-default-features', '--features', ($features -join ','))
     if ($Release) { $cargoArgs += '--release' }
     Invoke-Cargo $cargoArgs
 
     Write-Host ">> Built $exe" -ForegroundColor Green
 
-    # 4. launch
+    # 4. bundled ConPTY
+    if ($BundledConpty) {
+        $conptyVersion = '1.25.260930003'
+        $conptyCache = Join-Path $repo "target\conpty\$conptyVersion"
+        $conptyFiles = @{
+            'conpty.dll'      = 'runtimes\win-x64\native\conpty.dll'
+            'OpenConsole.exe' = 'build\native\runtimes\x64\OpenConsole.exe'
+        }
+        if (-not (Test-Path (Join-Path $conptyCache 'conpty.dll'))) {
+            Write-Host ">> Downloading ConPTY $conptyVersion from NuGet" -ForegroundColor Cyan
+            New-Item -ItemType Directory -Force $conptyCache | Out-Null
+            $package = Join-Path $conptyCache 'conpty.zip'
+            $url = 'https://api.nuget.org/v3-flatcontainer/microsoft.windows.console.conpty/' +
+                "$conptyVersion/microsoft.windows.console.conpty.$conptyVersion.nupkg"
+            Invoke-WebRequest -Uri $url -OutFile $package -UseBasicParsing
+            Expand-Archive -Path $package -DestinationPath (Join-Path $conptyCache 'package') -Force
+            foreach ($name in $conptyFiles.Keys) {
+                Copy-Item -Path (Join-Path $conptyCache "package\$($conptyFiles[$name])") `
+                    -Destination (Join-Path $conptyCache $name) -Force
+            }
+        }
+        foreach ($name in $conptyFiles.Keys) {
+            Copy-Item -Path (Join-Path $conptyCache $name) -Destination (Split-Path $exe) -Force
+        }
+    }
+
+    # 5. launch
     if ($Launch) {
         $passThrough = @($ZellijArgs | Where-Object { $_ -ne '--' })
         Write-Host ">> Launching zellij $($passThrough -join ' ')" -ForegroundColor Cyan

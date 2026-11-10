@@ -6763,6 +6763,7 @@ dependencies = [
  "serde_json",
  "ssh2",
  "suggest",
+ "sysinfo",
  "tempfile",
  "thiserror 2.0.19",
  "zellij-client",

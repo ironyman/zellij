@@ -6279,6 +6279,7 @@ setting_keys! {
     SystemMetersHideFrom => (TopLevel, "system_meters_hide_from", false, Text),
     AiNotificationsFocusedPane => (TopLevel, "ai_notifications_focused_pane", false, Flag),
     StickyPinnedPanes => (TopLevel, "sticky_pinned_panes", false, Flag),
+    WindowsConsoleHost => (TopLevel, "windows_console_host", false, Text),
     FrameRoundedCorners => (PaneFrames, "rounded_corners", false, Flag),
     FrameHideSessionName => (PaneFrames, "hide_session_name", false, Flag),
     FrameBorderStyle => (PaneFrames, "border_style", false, Text),
