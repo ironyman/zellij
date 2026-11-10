@@ -63,7 +63,7 @@ pub const HOOK_EVENTS: &[&str] = &[
 ];
 
 /// What a session is doing, as far as its hooks told.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SessionState {
     // working on a prompt
     Working,
@@ -75,7 +75,7 @@ pub enum SessionState {
     Ended(Option<String>),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Session {
     pub id: String,
     pub cwd: String,

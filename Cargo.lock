@@ -874,6 +874,7 @@ name = "command-palette"
 version = "0.1.0"
 dependencies = [
  "kdl",
+ "serde",
  "serde_json",
  "zellij-tile",
  "zellij-utils",

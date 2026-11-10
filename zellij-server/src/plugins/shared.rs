@@ -947,19 +947,33 @@ pub fn start_instance_job(
         },
         None => HashMap::new(),
     };
-    let started = {
-        let mut plugin_map = plugin_map.lock().unwrap();
-        PluginLoader::new(
+    // Compiled and instantiated into a map of its own, moved into the session's map, then run
+    // (`_start` and `load`) with the session's map unlocked: compiling the module and the plugin's
+    // `load` can take a while (eg. the command palette reads its files then), and everything else
+    // that uses plugins - the plugin thread placing the panes of a new tab included - would wait
+    // for them meanwhile. Only what needs this very plugin waits for its lock. Jobs for this
+    // instance (events, slots) run on this same thread, so they still come after it loaded.
+    let prepared = {
+        let mut own_map = PluginMap::default();
+        let prepared = PluginLoader::new(
             skip_cache,
             loading_context,
             senders.clone(),
             engine,
             plugin_cache,
-            &mut plugin_map,
+            &mut own_map,
             connected_clients.clone(),
         )
-        .start_shared_plugin()
+        .prepare_shared_plugin();
+        if let Some((assets, in_blocking_call)) = own_map.take_shared(instance_id) {
+            plugin_map
+                .lock()
+                .unwrap()
+                .insert_shared(instance_id, assets, in_blocking_call);
+        }
+        prepared
     };
+    let started = prepared.and_then(|pending| pending.run());
     let running_plugin = match started {
         Ok(running_plugin) => running_plugin,
         Err(e) => {

@@ -25,7 +25,7 @@ pub fn cache_file_path(cache_dir: &Path) -> PathBuf {
         .join(FILE_NAME)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct GitProject {
     // the root of the work tree, as the system sees it
     pub path: String,

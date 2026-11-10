@@ -8,5 +8,7 @@ license.workspace = true
 zellij-tile = { path = "../../zellij-tile" }
 zellij-utils = { workspace = true }
 kdl = { workspace = true }
+# (the background worker sends what it read to the plugin as JSON)
+serde = { workspace = true }
 # (keeps the order of the keys in Claude Code's settings when changing them)
 serde_json = { workspace = true, features = ["preserve_order"] }

@@ -24,7 +24,7 @@ const CLAIMS_DIR: &str = "/cache/ai_task_runs";
 /// are not run automatically - they are shown as missed and can be run by hand.
 pub const MISSED_AFTER_SECONDS: u64 = 10 * 60;
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Task {
     pub id: u64,
     pub prompt: String,
@@ -50,7 +50,7 @@ pub struct Task {
 }
 
 /// How a run of a task is going.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum RunStatus {
     // the agent is working (on the prompt, or on what was typed in its session since)
     Running,

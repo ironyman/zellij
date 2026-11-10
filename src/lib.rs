@@ -100,8 +100,27 @@ fn main() {
     }
 
     {
-        let config = Config::try_from(&opts).ok();
-        startup_profile::mark("config parsed (for CLI subcommands)");
+        // (only for the commands below, which send something to a running session: starting a
+        // session reads the configuration on its own, and parsing it is slow)
+        let config = if matches!(
+            opts.command,
+            Some(
+                Command::Action(_)
+                    | Command::Subscribe(_)
+                    | Command::Sessions(
+                        Sessions::Run { .. }
+                            | Sessions::Plugin { .. }
+                            | Sessions::Edit { .. }
+                            | Sessions::Pipe { .. }
+                    )
+            )
+        ) {
+            let config = Config::try_from(&opts).ok();
+            startup_profile::mark("config parsed (for CLI subcommands)");
+            config
+        } else {
+            None
+        };
         if let Some(Command::Action(cli_action)) = opts.command {
             commands::send_action_to_session(*cli_action, opts.session, config);
             std::process::exit(0);

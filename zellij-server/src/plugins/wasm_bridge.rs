@@ -1737,12 +1737,13 @@ impl WasmBridge {
     }
     pub fn get_plugin_cwd(&self, plugin_id: PluginId, client_id: ClientId) -> Option<PathBuf> {
         if let Some(instance_id) = self.shared_instance_of(plugin_id) {
-            return self
+            // (the map is unlocked before waiting for the plugin, which may be loading)
+            let running_plugin = self
                 .plugin_map
                 .lock()
                 .unwrap()
-                .shared_running_plugin(instance_id)
-                .map(|(running_plugin, _)| {
+                .shared_running_plugin(instance_id);
+            return running_plugin.map(|(running_plugin, _)| {
                     running_plugin
                         .lock()
                         .unwrap()

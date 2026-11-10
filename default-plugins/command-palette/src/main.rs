@@ -417,6 +417,47 @@ impl Default for State {
 }
 
 register_shared_plugin!(State);
+register_worker!(LoadWorker, load_worker, LOAD_WORKER);
+
+/// The worker that reads the AI tasks, Claude sessions and git projects when the palette starts,
+/// in the background: parsing them takes a while (the Claude sessions especially), and the
+/// palette is usable meanwhile. It sends them to the palette in a `LOADED_MESSAGE`.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub struct LoadWorker {}
+
+/// The name `load_worker` registers the worker under.
+const LOAD_WORKER_NAME: &str = "load";
+/// The message that has the worker read the files, and the one it answers with.
+const LOAD_MESSAGE: &str = "load";
+const LOADED_MESSAGE: &str = "loaded";
+
+/// What the worker read, see `LoadWorker`.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct Loaded {
+    tasks: Vec<Task>,
+    claude_sessions: Vec<Session>,
+    projects: Vec<zellij_utils::git_projects::GitProject>,
+}
+
+impl<'de> ZellijWorker<'de> for LoadWorker {
+    fn on_message(&mut self, message: String, _payload: String) {
+        if message != LOAD_MESSAGE {
+            return;
+        }
+        let loaded = Loaded {
+            tasks: tasks::load(),
+            claude_sessions: claude_sessions::load(),
+            projects: projects::load(),
+        };
+        match serde_json::to_string(&loaded) {
+            Ok(payload) => post_message_to_plugin(PluginMessage::new_to_plugin(
+                LOADED_MESSAGE,
+                &payload,
+            )),
+            Err(e) => eprintln!("Failed to send what was loaded to the palette: {}", e),
+        }
+    }
+}
 
 impl ZellijSharedPlugin for State {
     fn load(&mut self, _configuration: BTreeMap<String, String>) {
@@ -438,13 +479,18 @@ impl ZellijSharedPlugin for State {
             EventType::SystemStats,
             EventType::Timer,
             EventType::PastedText,
+            // what the worker read, see `LoadWorker`
+            EventType::CustomMessage,
         ]);
         settings::start_detection();
         tasks::start_offset_detection();
         tasks::start_cache_dir_detection();
-        self.tasks = tasks::load();
-        self.claude_sessions = claude_sessions::load();
-        self.projects = projects::load();
+        // read in the background (see `LoadWorker`), so that loading does not wait for it
+        post_message_to(PluginMessage::new_to_worker(
+            LOAD_WORKER_NAME,
+            LOAD_MESSAGE,
+            "",
+        ));
         set_timeout(TASK_CHECK_INTERVAL);
     }
     fn slot_added(&mut self, slot: Slot) {
@@ -587,6 +633,25 @@ impl State {
     fn handle_event(&mut self, event: Event, context: EventContext) -> RenderResponse {
         self.flush_notifications();
         match event {
+            Event::CustomMessage(name, payload) if name == LOADED_MESSAGE => {
+                match serde_json::from_str::<Loaded>(&payload) {
+                    Ok(loaded) => {
+                        self.tasks = loaded.tasks;
+                        self.claude_sessions = loaded.claude_sessions;
+                        self.projects = loaded.projects;
+                    },
+                    Err(e) => {
+                        // (read here rather than not at all)
+                        eprintln!("Failed to read what the worker loaded: {}", e);
+                        self.tasks = tasks::load();
+                        self.claude_sessions = claude_sessions::load();
+                        self.projects = projects::load();
+                    },
+                }
+                // (eg. the menu of the Claude usage meters lists the tasks)
+                self.send_ai_task_menu();
+                self.render_panels()
+            },
             Event::Key(key) => match context.slot_id {
                 Some(slot_id) => self.with_panel(slot_id, |state, panel| {
                     state.handle_key(slot_id, panel, key)

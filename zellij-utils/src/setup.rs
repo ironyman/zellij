@@ -21,19 +21,26 @@ use std::{convert::TryFrom, fmt::Write as FmtWrite, fs, io::Write, path::PathBuf
 const CONFIG_NAME: &str = "config.kdl";
 static ARROW_SEPARATOR: &str = "";
 
+/// The themes that come with Zellij. They are parsed once per process (they are needed several
+/// times while starting, and parsing them all is slow).
 #[cfg(not(test))]
 pub fn get_default_themes() -> Themes {
-    let mut themes = Themes::default();
-    for file in ZELLIJ_DEFAULT_THEMES.files() {
-        if let Some(content) = file.contents_utf8() {
-            let sourced_from_external_file = true;
-            match Themes::from_string(&content.to_string(), sourced_from_external_file) {
-                Ok(theme) => themes = themes.merge(theme),
-                Err(_) => {},
+    static DEFAULT_THEMES: std::sync::OnceLock<Themes> = std::sync::OnceLock::new();
+    DEFAULT_THEMES
+        .get_or_init(|| {
+            let mut themes = Themes::default();
+            for file in ZELLIJ_DEFAULT_THEMES.files() {
+                if let Some(content) = file.contents_utf8() {
+                    let sourced_from_external_file = true;
+                    match Themes::from_string(&content.to_string(), sourced_from_external_file) {
+                        Ok(theme) => themes = themes.merge(theme),
+                        Err(_) => {},
+                    }
+                }
             }
-        }
-    }
-    themes
+            themes
+        })
+        .clone()
 }
 
 #[cfg(test)]

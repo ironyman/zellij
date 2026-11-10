@@ -145,6 +145,18 @@ zellij-utils = { path = "zellij-utils/", version = "0.47.0" }
 [profile.dev]
 debug = "line-tables-only"
 
+# Dependencies that are slow unoptimized and run on every start: the KDL parser (configuration,
+# layouts, themes) and the wasm parser (plugins). Optimizing them makes debug builds start
+# much faster, and Zellij's own code stays unoptimized for debugging.
+[profile.dev.package.kdl]
+opt-level = 3
+
+[profile.dev.package.nom]
+opt-level = 3
+
+[profile.dev.package.wasmparser]
+opt-level = 3
+
 [profile.dev.package.wasmi]
 opt-level = 3
 

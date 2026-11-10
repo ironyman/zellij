@@ -14,7 +14,7 @@ use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
 };
-use wasmi::{Engine, Instance, Linker, Module, Store, StoreLimits};
+use wasmi::{Engine, Instance, Linker, Module, Store, StoreLimits, TypedFunc};
 use wasmi_wasi::sync::WasiCtxBuilder;
 use wasmi_wasi::wasi_common::pipe::{ReadPipe, WritePipe};
 use wasmi_wasi::Dir;
@@ -89,6 +89,40 @@ pub struct PluginLoader<'a> {
     connected_clients: Option<Arc<Mutex<Vec<ClientId>>>>,
 }
 
+/// A plugin that was instantiated (and put in the plugin map) but not run yet, see
+/// [`PluginLoader::prepare_shared_plugin`].
+pub struct PendingLoad {
+    plugin: Arc<Mutex<RunningPlugin>>,
+    start_function: TypedFunc<(), ()>,
+    load_function: TypedFunc<(), ()>,
+    // the user's configuration of the plugin, as `load` reads it
+    configuration: Vec<u8>,
+    // set to mark when it loaded in the startup profile
+    profile_name: Option<String>,
+}
+
+impl PendingLoad {
+    /// Runs the plugin's `_start` and `load`.
+    pub fn run(self) -> Result<Arc<Mutex<RunningPlugin>>> {
+        let err_context = || "failed to load plugin".to_owned();
+        {
+            let mut plugin = self.plugin.lock().unwrap();
+            self.start_function
+                .call(&mut plugin.store, ())
+                .with_context(err_context)?;
+            wasi_write_object(plugin.store.data(), &self.configuration)
+                .with_context(err_context)?;
+            self.load_function
+                .call(&mut plugin.store, ())
+                .with_context(err_context)?;
+        }
+        if let Some(name) = &self.profile_name {
+            zellij_utils::startup_profile::mark(format!("shared plugin {}: loaded", name));
+        }
+        Ok(self.plugin)
+    }
+}
+
 impl<'a> PluginLoader<'a> {
     pub fn new(
         skip_cache: bool,
@@ -160,7 +194,10 @@ impl<'a> PluginLoader<'a> {
             self.plugin_id
         )
     }
-    pub fn start_shared_plugin(&mut self) -> Result<Arc<Mutex<RunningPlugin>>> {
+    /// Compiles and instantiates a shared plugin (and its workers), and puts it in the plugin
+    /// map, without running it yet: see [`PendingLoad::run`], which needs no plugin map (so that
+    /// the plugin's `load` can run with the session's map unlocked).
+    pub fn prepare_shared_plugin(&mut self) -> Result<PendingLoad> {
         let name = self.profile_name();
         zellij_utils::startup_profile::mark(format!("shared plugin {}: loading", name));
         let module = if self.skip_cache {
@@ -172,9 +209,9 @@ impl<'a> PluginLoader<'a> {
         zellij_utils::startup_profile::mark(format!("shared plugin {}: module ready", name));
         let (mut store, instance) = self.create_plugin_environment(module)?;
         store.data_mut().shared = Some(SharedEnv::default());
-        let running = self.load_plugin_instance(store, &instance, true);
-        zellij_utils::startup_profile::mark(format!("shared plugin {}: loaded", name));
-        running
+        let mut pending = self.instantiate(store, &instance, true)?;
+        pending.profile_name = Some(name);
+        Ok(pending)
     }
     fn record_plugin_metadata(&mut self) {
         self.plugin_map.insert_metadata(
@@ -213,10 +250,19 @@ impl<'a> PluginLoader<'a> {
     }
     fn load_plugin_instance(
         &mut self,
-        mut store: Store<PluginEnv>,
+        store: Store<PluginEnv>,
         instance: &Instance,
         shared: bool,
     ) -> Result<Arc<Mutex<RunningPlugin>>> {
+        self.instantiate(store, instance, shared)?.run()
+    }
+    /// Starts the plugin's workers and puts the plugin in the plugin map, ready to run.
+    fn instantiate(
+        &mut self,
+        mut store: Store<PluginEnv>,
+        instance: &Instance,
+        shared: bool,
+    ) -> Result<PendingLoad> {
         let err_context = || format!("failed to load plugin from instance {instance:#?}");
         let main_user_instance = instance.clone();
         let start_function = instance
@@ -284,24 +330,19 @@ impl<'a> PluginLoader<'a> {
             );
         }
 
-        start_function
-            .call(&mut plugin.lock().unwrap().store, ())
-            .with_context(err_context)?;
-
         let protobuf_plugin_configuration: ProtobufPluginConfiguration = self
             .plugin_config
             .initial_userspace_configuration
             .clone()
             .try_into()
             .map_err(|e| anyhow!("Failed to serialize user configuration: {:?}", e))?;
-        let protobuf_bytes = protobuf_plugin_configuration.encode_to_vec();
-        wasi_write_object(plugin.lock().unwrap().store.data(), &protobuf_bytes)
-            .with_context(err_context)?;
-        load_function
-            .call(&mut plugin.lock().unwrap().store, ())
-            .with_context(err_context)?;
-
-        Ok(plugin)
+        Ok(PendingLoad {
+            plugin,
+            start_function,
+            load_function,
+            configuration: protobuf_plugin_configuration.encode_to_vec(),
+            profile_name: None,
+        })
     }
     pub fn create_plugin_environment(
         &self,

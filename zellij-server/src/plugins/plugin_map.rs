@@ -107,6 +107,17 @@ impl PluginMap {
         self.shared_blocking_calls.remove(&instance_id);
         self.shared_assets.remove(&instance_id)
     }
+    /// Like `remove_shared`, also handing back the instance's blocking call flag (to move the
+    /// instance into another map with `insert_shared`).
+    pub fn take_shared(
+        &mut self,
+        instance_id: PluginId,
+    ) -> Option<(PluginAssets, Option<Arc<AtomicBool>>)> {
+        let in_blocking_call = self.shared_blocking_calls.remove(&instance_id);
+        self.shared_assets
+            .remove(&instance_id)
+            .map(|assets| (assets, in_blocking_call))
+    }
     pub fn shared_instance_in_blocking_call(&self, instance_id: PluginId) -> bool {
         self.shared_blocking_calls
             .get(&instance_id)
