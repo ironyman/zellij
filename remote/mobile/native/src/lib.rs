@@ -6,7 +6,8 @@
 //!   `{ok: true, pairing}` or `{ok: false, error}`.
 //! - `zr_connect(pairing)` starts a client and returns its handle (0 on error).
 //! - `zr_send(handle, message)` sends a message to the bridge; `zr_retry_direct(handle)` tries the
-//!   direct connection again.
+//!   direct connection again; `zr_reconnect(handle)` starts over (a new connection to the server
+//!   and a new session with the bridge).
 //! - `zr_forwards(handle, forwards)` sets the forwarded ports: `[{local_port, host, port}]`
 //!   (connections to `127.0.0.1:local_port` on the phone go to `host:port` on the bridge's
 //!   computer); `forwards` events say how each is doing.
@@ -124,6 +125,11 @@ pub extern "C" fn zr_send(handle: u64, message: *const c_char) -> i32 {
 #[no_mangle]
 pub extern "C" fn zr_retry_direct(handle: u64) -> i32 {
     command(handle, Command::RetryDirect)
+}
+
+#[no_mangle]
+pub extern "C" fn zr_reconnect(handle: u64) -> i32 {
+    command(handle, Command::Reconnect)
 }
 
 #[no_mangle]

@@ -36,3 +36,6 @@ zeroize = "1"
 
 [build-dependencies]
 base64 = "0.22"
+
+[dev-dependencies]
+tokio = { version = "1.40", features = ["test-util"] }

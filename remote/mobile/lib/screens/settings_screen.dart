@@ -8,6 +8,7 @@ import '../api/client.dart';
 import '../api/models.dart';
 import '../app_settings.dart';
 import '../background_service.dart';
+import '../system.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, required this.client});
@@ -122,10 +123,20 @@ class _ForwardTile extends StatelessWidget {
         ]);
   }
 
+  Future<void> _open(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    if (await System.openUrl(forward.url)) return;
+    Clipboard.setData(ClipboardData(text: forward.url));
+    messenger.showSnackBar(
+      SnackBar(content: Text('No app opens ${forward.url}: copied it instead')),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final status = forward.enabled ? client.forwardStatus(forward.localPort) : null;
+    final listening = status?.listening == true;
     final target = '${forward.host}:${forward.port}';
     final String detail;
     Color? color;
@@ -163,10 +174,18 @@ class _ForwardTile extends StatelessWidget {
         if (edited != null) _replace(edited);
       },
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (listening && System.canOpenUrls)
+          IconButton(
+            icon: const Icon(Icons.open_in_browser),
+            tooltip: 'Open ${forward.url}',
+            onPressed: () => _open(context),
+          ),
         Switch(value: forward.enabled, onChanged: (on) => _replace(forward.copyWith(enabled: on))),
         PopupMenuButton<String>(
           onSelected: (action) {
             switch (action) {
+              case 'open':
+                _open(context);
               case 'copy':
                 Clipboard.setData(ClipboardData(text: forward.url));
                 ScaffoldMessenger.of(context).showSnackBar(
@@ -176,9 +195,11 @@ class _ForwardTile extends StatelessWidget {
                 _replace(null);
             }
           },
-          itemBuilder: (_) => const [
-            PopupMenuItem(value: 'copy', child: Text('Copy URL')),
-            PopupMenuItem(value: 'delete', child: Text('Delete')),
+          itemBuilder: (_) => [
+            if (listening && System.canOpenUrls)
+              const PopupMenuItem(value: 'open', child: Text('Open in browser')),
+            const PopupMenuItem(value: 'copy', child: Text('Copy URL')),
+            const PopupMenuItem(value: 'delete', child: Text('Delete')),
           ],
         ),
       ]),

@@ -146,7 +146,30 @@ class RemoteClient extends ChangeNotifier {
       forwards.where((status) => status.localPort == localPort).firstOrNull;
 
   /// Tries the direct connection again (eg. when the app comes back, or on the user's ask).
-  void reconnect() => _link?.retryDirect();
+  void retryDirect() => _link?.retryDirect();
+
+  /// Starts the link over, as restarting the app would: for when it seems stuck. What was asked
+  /// of the last session fails, and the panes followed in it are attached again once connected.
+  void reconnect() {
+    final link = _link;
+    if (link == null) {
+      // (it never started: eg. the native client failed to)
+      _started = false;
+      stage = 'connecting';
+      status = LinkStatus.connecting;
+      linkDetail = null;
+      notifyListeners();
+      start();
+      return;
+    }
+    path = null;
+    stage = 'connecting';
+    status = LinkStatus.connecting;
+    linkDetail = null;
+    _sessionLost('reconnecting');
+    notifyListeners();
+    link.reconnect();
+  }
 
   void _failPending(String error) {
     for (final completer in _pending.values) {

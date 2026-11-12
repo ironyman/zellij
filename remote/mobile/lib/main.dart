@@ -113,7 +113,7 @@ class _ZellijRemoteAppState extends State<ZellijRemoteApp> with WidgetsBindingOb
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _client?.reconnect();
+    if (state == AppLifecycleState.resumed) _client?.retryDirect();
   }
 
   @override

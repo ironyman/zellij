@@ -30,6 +30,7 @@ class _Native {
         connect = library.lookupFunction<_ConnectC, _ConnectDart>('zr_connect'),
         send = library.lookupFunction<_SendC, _SendDart>('zr_send'),
         retryDirect = library.lookupFunction<_RetryC, _RetryDart>('zr_retry_direct'),
+        reconnect = library.lookupFunction<_RetryC, _RetryDart>('zr_reconnect'),
         forwards = library.lookupFunction<_SendC, _SendDart>('zr_forwards'),
         poll = library.lookupFunction<_PollC, _PollDart>('zr_poll'),
         close = library.lookupFunction<_CloseC, _CloseDart>('zr_close'),
@@ -39,6 +40,7 @@ class _Native {
   final _ConnectDart connect;
   final _SendDart send;
   final _RetryDart retryDirect;
+  final _RetryDart reconnect;
   final _SendDart forwards;
   final _PollDart poll;
   final _CloseDart close;
@@ -83,6 +85,10 @@ abstract class Link {
   Stream<Map<String, dynamic>> get events;
   void send(Map<String, dynamic> message);
   void retryDirect();
+
+  /// Starts over: a new connection to the server and a new session with the bridge, which
+  /// forgets what it had for this device (eg. a direct path that stopped working).
+  void reconnect();
 
   /// The ports to forward (`[{local_port, host, port}]`), replacing the ones before.
   void setForwards(List<Map<String, dynamic>> forwards);
@@ -142,6 +148,9 @@ class NativeLink implements Link {
 
   @override
   void retryDirect() => _Native.instance.retryDirect(_handle);
+
+  @override
+  void reconnect() => _Native.instance.reconnect(_handle);
 
   @override
   void setForwards(List<Map<String, dynamic>> forwards) {

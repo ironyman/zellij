@@ -72,6 +72,9 @@ fn last_error() -> Option<String> {
 
 /// How long connecting to the server may take, before it is tried again.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long after a direct path is taken messages that the device sent through the relay before
+/// it knew of the path may still arrive. After that, one means the device has no direct path.
+const RELAY_AFTER_DIRECT_GRACE: Duration = Duration::from_secs(10);
 
 /// The connected devices, as `status` shows them.
 fn devices_json(peers: &HashMap<String, Peer>) -> Value {
@@ -674,7 +677,16 @@ impl<'a> Bridge<'a> {
                                 }
                             } else if let Some(data) = message["d"].as_str() {
                                 let Ok(frame) = decode(data) else { continue };
-                                for message in self.open(&device, Path::Relay, &frame) {
+                                let messages = self.open(&device, Path::Relay, &frame);
+                                // (a device sends through the relay only without a direct path;
+                                // only what opened counts, so that the server cannot fake it)
+                                if !messages.is_empty()
+                                    && self.peers.get(&device).and_then(|p| p.direct.as_ref())
+                                        .map_or(false, |direct| direct.opened.elapsed() > RELAY_AFTER_DIRECT_GRACE)
+                                {
+                                    self.drop_direct(&device, "it sends through the relay");
+                                }
+                                for message in messages {
                                     self.handle(&mut sink, &device, message, watch, history, &out, &reload).await?;
                                 }
                             }
@@ -784,6 +796,17 @@ impl<'a> Bridge<'a> {
         Ok(())
     }
 
+    /// Forgets a device's direct path that the device no longer uses: the stream went away
+    /// without this side hearing of it (eg. a mobile network dropped it), and what is sent on it
+    /// would never arrive - and no new direct path could be taken while it is held.
+    fn drop_direct(&mut self, device: &str, why: &str) {
+        let Some(peer) = self.peers.get_mut(device) else { return };
+        let Some(direct) = peer.direct.take() else { return };
+        self.paths.remove(&direct.id);
+        log!("{}: the direct connection is gone ({}), relaying", peer.device.name, why);
+        write_status(self.files, self.config, true, &self.peers);
+    }
+
     /// The server asks for a punch (a device wants a direct connection): the target's side.
     fn punch(&mut self, message: &Value, punch_port: Option<u16>, candidates: mpsc::UnboundedSender<(String, String, Candidate)>) {
         let device = message["device_id"].as_str().unwrap_or("").to_owned();
@@ -791,6 +814,8 @@ impl<'a> Bridge<'a> {
         let ticket = message["ticket"].as_str().unwrap_or("").to_owned();
         let port = message["port"].as_u64().map(|p| p as u16).or(punch_port);
         let peer_addresses: Option<PeerAddresses> = serde_json::from_value(message["peer"].clone()).ok();
+        // (a device asks for a punch only without a direct path: the one here is gone)
+        self.drop_direct(&device, "it asked for a new one");
         let (Some(peer), Some(port), Some(addresses)) = (self.peers.get_mut(&device), port, peer_addresses) else {
             return;
         };

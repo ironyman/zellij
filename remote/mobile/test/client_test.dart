@@ -13,6 +13,7 @@ class FakeLink implements Link {
   final sent = <Map<String, dynamic>>[];
   final _sent = StreamController<Map<String, dynamic>>.broadcast();
   int retries = 0;
+  int reconnects = 0;
   bool closed = false;
 
   void emit(Map<String, dynamic> event) => _events.add(event);
@@ -28,6 +29,8 @@ class FakeLink implements Link {
 
   @override
   void retryDirect() => retries++;
+  @override
+  void reconnect() => reconnects++;
   List<Map<String, dynamic>>? forwards;
   @override
   void setForwards(List<Map<String, dynamic>> forwards) => this.forwards = forwards;
@@ -78,8 +81,16 @@ void main() {
     expect(client.path, LinkPath.relay);
     expect(client.linkDetail, 'hole punching failed');
     // still usable, and the user can ask for a direct connection again
-    client.reconnect();
+    client.retryDirect();
     expect(link.retries, 1);
+    // or start over, when it seems stuck
+    client.reconnect();
+    expect(link.reconnects, 1);
+    expect(client.status, LinkStatus.connecting);
+    expect(client.path, isNull);
+    link.emit({'t': 'link', 'status': 'relay'});
+    await settle();
+    expect(client.status, LinkStatus.connected);
     link.emit({'t': 'unpaired'});
     await settle();
     expect(client.unpaired, isTrue);

@@ -93,6 +93,9 @@ pub enum Command {
     Send(Value),
     /// Try the direct connection again now.
     RetryDirect,
+    /// Start over: a new connection to the server and a new session with the bridge (which
+    /// forgets what it had for this device, eg. a direct path that no longer works).
+    Reconnect,
     /// The ports to forward (replacing the ones before): see `forward`.
     Forwards(Vec<Forward>),
     Stop,
@@ -244,6 +247,11 @@ async fn run(
                 return;
             },
             Ok(Outcome::Lost) => backoff = Duration::from_secs(1),
+            Ok(Outcome::Reconnect) => {
+                backoff = Duration::from_secs(1);
+                let _ = events.send(listeners.status(None));
+                continue;
+            },
             // (the server refused the token: revoked)
             Err(e) if e.to_string() == "unpaired" => {
                 let _ = events.send(json!({"t": "unpaired"}));
@@ -272,6 +280,10 @@ async fn run(
                         let _ = events.send(listeners.status(None));
                     },
                     Some(Command::RetryDirect) => break,
+                    Some(Command::Reconnect) => {
+                        backoff = Duration::from_secs(1);
+                        break;
+                    },
                 },
             }
         }
@@ -283,6 +295,8 @@ enum Outcome {
     Stopped,
     Unpaired,
     Lost,
+    /// The app asked to start over (see `Command::Reconnect`): connect again at once.
+    Reconnect,
 }
 
 /// Passes on a message from the bridge: to its tunnel when it is about one, else to the app.
@@ -532,6 +546,11 @@ async fn connect_once(
                 Some(Command::Forwards(forwards)) => {
                     listeners.set(forwards);
                     let _ = events.send(listeners.status(Some(&tunnels)));
+                },
+                Some(Command::Reconnect) => {
+                    tunnels.close_all();
+                    let _ = sink.close().await;
+                    return Ok(Outcome::Reconnect);
                 },
                 Some(Command::RetryDirect) => {
                     if state.direct.is_none() && punch_deadline.is_none() {

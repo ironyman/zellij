@@ -12,6 +12,14 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // opening links in other apps, eg. a forwarded port in the browser (see lib/system.dart)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zellij_remote/system")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "openUrl" -> result.success(openUrl(call.argument<String>("url") ?: ""))
+                    else -> result.notImplemented()
+                }
+            }
         // staying connected in the background (see KeepAliveService, lib/background_service.dart)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zellij_remote/keep_alive")
             .setMethodCallHandler { call, result ->
@@ -48,6 +56,19 @@ class MainActivity : FlutterActivity() {
                     result.error("keep_alive", e.message, null)
                 }
             }
+    }
+
+    /** Opens the URL in the app that handles it (the browser); false if none does. */
+    private fun openUrl(url: String): Boolean {
+        if (url.isEmpty()) return false
+        return try {
+            startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE),
+            )
+            true
+        } catch (e: android.content.ActivityNotFoundException) {
+            false
+        }
     }
 
     private fun batteryUnrestricted(): Boolean {

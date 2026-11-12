@@ -98,10 +98,13 @@ class _HomeScreenState extends State<HomeScreen> {
               PopupMenuButton<String>(
                 onSelected: (value) {
                   if (value == 'unpair') _confirmUnpair();
+                  if (value == 'direct') client.retryDirect();
                   if (value == 'reconnect') client.reconnect();
                 },
                 itemBuilder: (_) => [
-                  const PopupMenuItem(value: 'reconnect', child: Text('Try a direct connection')),
+                  const PopupMenuItem(value: 'reconnect', child: Text('Reconnect')),
+                  if (client.path != LinkPath.direct)
+                    const PopupMenuItem(value: 'direct', child: Text('Try a direct connection')),
                   PopupMenuItem(
                     enabled: false,
                     child: Text(widget.notifications.pushEnabled
@@ -149,9 +152,11 @@ class _HomeScreenState extends State<HomeScreen> {
     var warning = true;
     VoidCallback? action;
     if (client.status == LinkStatus.offline) {
-      text = client.linkDetail ?? 'Cannot reach the server, retrying…';
+      text = '${client.linkDetail ?? 'Cannot reach the server, retrying…'} Tap to reconnect now.';
+      action = client.reconnect;
     } else if (!client.hostOnline && client.status == LinkStatus.connected) {
-      text = 'The bridge is not running: showing the last known state';
+      text = 'The bridge is not running: showing the last known state. Tap to reconnect.';
+      action = client.reconnect;
     } else if (client.stage == 'securing') {
       text = 'Securing the connection (end-to-end encryption)…';
       warning = false;
@@ -163,7 +168,7 @@ class _HomeScreenState extends State<HomeScreen> {
       final reason = client.linkDetail;
       text = 'Relayed through the server: slower than a direct connection, still end-to-end '
           'encrypted.${reason != null ? ' Why: $reason.' : ''} Tap to try direct again.';
-      action = client.reconnect;
+      action = client.retryDirect;
     }
     if (text == null) return null;
     final background = warning ? colors.errorContainer : colors.surfaceContainerHighest;
