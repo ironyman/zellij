@@ -50,6 +50,23 @@ You can see a list of all commands (with supported arguments) with `cargo xtask
 
 To run `test`, you will need the package `pkg-config` and a version of `openssl`.
 
+### Running a dev build from the PATH
+
+Some features call `zellij` by name rather than by its full path, so the binary you run must be
+on the `PATH`. Notably, the Claude session hooks the command palette installs ("Track Claude
+sessions") run `zellij --claude-session-hook ...`. If `zellij` is not found, Claude Code drops
+the hook's error silently, and no session is ever tracked (see docs/COMMAND_PALETTE.md).
+
+When you run Zellij straight from the build folder (eg. after `scripts/build.sh` on macOS),
+link the binary into a folder on the `PATH`:
+
+```sh
+ln -sf "$PWD/target/debug/zellij" ~/.local/bin/zellij    # or target/release after --release
+```
+
+To check that the hooks can reach it, run `command -v zellij`. Their events should then show up
+in the palette cache's `claude_session_events` folder.
+
 ### The cargo target directory
 
 Debug builds embed the plugins from `<repository>/target/wasm32-wasip1/debug`, which is
