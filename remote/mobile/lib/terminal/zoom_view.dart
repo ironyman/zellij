@@ -28,6 +28,7 @@ class ZoomTerminalView extends StatefulWidget {
     super.key,
     required this.terminal,
     required this.terminalKey,
+    required this.focusNode,
     required this.columns,
     required this.rows,
     required this.fit,
@@ -39,6 +40,10 @@ class ZoomTerminalView extends StatefulWidget {
 
   final Terminal terminal;
   final GlobalKey<TerminalViewState> terminalKey;
+
+  /// Focused for typing: hardware keys arrive here (the on-screen keyboard's text, at a
+  /// [TerminalInput]).
+  final FocusNode focusNode;
   final int columns;
   final int rows;
   final TerminalFit fit;
@@ -306,9 +311,9 @@ class ZoomTerminalViewState extends State<ZoomTerminalView> with TickerProviderS
                             theme: TerminalLook.theme,
                             textStyle: _style,
                             textScaler: TextScaler.noScaling,
-                            // (no suggestions from the keyboard)
-                            keyboardType: TextInputType.visiblePassword,
-                            keyboardAppearance: Brightness.dark,
+                            focusNode: widget.focusNode,
+                            // (the on-screen keyboard is a TerminalInput's)
+                            hardwareKeyboardOnly: true,
                             cursorType: TerminalCursorType.block,
                           ),
                         ),

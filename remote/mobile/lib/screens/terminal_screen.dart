@@ -12,6 +12,7 @@ import 'package:xterm/xterm.dart';
 import '../api/client.dart';
 import '../api/models.dart';
 import '../terminal/extra_keys.dart';
+import '../terminal/terminal_input.dart';
 import '../terminal/terminal_look.dart';
 import '../terminal/view_settings.dart';
 import '../terminal/zoom_view.dart';
@@ -40,11 +41,13 @@ class TerminalScreen extends StatefulWidget {
   State<TerminalScreen> createState() => _TerminalScreenState();
 }
 
-class _TerminalScreenState extends State<TerminalScreen> {
+class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObserver {
   final _terminal = Terminal(maxLines: 2000);
   final _terminalKey = GlobalKey<TerminalViewState>();
   final _zoomKey = GlobalKey<ZoomTerminalViewState>();
   final _scaffoldKey = GlobalKey<ScaffoldState>();
+  final _inputFocus = FocusNode();
+  late final _input = TerminalInput(terminal: _terminal, focusNode: _inputFocus);
   final _line = TextEditingController();
   final _lineFocus = FocusNode();
   final _toolbar = PageController();
@@ -71,6 +74,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
   // [TerminalFit.resize]: the size that fits the screen, and the size the pane was asked for
   ({int columns, int rows})? _fits;
   ({int columns, int rows})? _asked;
+  Size? _area;
   Timer? _resizeSoon;
   TerminalFit _attachedFit = TerminalFit.screen;
 
@@ -82,7 +86,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
   void initState() {
     super.initState();
     _terminal.onOutput = (data) => _type(_modifiers.apply(data));
+    _input.suggestions = _settings.keyboardSuggestions;
     _settings.addListener(_onSettings);
+    WidgetsBinding.instance.addObserver(this);
     _applySystemBars();
     // (attached once the view settings are known: with a size, or not, at the right text size)
     _settings.load().whenComplete(() {
@@ -92,8 +98,22 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
   bool _attaching = false;
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // back from elsewhere: the keyboard may have closed (or the screen turned) meanwhile, and the
+    // tab on the host been resized by someone else - fitted again, once the layout has settled
+    if (state == AppLifecycleState.resumed && _resizing) {
+      _resizeSoon?.cancel();
+      _resizeSoon = Timer(const Duration(milliseconds: 400), () => _resizeToFit(force: true));
+    }
+  }
+
   void _onSettings() {
     _applySystemBars();
+    if (_input.suggestions != _settings.keyboardSuggestions) {
+      _input.suggestions = _settings.keyboardSuggestions;
+      _input.reopen();
+    }
     // into or out of resizing: attached afresh, with or without a size
     final resizing = _settings.fit == TerminalFit.resize;
     if (resizing != (_attachedFit == TerminalFit.resize)) _reattach();
@@ -106,6 +126,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
   /// after the last change, so that a keyboard sliding in does not resize it at every frame).
   void _fitTo(Size area) {
     if (area.isEmpty) return;
+    _area = area;
     final cell = cellSize(TerminalStyle(fontSize: _settings.fontSize));
     final fits = (
       columns: (area.width / cell.width).floor().clamp(20, 1000),
@@ -119,9 +140,11 @@ class _TerminalScreenState extends State<TerminalScreen> {
     _resizeSoon = Timer(Duration(milliseconds: _stream == null && _asked == null ? 0 : 250), _resizeToFit);
   }
 
-  Future<void> _resizeToFit() async {
+  /// With [force], asked for even when it is the size last asked for (the host may not have it:
+  /// it was resized from elsewhere, or the request was lost).
+  Future<void> _resizeToFit({bool force = false}) async {
     final fits = _fits;
-    if (!mounted || !_resizing || fits == null || fits == _asked) return;
+    if (!mounted || !_resizing || fits == null || (fits == _asked && !force)) return;
     final stream = _stream;
     if (stream == null || _attachedFit != TerminalFit.resize) {
       // (the first size: attached with it)
@@ -133,7 +156,29 @@ class _TerminalScreenState extends State<TerminalScreen> {
     try {
       await widget.client.resize(stream, fits.columns, fits.rows);
     } on RequestError catch (e) {
+      // (asked for again at the next change, or once attached again)
+      if (_asked == fits) _asked = null;
       if (mounted) setState(() => _problem = e.message);
+    }
+  }
+
+  /// Fits the pane to the screen as it is now ([TerminalFit.resize]), from the menu.
+  void _refit() {
+    final area = _area;
+    if (area != null) {
+      _fits = null;
+      _fitTo(area);
+      _resizeSoon?.cancel();
+    }
+    if (_stream == null || _problem != null) {
+      _reattach();
+    } else {
+      _resizeToFit(force: true);
+    }
+    final fits = _fits;
+    if (fits != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Resized to ${fits.columns}×${fits.rows}'), duration: const Duration(seconds: 1)));
     }
   }
 
@@ -200,6 +245,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
           _reconnecting = null;
           _problem = null;
         });
+        // (attached at the size last asked for; the screen may have changed since - eg. the
+        // keyboard closed while the link was down)
+        if (_attachedFit == TerminalFit.resize) _resizeToFit(force: true);
         return;
     }
     final viewport = [for (final line in (event['viewport'] as List? ?? const [])) '$line'];
@@ -235,6 +283,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
   void _type(String data) {
     if (data.isEmpty) return;
+    // (not from the keyboard's text: the line it has no longer matches the terminal's)
+    if (!_input.sending) _input.reset();
     _typed.write(data);
     _flush ??= Timer(const Duration(milliseconds: 40), _send);
   }
@@ -259,12 +309,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
   }
 
   void _toggleKeyboard() {
-    final view = _terminalKey.currentState;
-    if (view == null) return;
-    if (view.hasInputConnection && MediaQuery.viewInsetsOf(context).bottom > 0) {
-      view.closeKeyboard();
+    if (_input.isOpen && MediaQuery.viewInsetsOf(context).bottom > 0) {
+      _input.close();
     } else {
-      view.requestKeyboard();
+      _input.open();
     }
   }
 
@@ -304,6 +352,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
     final stream = _stream;
     if (stream != null) widget.client.detach(stream);
     _settings.removeListener(_onSettings);
+    WidgetsBinding.instance.removeObserver(this);
+    _input.dispose();
+    _inputFocus.dispose();
     if (_settings.fullScreen) SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     _line.dispose();
     _lineFocus.dispose();
@@ -348,6 +399,12 @@ class _TerminalScreenState extends State<TerminalScreen> {
               onTap: () => Navigator.pop(context, 'urls'),
             ),
           const Divider(),
+          if (_resizing)
+            ListTile(
+              leading: const Icon(Icons.fit_screen),
+              title: const Text('Resize to fit'),
+              onTap: () => Navigator.pop(context, 'refit'),
+            ),
           ListTile(
             leading: const Icon(Icons.tune),
             title: const Text('View'),
@@ -397,6 +454,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
         runRequest(context, () => widget.client.focusPane(widget.session, widget.paneId), done: 'Focused in Zellij');
       case 'reattach':
         _reattach();
+      case 'refit':
+        _refit();
     }
   }
 
@@ -468,6 +527,14 @@ class _TerminalScreenState extends State<TerminalScreen> {
                 subtitle: const Text('No title bar or system bars. Swipe from the left edge for the menu.'),
                 value: _settings.fullScreen,
                 onChanged: (on) => _settings.update((s) => s.fullScreen = on),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Keyboard suggestions'),
+                subtitle: const Text('Autocorrect, suggestions and voice typing. A correction is sent as '
+                    'backspaces and the corrected text.'),
+                value: _settings.keyboardSuggestions,
+                onChanged: (on) => _settings.update((s) => s.keyboardSuggestions = on),
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
@@ -592,10 +659,34 @@ class _TerminalScreenState extends State<TerminalScreen> {
           icon: const Icon(Icons.keyboard_outlined, color: TerminalLook.white, size: 22),
           onPressed: _toggleKeyboard,
         ),
-        IconButton(
-          tooltip: 'View',
+        PopupMenuButton<String>(
+          tooltip: 'More',
           icon: const Icon(Icons.more_vert, color: TerminalLook.white, size: 22),
-          onPressed: _showViewSettings,
+          onSelected: (action) => switch (action) {
+            'refit' => _refit(),
+            'paste' => _paste(),
+            'reattach' => _reattach(),
+            _ => _showViewSettings(),
+          },
+          itemBuilder: (context) => [
+            if (_resizing)
+              const PopupMenuItem(
+                value: 'refit',
+                child: ListTile(leading: Icon(Icons.fit_screen), title: Text('Resize to fit')),
+              ),
+            const PopupMenuItem(
+              value: 'paste',
+              child: ListTile(leading: Icon(Icons.content_paste), title: Text('Paste')),
+            ),
+            const PopupMenuItem(
+              value: 'reattach',
+              child: ListTile(leading: Icon(Icons.sync), title: Text('Attach again')),
+            ),
+            const PopupMenuItem(
+              value: 'view',
+              child: ListTile(leading: Icon(Icons.tune), title: Text('View settings')),
+            ),
+          ],
         ),
       ]),
     );
@@ -615,8 +706,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
           child: TextField(
             controller: _line,
             focusNode: _lineFocus,
-            autocorrect: false,
-            enableSuggestions: false,
+            autocorrect: _settings.keyboardSuggestions,
+            enableSuggestions: _settings.keyboardSuggestions,
             textInputAction: TextInputAction.send,
             onSubmitted: (_) => _sendLine(),
             style: _mono(14),
@@ -742,11 +833,12 @@ class _TerminalScreenState extends State<TerminalScreen> {
                         key: _zoomKey,
                         terminal: _terminal,
                         terminalKey: _terminalKey,
+                        focusNode: _inputFocus,
                         columns: _columns,
                         rows: _rows,
                         fit: _settings.fit,
                         fontSize: _settings.fontSize,
-                        onTap: () => _terminalKey.currentState?.requestKeyboard(),
+                        onTap: _input.open,
                         onLongPress: (row, _) {
                           HapticFeedback.mediumImpact();
                           _showMenu(row);

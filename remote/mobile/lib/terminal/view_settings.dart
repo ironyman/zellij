@@ -53,6 +53,9 @@ class ViewSettings extends ChangeNotifier {
   bool fullScreen = false;
   bool haptics = true;
 
+  /// The keyboard's autocorrect, suggestions and voice typing, typing into the terminal.
+  bool keyboardSuggestions = true;
+
   bool _loaded = false;
 
   Future<void> load() async {
@@ -67,6 +70,7 @@ class ViewSettings extends ChangeNotifier {
       keys = ExtraKeyRows.values.asNameMap()[json['keys']] ?? keys;
       fullScreen = json['fullScreen'] as bool? ?? fullScreen;
       haptics = json['haptics'] as bool? ?? haptics;
+      keyboardSuggestions = json['keyboardSuggestions'] as bool? ?? keyboardSuggestions;
       notifyListeners();
     } catch (_) {
       // (unreadable settings: the defaults)
@@ -84,6 +88,7 @@ class ViewSettings extends ChangeNotifier {
         'keys': keys.name,
         'fullScreen': fullScreen,
         'haptics': haptics,
+        'keyboardSuggestions': keyboardSuggestions,
       }),
     );
   }

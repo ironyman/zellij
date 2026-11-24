@@ -192,7 +192,15 @@ class RemoteClient extends ChangeNotifier {
 
   /// Attaches the panes that waited for a session again, now that there is one.
   void _reattach() {
-    for (final stream in _streams.values.where((s) => s._stale).toList()) {
+    final stale = _streams.values.where((s) => s._stale).toList();
+    // the old subscriptions first, in case the bridge still has them (the link came back without
+    // a new session): left attached, their size - eg. with the keyboard open - would hold the tab
+    // at that size, as Zellij fits a tab to the smallest of the clients viewing it. (All of them
+    // before any attach: a restarted bridge hands out the same names again.)
+    for (final stream in stale) {
+      request('pane.detach', {'sub': stream.sub}).catchError((_) => null);
+    }
+    for (final stream in stale) {
       stream._stale = false;
       final old = stream.sub;
       request('pane.attach', _attachParams(stream.session, stream.pane, stream.columns, stream.rows)).then((result) {

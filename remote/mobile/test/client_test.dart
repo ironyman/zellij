@@ -18,6 +18,7 @@ class FakeLink implements Link {
 
   void emit(Map<String, dynamic> event) => _events.add(event);
   Future<Map<String, dynamic>> nextSent() => _sent.stream.first;
+  Future<List<Map<String, dynamic>>> nextSentMany(int count) => _sent.stream.take(count).toList();
 
   @override
   Stream<Map<String, dynamic>> get events => _events.stream;
@@ -178,9 +179,12 @@ void main() {
     await client.resize(stream, 100, 30);
     // (renders for the old subscription are not passed on any more)
     link.emit({'t': 'stream', 'sub': 's1', 'kind': 'render', 'viewport': ['old']});
-    final reattachSent = link.nextSent();
+    final reattachSent = link.nextSentMany(2);
     link.emit({'t': 'link', 'status': 'relay'});
-    final reattach = await reattachSent;
+    // (the old subscription detached first, in case the bridge still has it)
+    final [detach, reattach] = await reattachSent;
+    expect(detach['method'], 'pane.detach');
+    expect(detach['params'], {'sub': 's1'});
     expect(reattach['method'], 'pane.attach');
     expect(reattach['params'], {'session': 'main', 'pane': 'terminal_3', 'columns': 100, 'rows': 30});
     link.emit({'t': 'res', 'id': reattach['id'], 'ok': true, 'result': {'sub': 's9'}});
@@ -194,11 +198,12 @@ void main() {
     final resizing = client.resize(stream, 90, 30);
     final resize = await resizeSent;
     expect(resize['params']['sub'], 's9');
-    final againSent = link.nextSent();
+    final againSent = link.nextSentMany(2);
     link.emit({'t': 'res', 'id': resize['id'], 'ok': false, 'error': 'no such subscription'});
     await resizing;
     expect((await events.next)['kind'], 'reconnecting');
-    final again = await againSent;
+    final [detachAgain, again] = await againSent;
+    expect(detachAgain['params'], {'sub': 's9'});
     expect(again['params']['columns'], 90);
     link.emit({'t': 'res', 'id': again['id'], 'ok': false, 'error': 'the pane is gone'});
     final closed = await events.next;
