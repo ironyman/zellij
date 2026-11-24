@@ -232,6 +232,45 @@ impl Zellij {
         Ok(())
     }
 
+    /// What a pane shows now, as plain text (one string per row of its viewport).
+    pub async fn screen(&self, session: &str, pane: &str) -> Result<Vec<String>> {
+        let (session, pane) = (check_session_name(session)?, check_pane_id(pane)?);
+        let mut command = self.command(Some(session));
+        command.args(["subscribe", "--format", "json", "--pane-id", pane]);
+        let child = command.spawn().with_context(|| format!("failed to run {}", self.program))?;
+        let mut subscription = Subscription::of(child);
+        let first = async {
+            while let Some(event) = subscription.next().await {
+                match event["event"].as_str() {
+                    Some("pane_update") => return Ok(event),
+                    Some("pane_closed") => bail!("the pane closed"),
+                    _ => {},
+                }
+            }
+            bail!("no such pane")
+        };
+        // (the subscription, and with it `zellij subscribe`, ends when dropped)
+        let event = tokio::time::timeout(COMMAND_TIMEOUT, first)
+            .await
+            .map_err(|_| anyhow!("zellij subscribe timed out"))??;
+        Ok(event["viewport"]
+            .as_array()
+            .map(|rows| rows.iter().map(|row| row.as_str().unwrap_or("").to_owned()).collect())
+            .unwrap_or_default())
+    }
+
+    /// The folder a pane's shell is in, as Zellij lists it.
+    pub async fn pane_cwd(&self, session: &str, pane: &str) -> Result<Option<String>> {
+        let pane = check_pane_id(pane)?;
+        let id = if pane.contains('_') { pane.to_owned() } else { format!("terminal_{}", pane) };
+        Ok(self
+            .panes(session)
+            .await?
+            .into_iter()
+            .find(|p| p["id"] == id.as_str())
+            .and_then(|p| p["cwd"].as_str().map(str::to_owned)))
+    }
+
     /// Follows what a pane shows: `zellij subscribe` prints a JSON line per render. With a
     /// `size`, the pane's tab is fitted to it, as for a terminal of that size;
     /// [`Subscription::resize`] changes it.
@@ -251,14 +290,8 @@ impl Zellij {
         if let Some(size) = size {
             command.arg("--size").arg(size.to_string()).stdin(Stdio::piped());
         }
-        let mut child = command.spawn().with_context(|| format!("failed to run {}", self.program))?;
-        let stdout = child.stdout.take().expect("piped");
-        let stdin = child.stdin.take();
-        Ok(Subscription {
-            child,
-            stdin,
-            lines: BufReader::new(stdout).lines(),
-        })
+        let child = command.spawn().with_context(|| format!("failed to run {}", self.program))?;
+        Ok(Subscription::of(child))
     }
 }
 
@@ -308,6 +341,16 @@ pub struct Subscription {
 }
 
 impl Subscription {
+    fn of(mut child: Child) -> Self {
+        let stdout = child.stdout.take().expect("piped");
+        let stdin = child.stdin.take();
+        Subscription {
+            child,
+            stdin,
+            lines: BufReader::new(stdout).lines(),
+        }
+    }
+
     /// Views the pane at another size (only a subscription made with a size can be resized).
     pub async fn resize(&mut self, size: PaneSize) -> Result<()> {
         let stdin = self.stdin.as_mut().ok_or_else(|| anyhow!("not attached with a size"))?;

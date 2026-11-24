@@ -158,6 +158,8 @@ Bridge -> device: `{t: "state", state}` on every change, `{t: "notify", notifica
 | `pane.input` | `{session, pane, data}` | `{}` (UTF-8 written as is, eg. `"\u001b[A"`) |
 | `pane.keys` | `{session, pane, keys}` | `{}` (eg. `["Ctrl c"]`) |
 | `pane.focus` | `{session, pane}` | `{}` |
+| `file.find` | `{session, pane, row?, column?}` | `{files: [{token, name, text, path, kind, mime, size, row, column, under}]}`: the images, videos and text files whose paths the pane shows (resolved against its folder), nearest to `row` and `column` first (`under`: the one there) |
+| `file.read` | `{token, offset, length}` | `{data, size, eof}`: up to 256 KiB of a file `file.find` offered to this device (`data` in base64) |
 
 The state: `{host: {name, os, version}, updated, tasks: [...], sessions: [...]}`; task ids (64-bit
 on the host) are strings, times are seconds since the epoch. A task has `id, prompt, cwd, agent,
@@ -169,6 +171,9 @@ task_id`.
 
 Requests that type into panes (or open tabs) or change tasks can be turned off in the bridge's
 configuration (`allow_pane_input`, `allow_task_changes`); they then fail with `"not allowed"`.
+`file.*` can be turned off with `allow_files`. A device reads only files offered to it: the
+bridge keeps the path behind each token (the newest 512, across reconnections), and never opens a
+path a device sends.
 
 Subscriptions (`sub`) belong to a session: a new handshake - the device reconnected, or the
 bridge did (the server then says `presence` online again, without an offline first) - ends them

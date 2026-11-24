@@ -17,6 +17,7 @@ import '../terminal/terminal_look.dart';
 import '../terminal/view_settings.dart';
 import '../terminal/zoom_view.dart';
 import '../widgets.dart';
+import 'file_viewer_screen.dart';
 import 'zellij_screen.dart';
 
 class TerminalScreen extends StatefulWidget {
@@ -365,15 +366,18 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
 
   // the long press menu
 
-  Future<void> _showMenu(int row) async {
+  Future<void> _showMenu(int row, int column) async {
     final lines = _screenLines();
     final line = row < lines.length ? lines[row] : '';
     final urls = _urls.allMatches(lines.join('\n')).map((m) => m.group(0)!).toSet().toList();
+    // the files the screen shows the paths of, as the bridge finds them (where it was pressed first)
+    final files = widget.client.findFiles(widget.session, widget.paneId, row: row, column: column);
     final action = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(
         child: ListView(shrinkWrap: true, children: [
+          _FilesFound(files: files, onPick: (index) => Navigator.pop(context, 'file:$index')),
           if (line.isNotEmpty)
             ListTile(
               leading: const Icon(Icons.short_text),
@@ -425,6 +429,18 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
       ),
     );
     if (!mounted) return;
+    if (action != null && action.startsWith('file:')) {
+      final index = int.parse(action.substring(5));
+      final found = await files;
+      if (!mounted) return;
+      if (index == _FilesFound.more) {
+        final picked = await _pickFile(found);
+        if (picked != null && mounted) _openFile(picked);
+      } else {
+        _openFile(found[index]);
+      }
+      return;
+    }
     switch (action) {
       case 'line':
         _copy(line, 'the line');
@@ -457,6 +473,48 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
       case 'refit':
         _refit();
     }
+  }
+
+  Future<RemoteFile?> _pickFile(List<RemoteFile> files) => showModalBottomSheet<RemoteFile>(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (context) => SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
+            child: ListView(shrinkWrap: true, children: [
+              for (final file in files) _FilesFound.tile(file, () => Navigator.pop(context, file)),
+            ]),
+          ),
+        ),
+      );
+
+  /// Through the relay, a big file is asked about first: it is slow there, and the server's
+  /// relayed bytes are limited (per day, and shared with everyone).
+  static const _bigOverRelay = 8 * 1000 * 1000;
+
+  Future<void> _openFile(RemoteFile file) async {
+    final size = file.kind == RemoteFileKind.text && file.size > maxTextBytes ? maxTextBytes : file.size;
+    if (widget.client.path == LinkPath.relay && size > _bigOverRelay) {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text('Open ${formatBytes(size)} through the relay?'),
+          content: const Text('There is no direct connection to the computer right now, so the file would '
+              'come through the server: slowly, and out of a daily allowance of relayed data that a '
+              'big file can use up (the terminal stops updating until the next day if it does).'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('CANCEL')),
+            TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('OPEN')),
+          ],
+        ),
+      );
+      if (go != true || !mounted) return;
+    }
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => FileViewerScreen(client: widget.client, file: file)),
+    );
   }
 
   static final _urls = RegExp(r'''(?:https?|ftp|file)://[^\s<>"'`]+[^\s<>"'`.,;:!?)\]}]''');
@@ -839,9 +897,9 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
                         fit: _settings.fit,
                         fontSize: _settings.fontSize,
                         onTap: _input.open,
-                        onLongPress: (row, _) {
+                        onLongPress: (row, column, _) {
                           HapticFeedback.mediumImpact();
-                          _showMenu(row);
+                          _showMenu(row, column);
                         },
                         onZoomChanged: (scale, fitted) {
                           if (mounted && (_zoomed != !fitted || _zoom != scale)) {
@@ -869,6 +927,81 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The files the screen shows the paths of, at the top of the long press menu: the few nearest
+/// where it was pressed, and the others a tap away. Nothing when there are none.
+class _FilesFound extends StatelessWidget {
+  const _FilesFound({required this.files, required this.onPick});
+
+  final Future<List<RemoteFile>> files;
+
+  /// An index into the files, or [more].
+  final void Function(int index) onPick;
+
+  static const more = -1;
+  static const _shown = 3;
+
+  static IconData icon(RemoteFileKind kind) => switch (kind) {
+        RemoteFileKind.image => Icons.image_outlined,
+        RemoteFileKind.video => Icons.movie_outlined,
+        RemoteFileKind.text => Icons.description_outlined,
+      };
+
+  static Widget tile(RemoteFile file, VoidCallback onTap) => ListTile(
+        leading: Icon(icon(file.kind)),
+        title: Text('Open ${file.name}', maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Text('${formatBytes(file.size)} · ${file.path}', maxLines: 1, overflow: TextOverflow.ellipsis),
+        onTap: onTap,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<RemoteFile>>(
+      future: files,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const ListTile(
+            dense: true,
+            leading: SizedBox(
+              width: 24,
+              child: Center(
+                child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 1.5)),
+              ),
+            ),
+            title: Text('Looking for files on the screen…', style: TextStyle(color: TerminalLook.dim)),
+          );
+        }
+        if (snapshot.hasError) {
+          final error = '${snapshot.error}';
+          // (a bridge from before files says so; other failures are not worth the menu's room)
+          if (!error.contains('unknown method') && !error.contains('turned off')) return const SizedBox.shrink();
+          return ListTile(
+            dense: true,
+            leading: const Icon(Icons.info_outline, color: TerminalLook.dim),
+            title: Text(
+              error.contains('turned off')
+                  ? 'Opening files is turned off on the computer'
+                  : 'Update Zellij on the computer to open the files the screen shows',
+              style: const TextStyle(color: TerminalLook.dim),
+            ),
+          );
+        }
+        final found = snapshot.data ?? const [];
+        if (found.isEmpty) return const SizedBox.shrink();
+        return Column(mainAxisSize: MainAxisSize.min, children: [
+          for (var i = 0; i < found.length && i < _shown; i++) tile(found[i], () => onPick(i)),
+          if (found.length > _shown)
+            ListTile(
+              leading: const Icon(Icons.folder_open),
+              title: Text('All files on the screen (${found.length})'),
+              onTap: () => onPick(more),
+            ),
+          const Divider(),
+        ]);
+      },
     );
   }
 }

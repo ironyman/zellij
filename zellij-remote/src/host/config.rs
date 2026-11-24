@@ -66,6 +66,9 @@ pub struct Config {
     /// Whether forwarded ports may be on other machines this one reaches, not only on itself.
     #[serde(default)]
     pub forward_any_host: bool,
+    /// Whether devices may open the images, videos and text files a pane shows (see `files`).
+    #[serde(default = "yes")]
+    pub allow_files: bool,
 }
 
 fn yes() -> bool {
@@ -87,6 +90,7 @@ impl Config {
             autostart: false,
             keep_running: false,
             allow_forwarding: true,
+            allow_files: true,
             forward_any_host: false,
         }
     }
@@ -224,6 +228,7 @@ mod tests {
         assert!(config.allow_pane_input && config.notify_sessions);
         assert!(!config.autostart && !config.keep_running);
         assert!(config.allow_forwarding && !config.forward_any_host);
+        assert!(config.allow_files);
         assert_eq!(config.push_content, PushContent::Full);
     }
 }

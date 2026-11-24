@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:async/async.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -262,6 +264,67 @@ void main() {
     final panes = await opening;
     expect(panes.single.id, 'terminal_7');
     client.dispose();
+  });
+
+  test('files on the screen are found, and brought over a piece at a time', () async {
+    final (client, link) = await connected();
+    link.emit({'t': 'link', 'status': 'relay'});
+    await settle();
+    // the bridge answers what is asked of it, from a file of 150 000 bytes
+    final content = List<int>.generate(150000, (i) => i % 251);
+    final reads = <Map>[];
+    final listening = link._sent.stream.listen((request) {
+      final params = request['params'] as Map;
+      switch (request['method']) {
+        case 'file.find':
+          expect(params['row'], 3);
+          expect(params['column'], 7);
+          link.emit({'t': 'res', 'id': request['id'], 'ok': true, 'result': {
+            'files': [
+              {'token': 't1', 'name': 'plot.png', 'path': '/src/plot.png', 'kind': 'image', 'size': content.length, 'under': true},
+              {'token': 't2', 'name': 'x.bin', 'kind': 'binary', 'size': 3},
+            ],
+          }});
+        case 'file.read':
+          reads.add(params);
+          final offset = params['offset'] as int;
+          final end = (offset + (params['length'] as int)).clamp(0, content.length);
+          link.emit({'t': 'res', 'id': request['id'], 'ok': true, 'result': {
+            'data': base64.encode(content.sublist(offset, end)),
+            'size': content.length,
+            'eof': end == content.length,
+          }});
+      }
+    });
+
+    final files = await client.findFiles('main', 'terminal_1', row: 3, column: 7);
+    // (kinds it does not know are left out)
+    expect(files.single.name, 'plot.png');
+    expect(files.single.under, isTrue);
+    expect(files.single.kind, RemoteFileKind.image);
+
+    final folder = await Directory.systemTemp.createTemp('zellij-test-');
+    final into = File('${folder.path}/plot.png');
+    final progress = <int>[];
+    final read = await client.download(files.single, into, onProgress: (done, _) => progress.add(done));
+    expect(read, content.length);
+    expect(await into.readAsBytes(), content);
+    // through the relay: small pieces, one at a time
+    expect(reads.map((r) => r['offset']), [0, 65536, 131072]);
+    expect(progress.last, content.length);
+
+    // only as much as asked for
+    final first = await client.download(files.single, into, limit: 1000);
+    expect(first, 1000);
+    expect(await into.length(), 1000);
+
+    // cancelled: no more pieces
+    await expectLater(client.download(files.single, into, cancelled: () => true), throwsA(isA<RequestError>()));
+    await listening.cancel();
+    await folder.delete(recursive: true);
+    expect(formatBytes(512), '512 B');
+    expect(formatBytes(1500), '1.5 KB');
+    expect(formatBytes(12345678), '12 MB');
   });
 
   test('requests wait for the link to be up', () async {

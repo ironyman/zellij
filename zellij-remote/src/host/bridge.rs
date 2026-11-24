@@ -20,6 +20,7 @@ use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
 use super::config::{Config, Files, PairedDevice, PushContent, STATUS_FILE};
+use super::files::{self as screen_files, Offers};
 use super::notify::{self, Notification};
 use super::rpc;
 use super::state::{self, Session as ClaudeSession, Task, TaskInput, Titles};
@@ -441,6 +442,9 @@ struct Shared {
     allow_task_changes: bool,
     allow_forwarding: bool,
     forward_any_host: bool,
+    allow_files: bool,
+    /// the files offered to devices (see `files`)
+    offers: Offers,
     home: String,
 }
 
@@ -478,6 +482,8 @@ impl<'a> Bridge<'a> {
                 allow_task_changes: config.allow_task_changes,
                 allow_forwarding: config.allow_forwarding,
                 forward_any_host: config.forward_any_host,
+                allow_files: config.allow_files,
+                offers: Offers::default(),
                 home,
             },
             server_host: url::Url::parse(&config.server)
@@ -927,7 +933,7 @@ impl<'a> Bridge<'a> {
                         let files = state::Files { cache_dir: self.files.cache_dir.clone() };
                         let device = device.to_owned();
                         tokio::spawn(async move {
-                            let result = handle(&shared, &files, &tasks, &sessions, &method, &params).await;
+                            let result = handle(&shared, &files, &tasks, &sessions, &device, &method, &params).await;
                             if result.is_ok() && method.starts_with("task.") {
                                 let _ = reload.send(());
                             }
@@ -1127,6 +1133,7 @@ async fn handle(
     files: &state::Files,
     tasks: &[Task],
     sessions: &[ClaudeSession],
+    device: &str,
     method: &str,
     params: &Value,
 ) -> Result<Value> {
@@ -1139,6 +1146,9 @@ async fn handle(
     }
     if matches!(method, "task.upsert" | "task.delete" | "task.run") && !shared.allow_task_changes {
         bail!("not allowed");
+    }
+    if method.starts_with("file.") && !shared.allow_files {
+        bail!("opening files is turned off on this computer");
     }
     let zellij = &shared.zellij;
     let submit = params["submit"].as_bool().unwrap_or(true);
@@ -1215,6 +1225,29 @@ async fn handle(
         "pane.focus" => {
             zellij.focus(param(params, "session")?, &pane_param(params)?).await?;
             Ok(json!({}))
+        },
+        "file.find" => {
+            let (session, pane) = (param(params, "session")?, pane_param(params)?);
+            let (lines, cwd) = tokio::try_join!(zellij.screen(session, &pane), zellij.pane_cwd(session, &pane))?;
+            let at = match (params["row"].as_u64(), params["column"].as_u64()) {
+                (Some(row), Some(column)) => Some((row as usize, column as usize)),
+                _ => None,
+            };
+            let (offers, device, home) = (shared.offers.clone(), device.to_owned(), shared.home.clone());
+            // (it stats and reads files: off the bridge's threads)
+            let files = tokio::task::spawn_blocking(move || {
+                let cwd = cwd.map(std::path::PathBuf::from);
+                screen_files::find(&offers, &device, &lines, at, cwd.as_deref(), std::path::Path::new(&home))
+            })
+            .await?;
+            Ok(json!({"files": files}))
+        },
+        "file.read" => {
+            let token = param(params, "token")?.to_owned();
+            let offset = params["offset"].as_u64().unwrap_or(0);
+            let length = params["length"].as_u64().unwrap_or(screen_files::MAX_READ as u64) as usize;
+            let (offers, device) = (shared.offers.clone(), device.to_owned());
+            tokio::task::spawn_blocking(move || screen_files::read(&offers, &device, &token, offset, length)).await?
         },
         _ => bail!("unknown method {}", method),
     }

@@ -50,8 +50,8 @@ class ZoomTerminalView extends StatefulWidget {
   final double fontSize;
   final VoidCallback? onTap;
 
-  /// A long press, with the row under the finger.
-  final void Function(int row, Offset globalPosition)? onLongPress;
+  /// A long press, with the row and column under the finger.
+  final void Function(int row, int column, Offset globalPosition)? onLongPress;
 
   /// The scale, relative to [TerminalFit.original], whenever it changes; and whether it is still [fit].
   final void Function(double scale, bool fitted)? onZoomChanged;
@@ -279,7 +279,9 @@ class ZoomTerminalViewState extends State<ZoomTerminalView> with TickerProviderS
           onDoubleTap: _onDoubleTap,
           onLongPressStart: (details) {
             final row = ((details.localPosition.dy - _offset.dy) / (_cell.height * _scale)).floor();
-            widget.onLongPress?.call(row.clamp(0, widget.rows - 1), details.globalPosition);
+            final column = ((details.localPosition.dx - _offset.dx) / (_cell.width * _scale)).floor();
+            widget.onLongPress?.call(
+                row.clamp(0, widget.rows - 1), column.clamp(0, widget.columns - 1), details.globalPosition);
           },
           onScaleStart: _onScaleStart,
           onScaleUpdate: _onScaleUpdate,

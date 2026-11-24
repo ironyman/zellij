@@ -328,3 +328,73 @@ class ForwardStatus {
         open: _int(json['open']) ?? 0,
       );
 }
+
+enum RemoteFileKind { image, video, text }
+
+/// A file a pane shows the path of, as the bridge offers it (`file.find`): the phone can read
+/// it by its token.
+class RemoteFile {
+  RemoteFile({
+    required this.token,
+    required this.name,
+    required this.path,
+    required this.kind,
+    required this.size,
+    this.text = '',
+    this.mime = '',
+    this.under = false,
+  });
+
+  final String token;
+  final String name;
+
+  /// Where it is on the computer, and how the screen says it.
+  final String path;
+  final String text;
+  final RemoteFileKind kind;
+  final String mime;
+  final int size;
+
+  /// Whether it is where the screen was pressed.
+  final bool under;
+
+  /// The file's extension, with its dot (`.png`), or nothing.
+  String get extension {
+    final dot = name.lastIndexOf('.');
+    return dot > 0 ? name.substring(dot).toLowerCase() : '';
+  }
+
+  static RemoteFile? fromJson(Map<String, dynamic> json) {
+    final kind = switch (json['kind']) {
+      'image' => RemoteFileKind.image,
+      'video' => RemoteFileKind.video,
+      'text' => RemoteFileKind.text,
+      _ => null,
+    };
+    final token = _string(json['token']);
+    if (kind == null || token == null) return null;
+    return RemoteFile(
+      token: token,
+      name: _string(json['name']) ?? '',
+      path: _string(json['path']) ?? '',
+      text: _string(json['text']) ?? '',
+      kind: kind,
+      mime: _string(json['mime']) ?? '',
+      size: _int(json['size']) ?? 0,
+      under: json['under'] == true,
+    );
+  }
+}
+
+/// A size in bytes, short: "512 B", "3.4 KB", "12 MB".
+String formatBytes(int bytes) {
+  if (bytes < 1000) return '$bytes B';
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  var value = bytes / 1000;
+  var unit = 0;
+  while (value >= 1000 && unit < units.length - 1) {
+    value /= 1000;
+    unit++;
+  }
+  return '${value < 10 ? value.toStringAsFixed(1) : value.round()} ${units[unit]}';
+}

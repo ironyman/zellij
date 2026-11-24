@@ -391,6 +391,7 @@ interfere without one.
 | `allow_pane_input: false` in `bridge.json` | Devices can watch panes but not type into them, so a lost device can't control the machine |
 | `allow_task_changes: false` | Devices can't create, change or run AI tasks |
 | `allow_forwarding: false` | Devices can't forward this computer's ports (by default only `localhost` ones, `forward_any_host` allows others) |
+| `allow_files: false` | Devices can't open the files whose paths a pane shows |
 | `push_content: generic` or `off` | The server, Google and Rebble see no task content |
 | `ZRS_REGISTRATION_KEY` on the server | Only machines with the key can register |
 | Revoke unused devices | `zellij --remote … revoke <id>` (ids from the palette's **Status and devices**) |

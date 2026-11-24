@@ -4,6 +4,8 @@
 // doing. The native client reconnects on its own.
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -429,6 +431,110 @@ class RemoteClient extends ChangeNotifier {
 
   Future<void> focusPane(String session, String pane) =>
       request('pane.focus', {'session': session, 'pane': pane});
+
+  /// The images, videos and text files whose paths a pane shows, nearest to [row] and [column]
+  /// (on its screen) first.
+  Future<List<RemoteFile>> findFiles(String session, String pane, {int? row, int? column}) async {
+    final result = await request('file.find', {
+      'session': session,
+      'pane': pane,
+      'row': ?row,
+      'column': ?column,
+    }) as Map;
+    return [
+      for (final f in result['files'] as List? ?? const [])
+        if (RemoteFile.fromJson(Map<String, dynamic>.from(f as Map)) case final file?) file,
+    ];
+  }
+
+  /// Reads a file the bridge offered into [into], a piece at a time - several on the way at once
+  /// over a direct link, one at a time through the relay - up to [limit] bytes. When the link
+  /// drops meanwhile, it goes on once it is back. [onProgress] is told the bytes read so far;
+  /// [cancelled] is asked before each piece. Returns how many bytes were read.
+  Future<int> download(
+    RemoteFile file,
+    File into, {
+    int? limit,
+    void Function(int done, int total)? onProgress,
+    bool Function()? cancelled,
+  }) async {
+    var total = limit == null ? file.size : (file.size < limit ? file.size : limit);
+    final output = into.openSync(mode: FileMode.write);
+    try {
+      var next = 0;
+      var done = 0;
+      var failed = false;
+      Future<void> read() async {
+        while (next < total && !failed) {
+          if (cancelled?.call() == true) throw RequestError('cancelled');
+          final direct = path == LinkPath.direct;
+          final offset = next;
+          final length = _min(direct ? _directPiece : _relayPiece, total - offset);
+          next += length;
+          final piece = await _readPiece(file.token, offset, length);
+          final data = base64.decode(piece['data'] as String? ?? '');
+          if (data.isNotEmpty) {
+            output
+              ..setPositionSync(offset)
+              ..writeFromSync(data);
+          }
+          done += data.length;
+          // (the file got shorter meanwhile: it ends here)
+          if (data.length < length) total = _min(total, offset + data.length);
+          onProgress?.call(done, total);
+        }
+      }
+
+      // (one failed: the others stop too)
+      Future<void> worker() => read().catchError((Object e) {
+            failed = true;
+            throw e;
+          });
+
+      final workers = path == LinkPath.direct ? 4 : 1;
+      await Future.wait([for (var i = 0; i < workers; i++) worker()]);
+      output.truncateSync(total);
+      return total;
+    } finally {
+      output.closeSync();
+    }
+  }
+
+  static const _directPiece = 256 * 1024;
+  static const _relayPiece = 64 * 1024;
+  static int _min(int a, int b) => a < b ? a : b;
+
+  /// One `file.read`, asked again once the link is back when it dropped meanwhile.
+  Future<Map> _readPiece(String token, int offset, int length) async {
+    for (var attempt = 0;; attempt++) {
+      try {
+        return await request('file.read', {'token': token, 'offset': offset, 'length': length}) as Map;
+      } on RequestError catch (e) {
+        if (!_transient(e.message) || attempt >= 5) rethrow;
+        await _connectedAgain(const Duration(seconds: 60));
+      }
+    }
+  }
+
+  /// Waits until the link is up (or [timeout] passed).
+  Future<void> _connectedAgain(Duration timeout) async {
+    if (status == LinkStatus.connected) {
+      // (it dropped and came back already, or did not drop: a moment, not a busy loop)
+      await Future.delayed(const Duration(seconds: 1));
+      return;
+    }
+    final up = Completer<void>();
+    void check() {
+      if (status == LinkStatus.connected && !up.isCompleted) up.complete();
+    }
+
+    addListener(check);
+    try {
+      await up.future.timeout(timeout, onTimeout: () {});
+    } finally {
+      removeListener(check);
+    }
+  }
 
   @override
   void dispose() {
