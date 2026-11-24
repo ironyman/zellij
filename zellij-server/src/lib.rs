@@ -3524,8 +3524,19 @@ theme \"first\"
 pub fn start_server(os_input: Box<dyn ServerOsApi>, socket_path: PathBuf) {
     info!("Starting Zellij server!");
 
+    // set when the server re-executes itself after daemonizing (see below)
+    #[cfg(target_os = "macos")]
+    const DAEMONIZED_ENV_VAR: &str = "ZELLIJ_SERVER_DAEMONIZED";
+    #[cfg(target_os = "macos")]
+    let already_daemonized = std::env::var_os(DAEMONIZED_ENV_VAR).is_some();
+    #[cfg(target_os = "macos")]
+    // (so that zellij started from a pane of this session daemonizes its own server)
+    std::env::remove_var(DAEMONIZED_ENV_VAR);
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let already_daemonized = false;
+
     #[cfg(unix)]
-    {
+    if !already_daemonized {
         use nix::sys::stat::{umask, Mode};
         // preserve the current umask: read current value by setting to another mode, and then restoring it
         let current_umask = umask(Mode::all());
@@ -3535,6 +3546,20 @@ pub fn start_server(os_input: Box<dyn ServerOsApi>, socket_path: PathBuf) {
             .umask(current_umask.bits() as u32)
             .start()
             .expect("could not daemonize the server process");
+
+        // On macOS, a process that was forked but did not exec cannot use CoreFoundation (it
+        // crashes, eg. in sysinfo's disk list for the system meters), so start over in a fresh
+        // image of the daemonized process.
+        #[cfg(target_os = "macos")]
+        {
+            use std::os::unix::process::CommandExt;
+            let exe = std::env::current_exe().expect("could not find the zellij executable");
+            let error = std::process::Command::new(exe)
+                .args(std::env::args_os().skip(1))
+                .env(DAEMONIZED_ENV_VAR, "1")
+                .exec();
+            panic!("could not re-execute the daemonized server: {}", error);
+        }
     }
 
     #[cfg(windows)]
