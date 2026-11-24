@@ -6,6 +6,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -17,6 +18,39 @@ import '../terminal/terminal_look.dart';
 
 /// How much of a text file is brought over and shown.
 const maxTextBytes = 2 * 1000 * 1000;
+
+/// Through the relay, a big file is asked about first: it is slow there, and the server's
+/// relayed bytes are limited (per day, and shared with everyone).
+const _bigOverRelay = 8 * 1000 * 1000;
+
+/// How a kind of file is shown in lists.
+IconData remoteFileIcon(RemoteFileKind kind) => switch (kind) {
+      RemoteFileKind.image => Icons.image_outlined,
+      RemoteFileKind.video => Icons.movie_outlined,
+      RemoteFileKind.text => Icons.description_outlined,
+    };
+
+/// Opens a file the bridge offered, in the viewer.
+Future<void> openRemoteFile(BuildContext context, RemoteClient client, RemoteFile file) async {
+  final size = file.kind == RemoteFileKind.text && file.size > maxTextBytes ? maxTextBytes : file.size;
+  if (client.path == LinkPath.relay && size > _bigOverRelay) {
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Open ${formatBytes(size)} through the relay?'),
+        content: const Text('There is no direct connection to the computer right now, so the file would '
+            'come through the server: slowly, and out of a daily allowance of relayed data that a '
+            'big file can use up (the terminal stops updating until the next day if it does).'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('CANCEL')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('OPEN')),
+        ],
+      ),
+    );
+    if (go != true || !context.mounted) return;
+  }
+  await Navigator.push(context, MaterialPageRoute(builder: (_) => FileViewerScreen(client: client, file: file)));
+}
 
 class FileViewerScreen extends StatefulWidget {
   const FileViewerScreen({super.key, required this.client, required this.file});
@@ -187,7 +221,7 @@ class _FileViewerScreenState extends State<FileViewerScreen> {
     final local = _local;
     if (local == null) return _progress();
     return switch (file.kind) {
-      RemoteFileKind.image => _ZoomPan(
+      RemoteFileKind.image => ZoomPan(
           child: Image.file(
             local,
             fit: BoxFit.contain,
@@ -246,16 +280,44 @@ class _FileViewerScreenState extends State<FileViewerScreen> {
   }
 }
 
+/// An image that came as bytes (eg. a screenshot in a Claude session), to pinch and pan.
+class ImageBytesScreen extends StatelessWidget {
+  const ImageBytesScreen({super.key, required this.bytes, required this.title});
+
+  final Uint8List bytes;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Theme(
+      data: TerminalLook.material(Theme.of(context)),
+      child: Scaffold(
+        backgroundColor: TerminalLook.black,
+        appBar: AppBar(backgroundColor: TerminalLook.black, title: Text(title)),
+        body: SafeArea(
+          child: ZoomPan(
+            child: Image.memory(
+              bytes,
+              fit: BoxFit.contain,
+              errorBuilder: (context, error, _) => const Center(child: Text('This phone cannot show this image')),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Two fingers zoom and pan (one pans once zoomed); a double tap zooms in there, or back out.
-class _ZoomPan extends StatefulWidget {
-  const _ZoomPan({required this.child});
+class ZoomPan extends StatefulWidget {
+  const ZoomPan({super.key, required this.child});
   final Widget child;
 
   @override
-  State<_ZoomPan> createState() => _ZoomPanState();
+  State<ZoomPan> createState() => _ZoomPanState();
 }
 
-class _ZoomPanState extends State<_ZoomPan> with SingleTickerProviderStateMixin {
+class _ZoomPanState extends State<ZoomPan> with SingleTickerProviderStateMixin {
   final _transform = TransformationController();
   late final _animation = AnimationController(vsync: this, duration: const Duration(milliseconds: 200));
   Offset _tapped = Offset.zero;
@@ -377,7 +439,7 @@ class _VideoViewState extends State<_VideoView> {
     return Stack(fit: StackFit.expand, children: [
       GestureDetector(
         onTap: _toggleControls,
-        child: _ZoomPan(
+        child: ZoomPan(
           child: Center(
             child: AspectRatio(aspectRatio: video.value.aspectRatio, child: VideoPlayer(video)),
           ),

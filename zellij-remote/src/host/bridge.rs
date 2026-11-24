@@ -24,6 +24,7 @@ use super::files::{self as screen_files, Offers};
 use super::notify::{self, Notification};
 use super::rpc;
 use super::state::{self, Session as ClaudeSession, Task, TaskInput, Titles};
+use super::transcript;
 use super::zellij::{PaneSize, Zellij};
 use crate::crypto::{host_handshake, Identity, Kind, Reassembler, Session};
 use crate::forward::{self, Tunnels};
@@ -39,10 +40,15 @@ const REFRESH_INTERVAL: Duration = Duration::from_secs(30);
 /// or network change can drop it without a FIN, and an idle bridge would never write to notice).
 const SERVER_SILENCE: Duration = Duration::from_secs(95);
 const RENDER_INTERVAL: Duration = Duration::from_millis(100);
-const MAX_SUBSCRIPTIONS_PER_DEVICE: usize = 4;
+/// Attached panes and followed transcripts, per device.
+const MAX_SUBSCRIPTIONS_PER_DEVICE: usize = 8;
+/// How often a followed transcript is looked at (a look is a `stat`, until it grows).
+const FOLLOW_INTERVAL: Duration = Duration::from_millis(250);
 /// Forwarded connections open at once, per device (a browser opens several per page).
 const MAX_TUNNELS_PER_DEVICE: usize = 64;
 const KEPT_NOTIFICATIONS: usize = 50;
+/// The most files a chat message offers (the paths it mentions).
+const MAX_FILES_PER_MESSAGE: usize = 8;
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
 /// A file the bridge stops for (see `stop`).
 pub const STOP_FILE: &str = "stop";
@@ -921,6 +927,7 @@ impl<'a> Bridge<'a> {
                 let answer = match method.as_str() {
                     "state.get" => Some(Ok(watch.state())),
                     "pane.attach" => Some(self.attach(device, &params, out)),
+                    "session.follow" => Some(self.follow(device, &params, &watch.sessions, out)),
                     "pane.detach" => Some(self.detach(device, &params)),
                     "pane.resize" => Some(self.resize(device, &params)),
                     _ => None,
@@ -1058,6 +1065,70 @@ impl<'a> Bridge<'a> {
         Ok(json!({"sub": sub}))
     }
 
+    /// Follows a transcript (`session.follow`): what is written to it after `after` comes as
+    /// `{kind: "transcript", messages, start, end, size}` streams, within [`FOLLOW_INTERVAL`] of
+    /// being written; `{kind: "reset"}` when it is no longer what it was (it got shorter).
+    fn follow(
+        &mut self,
+        device: &str,
+        params: &Value,
+        sessions: &[ClaudeSession],
+        out: &mpsc::UnboundedSender<Outgoing>,
+    ) -> Result<Value> {
+        let (path, context) = chat_source(&self.shared, sessions, device, params)?;
+        let limits = transcript::Limits::brief(params["everything"].as_bool().unwrap_or(false));
+        let mut end = params["after"].as_u64().unwrap_or(0);
+        self.subscriptions.retain(|_, s| !s.task.is_finished());
+        if self.subscriptions.values().filter(|s| s.device == device).count() >= MAX_SUBSCRIPTIONS_PER_DEVICE {
+            bail!("too many attached panes and followed sessions");
+        }
+        self.next_subscription += 1;
+        let sub = format!("s{}", self.next_subscription);
+        let (out, device_id, sub_id) = (out.clone(), device.to_owned(), sub.clone());
+        let task = tokio::spawn(async move {
+            let stream = |mut body: Value| {
+                body["t"] = json!("stream");
+                body["sub"] = json!(sub_id);
+                out.send((device_id.clone(), body)).is_ok()
+            };
+            loop {
+                let size = tokio::fs::metadata(&path).await.map(|m| m.len()).ok();
+                match size {
+                    Some(size) if size < end => {
+                        stream(json!({"kind": "reset"}));
+                        return;
+                    },
+                    Some(size) if size > end => {
+                        let (path, context) = (path.clone(), context.clone());
+                        let read = tokio::task::spawn_blocking(move || {
+                            transcript::read(&path, transcript::Range::After(end), limits)
+                                .map(|piece| (context.messages(&piece.messages), piece))
+                        })
+                        .await;
+                        if let Ok(Ok((messages, piece))) = read {
+                            // (lines with nothing to show are not worth a message: the device
+                            // follows again from its last `end`, which reads them again)
+                            if !messages.is_empty()
+                                && !stream(json!({"kind": "transcript", "messages": messages, "start": piece.start, "end": piece.end, "size": piece.size}))
+                            {
+                                return;
+                            }
+                            let moved = piece.end != end;
+                            end = piece.end;
+                            if piece.more && moved {
+                                continue;
+                            }
+                        }
+                    },
+                    _ => {},
+                }
+                tokio::time::sleep(FOLLOW_INTERVAL).await;
+            }
+        });
+        self.subscriptions.insert(sub.clone(), Subscription { device: device.to_owned(), task, resize: None });
+        Ok(json!({"sub": sub}))
+    }
+
     fn resize(&mut self, device: &str, params: &Value) -> Result<Value> {
         let sub = param(params, "sub")?;
         let size = PaneSize::from_params(params)?.ok_or_else(|| anyhow!("missing columns and rows"))?;
@@ -1121,6 +1192,70 @@ fn pane_param(params: &Value) -> Result<String> {
         Value::String(pane) => Ok(pane.clone()),
         Value::Number(pane) => Ok(format!("terminal_{}", pane)),
         _ => bail!("missing pane"),
+    }
+}
+
+/// The transcript a chat request is about - a Claude session's, or (with `agent`) one of its sub
+/// agents' - and how to show its messages to `device`.
+fn chat_source(
+    shared: &Shared,
+    sessions: &[ClaudeSession],
+    device: &str,
+    params: &Value,
+) -> Result<(std::path::PathBuf, ChatContext)> {
+    let id = param(params, "id")?;
+    let session = sessions.iter().find(|s| s.id == id).ok_or_else(|| anyhow!("no such session"))?;
+    let path = session
+        .transcript
+        .as_deref()
+        .ok_or_else(|| anyhow!("Claude Code has not said where this session's transcript is (yet)"))?;
+    let mut path = std::path::PathBuf::from(path);
+    if let Some(agent) = params["agent"].as_str() {
+        path = transcript::agent_path(&path, agent)?;
+    }
+    let context = ChatContext {
+        offers: shared.offers.clone(),
+        device: device.to_owned(),
+        home: shared.home.clone(),
+        cwd: session.cwd.clone(),
+        allow_files: shared.allow_files,
+    };
+    Ok((path, context))
+}
+
+/// How chat messages are sent to a device: with the files they mention, offered.
+#[derive(Clone)]
+struct ChatContext {
+    offers: Offers,
+    device: String,
+    home: String,
+    cwd: String,
+    allow_files: bool,
+}
+
+impl ChatContext {
+    fn messages(&self, messages: &[transcript::Message]) -> Vec<Value> {
+        let home = std::path::Path::new(&self.home);
+        messages
+            .iter()
+            .map(|message| {
+                let mut value = message.to_json();
+                // (what the user and Claude say, and the file a tool or note is about)
+                let text = match (&message.file, message.role) {
+                    (Some(file), _) => file.as_str(),
+                    (None, "user" | "assistant") => message.text.as_str(),
+                    _ => "",
+                };
+                if self.allow_files && !text.is_empty() {
+                    let cwd = std::path::PathBuf::from(message.cwd.as_deref().unwrap_or(&self.cwd));
+                    let found = screen_files::find_in_text(&self.offers, &self.device, text, Some(&cwd), home, MAX_FILES_PER_MESSAGE);
+                    if !found.is_empty() {
+                        value["files"] = json!(found);
+                    }
+                }
+                value
+            })
+            .collect()
     }
 }
 
@@ -1241,6 +1376,36 @@ async fn handle(
             })
             .await?;
             Ok(json!({"files": files}))
+        },
+        "session.transcript" => {
+            let (path, context) = chat_source(shared, sessions, device, params)?;
+            let range = match (params["after"].as_u64(), params["before"].as_u64()) {
+                (Some(after), _) => transcript::Range::After(after),
+                (None, Some(before)) => transcript::Range::Before(before),
+                (None, None) => transcript::Range::Last,
+            };
+            let limits = transcript::Limits::brief(params["everything"].as_bool().unwrap_or(false));
+            // (it reads files, and looks up the paths the messages mention: off the bridge's threads)
+            tokio::task::spawn_blocking(move || {
+                let piece = transcript::read(&path, range, limits)?;
+                Ok::<_, anyhow::Error>(json!({
+                    "messages": context.messages(&piece.messages),
+                    "start": piece.start,
+                    "end": piece.end,
+                    "size": piece.size,
+                    "more": piece.more,
+                }))
+            })
+            .await?
+        },
+        "session.entry" => {
+            let (path, context) = chat_source(shared, sessions, device, params)?;
+            let offset = params["offset"].as_u64().ok_or_else(|| anyhow!("missing offset"))?;
+            tokio::task::spawn_blocking(move || {
+                let messages = transcript::entry(&path, offset)?;
+                Ok::<_, anyhow::Error>(json!({"messages": context.messages(&messages)}))
+            })
+            .await?
         },
         "file.read" => {
             let token = param(params, "token")?.to_owned();

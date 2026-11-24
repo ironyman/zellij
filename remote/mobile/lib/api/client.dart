@@ -64,6 +64,38 @@ class PaneStream {
   }
 }
 
+/// A followed transcript (`session.follow`): what Claude Code writes to it, as it writes it -
+/// `{kind: "transcript", messages, start, end}` events, and `reset` when it must be read afresh.
+/// Like a [PaneStream], it is followed again by itself once a lost link is back (from [end]);
+/// only `closed` ends it.
+class TranscriptFollow {
+  TranscriptFollow._(this.sub, this.sessionId, this.agent, this.everything, this.end);
+
+  String sub;
+  final String sessionId;
+  final String? agent;
+  final bool everything;
+
+  /// Where what came so far ends in the transcript.
+  int end;
+
+  bool _stale = false;
+  bool _closed = false;
+
+  final _events = StreamController<Map<String, dynamic>>.broadcast();
+  Stream<Map<String, dynamic>> get events => _events.stream;
+
+  void _add(Map<String, dynamic> event) {
+    if (!_closed) _events.add(event);
+  }
+
+  void _close([String? error]) {
+    if (_closed) return;
+    _events.add({'kind': 'closed', 'error': ?error});
+    _closed = true;
+  }
+}
+
 class RemoteClient extends ChangeNotifier {
   RemoteClient(this.pairing, {Future<Link> Function(Map<String, dynamic> pairing)? connect})
       : _connect = connect ?? NativeLink.connect;
@@ -101,6 +133,7 @@ class RemoteClient extends ChangeNotifier {
   int _nextId = 0;
   final Map<int, Completer<dynamic>> _pending = {};
   final Map<String, PaneStream> _streams = {};
+  final Map<String, TranscriptFollow> _follows = {};
 
   Future<void> start() async {
     if (_started) return;
@@ -128,6 +161,10 @@ class RemoteClient extends ChangeNotifier {
       stream._close();
     }
     _streams.clear();
+    for (final follow in _follows.values) {
+      follow._close();
+    }
+    _follows.clear();
   }
 
   /// The ports to forward (the enabled ones listen on the phone's localhost).
@@ -190,6 +227,11 @@ class RemoteClient extends ChangeNotifier {
       stream._stale = true;
       stream._add({'kind': 'reconnecting', 'reason': why});
     }
+    for (final follow in _follows.values) {
+      if (follow._stale) continue;
+      follow._stale = true;
+      follow._add({'kind': 'reconnecting', 'reason': why});
+    }
   }
 
   /// Attaches the panes that waited for a session again, now that there is one.
@@ -227,6 +269,44 @@ class RemoteClient extends ChangeNotifier {
     }
   }
 
+  /// Follows again the transcripts that waited for a session, from where they were.
+  void _refollow() {
+    final stale = _follows.values.where((f) => f._stale).toList();
+    for (final follow in stale) {
+      request('pane.detach', {'sub': follow.sub}).catchError((_) => null);
+    }
+    for (final follow in stale) {
+      follow._stale = false;
+      final old = follow.sub;
+      request('session.follow', _followParams(follow.sessionId, follow.agent, follow.end, follow.everything)).then(
+          (result) {
+        if (follow._closed || _follows[old] != follow) {
+          request('pane.detach', {'sub': (result as Map)['sub']}).catchError((_) => null);
+          return;
+        }
+        _follows.remove(old);
+        follow.sub = (result as Map)['sub'] as String;
+        _follows[follow.sub] = follow;
+        follow._add({'kind': 'reattached'});
+      }, onError: (Object e) {
+        if (_follows[old] != follow) return;
+        if (e is RequestError && _transient(e.message)) {
+          follow._stale = true;
+          return;
+        }
+        _follows.remove(old);
+        follow._close('$e');
+      });
+    }
+  }
+
+  static Map<String, dynamic> _followParams(String sessionId, String? agent, int after, bool everything) => {
+        'id': sessionId,
+        'agent': ?agent,
+        'after': after,
+        'everything': everything,
+      };
+
   static bool _transient(String error) =>
       error == 'reconnecting' || error == 'not connected' || error == 'no answer' || error.contains('not running');
 
@@ -246,10 +326,12 @@ class RemoteClient extends ChangeNotifier {
             path = LinkPath.direct;
             status = LinkStatus.connected;
             _reattach();
+            _refollow();
           case 'relay':
             path = LinkPath.relay;
             status = LinkStatus.connected;
             _reattach();
+            _refollow();
           case 'offline':
             path = null;
             status = LinkStatus.offline;
@@ -305,6 +387,22 @@ class RemoteClient extends ChangeNotifier {
         }
         return;
       case 'stream':
+        final follow = _follows[message['sub']];
+        if (follow != null) {
+          if (follow._stale) return;
+          if (message['kind'] == 'transcript') {
+            final end = message['end'];
+            if (end is int && end > follow.end) follow.end = end;
+          }
+          if (message['kind'] == 'reset' || message['kind'] == 'closed') {
+            _follows.remove(message['sub']);
+            follow._add(Map<String, dynamic>.from(message));
+            follow._close();
+          } else {
+            follow._add(Map<String, dynamic>.from(message));
+          }
+          return;
+        }
         final stream = _streams[message['sub']];
         if (stream == null || stream._stale) return;
         if (message['kind'] == 'closed') {
@@ -431,6 +529,49 @@ class RemoteClient extends ChangeNotifier {
 
   Future<void> focusPane(String session, String pane) =>
       request('pane.focus', {'session': session, 'pane': pane});
+
+  /// A piece of a Claude session's conversation: its end, what follows [after] (the last
+  /// piece's `end`), or what comes before [before] (the first piece's `start`).
+  /// With [agent], one of its sub agents'; with [everything], also what Claude Code hides.
+  Future<TranscriptPiece> transcript(String sessionId,
+      {String? agent, int? after, int? before, bool everything = false}) async {
+    final result = await request('session.transcript', {
+      'id': sessionId,
+      'agent': ?agent,
+      'after': ?after,
+      'before': ?before,
+      'everything': everything,
+    }) as Map;
+    return TranscriptPiece.fromJson(Map<String, dynamic>.from(result));
+  }
+
+  /// The messages of one transcript line (a message's [ChatMessage.offset]), whole: texts that
+  /// were cut, and images' data.
+  Future<List<ChatMessage>> transcriptEntry(String sessionId, int offset, {String? agent}) async {
+    final result = await request('session.entry', {'id': sessionId, 'agent': ?agent, 'offset': offset}) as Map;
+    return [
+      for (final m in result['messages'] as List? ?? const [])
+        if (m is Map)
+          if (ChatMessage.fromJson(Map<String, dynamic>.from(m)) case final message?) message,
+    ];
+  }
+
+  /// Follows what is written to a transcript after [after] (see [TranscriptFollow]).
+  Future<TranscriptFollow> follow(String sessionId, {String? agent, required int after, bool everything = false}) async {
+    final result = await request('session.follow', _followParams(sessionId, agent, after, everything)) as Map;
+    final follow = TranscriptFollow._(result['sub'] as String, sessionId, agent, everything, after);
+    _follows[follow.sub] = follow;
+    return follow;
+  }
+
+  Future<void> unfollow(TranscriptFollow follow) async {
+    if (_follows[follow.sub] == follow) _follows.remove(follow.sub);
+    follow._closed = true;
+    if (follow._stale) return;
+    try {
+      await request('pane.detach', {'sub': follow.sub});
+    } catch (_) {}
+  }
 
   /// The images, videos and text files whose paths a pane shows, nearest to [row] and [column]
   /// (on its screen) first.

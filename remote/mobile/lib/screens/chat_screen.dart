@@ -1,0 +1,1186 @@
+// A Claude session as a chat: its whole conversation, read from the session's transcript on
+// the computer - prompts, answers, thinking, each tool call with its input, result and diff, sub
+// agents' own conversations, and (with "Show everything") what Claude Code itself hides - and a
+// message box that types into the session's pane (`session.send`), as typing into Claude Code
+// would. The files a message mentions are buttons at its end, which open them in the viewer.
+//
+// What Claude Code writes comes as it writes it (`session.follow`: the bridge watches the
+// transcript); with a bridge from before that, the transcript is read again every few seconds.
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../api/client.dart';
+import '../api/models.dart';
+import '../app_settings.dart';
+import '../chat/markdown.dart';
+import '../widgets.dart';
+import 'file_viewer_screen.dart';
+import 'sessions_screen.dart';
+import 'terminal_screen.dart';
+
+class ChatScreen extends StatefulWidget {
+  const ChatScreen({super.key, required this.client, required this.sessionId, this.agent, this.title});
+
+  final RemoteClient client;
+  final String sessionId;
+
+  /// A sub agent of the session: its conversation, read only.
+  final String? agent;
+  final String? title;
+
+  @override
+  State<ChatScreen> createState() => _ChatScreenState();
+}
+
+/// A message sent from here, until the transcript has it.
+class _Pending {
+  _Pending(this.text);
+  final String text;
+  bool failed = false;
+  String? error;
+
+  /// When the pane took it.
+  DateTime? sent;
+}
+
+/// How long a sent message waits for the transcript to have it (as typed: Claude Code may keep
+/// some differently, eg. a long paste) before it is taken as there.
+const _pendingFor = Duration(seconds: 20);
+
+/// What the messages of a screen share: opening files, images, whole texts, sub agents.
+class _Actions {
+  _Actions({
+    required this.openFile,
+    required this.openImage,
+    required this.loadWhole,
+    required this.openAgent,
+    required this.loading,
+  });
+
+  final void Function(RemoteFile file) openFile;
+  final void Function(ChatMessage message, int index) openImage;
+  final void Function(ChatMessage message) loadWhole;
+  final void Function(String agent, String title) openAgent;
+
+  /// The ids of the messages whose whole text or image is being read.
+  final Set<String> loading;
+}
+
+class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
+  final _messages = <ChatMessage>[];
+  final _ids = <String>{};
+  final _pending = <_Pending>[];
+  final _input = TextEditingController();
+  final _inputFocus = FocusNode();
+  final _scroll = ScrollController();
+  final _settings = AppSettings.instance;
+  final _loadingWhole = <String>{};
+  late final _actions = _Actions(
+    openFile: (file) => openRemoteFile(context, client, file),
+    openImage: _openImage,
+    loadWhole: _loadWhole,
+    openAgent: (agent, title) => Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ChatScreen(client: client, sessionId: widget.sessionId, agent: agent, title: title),
+      ),
+    ),
+    loading: _loadingWhole,
+  );
+
+  /// The bytes of the transcript read: `_start` to `_end`.
+  int _start = 0;
+  int _end = 0;
+  bool _loaded = false;
+  String? _problem;
+  bool _loadingEarlier = false;
+  late bool _everything = _settings.chatEverything;
+
+  // following what is written (or, without `session.follow`, reading it again now and then)
+  TranscriptFollow? _follow;
+  StreamSubscription? _followEvents;
+  bool _canFollow = true;
+  bool _refreshing = false;
+  bool _refreshAgain = false;
+  DateTime _lastRefresh = DateTime.now();
+  DateTime? _lastUpdated;
+  String? _lastState;
+  Timer? _ticker;
+  bool _foreground = true;
+
+  RemoteClient get client => widget.client;
+  ClaudeSession? get session => client.state?.session(widget.sessionId);
+  bool get _isAgent => widget.agent != null;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    client.addListener(_onClient);
+    _scroll.addListener(_onScroll);
+    _input.addListener(() => setState(() {}));
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    _stopFollowing();
+    client.removeListener(_onClient);
+    WidgetsBinding.instance.removeObserver(this);
+    _input.dispose();
+    _inputFocus.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground && _follow == null) _refresh();
+  }
+
+  // reading the transcript
+
+  void _add(Iterable<ChatMessage> messages, {bool atStart = false}) {
+    final fresh = [for (final m in messages) if (_ids.add(m.id)) m];
+    if (atStart) {
+      _messages.insertAll(0, fresh);
+    } else {
+      _messages.addAll(fresh);
+      _settlePending(fresh);
+    }
+  }
+
+  /// The end of the conversation (and before it, until there is a screenful), then follows it.
+  Future<void> _load() async {
+    _stopFollowing();
+    try {
+      final piece = await client.transcript(widget.sessionId, agent: widget.agent, everything: _everything);
+      if (!mounted) return;
+      setState(() {
+        _messages.clear();
+        _ids.clear();
+        _add(piece.messages);
+        _start = piece.start;
+        _end = piece.end;
+        _loaded = true;
+        _problem = null;
+      });
+      _lastRefresh = DateTime.now();
+      if (piece.more) await _refresh();
+      _startFollowing();
+      // (long tool results take room in the transcript: a few pieces back for enough messages)
+      for (var i = 0; i < 3 && _messages.length < 30 && _start > 0; i++) {
+        await _loadEarlier();
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _problem = '$e');
+    }
+  }
+
+  Future<void> _loadEarlier() async {
+    if (_loadingEarlier || _start <= 0) return;
+    setState(() => _loadingEarlier = true);
+    try {
+      final piece = await client.transcript(widget.sessionId, agent: widget.agent, before: _start, everything: _everything);
+      if (!mounted) return;
+      setState(() {
+        _add(piece.messages, atStart: true);
+        _start = piece.start;
+      });
+    } catch (_) {
+      // (tried again when scrolled up again)
+    } finally {
+      if (mounted) setState(() => _loadingEarlier = false);
+    }
+  }
+
+  Future<void> _startFollowing() async {
+    if (!_canFollow || _follow != null || !mounted) return;
+    try {
+      final follow = await client.follow(widget.sessionId, agent: widget.agent, after: _end, everything: _everything);
+      if (!mounted) {
+        client.unfollow(follow);
+        return;
+      }
+      _follow = follow;
+      _followEvents = follow.events.listen(_onFollow);
+    } on RequestError catch (e) {
+      // (a bridge from before following: the transcript is read again now and then instead)
+      if (e.message.contains('unknown method')) _canFollow = false;
+    } catch (_) {}
+  }
+
+  void _stopFollowing() {
+    _followEvents?.cancel();
+    _followEvents = null;
+    final follow = _follow;
+    _follow = null;
+    if (follow != null) client.unfollow(follow);
+  }
+
+  void _onFollow(Map<String, dynamic> event) {
+    switch (event['kind']) {
+      case 'transcript':
+        final piece = TranscriptPiece.fromJson(event);
+        setState(() {
+          _add(piece.messages);
+          if (piece.end > _end) _end = piece.end;
+        });
+      case 'reset':
+        _follow = null;
+        _loaded = false;
+        _load();
+      case 'closed':
+        // (eg. too many followed: read again now and then, and followed again when it can be)
+        _followEvents?.cancel();
+        _followEvents = null;
+        _follow = null;
+    }
+  }
+
+  /// Reads what was written since the last time (without following, or to catch up).
+  Future<void> _refresh() async {
+    if (!_loaded) {
+      if (_problem != null && client.status == LinkStatus.connected) _load();
+      return;
+    }
+    if (_refreshing) {
+      _refreshAgain = true;
+      return;
+    }
+    _refreshing = true;
+    try {
+      do {
+        _refreshAgain = false;
+        _lastRefresh = DateTime.now();
+        final piece =
+            await client.transcript(widget.sessionId, agent: widget.agent, after: _end, everything: _everything);
+        if (!mounted) return;
+        if (piece.size < _end) {
+          // (the transcript is not what it was: read afresh)
+          _loaded = false;
+          await _load();
+          return;
+        }
+        if (piece.messages.isNotEmpty || piece.end != _end || _pending.isNotEmpty) {
+          setState(() {
+            _add(piece.messages);
+            if (piece.end > _end) _end = piece.end;
+            _settlePending(const []);
+          });
+        }
+        if (piece.more) _refreshAgain = true;
+      } while (_refreshAgain && mounted);
+    } catch (_) {
+      // (the link is down, or the bridge busy: tried again soon)
+    } finally {
+      _refreshing = false;
+    }
+  }
+
+  /// The messages sent from here that the transcript now has are not pending any more.
+  void _settlePending(List<ChatMessage> arrived) {
+    for (final message in arrived) {
+      if (message.role != ChatRole.user) continue;
+      final index = _pending.indexWhere((p) => !p.failed && p.text.trim() == message.text.trim());
+      if (index >= 0) _pending.removeAt(index);
+    }
+    final now = DateTime.now();
+    _pending.removeWhere((p) => p.sent != null && now.difference(p.sent!) > _pendingFor);
+  }
+
+  void _onClient() {
+    final session = this.session;
+    if (session != null && (session.updated != _lastUpdated || session.state != _lastState)) {
+      _lastUpdated = session.updated;
+      _lastState = session.state;
+      if (_follow == null) _refresh();
+    }
+    setState(() {});
+  }
+
+  /// How often the transcript is read when it is not followed.
+  Duration get _interval {
+    final busy = session?.state == 'working' || session?.state == 'needs_input' || _pending.isNotEmpty;
+    final seconds = busy ? 3 : 15;
+    return Duration(seconds: client.path == LinkPath.relay ? seconds * 2 : seconds);
+  }
+
+  void _tick() {
+    if (!_foreground || client.status != LinkStatus.connected || !_loaded) return;
+    if (_follow != null) {
+      if (_pending.isNotEmpty) setState(() => _settlePending(const []));
+      return;
+    }
+    if (DateTime.now().difference(_lastRefresh) >= _interval) {
+      _refresh();
+      // (following ended, or never started: tried again now and then)
+      _startFollowing();
+    }
+  }
+
+  void _onScroll() {
+    // (the list is upside down: its end is the conversation's beginning)
+    if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 400) _loadEarlier();
+  }
+
+  void _setEverything(bool everything) {
+    _settings.update((s) => s.chatEverything = everything);
+    setState(() {
+      _everything = everything;
+      _loaded = false;
+    });
+    _load();
+  }
+
+  // whole texts and images, read when asked for
+
+  Future<ChatMessage?> _whole(ChatMessage message) async {
+    setState(() => _loadingWhole.add(message.id));
+    try {
+      final messages = await client.transcriptEntry(widget.sessionId, message.offset, agent: widget.agent);
+      return messages.where((m) => m.id == message.id).firstOrNull;
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not read it: $e')));
+      return null;
+    } finally {
+      if (mounted) setState(() => _loadingWhole.remove(message.id));
+    }
+  }
+
+  Future<void> _loadWhole(ChatMessage message) async {
+    final whole = await _whole(message);
+    if (whole == null || !mounted) return;
+    final index = _messages.indexWhere((m) => m.id == message.id);
+    if (index < 0) return;
+    // (the files found the first time stay)
+    setState(() => _messages[index] = whole.files.isEmpty && message.files.isNotEmpty ? _withFiles(whole, message.files) : whole);
+  }
+
+  static ChatMessage _withFiles(ChatMessage m, List<RemoteFile> files) => ChatMessage(
+        id: m.id,
+        role: m.role,
+        text: m.text,
+        kind: m.kind,
+        offset: m.offset,
+        time: m.time,
+        tool: m.tool,
+        toolId: m.toolId,
+        detail: m.detail,
+        diff: m.diff,
+        error: m.error,
+        agent: m.agent,
+        images: m.images,
+        files: files,
+      );
+
+  Future<void> _openImage(ChatMessage message, int index) async {
+    var image = index < message.images.length ? message.images[index] : null;
+    if (image?.data == null) {
+      final whole = await _whole(message);
+      image = whole != null && index < whole.images.length ? whole.images[index] : null;
+    }
+    final data = image?.data;
+    if (data == null || !mounted) return;
+    final Uint8List bytes;
+    try {
+      bytes = base64.decode(data);
+    } catch (_) {
+      return;
+    }
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => ImageBytesScreen(bytes: bytes, title: 'Image ${index + 1}')),
+    );
+  }
+
+  // sending
+
+  Future<void> _send([String? text]) async {
+    final message = (text ?? _input.text).trim();
+    if (message.isEmpty) return;
+    final pending = _Pending(message);
+    setState(() {
+      _pending.add(pending);
+      if (text == null) _input.clear();
+    });
+    _scrollToEnd();
+    try {
+      await client.sendToSession(widget.sessionId, message);
+      pending.sent = DateTime.now();
+      // (Claude Code writes it down in a moment; following, it comes by itself)
+      if (_follow == null) Future.delayed(const Duration(milliseconds: 800), _refresh);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        pending.failed = true;
+        pending.error = '$e';
+      });
+    }
+  }
+
+  void _retry(_Pending pending) {
+    setState(() => _pending.remove(pending));
+    _send(pending.text);
+  }
+
+  /// Presses a key in the session's pane (Esc stops Claude, as in the terminal).
+  Future<void> _key(String key) async {
+    final session = this.session;
+    if (session == null || !session.canReceiveMessages) return;
+    HapticFeedback.lightImpact();
+    await runRequest(context, () => client.paneKeys(session.zellijSession!, 'terminal_${session.pane}', [key]));
+  }
+
+  Future<void> _answer(String text) async {
+    HapticFeedback.lightImpact();
+    await runRequest(context, () => client.sendToSession(widget.sessionId, text));
+  }
+
+  void _scrollToEnd() {
+    if (_scroll.hasClients) {
+      _scroll.animateTo(0, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+    }
+  }
+
+  void _openPane(ClaudeSession session) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => TerminalScreen(
+          client: client,
+          session: session.zellijSession!,
+          paneId: 'terminal_${session.pane}',
+          title: session.name,
+        ),
+      ),
+    );
+  }
+
+  // the screen
+
+  @override
+  Widget build(BuildContext context) {
+    final session = this.session;
+    final theme = Theme.of(context);
+    if (session == null) {
+      return Scaffold(appBar: AppBar(), body: const EmptyState(icon: Icons.help_outline, text: 'This session is gone.'));
+    }
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 0,
+        title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(_isAgent ? (widget.title ?? 'Sub agent') : session.name,
+              overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium),
+          Row(children: [
+            if (_isAgent)
+              Text('Sub agent of ${session.name}',
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.outline))
+            else
+              StateChip(session.state),
+            if (client.path == LinkPath.relay) ...[
+              const SizedBox(width: 8),
+              Text('relayed', style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.outline)),
+            ],
+          ]),
+        ]),
+        actions: [
+          if (session.canReceiveMessages && !_isAgent)
+            IconButton(tooltip: 'Open the pane', icon: const Icon(Icons.terminal), onPressed: () => _openPane(session)),
+          PopupMenuButton<String>(
+            onSelected: (choice) {
+              switch (choice) {
+                case 'everything':
+                  _setEverything(!_everything);
+                case 'about':
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => SessionScreen(client: client, sessionId: session.id)),
+                  );
+              }
+            },
+            itemBuilder: (context) => [
+              CheckedPopupMenuItem(
+                value: 'everything',
+                checked: _everything,
+                child: const Text('Show everything'),
+              ),
+              const PopupMenuItem(value: 'about', child: Text('About this session')),
+            ],
+          ),
+        ],
+      ),
+      body: Column(children: [
+        Expanded(child: _conversation()),
+        if (!_isAgent) _status(session),
+        if (!_isAgent) _composer(session),
+      ]),
+    );
+  }
+
+  Widget _conversation() {
+    if (!_loaded) {
+      if (_problem != null) {
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text('Could not read the conversation: $_problem', textAlign: TextAlign.center),
+              const SizedBox(height: 12),
+              FilledButton.tonal(onPressed: _load, child: const Text('Try again')),
+            ]),
+          ),
+        );
+      }
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_messages.isEmpty && _pending.isEmpty) {
+      return const EmptyState(icon: Icons.forum_outlined, text: 'Nothing said yet.');
+    }
+    // tool results go with their call (when it is here), and the rest in order
+    final results = <String, ChatMessage>{};
+    final calls = <String>{};
+    for (final m in _messages) {
+      if (m.role == ChatRole.result && m.toolId != null) results[m.toolId!] = m;
+      if (m.role == ChatRole.tool && m.toolId != null) calls.add(m.toolId!);
+    }
+    final shown = [
+      for (final m in _messages)
+        if (m.role != ChatRole.result || m.toolId == null || !calls.contains(m.toolId)) m,
+    ];
+    // newest first, as the list is upside down (so that it starts, and stays, at the end)
+    final items = <Widget>[
+      for (final pending in _pending.reversed) _PendingBubble(pending: pending, onRetry: () => _retry(pending)),
+      for (var i = shown.length - 1; i >= 0; i--)
+        _MessageView(
+          key: ValueKey(shown[i].id),
+          message: shown[i],
+          result: shown[i].role == ChatRole.tool && shown[i].toolId != null ? results[shown[i].toolId!] : null,
+          // (a gap before a new speaker, not between a turn's steps)
+          gap: i > 0 && _speaker(shown[i - 1]) != _speaker(shown[i]),
+          actions: _actions,
+        ),
+      if (_start > 0)
+        const Padding(
+          padding: EdgeInsets.all(16),
+          child: Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))),
+        ),
+    ];
+    return SelectionArea(
+      child: ListView.builder(
+        controller: _scroll,
+        reverse: true,
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        itemCount: items.length,
+        itemBuilder: (context, index) => items[index],
+      ),
+    );
+  }
+
+  static ChatRole _speaker(ChatMessage message) => message.role == ChatRole.user ? ChatRole.user : ChatRole.assistant;
+
+  /// What Claude is doing or waits for, and the usual answers to a permission prompt.
+  Widget _status(ClaudeSession session) {
+    final theme = Theme.of(context);
+    final waiting = session.state == 'needs_input';
+    if (session.state != 'working' && !waiting) return const SizedBox.shrink();
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          if (!waiting)
+            const Padding(
+              padding: EdgeInsets.only(right: 8),
+              child: SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.5)),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: Icon(Icons.front_hand, size: 16, color: Colors.orange.shade400),
+            ),
+          Expanded(
+            child: Text(
+              session.activity ?? (waiting ? 'Waiting for you' : 'Working'),
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ]),
+        if (waiting && session.canReceiveMessages)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.only(top: 6),
+            child: Row(children: [
+              ActionChip(
+                avatar: const Icon(Icons.check, size: 18),
+                label: const Text('Yes'),
+                onPressed: () => _answer('1'),
+              ),
+              const SizedBox(width: 8),
+              ActionChip(
+                avatar: const Icon(Icons.done_all, size: 18),
+                label: const Text('Yes, don\'t ask again'),
+                onPressed: () => _answer('2'),
+              ),
+              const SizedBox(width: 8),
+              ActionChip(
+                avatar: const Icon(Icons.close, size: 18),
+                label: const Text('No'),
+                onPressed: () => _key('Esc'),
+              ),
+            ]),
+          ),
+      ]),
+    );
+  }
+
+  /// The message box: a rounded field that grows with what is typed, and send (or stop, while
+  /// Claude works and nothing is typed).
+  Widget _composer(ClaudeSession session) {
+    final colors = Theme.of(context).colorScheme;
+    final enabled = session.canReceiveMessages;
+    final typed = _input.text.trim().isNotEmpty;
+    final working = session.state == 'working';
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Expanded(
+            child: TextField(
+              controller: _input,
+              focusNode: _inputFocus,
+              enabled: enabled,
+              minLines: 1,
+              maxLines: 6,
+              keyboardType: TextInputType.multiline,
+              textInputAction: TextInputAction.newline,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: InputDecoration(
+                hintText: enabled ? 'Message Claude' : 'This session is not running in Zellij',
+                filled: true,
+                fillColor: colors.surfaceContainerHighest,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          if (working && !typed && enabled)
+            IconButton.filledTonal(
+              tooltip: 'Stop (Esc)',
+              iconSize: 26,
+              padding: const EdgeInsets.all(12),
+              icon: const Icon(Icons.stop_rounded),
+              onPressed: () => _key('Esc'),
+            )
+          else
+            IconButton.filled(
+              tooltip: 'Send',
+              iconSize: 24,
+              padding: const EdgeInsets.all(12),
+              icon: const Icon(Icons.arrow_upward_rounded),
+              onPressed: enabled && typed ? _send : null,
+            ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// A message of the conversation: the user's on the right, Claude's on the left, thinking and
+/// tool calls as a line each (a tap shows the rest), notes in the middle; the files it mentions
+/// as buttons at its end.
+class _MessageView extends StatefulWidget {
+  const _MessageView({super.key, required this.message, required this.gap, required this.actions, this.result});
+
+  final ChatMessage message;
+
+  /// A tool call's result, when it is here.
+  final ChatMessage? result;
+  final bool gap;
+  final _Actions actions;
+
+  @override
+  State<_MessageView> createState() => _MessageViewState();
+}
+
+class _MessageViewState extends State<_MessageView> {
+  bool _expanded = false;
+
+  ChatMessage get message => widget.message;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final width = MediaQuery.sizeOf(context).width;
+    final Widget body = switch (message.role) {
+      ChatRole.user => _user(theme, width),
+      ChatRole.assistant => Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerLow,
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(6),
+              topRight: Radius.circular(20),
+              bottomLeft: Radius.circular(20),
+              bottomRight: Radius.circular(20),
+            ),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            MarkdownText(message.text),
+            _wholeButton(message),
+          ]),
+        ),
+      ChatRole.thinking => _thinking(theme),
+      ChatRole.tool || ChatRole.result => _tool(theme),
+      ChatRole.note => _note(theme),
+    };
+    final files = [...message.files, ...?widget.result?.files];
+    return Padding(
+      padding: EdgeInsets.only(top: widget.gap ? 14 : 4),
+      child: Column(
+        crossAxisAlignment: message.role == ChatRole.user ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        children: [
+          body,
+          if (files.isNotEmpty)
+            Padding(
+              padding: EdgeInsets.only(top: 6, left: message.role == ChatRole.tool ? 26 : 0),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                alignment: message.role == ChatRole.user ? WrapAlignment.end : WrapAlignment.start,
+                children: [
+                  for (final file in files) _FileButton(file: file, onTap: () => widget.actions.openFile(file)),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _user(ThemeData theme, double width) {
+    final colors = theme.colorScheme;
+    final label = switch (message.kind) {
+      'queued' => 'Typed while Claude worked',
+      _ => null,
+    };
+    return Align(
+      alignment: Alignment.centerRight,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: width * 0.82),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          if (message.text.isNotEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: colors.primaryContainer,
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(20),
+                  topRight: Radius.circular(20),
+                  bottomLeft: Radius.circular(20),
+                  bottomRight: Radius.circular(6),
+                ),
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(
+                  message.text,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onPrimaryContainer,
+                    fontFamily: message.kind == 'command' ? 'monospace' : null,
+                  ),
+                ),
+                _wholeButton(message),
+              ]),
+            ),
+          if (message.images.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            _images(message),
+          ],
+          if (label != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(label, style: theme.textTheme.labelSmall?.copyWith(color: colors.outline)),
+            ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _thinking(ThemeData theme) {
+    final colors = theme.colorScheme;
+    final empty = message.text.isEmpty;
+    final style = theme.textTheme.bodySmall?.copyWith(color: colors.outline, fontStyle: FontStyle.italic);
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: empty ? null : () => setState(() => _expanded = !_expanded),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Icon(Icons.psychology_outlined, size: 15, color: colors.outline),
+            ),
+            Expanded(
+              child: Text(
+                empty
+                    ? 'Thought (kept only encrypted)'
+                    : _expanded
+                        ? 'Thinking'
+                        : message.text.split('\n').first,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: style,
+              ),
+            ),
+            if (!empty) Icon(_expanded ? Icons.expand_less : Icons.expand_more, size: 16, color: colors.outline),
+          ]),
+          if (_expanded)
+            Padding(
+              padding: const EdgeInsets.only(left: 23, top: 4),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                MarkdownText(message.text, style: style),
+                _wholeButton(message),
+              ]),
+            ),
+        ]),
+      ),
+    );
+  }
+
+  /// A tool call: a line (its status, what it did), and once tapped its input, its diff, its
+  /// result and images, and its sub agent. (Or a result whose call is not here.)
+  Widget _tool(ThemeData theme) {
+    final colors = theme.colorScheme;
+    final call = message.role == ChatRole.tool ? message : null;
+    final result = call == null ? message : widget.result;
+    final mono = theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace', color: colors.onSurfaceVariant);
+    final status = result == null
+        ? Icon(Icons.more_horiz, size: 15, color: colors.outline)
+        : result.error
+            ? Icon(Icons.error_outline, size: 15, color: colors.error)
+            : Icon(_toolIcon(call?.tool), size: 15, color: colors.outline);
+    final agent = result?.agent;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => setState(() => _expanded = !_expanded),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Padding(padding: const EdgeInsets.only(top: 1, right: 8), child: status),
+            Expanded(
+              child: Text(
+                call?.text ?? 'Result',
+                maxLines: _expanded ? null : 1,
+                overflow: _expanded ? TextOverflow.visible : TextOverflow.ellipsis,
+                style: mono,
+              ),
+            ),
+            if (result != null && result.images.isNotEmpty && !_expanded)
+              Padding(
+                padding: const EdgeInsets.only(left: 4),
+                child: Icon(Icons.image_outlined, size: 15, color: colors.outline),
+              ),
+          ]),
+        ),
+      ),
+      if (agent != null && !_expanded)
+        Padding(
+          padding: const EdgeInsets.only(left: 26),
+          child: TextButton.icon(
+            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+            onPressed: () => widget.actions.openAgent(agent, call?.text ?? 'Sub agent'),
+            icon: const Icon(Icons.account_tree_outlined, size: 16),
+            label: const Text('Sub agent conversation'),
+          ),
+        ),
+      if (_expanded)
+        Padding(
+          padding: const EdgeInsets.only(left: 26, top: 4, bottom: 4),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (call?.detail case final detail? when detail.trim() != '{}') ...[
+              _label(theme, 'Input'),
+              _CodeBox(text: detail),
+            ],
+            if (result?.diff case final diff?) ...[
+              _label(theme, 'Changes'),
+              _DiffBox(diff: diff),
+            ],
+            if (result != null && (result.text.isNotEmpty || result.cut != null)) ...[
+              _label(theme, result.error ? 'Error' : 'Result'),
+              _CodeBox(text: result.text, error: result.error),
+              _wholeButton(result),
+            ],
+            if (result != null && result.images.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              _images(result),
+            ],
+            if (result == null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text('No result yet', style: theme.textTheme.bodySmall?.copyWith(color: colors.outline)),
+              ),
+            if (agent != null)
+              TextButton.icon(
+                onPressed: () => widget.actions.openAgent(agent, call?.text ?? 'Sub agent'),
+                icon: const Icon(Icons.account_tree_outlined, size: 16),
+                label: const Text('Sub agent conversation'),
+              ),
+          ]),
+        ),
+    ]);
+  }
+
+  Widget _note(ThemeData theme) {
+    final colors = theme.colorScheme;
+    final detail = message.detail;
+    // what Claude Code shows aside, what it hides dimmer (and folded)
+    final hidden = const {'reminder', 'meta', 'attachment'}.contains(message.kind);
+    final icon = switch (message.kind) {
+      'interrupted' => Icons.block,
+      'compacted' => Icons.compress,
+      'hook' => Icons.webhook,
+      'edited' => Icons.edit_note,
+      'task' => Icons.notifications_none,
+      'output' => Icons.subdirectory_arrow_right,
+      'reminder' => Icons.alarm,
+      _ => Icons.info_outline,
+    };
+    final style = theme.textTheme.bodySmall?.copyWith(
+      color: hidden ? colors.outline.withValues(alpha: 0.7) : colors.outline,
+      fontStyle: message.kind == 'output' ? null : FontStyle.italic,
+      fontFamily: message.kind == 'output' ? 'monospace' : null,
+    );
+    final expandable = detail != null || message.text.length > 160 || message.text.contains('\n');
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: expandable ? () => setState(() => _expanded = !_expanded) : null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 1, right: 8),
+              child: Icon(icon, size: 15, color: style?.color),
+            ),
+            Expanded(
+              child: Text(
+                message.text,
+                maxLines: _expanded ? null : (message.kind == 'output' ? 4 : 1),
+                overflow: _expanded ? TextOverflow.visible : TextOverflow.ellipsis,
+                style: style,
+              ),
+            ),
+            if (expandable) Icon(_expanded ? Icons.expand_less : Icons.expand_more, size: 16, color: style?.color),
+          ]),
+          if (_expanded && detail != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 23, top: 4),
+              child: _CodeBox(text: detail),
+            ),
+          if (_expanded)
+            Padding(padding: const EdgeInsets.only(left: 23), child: _wholeButton(message)),
+        ]),
+      ),
+    );
+  }
+
+  Widget _label(ThemeData theme, String text) => Padding(
+        padding: const EdgeInsets.only(top: 6, bottom: 2),
+        child: Text(text, style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.outline)),
+      );
+
+  /// "Show all" for a text that came cut.
+  Widget _wholeButton(ChatMessage message) {
+    final cut = message.cut;
+    if (cut == null) return const SizedBox.shrink();
+    if (widget.actions.loading.contains(message.id)) {
+      return const Padding(
+        padding: EdgeInsets.all(8),
+        child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 1.5)),
+      );
+    }
+    return TextButton(
+      style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: EdgeInsets.zero),
+      onPressed: () => widget.actions.loadWhole(message),
+      child: Text('Show all (${formatBytes(cut)})'),
+    );
+  }
+
+  Widget _images(ChatMessage message) {
+    final loading = widget.actions.loading.contains(message.id);
+    return Wrap(spacing: 6, runSpacing: 6, children: [
+      for (var i = 0; i < message.images.length; i++)
+        ActionChip(
+          avatar: loading
+              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 1.5))
+              : const Icon(Icons.image_outlined, size: 18),
+          label: Text('Image ${i + 1} · ${formatBytes(message.images[i].bytes)}'),
+          visualDensity: VisualDensity.compact,
+          onPressed: loading ? null : () => widget.actions.openImage(message, i),
+        ),
+    ]);
+  }
+
+  static IconData _toolIcon(String? tool) => switch (tool) {
+        'Bash' => Icons.terminal,
+        'Read' => Icons.visibility_outlined,
+        'Write' => Icons.note_add_outlined,
+        'Edit' || 'MultiEdit' || 'NotebookEdit' => Icons.edit_outlined,
+        'Grep' || 'Glob' => Icons.search,
+        'WebFetch' || 'WebSearch' => Icons.public,
+        'Agent' || 'Task' => Icons.account_tree_outlined,
+        'TodoWrite' => Icons.checklist,
+        _ => Icons.build_outlined,
+      };
+}
+
+/// Monospace text in a box, scrolled sideways rather than wrapped.
+class _CodeBox extends StatelessWidget {
+  const _CodeBox({required this.text, this.error = false});
+
+  final String text;
+  final bool error;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: error ? colors.errorContainer.withValues(alpha: 0.4) : colors.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Text(
+          text.isEmpty ? '(nothing)' : text,
+          style: theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace', height: 1.35),
+        ),
+      ),
+    );
+  }
+}
+
+/// A unified diff: what was taken out in red, what was put in in green.
+class _DiffBox extends StatelessWidget {
+  const _DiffBox({required this.diff});
+
+  final String diff;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final base = theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace', height: 1.35);
+    final added = dark ? const Color(0xFF1E3A24) : const Color(0xFFDDF4E0);
+    final removed = dark ? const Color(0xFF45201F) : const Color(0xFFFBE0DE);
+    final lines = diff.endsWith('\n') ? diff.substring(0, diff.length - 1).split('\n') : diff.split('\n');
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      decoration: BoxDecoration(color: colors.surfaceContainerHighest, borderRadius: BorderRadius.circular(8)),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final line in lines)
+            Container(
+              color: line.startsWith('+')
+                  ? added
+                  : line.startsWith('-')
+                      ? removed
+                      : null,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Text(
+                line,
+                style: line.startsWith('@@') ? base?.copyWith(color: colors.primary) : base,
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// A file a message mentions, to open.
+class _FileButton extends StatelessWidget {
+  const _FileButton({required this.file, required this.onTap});
+
+  final RemoteFile file;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: file.path,
+      child: ActionChip(
+        avatar: Icon(remoteFileIcon(file.kind), size: 18),
+        label: Text('${file.name} · ${formatBytes(file.size)}', overflow: TextOverflow.ellipsis),
+        visualDensity: VisualDensity.compact,
+        onPressed: onTap,
+      ),
+    );
+  }
+}
+
+/// A message sent from here that the transcript does not have yet (or that failed to send).
+class _PendingBubble extends StatelessWidget {
+  const _PendingBubble({required this.pending, required this.onRetry});
+
+  final _Pending pending;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.82),
+          child: Opacity(
+            opacity: 0.6,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: pending.failed ? colors.errorContainer : colors.primaryContainer,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(pending.text, style: theme.textTheme.bodyMedium),
+            ),
+          ),
+        ),
+        const SizedBox(height: 2),
+        if (pending.failed)
+          TextButton.icon(
+            onPressed: onRetry,
+            icon: const Icon(Icons.refresh, size: 16),
+            label: Text('Not sent (${pending.error}): try again', overflow: TextOverflow.ellipsis),
+          )
+        else
+          Text('Sending…', style: theme.textTheme.labelSmall?.copyWith(color: colors.outline)),
+      ]),
+    );
+  }
+}

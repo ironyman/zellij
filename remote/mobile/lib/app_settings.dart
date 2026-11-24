@@ -28,6 +28,10 @@ class AppSettings extends ChangeNotifier {
   /// The ports forwarded from the bridge's computer to this phone's localhost.
   List<PortForward> forwards = [];
 
+  /// Shows what Claude Code itself hides in a chat: system reminders, meta entries, the
+  /// attachments it adds to the context, and thinking it keeps only encrypted.
+  bool chatEverything = false;
+
   bool _loaded = false;
 
   Future<void> load() async {
@@ -39,6 +43,7 @@ class AppSettings extends ChangeNotifier {
       final json = jsonDecode(text) as Map<String, dynamic>;
       hideSystemPanes = json['hideSystemPanes'] as bool? ?? hideSystemPanes;
       keepAlive = json['keepAlive'] as bool? ?? keepAlive;
+      chatEverything = json['chatEverything'] as bool? ?? chatEverything;
       forwards = [
         for (final f in json['forwards'] as List? ?? const [])
           PortForward.fromJson(Map<String, dynamic>.from(f as Map)),
@@ -57,6 +62,7 @@ class AppSettings extends ChangeNotifier {
       value: jsonEncode({
         'hideSystemPanes': hideSystemPanes,
         'keepAlive': keepAlive,
+        'chatEverything': chatEverything,
         'forwards': [for (final forward in forwards) forward.toJson()],
       }),
     );

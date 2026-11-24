@@ -17,6 +17,7 @@ pub mod files;
 pub mod notify;
 pub mod rpc;
 pub mod state;
+pub mod transcript;
 pub mod zellij;
 
 use std::fs::{self, File, OpenOptions};

@@ -158,6 +158,9 @@ Bridge -> device: `{t: "state", state}` on every change, `{t: "notify", notifica
 | `pane.input` | `{session, pane, data}` | `{}` (UTF-8 written as is, eg. `"\u001b[A"`) |
 | `pane.keys` | `{session, pane, keys}` | `{}` (eg. `["Ctrl c"]`) |
 | `pane.focus` | `{session, pane}` | `{}` |
+| `session.transcript` | `{id, agent?, after?, before?, everything?}` | `{messages, start, end, size, more}`: a Claude session's conversation (or, with `agent`, a sub agent's) from its transcript - the end (about 2 MiB of it), what follows the byte offset `after` (the last `end`; `more` when there is more still), or what comes before `before` (the first `start`). See below |
+| `session.follow` | `{id, agent?, after, everything?}` | `{sub}`, then `stream` messages: `{kind: "transcript", messages, start, end, size}` within a quarter of a second of Claude Code writing them, or `{kind: "reset"}` once the transcript got shorter (read it afresh). Ended with `pane.detach` |
+| `session.entry` | `{id, agent?, offset}` | `{messages}`: the messages of the transcript line at `offset` (a message's `offset`), whole - texts not cut, images with their `data` |
 | `file.find` | `{session, pane, row?, column?}` | `{files: [{token, name, text, path, kind, mime, size, row, column, under}]}`: the images, videos and text files whose paths the pane shows (resolved against its folder), nearest to `row` and `column` first (`under`: the one there) |
 | `file.read` | `{token, offset, length}` | `{data, size, eof}`: up to 256 KiB of a file `file.find` offered to this device (`data` in base64) |
 
@@ -171,6 +174,18 @@ task_id`.
 
 Requests that type into panes (or open tabs) or change tasks can be turned off in the bridge's
 configuration (`allow_pane_input`, `allow_task_changes`); they then fail with `"not allowed"`.
+A chat message is `{id, role, text, offset, kind?, cut?, time?, tool?, tool_id?, detail?, diff?,
+error?, agent?, images?, files?}`. `role` is `user` (`kind`: `command` for slash and shell
+commands, `queued` for prompts typed while Claude worked), `assistant`, `thinking` (often empty:
+Claude Code keeps most thinking only encrypted), `tool` (a tool call: `text` sums it up, eg.
+`Edit(src/main.rs)`, `detail` is its input as JSON, `tool_id` its id), `result` (a tool call's
+result, by `tool_id`: `diff` for edits, `error` when it failed, `agent` the sub agent it ran) or
+`note` (`kind`: `output`, `interrupted`, `compacted`, `hook`, `edited`, `task`, and with
+`everything` also `reminder`, `meta` and `attachment`). `cut` is the length of a text that was cut
+(tool results at 2 KiB), `images` are `{media_type, size}` (their data comes with
+`session.entry`), and `files` are the files a message mentions, offered as `file.find` offers
+them.
+
 `file.*` can be turned off with `allow_files`. A device reads only files offered to it: the
 bridge keeps the path behind each token (the newest 512, across reconnections), and never opens a
 path a device sends.

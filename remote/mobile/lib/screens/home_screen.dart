@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../api/client.dart';
 import '../notifications.dart';
 import 'activity_screen.dart';
+import 'chat_screen.dart';
 import 'computers.dart';
 import 'sessions_screen.dart';
 import 'settings_screen.dart';
@@ -57,7 +58,7 @@ class _HomeScreenState extends State<HomeScreen> {
     } else if (target.sessionId != null && client.state?.session(target.sessionId) != null) {
       Navigator.push(
         context,
-        MaterialPageRoute(builder: (_) => SessionScreen(client: client, sessionId: target.sessionId!)),
+        MaterialPageRoute(builder: (_) => ChatScreen(client: client, sessionId: target.sessionId!)),
       );
     }
   }

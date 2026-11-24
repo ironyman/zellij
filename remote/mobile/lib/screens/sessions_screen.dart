@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../api/client.dart';
 import '../api/models.dart';
 import '../widgets.dart';
+import 'chat_screen.dart';
 import 'terminal_screen.dart';
 
 const _stateOrder = ['needs_input', 'working', 'idle', 'ended'];
@@ -75,7 +76,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
                         ),
                         onTap: () => Navigator.push(
                           context,
-                          MaterialPageRoute(builder: (_) => SessionScreen(client: client, sessionId: session.id)),
+                          MaterialPageRoute(builder: (_) => ChatScreen(client: client, sessionId: session.id)),
                         ),
                       );
                     },

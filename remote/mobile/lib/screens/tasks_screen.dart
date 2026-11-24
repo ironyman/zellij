@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import '../api/client.dart';
 import '../api/models.dart';
 import '../widgets.dart';
-import 'sessions_screen.dart';
+import 'chat_screen.dart';
 import 'terminal_screen.dart';
 
 /// The order of the list: what needs a look first.
@@ -197,7 +197,7 @@ class TaskScreen extends StatelessWidget {
                 OutlinedButton.icon(
                   onPressed: () => Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (_) => SessionScreen(client: client, sessionId: session.id)),
+                    MaterialPageRoute(builder: (_) => ChatScreen(client: client, sessionId: session.id)),
                   ),
                   icon: const Icon(Icons.smart_toy_outlined),
                   label: const Text('Claude session'),

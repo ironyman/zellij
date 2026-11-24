@@ -435,9 +435,9 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
       if (!mounted) return;
       if (index == _FilesFound.more) {
         final picked = await _pickFile(found);
-        if (picked != null && mounted) _openFile(picked);
+        if (picked != null && mounted) openRemoteFile(context, widget.client, picked);
       } else {
-        _openFile(found[index]);
+        openRemoteFile(context, widget.client, found[index]);
       }
       return;
     }
@@ -488,34 +488,6 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
           ),
         ),
       );
-
-  /// Through the relay, a big file is asked about first: it is slow there, and the server's
-  /// relayed bytes are limited (per day, and shared with everyone).
-  static const _bigOverRelay = 8 * 1000 * 1000;
-
-  Future<void> _openFile(RemoteFile file) async {
-    final size = file.kind == RemoteFileKind.text && file.size > maxTextBytes ? maxTextBytes : file.size;
-    if (widget.client.path == LinkPath.relay && size > _bigOverRelay) {
-      final go = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text('Open ${formatBytes(size)} through the relay?'),
-          content: const Text('There is no direct connection to the computer right now, so the file would '
-              'come through the server: slowly, and out of a daily allowance of relayed data that a '
-              'big file can use up (the terminal stops updating until the next day if it does).'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('CANCEL')),
-            TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('OPEN')),
-          ],
-        ),
-      );
-      if (go != true || !mounted) return;
-    }
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => FileViewerScreen(client: widget.client, file: file)),
-    );
-  }
 
   static final _urls = RegExp(r'''(?:https?|ftp|file)://[^\s<>"'`]+[^\s<>"'`.,;:!?)\]}]''');
 
@@ -944,14 +916,8 @@ class _FilesFound extends StatelessWidget {
   static const more = -1;
   static const _shown = 3;
 
-  static IconData icon(RemoteFileKind kind) => switch (kind) {
-        RemoteFileKind.image => Icons.image_outlined,
-        RemoteFileKind.video => Icons.movie_outlined,
-        RemoteFileKind.text => Icons.description_outlined,
-      };
-
   static Widget tile(RemoteFile file, VoidCallback onTap) => ListTile(
-        leading: Icon(icon(file.kind)),
+        leading: Icon(remoteFileIcon(file.kind)),
         title: Text('Open ${file.name}', maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: Text('${formatBytes(file.size)} · ${file.path}', maxLines: 1, overflow: TextOverflow.ellipsis),
         onTap: onTap,

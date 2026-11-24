@@ -24,8 +24,9 @@ const MAX_FOUND: usize = 30;
 /// The most words looked up on the file system per `file.find` (a full screen of text has a
 /// couple of thousand).
 const MAX_LOOKUPS: usize = 3000;
-/// Offers kept, for all the devices together (the oldest go first).
-const MAX_OFFERS: usize = 512;
+/// Offers kept, for all the devices together (the oldest go first): a screen's, and those of
+/// the messages of a few long Claude sessions.
+const MAX_OFFERS: usize = 4096;
 /// The biggest piece `file.read` gives (it travels as base64, in one message).
 pub const MAX_READ: usize = 256 * 1024;
 /// How much of a file without a known extension is read to tell whether it is text.
@@ -277,26 +278,42 @@ struct Offer {
     order: u64,
 }
 
+#[derive(Default)]
+struct OffersInner {
+    by_token: HashMap<String, Offer>,
+    by_path: HashMap<(String, PathBuf), String>,
+    next: u64,
+}
+
 /// The offers made, by token.
 #[derive(Clone, Default)]
 pub struct Offers {
-    inner: Arc<Mutex<(HashMap<String, Offer>, u64)>>,
+    inner: Arc<Mutex<OffersInner>>,
 }
 
 impl Offers {
     fn offer(&self, device: &str, path: &Path) -> String {
-        let token = encode(&random_bytes::<18>()).replace(['+', '/', '='], "");
         let mut guard = self.inner.lock().expect("not poisoned");
-        let (offers, next) = &mut *guard;
+        let inner = &mut *guard;
+        inner.next += 1;
+        let order = inner.next;
         // (the same file offered again keeps its token)
-        if let Some((token, _)) = offers.iter().find(|(_, o)| o.device == device && o.path == path) {
-            return token.clone();
+        let key = (device.to_owned(), path.to_owned());
+        if let Some(token) = inner.by_path.get(&key) {
+            let token = token.clone();
+            if let Some(offer) = inner.by_token.get_mut(&token) {
+                offer.order = order;
+            }
+            return token;
         }
-        *next += 1;
-        offers.insert(token.clone(), Offer { device: device.to_owned(), path: path.to_owned(), order: *next });
-        if offers.len() > MAX_OFFERS {
-            if let Some(oldest) = offers.iter().min_by_key(|(_, o)| o.order).map(|(t, _)| t.clone()) {
-                offers.remove(&oldest);
+        let token = encode(&random_bytes::<18>()).replace(['+', '/', '='], "");
+        inner.by_token.insert(token.clone(), Offer { device: device.to_owned(), path: path.to_owned(), order });
+        inner.by_path.insert(key, token.clone());
+        if inner.by_token.len() > MAX_OFFERS {
+            if let Some(oldest) = inner.by_token.iter().min_by_key(|(_, o)| o.order).map(|(t, _)| t.clone()) {
+                if let Some(offer) = inner.by_token.remove(&oldest) {
+                    inner.by_path.remove(&(offer.device, offer.path));
+                }
             }
         }
         token
@@ -304,7 +321,7 @@ impl Offers {
 
     fn path(&self, device: &str, token: &str) -> Option<PathBuf> {
         let guard = self.inner.lock().expect("not poisoned");
-        guard.0.get(token).filter(|o| o.device == device).map(|o| o.path.clone())
+        guard.by_token.get(token).filter(|o| o.device == device).map(|o| o.path.clone())
     }
 }
 
@@ -333,11 +350,44 @@ pub fn find(
         None => (lines.len() - word.row, word.start),
     };
     words.sort_by_key(|word| distance(word));
+    offer_words(offers, device, &words, cwd, home, MAX_FOUND, |word| {
+        at.map_or(false, |_| distance(word) == (0, 0))
+    })
+}
+
+/// The files a message mentions (eg. Claude's answer), in the order it mentions them, offered
+/// to `device`. Only words that look like paths count - with a folder or an extension - since
+/// prose has plenty of words that happen to be file names.
+pub fn find_in_text(offers: &Offers, device: &str, text: &str, cwd: Option<&Path>, home: &Path, max: usize) -> Vec<Value> {
+    let lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    let words: Vec<Word> = words(&lines)
+        .into_iter()
+        .filter(|word| {
+            let text = word.text.as_str();
+            text.contains('/') || text.contains('\\') || Path::new(text).extension().is_some_and(|e| {
+                let e = e.to_string_lossy();
+                !e.is_empty() && e.len() <= 10 && e.chars().all(|c| c.is_ascii_alphanumeric())
+            })
+        })
+        .collect();
+    offer_words(offers, device, &words, cwd, home, max, |_| false)
+}
+
+/// Offers the files the words are (the first `max` that are files a device can show).
+fn offer_words(
+    offers: &Offers,
+    device: &str,
+    words: &[Word],
+    cwd: Option<&Path>,
+    home: &Path,
+    max: usize,
+    under: impl Fn(&Word) -> bool,
+) -> Vec<Value> {
     let mut seen: HashSet<PathBuf> = HashSet::new();
     let mut found = vec![];
     let mut lookups = 0;
-    for word in &words {
-        if found.len() >= MAX_FOUND || lookups >= MAX_LOOKUPS {
+    for word in words {
+        if found.len() >= max || lookups >= MAX_LOOKUPS {
             break;
         }
         for path in candidates(&word.text, cwd, home) {
@@ -363,7 +413,7 @@ pub fn find(
                 "size": metadata.len(),
                 "row": word.row,
                 "column": word.start,
-                "under": at.map_or(false, |_| distance(word) == (0, 0)),
+                "under": under(word),
             }));
             break;
         }

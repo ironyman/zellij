@@ -398,3 +398,143 @@ String formatBytes(int bytes) {
   }
   return '${value < 10 ? value.toStringAsFixed(1) : value.round()} ${units[unit]}';
 }
+
+enum ChatRole { user, assistant, thinking, tool, result, note }
+
+/// An image in a chat message: its data comes with `session.entry` (see [ChatMessage.offset]).
+class ChatImage {
+  ChatImage({required this.mediaType, required this.size, this.data});
+
+  final String mediaType;
+
+  /// Its size in base64 (about 4/3 of its bytes).
+  final int size;
+  final String? data;
+
+  int get bytes => size * 3 ~/ 4;
+}
+
+/// A message of a Claude session's conversation, as the bridge reads it from the transcript
+/// (`session.transcript`; see remote/docs/PROTOCOL.md).
+class ChatMessage {
+  ChatMessage({
+    required this.id,
+    required this.role,
+    required this.text,
+    this.kind,
+    this.offset = 0,
+    this.cut,
+    this.time,
+    this.tool,
+    this.toolId,
+    this.detail,
+    this.diff,
+    this.error = false,
+    this.agent,
+    this.images = const [],
+    this.files = const [],
+  });
+
+  final String id;
+  final ChatRole role;
+  final String text;
+
+  /// What kind of note (`output`, `interrupted`, `compacted`, `hook`, `edited`, `task`,
+  /// `reminder`, `meta`, `attachment`), of user message (`command`, `queued`) or of thinking
+  /// (`redacted`).
+  final String? kind;
+
+  /// Where its line starts in the transcript: what `session.entry` reads it whole by.
+  final int offset;
+
+  /// How long its text is, when what came was cut.
+  final int? cut;
+  final DateTime? time;
+
+  /// For a tool call (and its result): the tool's name (`Bash`, `Edit`...) and the call's id.
+  final String? tool;
+  final String? toolId;
+
+  /// A tool call's input (JSON), or a note's details.
+  final String? detail;
+
+  /// A tool result's diff (for edits), unified.
+  final String? diff;
+
+  /// A tool result: whether the call failed.
+  final bool error;
+
+  /// A tool result: the sub agent it ran, whose conversation can be read (`agent`).
+  final String? agent;
+  final List<ChatImage> images;
+
+  /// The files it mentions, which the phone can open.
+  final List<RemoteFile> files;
+
+  static ChatMessage? fromJson(Map<String, dynamic> json) {
+    final role = switch (json['role']) {
+      'user' => ChatRole.user,
+      'assistant' => ChatRole.assistant,
+      'thinking' => ChatRole.thinking,
+      'tool' => ChatRole.tool,
+      'result' => ChatRole.result,
+      'note' => ChatRole.note,
+      _ => null,
+    };
+    if (role == null) return null;
+    final time = _string(json['time']);
+    return ChatMessage(
+      id: _string(json['id']) ?? '',
+      role: role,
+      text: _string(json['text']) ?? '',
+      kind: _string(json['kind']),
+      offset: _int(json['offset']) ?? 0,
+      cut: _int(json['cut']),
+      time: time == null ? null : DateTime.tryParse(time)?.toLocal(),
+      tool: _string(json['tool']),
+      toolId: _string(json['tool_id']),
+      detail: _string(json['detail']),
+      diff: _string(json['diff']),
+      error: json['error'] == true,
+      agent: _string(json['agent']),
+      images: [
+        for (final i in json['images'] as List? ?? const [])
+          if (i is Map)
+            ChatImage(
+              mediaType: _string(i['media_type']) ?? 'image/png',
+              size: _int(i['size']) ?? 0,
+              data: _string(i['data']),
+            ),
+      ],
+      files: [
+        for (final f in json['files'] as List? ?? const [])
+          if (f is Map)
+            if (RemoteFile.fromJson(Map<String, dynamic>.from(f)) case final file?) file,
+      ],
+    );
+  }
+}
+
+/// A piece of a transcript: its messages, the bytes they come from (`start` to `end`), the
+/// transcript's size, and whether more follows `end`.
+class TranscriptPiece {
+  TranscriptPiece({required this.messages, required this.start, required this.end, required this.size, this.more = false});
+
+  final List<ChatMessage> messages;
+  final int start;
+  final int end;
+  final int size;
+  final bool more;
+
+  factory TranscriptPiece.fromJson(Map<String, dynamic> json) => TranscriptPiece(
+        messages: [
+          for (final m in json['messages'] as List? ?? const [])
+            if (m is Map)
+              if (ChatMessage.fromJson(Map<String, dynamic>.from(m)) case final message?) message,
+        ],
+        start: _int(json['start']) ?? 0,
+        end: _int(json['end']) ?? 0,
+        size: _int(json['size']) ?? 0,
+        more: json['more'] == true,
+      );
+}

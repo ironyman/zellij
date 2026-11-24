@@ -327,6 +327,46 @@ void main() {
     expect(formatBytes(12345678), '12 MB');
   });
 
+  test('a followed transcript comes as it is written, and is followed again after a reconnect', () async {
+    final (client, link) = await connected();
+    link.emit({'t': 'link', 'status': 'direct'});
+    await settle();
+    final sent = link.nextSent();
+    final following = client.follow('s1', after: 100, everything: true);
+    final request = await sent;
+    expect(request['method'], 'session.follow');
+    expect(request['params'], {'id': 's1', 'after': 100, 'everything': true});
+    link.emit({'t': 'res', 'id': request['id'], 'ok': true, 'result': {'sub': 's5'}});
+    final follow = await following;
+    final events = <Map<String, dynamic>>[];
+    follow.events.listen(events.add);
+
+    link.emit({'t': 'stream', 'sub': 's5', 'kind': 'transcript', 'messages': [{'id': 'a', 'role': 'assistant', 'text': 'hi'}], 'start': 100, 'end': 180, 'size': 180});
+    await settle();
+    expect(events.single['kind'], 'transcript');
+    expect(follow.end, 180);
+
+    // the link drops and comes back: followed again from where it was
+    link.emit({'t': 'link', 'status': 'connecting'});
+    await settle();
+    expect(events.last['kind'], 'reconnecting');
+    final again = link.nextSentMany(2);
+    link.emit({'t': 'link', 'status': 'relay'});
+    final [detach, refollow] = await again;
+    expect(detach['method'], 'pane.detach');
+    expect(refollow['method'], 'session.follow');
+    expect(refollow['params']['after'], 180);
+    link.emit({'t': 'res', 'id': refollow['id'], 'ok': true, 'result': {'sub': 's9'}});
+    await settle();
+    expect(follow.sub, 's9');
+    expect(events.last['kind'], 'reattached');
+
+    // a reset ends it
+    link.emit({'t': 'stream', 'sub': 's9', 'kind': 'reset'});
+    await settle();
+    expect(events.map((e) => e['kind']), containsAllInOrder(['reset', 'closed']));
+  });
+
   test('requests wait for the link to be up', () async {
     final (client, _) = await connected();
     await expectLater(client.deleteTask('1'), throwsA(isA<RequestError>()));

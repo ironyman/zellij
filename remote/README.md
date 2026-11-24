@@ -7,7 +7,11 @@ Pebble:
 - get a notification when a task starts, finishes or fails, or when Claude needs input
 - add, change, delete and schedule tasks, or run one now
 - type a message to a task's agent or to a Claude session (or approve a permission prompt)
+- chat with a Claude session: its whole conversation as Claude Code writes it - prompts, answers,
+  thinking, tool calls with their results and diffs, sub agents, images - and a message box that
+  types into its pane; the files a message mentions open in a viewer
 - list the Zellij sessions and their panes, attach to a pane, watch it live and type into it
+- long press a pane to open the images, videos and text files it shows the paths of
 
 Everything between Zellij and the apps is **end-to-end encrypted**, and goes **peer to peer** over
 a hole punched TCP connection (the way RustDesk does it) whenever the networks allow. When they do
