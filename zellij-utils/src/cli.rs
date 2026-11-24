@@ -118,6 +118,12 @@ pub struct CliArgs {
     #[clap(long, hide = true, num_args = 0.., value_names = ["PROCESS"])]
     pub claude_session_processes: Option<Vec<String>>,
 
+    /// Print the given Claude Code transcripts whose last message is the user interrupting Claude,
+    /// as `interrupted <time> <transcript>` lines (what the command palette runs to tell that a
+    /// session stopped working: Claude Code runs no hook then)
+    #[clap(long, hide = true, num_args = 0.., value_names = ["TRANSCRIPT"])]
+    pub claude_session_interrupts: Option<Vec<String>>,
+
     /// Zellij Remote (the mobile and Pebble apps): `--remote <CACHE_DIR> setup|pair|run|start|stop|
     /// status|devices|revoke <id>`, with the command palette's cache folder (what the palette's
     /// "Zellij Remote" items run)

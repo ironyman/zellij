@@ -130,7 +130,14 @@ pub fn session_changes(
         let (heading, kind) = match session.state.as_str() {
             "needs_input" => ("Claude needs input", "needs_input"),
             // (AI tasks are told about by `task_changes`)
-            "idle" if old.state == "working" && task_id.is_none() => ("Claude finished", "done"),
+            // (not when the user interrupted it: they know)
+            "idle"
+                if old.state == "working"
+                    && task_id.is_none()
+                    && session.activity.as_deref() != Some("interrupted") =>
+            {
+                ("Claude finished", "done")
+            },
             _ => continue,
         };
         let name = session_name(session, title(session).as_deref());
@@ -224,10 +231,16 @@ mod tests {
             ..Default::default()
         };
         let no_title = &mut |_: &Session| None;
-        let changes = |before: &Session, after: &Session, title: &mut dyn FnMut(&Session) -> Option<String>| {
+        let changes = |before: &Session,
+                       after: &Session,
+                       title: &mut dyn FnMut(&Session) -> Option<String>| {
             session_changes(&[before.clone()], &[after.clone()], title)
         };
-        let waiting = changes(&session("working", None), &session("needs_input", None), no_title);
+        let waiting = changes(
+            &session("working", None),
+            &session("needs_input", None),
+            no_title,
+        );
         assert_eq!(waiting[0].title, "Claude needs input");
         assert_eq!(waiting[0].body, "clean up: Bash: rm -rf target");
         let finished = changes(
@@ -237,8 +250,19 @@ mod tests {
         );
         assert_eq!(finished[0].kind, "done");
         assert_eq!(finished[0].body, "Cleanup");
+        // the user interrupting it is not it finishing
+        let interrupted = Session {
+            activity: Some("interrupted".to_owned()),
+            ..session("idle", None)
+        };
+        assert!(changes(&session("working", None), &interrupted, no_title).is_empty());
         // the session of an AI task finishing is told about as the task
-        assert!(changes(&session("working", Some((7, 1))), &session("idle", Some((7, 1))), no_title).is_empty());
+        assert!(changes(
+            &session("working", Some((7, 1))),
+            &session("idle", Some((7, 1))),
+            no_title
+        )
+        .is_empty());
         let waiting = changes(
             &session("working", Some((7, 1))),
             &session("needs_input", Some((7, 1))),

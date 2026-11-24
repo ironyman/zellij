@@ -44,6 +44,11 @@ const QUIET_WITHOUT_EVENTS_SECONDS: u64 = FORGET_ENDED_AFTER_SECONDS;
 /// `start_process_check`).
 const PROCESSES_FLAG: &str = "--claude-session-processes";
 const PROCESS_CHECK_CONTEXT_KEY: &str = "command_palette_claude_session_processes";
+/// What the palette runs to find the sessions the user interrupted (see `start_interrupt_check`).
+const INTERRUPTS_FLAG: &str = "--claude-session-interrupts";
+const INTERRUPT_CHECK_CONTEXT_KEY: &str = "command_palette_claude_session_interrupts";
+/// The activity of a session the user interrupted (see `mark_interrupted`).
+pub const INTERRUPTED_ACTIVITY: &str = "interrupted";
 /// How long the events the hooks saved are kept (and applied again), see `read_events`.
 const KEEP_EVENTS_SECONDS: u64 = 120;
 const MAX_SESSIONS: usize = 200;
@@ -256,7 +261,9 @@ pub fn describe_end_reason(reason: &str) -> String {
         "other" => "exited",
         "pane closed" => "its pane was closed",
         "Zellij session exited" => "its Zellij session exited",
-        "process exited" => "Claude exited without ending the session (killed, or its terminal was closed)",
+        "process exited" => {
+            "Claude exited without ending the session (killed, or its terminal was closed)"
+        },
         "no events" => "no events for a long time (presumed gone)",
         other => other,
     }
@@ -658,6 +665,86 @@ pub fn parse_gone_processes(output: &str) -> Vec<(u32, u64)> {
             Some((pid.parse().ok()?, start.parse().ok()?))
         })
         .collect()
+}
+
+/// Asks Zellij which of the sessions that are working (or waiting for the user) were interrupted
+/// by the user since: Claude Code runs no hook then (not `Stop`), but writes it to the transcript.
+/// Returns whether it did (not when no such session has a known transcript). The result should
+/// be passed to `handle_interrupt_check_result`.
+pub fn start_interrupt_check(sessions: &[Session]) -> bool {
+    let mut transcripts: Vec<&str> = sessions
+        .iter()
+        .filter(|s| matches!(s.state, SessionState::Working | SessionState::NeedsInput))
+        .filter_map(|s| s.transcript.as_deref())
+        .collect();
+    transcripts.sort();
+    transcripts.dedup();
+    if transcripts.is_empty() {
+        return false;
+    }
+    let mut command = vec!["zellij", INTERRUPTS_FLAG];
+    command.extend(transcripts);
+    let mut context = BTreeMap::new();
+    context.insert(INTERRUPT_CHECK_CONTEXT_KEY.to_owned(), String::new());
+    run_command_with_env_variables_and_cwd(
+        &command,
+        BTreeMap::new(),
+        std::path::PathBuf::from("/cache"),
+        context,
+    );
+    true
+}
+
+/// The transcripts that end with the user interrupting Claude, and when (nanoseconds since the
+/// epoch), if this result belongs to `start_interrupt_check` (none if the check failed).
+pub fn handle_interrupt_check_result(
+    exit_code: Option<i32>,
+    stdout: &[u8],
+    context: &BTreeMap<String, String>,
+) -> Option<Vec<(u64, String)>> {
+    context.get(INTERRUPT_CHECK_CONTEXT_KEY)?;
+    if exit_code != Some(0) {
+        return Some(vec![]);
+    }
+    Some(parse_interrupts(&String::from_utf8_lossy(stdout)))
+}
+
+/// Reads the `interrupted <time> <transcript>` lines of `zellij --claude-session-interrupts`.
+pub fn parse_interrupts(output: &str) -> Vec<(u64, String)> {
+    output
+        .lines()
+        .filter_map(|line| line.trim_end_matches('\r').strip_prefix("interrupted "))
+        .filter_map(|rest| {
+            let (time, transcript) = rest.split_once(' ')?;
+            Some((time.parse().ok()?, transcript.to_owned()))
+        })
+        .collect()
+}
+
+/// Makes the sessions that were working (or waiting for the user) idle when their transcript
+/// says the user interrupted them after their last event (an interruption before it belongs to
+/// an earlier turn: the user went on since). Returns whether any changed.
+pub fn mark_interrupted(sessions: &mut [Session], interrupts: &[(u64, String)]) -> bool {
+    let mut changed = false;
+    for session in sessions
+        .iter_mut()
+        .filter(|s| matches!(s.state, SessionState::Working | SessionState::NeedsInput))
+    {
+        let Some(time) = interrupts
+            .iter()
+            .find(|(_, transcript)| session.transcript.as_deref() == Some(transcript.as_str()))
+            .map(|(time, _)| *time)
+            .filter(|time| *time > session.last_event)
+        else {
+            continue;
+        };
+        session.state = SessionState::Idle;
+        session.activity = Some(INTERRUPTED_ACTIVITY.to_owned());
+        session.last_event = time;
+        session.updated = session.updated.max(time / 1_000_000_000);
+        changed = true;
+    }
+    changed
 }
 
 /// Ends the live sessions whose process is gone. Returns whether any was.
@@ -1523,14 +1610,20 @@ mod tests {
         let json = r#"{"session_id":"abc","hook_event_name":"SessionStart"}"#;
         let with_process = parse_event(
             &format!("{}-77.evt", t),
-            &format!("zellij_session \nzellij_pane \ntask_run \nprocess 4242 1791817000\n--\n{}", json),
+            &format!(
+                "zellij_session \nzellij_pane \ntask_run \nprocess 4242 1791817000\n--\n{}",
+                json
+            ),
         )
         .unwrap();
         assert_eq!(with_process.process, Some((4242, 1791817000)));
         let mut sessions = vec![];
         apply(&mut sessions, &with_process);
         // tool calls do not tell the process: it is kept
-        apply(&mut sessions, &event(t + 1, "PreToolUse", r#","tool_name":"Bash""#));
+        apply(
+            &mut sessions,
+            &event(t + 1, "PreToolUse", r#","tool_name":"Bash""#),
+        );
         assert_eq!(sessions[0].process, Some((4242, 1791817000)));
         // saved and read back
         assert_eq!(from_kdl(&to_kdl(&sessions)).unwrap(), sessions);
@@ -1541,20 +1634,31 @@ mod tests {
         // another process (eg. the pid was reused) ends nothing
         assert!(!end_gone_processes(&mut sessions, &[(4242, 5)], NOW));
         assert!(sessions[0].is_live());
-        assert!(end_gone_processes(&mut sessions, &[(4242, 1791817000)], NOW + 60));
+        assert!(end_gone_processes(
+            &mut sessions,
+            &[(4242, 1791817000)],
+            NOW + 60
+        ));
         assert_eq!(
             sessions[0].state,
             SessionState::Ended(Some("process exited".to_owned()))
         );
         // ended sessions are not checked again
-        assert!(!end_gone_processes(&mut sessions, &[(4242, 1791817000)], NOW + 120));
+        assert!(!end_gone_processes(
+            &mut sessions,
+            &[(4242, 1791817000)],
+            NOW + 120
+        ));
     }
 
     #[test]
     fn why_a_session_ended_or_failed_is_kept() {
         let t = NOW * NS;
         let mut sessions = vec![];
-        apply(&mut sessions, &event(t, "UserPromptSubmit", r#","prompt":"go""#));
+        apply(
+            &mut sessions,
+            &event(t, "UserPromptSubmit", r#","prompt":"go""#),
+        );
         // applying an event again (they are read on every check for a while) changes nothing
         let again = event(t, "UserPromptSubmit", r#","prompt":"go""#);
         assert!(!apply(&mut sessions, &again));
@@ -1563,7 +1667,10 @@ mod tests {
             "StopFailure",
             r#","error":"rate_limit","error_details":"429\nToo many requests","last_assistant_message":"{\"error\":\"no\"}""#,
         );
-        assert_eq!(failure.error.as_deref(), Some("rate_limit: 429 Too many requests"));
+        assert_eq!(
+            failure.error.as_deref(),
+            Some("rate_limit: 429 Too many requests")
+        );
         apply(&mut sessions, &failure);
         assert_eq!(
             sessions[0].outcome().as_deref(),
@@ -1631,6 +1738,65 @@ mod tests {
             ids(NOW + QUIET_WITHOUT_EVENTS_SECONDS + 1),
             vec!["working", "working-in-pane", "idle", "needs-input"]
         );
+    }
+
+    #[test]
+    fn sessions_the_user_interrupted_become_idle() {
+        let session = |id: &str, state: SessionState| Session {
+            id: id.to_owned(),
+            cwd: String::new(),
+            zellij_session: None,
+            pane: None,
+            state,
+            activity: Some("Bash".to_owned()),
+            first_prompt: Some("p".to_owned()),
+            last_prompt: None,
+            started: NOW,
+            updated: NOW,
+            last_event: NOW * NS,
+            transcript: Some(format!("C:\\t\\{}.jsonl", id)),
+            task_run: None,
+            process: None,
+        };
+        let mut sessions = vec![
+            session("working", SessionState::Working),
+            session("asking", SessionState::NeedsInput),
+            // its next prompt came after the interruption
+            session("went-on", SessionState::Working),
+            session("idle", SessionState::Ended(None)),
+        ];
+        let output = format!(
+            "interrupted {} C:\\t\\working.jsonl\r\ninterrupted {} C:\\t\\asking.jsonl\n\
+             interrupted {} C:\\t\\went-on.jsonl\ninterrupted {} C:\\t\\idle.jsonl\nother line\n",
+            (NOW + 5) * NS,
+            (NOW + 6) * NS,
+            NOW * NS - 1,
+            (NOW + 5) * NS
+        );
+        let interrupts = parse_interrupts(&output);
+        assert_eq!(interrupts.len(), 4);
+        assert_eq!(
+            interrupts[0],
+            ((NOW + 5) * NS, "C:\\t\\working.jsonl".to_owned())
+        );
+        assert!(mark_interrupted(&mut sessions, &interrupts));
+        assert_eq!(sessions[0].state, SessionState::Idle);
+        assert_eq!(sessions[0].activity.as_deref(), Some(INTERRUPTED_ACTIVITY));
+        assert_eq!(sessions[0].last_event, (NOW + 5) * NS);
+        assert_eq!(sessions[0].updated, NOW + 5);
+        assert_eq!(sessions[1].state, SessionState::Idle);
+        assert_eq!(sessions[2].state, SessionState::Working);
+        assert_eq!(sessions[3].state, SessionState::Ended(None));
+        // once only, and the events that came before it do not undo it
+        assert!(!mark_interrupted(&mut sessions, &interrupts));
+        let before = event(NOW * NS + 1, "PostToolUse", "");
+        let mut working = vec![sessions[0].clone()];
+        working[0].id = "abc".to_owned();
+        assert!(!apply(&mut working, &before));
+        assert_eq!(working[0].state, SessionState::Idle);
+        let next = event((NOW + 9) * NS, "UserPromptSubmit", r#","prompt":"go on""#);
+        assert!(apply(&mut working, &next));
+        assert_eq!(working[0].state, SessionState::Working);
     }
 
     #[test]
@@ -1802,7 +1968,10 @@ mod tests {
         assert_eq!(empty["hooks"]["Stop"].as_array().unwrap().len(), 1);
         // installed before an event was hooked
         let mut older = empty.clone();
-        older["hooks"].as_object_mut().unwrap().remove("StopFailure");
+        older["hooks"]
+            .as_object_mut()
+            .unwrap()
+            .remove("StopFailure");
         assert!(has_old_hooks(&older));
         install(&mut older, &command).unwrap();
         assert_eq!(older, empty);

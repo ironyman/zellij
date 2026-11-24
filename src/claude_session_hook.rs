@@ -61,13 +61,11 @@ pub fn run(args: &[String]) {
     } else {
         String::new()
     };
-    let quiet = name.as_deref().map_or(false, |name| QUIET_EVENTS.contains(&name));
+    let quiet = name
+        .as_deref()
+        .map_or(false, |name| QUIET_EVENTS.contains(&name));
     // (not on tool calls, which come often: the process stays the same)
-    let process = if quiet {
-        None
-    } else {
-        claude_process()
-    };
+    let process = if quiet { None } else { claude_process() };
     let header = Header {
         zellij_session: &env("ZELLIJ_SESSION_NAME"),
         zellij_pane: &env("ZELLIJ_PANE_ID"),
@@ -182,11 +180,7 @@ fn tell_session(session: &str, actions: Vec<Action>) {
         let Ok(os_input) = zellij_client::os_input_output::get_cli_client_os_input() else {
             return;
         };
-        zellij_client::cli_client::start_cli_client(
-            Box::new(os_input),
-            session,
-            actions,
-        );
+        zellij_client::cli_client::start_cli_client(Box::new(os_input), session, actions);
     });
 }
 
@@ -240,7 +234,17 @@ fn save_event(
 
 /// What runs between Claude Code and its hook (the shell it runs the hook command with).
 const SHELLS: &[&str] = &[
-    "sh", "bash", "dash", "zsh", "fish", "nu", "cmd", "powershell", "pwsh", "env", "conhost",
+    "sh",
+    "bash",
+    "dash",
+    "zsh",
+    "fish",
+    "nu",
+    "cmd",
+    "powershell",
+    "pwsh",
+    "env",
+    "conhost",
 ];
 
 /// The name of a process without `.exe`, in lower case.
@@ -315,6 +319,65 @@ pub fn check_processes(processes: &[String]) {
     std::process::exit(0);
 }
 
+/// How much of the end of a transcript is read for its last message (see `interrupted_at`).
+const INTERRUPT_TAIL_BYTES: u64 = 512 * 1024;
+/// What Claude Code writes to the transcript, as the user's message, when the user interrupts it
+/// (Esc or Ctrl c, or `… for tool use` while a tool runs).
+const INTERRUPT_MARKER: &str = "[Request interrupted by user";
+
+/// `zellij --claude-session-interrupts <transcript>...`: prints `interrupted <time> <transcript>`
+/// for each transcript whose last message is the user interrupting Claude, with when that was
+/// (nanoseconds since the epoch). Claude Code runs no hook then (not `Stop`), so this is how the
+/// palette tells that a session that was working is not anymore.
+pub fn check_interrupts(transcripts: &[String]) {
+    let mut out = io::stdout().lock();
+    for transcript in transcripts {
+        if let Some(time) = interrupted_at(Path::new(transcript)) {
+            let _ = writeln!(out, "interrupted {} {}", time, transcript);
+        }
+    }
+    std::process::exit(0);
+}
+
+/// When the user interrupted Claude, if that is the last message of the transcript (the last
+/// entry of the main conversation by the user or Claude: other entries, eg. the title or costs,
+/// are written after it).
+fn interrupted_at(transcript: &Path) -> Option<u128> {
+    use std::io::{Seek, SeekFrom};
+    let mut file = fs::File::open(transcript).ok()?;
+    let len = file.metadata().ok()?.len();
+    let start = len.saturating_sub(INTERRUPT_TAIL_BYTES);
+    file.seek(SeekFrom::Start(start)).ok()?;
+    let mut tail = Vec::new();
+    file.read_to_end(&mut tail).ok()?;
+    let tail = String::from_utf8_lossy(&tail);
+    // (the first line may be cut: it does not parse, and is skipped)
+    let last = tail
+        .lines()
+        .rev()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .find(|entry| {
+            matches!(entry["type"].as_str(), Some("user" | "assistant"))
+                && entry["isSidechain"].as_bool() != Some(true)
+        })?;
+    if last["type"] != "user" {
+        return None;
+    }
+    let is_marker = |text: &str| text.starts_with(INTERRUPT_MARKER);
+    let interrupted = match &last["message"]["content"] {
+        serde_json::Value::String(text) => is_marker(text),
+        serde_json::Value::Array(items) => items
+            .iter()
+            .any(|item| item["type"] == "text" && item["text"].as_str().map_or(false, is_marker)),
+        _ => false,
+    };
+    if !interrupted {
+        return None;
+    }
+    let time = humantime::parse_rfc3339_weak(last["timestamp"].as_str()?).ok()?;
+    Some(time.duration_since(UNIX_EPOCH).ok()?.as_nanos())
+}
+
 /// Whether two start times of a process are the same one (they are rounded to seconds, which may
 /// differ by one between reads).
 fn same_start(a: u64, b: u64) -> bool {
@@ -360,10 +423,42 @@ mod tests {
     }
 
     #[test]
+    fn interruptions_are_read_from_the_transcript() {
+        let dir = std::env::temp_dir().join(format!(
+            "zellij-claude-session-interrupt-test-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let transcript = dir.join("abc.jsonl");
+        let prompt = r#"{"type":"user","isSidechain":false,"message":{"role":"user","content":"fix it"},"timestamp":"2026-11-15T09:38:20.000Z"}"#;
+        let answer = r#"{"type":"assistant","isSidechain":false,"message":{"content":[{"type":"text","text":"On it"}]},"timestamp":"2026-11-15T09:38:25.000Z"}"#;
+        let interrupt = r#"{"type":"user","isSidechain":false,"message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]},"timestamp":"2026-11-15T09:38:27.646Z"}"#;
+        let sidechain = r#"{"type":"assistant","isSidechain":true,"message":{"content":[]},"timestamp":"2026-11-15T09:38:28.000Z"}"#;
+        let after = r#"{"type":"last-prompt","lastPrompt":"fix it"}"#;
+        let write = |lines: &[&str]| fs::write(&transcript, lines.join("\n") + "\n").unwrap();
+        // the entries written after the interruption do not hide it
+        write(&[prompt, answer, interrupt, sidechain, after, "{cut"]);
+        assert_eq!(interrupted_at(&transcript), Some(1_794_735_507_646_000_000));
+        // the next prompt (or Claude answering it) does
+        write(&[prompt, interrupt, prompt]);
+        assert_eq!(interrupted_at(&transcript), None);
+        write(&[prompt, interrupt, prompt, answer]);
+        assert_eq!(interrupted_at(&transcript), None);
+        // a prompt that only quotes the marker is not one
+        let quoting = prompt.replace("fix it", "why [Request interrupted by user]?");
+        write(&[prompt, &quoting]);
+        assert_eq!(interrupted_at(&transcript), None);
+        assert_eq!(interrupted_at(&dir.join("missing.jsonl")), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn the_event_name_is_read_from_the_hook_input() {
         assert_eq!(
-            event_name(r#"{"session_id":"abc","hook_event_name" : "Stop","stop_hook_active":false}"#)
-                .as_deref(),
+            event_name(
+                r#"{"session_id":"abc","hook_event_name" : "Stop","stop_hook_active":false}"#
+            )
+            .as_deref(),
             Some("Stop")
         );
         assert_eq!(event_name(r#"{"session_id":"abc"}"#), None);

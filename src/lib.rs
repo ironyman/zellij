@@ -92,6 +92,9 @@ fn main() {
     if let Some(processes) = &opts.claude_session_processes {
         claude_session_hook::check_processes(processes);
     }
+    if let Some(transcripts) = &opts.claude_session_interrupts {
+        claude_session_hook::check_interrupts(transcripts);
+    }
     if let Some(args) = &opts.remote {
         std::process::exit(zellij_remote::host::main(args));
     }

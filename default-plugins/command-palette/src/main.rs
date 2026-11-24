@@ -450,10 +450,9 @@ impl<'de> ZellijWorker<'de> for LoadWorker {
             projects: projects::load(),
         };
         match serde_json::to_string(&loaded) {
-            Ok(payload) => post_message_to_plugin(PluginMessage::new_to_plugin(
-                LOADED_MESSAGE,
-                &payload,
-            )),
+            Ok(payload) => {
+                post_message_to_plugin(PluginMessage::new_to_plugin(LOADED_MESSAGE, &payload))
+            },
             Err(e) => eprintln!("Failed to send what was loaded to the palette: {}", e),
         }
     }
@@ -770,6 +769,11 @@ impl State {
                     claude_sessions::handle_process_check_result(exit_code, &stdout, &context)
                 {
                     return self.end_gone_claude_processes(&gone);
+                }
+                if let Some(interrupts) =
+                    claude_sessions::handle_interrupt_check_result(exit_code, &stdout, &context)
+                {
+                    return self.mark_interrupted_claude_sessions(&interrupts);
                 }
                 if let Some((session_id, result)) =
                     claude_sessions::handle_stats_result(exit_code, &stdout, &stderr, &context)
@@ -3719,6 +3723,8 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         if self.task_checks % CLAUDE_PROCESS_CHECK_EVERY == 0 {
             claude_sessions::start_process_check(&self.claude_sessions);
         }
+        // (on every check: an interruption runs no hook, see `start_interrupt_check`)
+        claude_sessions::start_interrupt_check(&self.claude_sessions);
         // what the hooks of runs (and of Claude sessions) reported since
         for report in tasks::take_status_reports() {
             self.report_run(report.task_id, report.run, report.status);
@@ -4314,6 +4320,23 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         match claude_sessions::update(|sessions| {
             claude_sessions::end_gone_processes(sessions, gone, now);
             claude_sessions::prune(sessions, now);
+        }) {
+            Ok(sessions) => self.claude_sessions = sessions,
+            Err(e) => self.status = Some(Status::Error(e)),
+        }
+        self.send_ai_task_menu();
+        self.render_task_views()
+    }
+    /// Makes the Claude sessions the user interrupted idle (see
+    /// `claude_sessions::start_interrupt_check`).
+    fn mark_interrupted_claude_sessions(&mut self, interrupts: &[(u64, String)]) -> RenderResponse {
+        // (on a copy first: most checks change nothing, and saving would then be for nothing)
+        let mut sessions = self.claude_sessions.clone();
+        if interrupts.is_empty() || !claude_sessions::mark_interrupted(&mut sessions, interrupts) {
+            return RenderResponse::Nothing;
+        }
+        match claude_sessions::update(|sessions| {
+            claude_sessions::mark_interrupted(sessions, interrupts);
         }) {
             Ok(sessions) => self.claude_sessions = sessions,
             Err(e) => self.status = Some(Status::Error(e)),
