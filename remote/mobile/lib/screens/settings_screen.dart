@@ -1,5 +1,5 @@
-// The Settings tab: Zellij lists, keeping the link up in the background, and the ports
-// forwarded from the bridge's computer.
+// The Settings tab: the paired computers, Zellij lists, keeping the link up in the background,
+// and the ports forwarded from the bridge's computer.
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,10 +9,12 @@ import '../api/models.dart';
 import '../app_settings.dart';
 import '../background_service.dart';
 import '../system.dart';
+import 'computers.dart';
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key, required this.client});
+  const SettingsScreen({super.key, required this.client, required this.computers});
   final RemoteClient client;
+  final ComputerActions computers;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -56,6 +58,15 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     return ListenableBuilder(
       listenable: Listenable.merge([settings, widget.client]),
       builder: (context, _) => ListView(padding: const EdgeInsets.only(bottom: 88), children: [
+        _heading(context, 'Computers'),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+          child: Text(
+            'Connected to one at a time: tap another to switch to it. Notifications come from all of them.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+        ComputerTiles(client: widget.client, actions: widget.computers),
         _heading(context, 'Zellij'),
         SwitchListTile(
           title: const Text('Hide system panes'),

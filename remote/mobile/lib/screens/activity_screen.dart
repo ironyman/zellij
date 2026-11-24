@@ -38,7 +38,7 @@ class ActivityScreen extends StatelessWidget {
               trailing: notice.time == null ? null : Text(formatAgo(notice.time!)),
               onTap: notice.taskId == null && notice.sessionId == null
                   ? null
-                  : () => onOpen((taskId: notice.taskId, sessionId: notice.sessionId)),
+                  : () => onOpen((hostId: null, taskId: notice.taskId, sessionId: notice.sessionId)),
             );
           },
         );

@@ -5,17 +5,18 @@ import 'package:flutter/material.dart';
 import '../api/client.dart';
 import '../notifications.dart';
 import 'activity_screen.dart';
+import 'computers.dart';
 import 'sessions_screen.dart';
 import 'settings_screen.dart';
 import 'tasks_screen.dart';
 import 'zellij_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.client, required this.notifications, required this.onUnpair});
+  const HomeScreen({super.key, required this.client, required this.notifications, required this.computers});
 
   final RemoteClient client;
   final Notifications notifications;
-  final Future<void> Function() onUnpair;
+  final ComputerActions computers;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -45,6 +46,8 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Opens what a notification is about, once the state is known.
   Future<void> _open(NoticeTarget target) async {
     final client = widget.client;
+    // (another computer's: opened once connected to it, see main.dart)
+    if (target.hostId != null && target.hostId != client.pairing.hostId) return;
     for (var i = 0; i < 50 && client.state == null; i++) {
       await Future.delayed(const Duration(milliseconds: 100));
     }
@@ -60,19 +63,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _confirmUnpair() async {
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Unpair?'),
-        content: Text('This device stops getting the tasks and notifications of '
-            '${widget.client.state?.hostName ?? widget.client.pairing.hostName}.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Unpair')),
-        ],
-      ),
-    );
-    if (yes == true) await widget.onUnpair();
+    final pairing = widget.client.pairing;
+    if (await confirmUnpair(context, computerName(pairing, widget.client))) await widget.computers.unpair(pairing);
   }
 
   @override
@@ -85,19 +77,29 @@ class _HomeScreenState extends State<HomeScreen> {
         return Scaffold(
           drawer: ZellijDrawer(client: client),
           appBar: AppBar(
-            title: Row(children: [
-              _LinkDot(client: client),
-              const SizedBox(width: 8),
-              Flexible(child: Text(hostName.isEmpty ? 'Zellij' : hostName, overflow: TextOverflow.ellipsis)),
-              if (client.path != null) ...[
-                const SizedBox(width: 8),
-                _PathChip(path: client.path!),
-              ],
-            ]),
+            // (tapped: the paired computers, to switch to another)
+            title: InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => showComputers(context, client, widget.computers),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(children: [
+                  _LinkDot(client: client),
+                  const SizedBox(width: 8),
+                  Flexible(child: Text(hostName.isEmpty ? 'Zellij' : hostName, overflow: TextOverflow.ellipsis)),
+                  const Icon(Icons.arrow_drop_down),
+                  if (client.path != null) ...[
+                    const SizedBox(width: 4),
+                    _PathChip(path: client.path!),
+                  ],
+                ]),
+              ),
+            ),
             actions: [
               PopupMenuButton<String>(
                 onSelected: (value) {
                   if (value == 'unpair') _confirmUnpair();
+                  if (value == 'computers') showComputers(context, client, widget.computers);
                   if (value == 'direct') client.retryDirect();
                   if (value == 'reconnect') client.reconnect();
                 },
@@ -111,6 +113,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ? 'Push notifications on'
                         : 'Notifications while the app runs'),
                   ),
+                  const PopupMenuItem(value: 'computers', child: Text('Switch computer')),
                   const PopupMenuItem(value: 'unpair', child: Text('Unpair')),
                 ],
               ),
@@ -122,7 +125,7 @@ class _HomeScreenState extends State<HomeScreen> {
             SessionsScreen(client: client),
             ZellijScreen(client: client),
             ActivityScreen(client: client, onOpen: _open),
-            SettingsScreen(client: client),
+            SettingsScreen(client: client, computers: widget.computers),
           ]),
           bottomNavigationBar: NavigationBar(
             selectedIndex: _tab,

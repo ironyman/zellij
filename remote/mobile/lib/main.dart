@@ -8,6 +8,7 @@ import 'api/pairing.dart';
 import 'app_settings.dart';
 import 'background_service.dart';
 import 'notifications.dart';
+import 'screens/computers.dart';
 import 'screens/home_screen.dart';
 import 'screens/pair_screen.dart';
 
@@ -15,30 +16,43 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final notifications = Notifications();
   await notifications.init();
-  final pairing = await loadPairing();
+  await Pairings.instance.load();
   await AppSettings.instance.load();
-  runApp(ZellijRemoteApp(notifications: notifications, pairing: pairing));
+  runApp(ZellijRemoteApp(notifications: notifications));
 }
 
+/// Connected to one of the paired computers at a time (see [Pairings]); switched between in
+/// Settings, or from the title bar.
 class ZellijRemoteApp extends StatefulWidget {
-  const ZellijRemoteApp({super.key, required this.notifications, this.pairing});
+  const ZellijRemoteApp({super.key, required this.notifications});
   final Notifications notifications;
-  final Pairing? pairing;
 
   @override
   State<ZellijRemoteApp> createState() => _ZellijRemoteAppState();
 }
 
 class _ZellijRemoteAppState extends State<ZellijRemoteApp> with WidgetsBindingObserver {
+  final _navigator = GlobalKey<NavigatorState>();
   RemoteClient? _client;
   StreamSubscription? _notices;
+  StreamSubscription? _taps;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     AppSettings.instance.addListener(_onSettings);
-    if (widget.pairing != null) _connect(widget.pairing!);
+    // (pushes from every paired computer, not only the one connected to)
+    for (final pairing in Pairings.instance.all) {
+      widget.notifications.registerWith(pairing);
+    }
+    _taps = widget.notifications.taps.listen(_onTap);
+    // a notification from another computer opened the app: connected to that one
+    final launchHost = widget.notifications.launchTarget?.hostId;
+    final launchPairing = launchHost == null ? null : Pairings.instance.byHost(launchHost);
+    if (launchPairing != null) Pairings.instance.setActive(launchPairing);
+    final pairing = Pairings.instance.active;
+    if (pairing != null) _connect(pairing);
   }
 
   void _connect(Pairing pairing) {
@@ -46,7 +60,7 @@ class _ZellijRemoteAppState extends State<ZellijRemoteApp> with WidgetsBindingOb
     client.start();
     // without pushes, the app shows what comes over its connection itself
     _notices = client.newNotices.listen((notice) {
-      if (!widget.notifications.pushEnabled) widget.notifications.show(notice);
+      if (!widget.notifications.pushEnabled) widget.notifications.show(notice, hostId: pairing.hostId);
     });
     client.addListener(_checkUnpaired);
     client.addListener(_updateKeepAlive);
@@ -55,6 +69,46 @@ class _ZellijRemoteAppState extends State<ZellijRemoteApp> with WidgetsBindingOb
     setState(() => _client = client);
     _updateKeepAlive();
   }
+
+  /// Connects to another paired computer, instead of the one connected to.
+  Future<void> _switchTo(Pairing pairing) async {
+    if (_client?.pairing.id == pairing.id) return;
+    // (the screens of the last one - a pane, a task - closed with it)
+    _navigator.currentState?.popUntil((route) => route.isFirst);
+    await _disconnect();
+    await Pairings.instance.setActive(pairing);
+    _connect(pairing);
+  }
+
+  /// Paired with a computer (another one, or again): connected to it.
+  Future<void> _onPaired(Pairing pairing) async {
+    await Pairings.instance.add(pairing);
+    _navigator.currentState?.popUntil((route) => route.isFirst);
+    await _disconnect();
+    _connect(pairing);
+  }
+
+  void _pairAnother() {
+    _navigator.currentState?.push(MaterialPageRoute(
+      builder: (_) => PairScreen(
+        platform: Platform.isIOS ? 'ios' : 'android',
+        pushToken: widget.notifications.pushToken,
+        onPaired: _onPaired,
+      ),
+    ));
+  }
+
+  /// A tapped notification from another computer: connected to that one, which then opens it.
+  void _onTap(NoticeTarget target) {
+    final hostId = target.hostId;
+    if (hostId == null || hostId == _client?.pairing.hostId) return;
+    final pairing = Pairings.instance.byHost(hostId);
+    if (pairing == null) return;
+    widget.notifications.launchTarget = target;
+    _switchTo(pairing);
+  }
+
+  late final _computers = ComputerActions(switchTo: _switchTo, pairAnother: _pairAnother, unpair: _unpair);
 
   /// The settings changed: the forwarded ports, and whether to keep the link up in the background.
   void _onSettings() {
@@ -88,11 +142,23 @@ class _ZellijRemoteAppState extends State<ZellijRemoteApp> with WidgetsBindingOb
     );
   }
 
-  void _checkUnpaired() {
-    if (_client?.unpaired == true) _disconnect(forget: true);
+  /// The server said this device is no longer paired with the computer connected to: forgotten,
+  /// and the next one connected to.
+  Future<void> _checkUnpaired() async {
+    final client = _client;
+    if (client == null || !client.unpaired) return;
+    _navigator.currentState?.popUntil((route) => route.isFirst);
+    await _disconnect();
+    await Pairings.instance.remove(client.pairing);
+    _connectActive();
   }
 
-  Future<void> _disconnect({bool forget = false}) async {
+  void _connectActive() {
+    final next = Pairings.instance.active;
+    if (next != null && mounted) _connect(next);
+  }
+
+  Future<void> _disconnect() async {
     final client = _client;
     if (client == null) return;
     _notices?.cancel();
@@ -101,14 +167,17 @@ class _ZellijRemoteAppState extends State<ZellijRemoteApp> with WidgetsBindingOb
     client.dispose();
     setState(() => _client = null);
     BackgroundService.stop();
-    if (forget) await forgetPairing();
   }
 
-  Future<void> _unpair() async {
-    final client = _client;
-    if (client == null) return;
-    await unpair(client.pairing);
-    await _disconnect();
+  /// Unpairs a computer; when it is the one connected to, the next one is connected to.
+  Future<void> _unpair(Pairing pairing) async {
+    final current = _client?.pairing.id == pairing.id;
+    if (current) {
+      _navigator.currentState?.popUntil((route) => route.isFirst);
+      await _disconnect();
+    }
+    await unpair(pairing);
+    if (current) _connectActive();
   }
 
   @override
@@ -122,6 +191,7 @@ class _ZellijRemoteAppState extends State<ZellijRemoteApp> with WidgetsBindingOb
     AppSettings.instance.removeListener(_onSettings);
     BackgroundService.stop();
     _notices?.cancel();
+    _taps?.cancel();
     _client?.dispose();
     super.dispose();
   }
@@ -130,6 +200,7 @@ class _ZellijRemoteAppState extends State<ZellijRemoteApp> with WidgetsBindingOb
   Widget build(BuildContext context) {
     final client = _client;
     return MaterialApp(
+      navigatorKey: _navigator,
       title: 'Zellij Remote',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(colorSchemeSeed: const Color(0xFF2E8B57), useMaterial3: true),
@@ -142,13 +213,13 @@ class _ZellijRemoteAppState extends State<ZellijRemoteApp> with WidgetsBindingOb
           ? PairScreen(
               platform: Platform.isIOS ? 'ios' : 'android',
               pushToken: widget.notifications.pushToken,
-              onPaired: _connect,
+              onPaired: _onPaired,
             )
           : HomeScreen(
               key: ValueKey(client),
               client: client,
               notifications: widget.notifications,
-              onUnpair: _unpair,
+              computers: _computers,
             ),
     );
   }

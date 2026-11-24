@@ -28,8 +28,14 @@ const _channel = AndroidNotificationChannel(
   importance: Importance.high,
 );
 
-/// Where a tapped notification leads.
-typedef NoticeTarget = ({String? taskId, String? sessionId});
+/// Where a tapped notification leads (on which computer, when it says).
+typedef NoticeTarget = ({String? hostId, String? taskId, String? sessionId});
+
+NoticeTarget _targetOf(Map<String, dynamic> data) => (
+      hostId: data['host_id'] as String?,
+      taskId: data['task_id'] as String?,
+      sessionId: data['session_id'] as String?,
+    );
 
 class Notifications {
   final _local = FlutterLocalNotificationsPlugin();
@@ -73,29 +79,32 @@ class Notifications {
     // (in the foreground FCM does not show them: the app does)
     FirebaseMessaging.onMessage.listen((message) {
       final data = message.data;
-      show(Notice.fromJson(Map<String, dynamic>.from(data)));
+      show(Notice.fromJson(Map<String, dynamic>.from(data)), hostId: data['host_id'] as String?);
     });
     FirebaseMessaging.onMessageOpenedApp.listen((message) {
-      _taps.add((taskId: message.data['task_id'] as String?, sessionId: message.data['session_id'] as String?));
+      _taps.add(_targetOf(message.data));
     });
     final initial = await messaging.getInitialMessage();
     if (initial != null) {
-      launchTarget = (
-        taskId: initial.data['task_id'] as String?,
-        sessionId: initial.data['session_id'] as String?,
-      );
+      launchTarget = _targetOf(initial.data);
     }
   }
 
+  /// The pairings pushes are registered for (each computer's server pushes on its own).
+  final _registered = <String>{};
+
   /// Tells the server where to push to (once paired), now and when the token changes.
   Future<void> registerWith(Pairing pairing) async {
-    if (!_firebase) return;
+    if (!_firebase || !_registered.add(pairing.id)) return;
     try {
       if (Platform.isIOS) await FirebaseMessaging.instance.getAPNSToken();
       final token = await FirebaseMessaging.instance.getToken();
       if (token != null) await registerPush(pairing, {'kind': 'fcm', 'token': token});
       FirebaseMessaging.instance.onTokenRefresh.listen((token) {
-        registerPush(pairing, {'kind': 'fcm', 'token': token}).ignore();
+        // (not for a pairing forgotten since)
+        if (Pairings.instance.all.any((p) => p.id == pairing.id)) {
+          registerPush(pairing, {'kind': 'fcm', 'token': token}).ignore();
+        }
       });
     } catch (e) {
       debugPrint('Could not register for pushes: $e');
@@ -113,7 +122,7 @@ class Notifications {
     }
   }
 
-  Future<void> show(Notice notice) async {
+  Future<void> show(Notice notice, {String? hostId}) async {
     // one per task or session, replaced by the next one
     final key = notice.taskId ?? notice.sessionId ?? notice.id;
     await _local.show(
@@ -131,15 +140,14 @@ class Notifications {
         ),
         iOS: const DarwinNotificationDetails(),
       ),
-      payload: jsonEncode({'task_id': notice.taskId, 'session_id': notice.sessionId}),
+      payload: jsonEncode({'host_id': hostId, 'task_id': notice.taskId, 'session_id': notice.sessionId}),
     );
   }
 
   NoticeTarget? _target(String? payload) {
     if (payload == null) return null;
     try {
-      final data = jsonDecode(payload) as Map<String, dynamic>;
-      return (taskId: data['task_id'] as String?, sessionId: data['session_id'] as String?);
+      return _targetOf(jsonDecode(payload) as Map<String, dynamic>);
     } catch (_) {
       return null;
     }

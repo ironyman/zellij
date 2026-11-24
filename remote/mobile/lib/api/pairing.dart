@@ -6,6 +6,7 @@
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
@@ -22,6 +23,13 @@ class Pairing {
   String get token => native['token'] as String;
   String get deviceId => native['device_id'] as String? ?? '';
   String get hostName => native['host_name'] as String? ?? '';
+  String get hostId => native['host_id'] as String? ?? '';
+
+  /// Which pairing this is: this device's id with that computer (each pairing has its own).
+  String get id => deviceId.isNotEmpty ? deviceId : token;
+
+  /// The same computer, through the same server (paired again: the new pairing replaces it).
+  bool sameHost(Pairing other) => hostId.isNotEmpty && hostId == other.hostId && server == other.server;
 }
 
 class PairingError implements Exception {
@@ -51,21 +59,97 @@ String normalizeServer(String server) {
   return s;
 }
 
-const _storageKey = 'pairing.v2';
-const _storage = FlutterSecureStorage();
+/// The computers this device is paired with, and the one it is connected to (one at a time),
+/// kept in the platform's secure storage.
+class Pairings extends ChangeNotifier {
+  Pairings._();
 
-Future<Pairing?> loadPairing() async {
-  final text = await _storage.read(key: _storageKey);
-  if (text == null) return null;
-  try {
-    final native = jsonDecode(text) as Map<String, dynamic>;
+  /// The one copy, loaded once.
+  static final instance = Pairings._();
+
+  static const _storageKey = 'pairings.v1';
+
+  /// (from when there was only one)
+  static const _oldStorageKey = 'pairing.v2';
+  static const _storage = FlutterSecureStorage();
+
+  List<Pairing> _all = [];
+  String? _activeId;
+
+  List<Pairing> get all => List.unmodifiable(_all);
+
+  /// The computer connected to, if any is paired.
+  Pairing? get active => _all.where((p) => p.id == _activeId).firstOrNull ?? _all.firstOrNull;
+
+  Pairing? byHost(String hostId) => _all.where((p) => p.hostId == hostId).firstOrNull;
+
+  static Pairing? _parse(Object? json) {
+    if (json is! Map) return null;
+    final native = Map<String, dynamic>.from(json);
     return native['token'] is String && native['device_secret'] is String ? Pairing(native) : null;
-  } catch (_) {
-    return null;
+  }
+
+  Future<void> load() async {
+    _all = [];
+    _activeId = null;
+    try {
+      final text = await _storage.read(key: _storageKey);
+      if (text != null) {
+        final json = jsonDecode(text) as Map<String, dynamic>;
+        _all = [for (final p in json['pairings'] as List? ?? const []) ?_parse(p)];
+        _activeId = json['active'] as String?;
+      } else {
+        final old = await _storage.read(key: _oldStorageKey);
+        final pairing = old == null ? null : _parse(jsonDecode(old));
+        if (pairing != null) {
+          _all = [pairing];
+          _activeId = pairing.id;
+          await _save();
+          await _storage.delete(key: _oldStorageKey);
+        }
+      }
+    } catch (_) {
+      // (unreadable: nothing paired)
+    }
+    notifyListeners();
+  }
+
+  Future<void> _save() => _storage.write(
+        key: _storageKey,
+        value: jsonEncode({
+          'active': _activeId,
+          'pairings': [for (final p in _all) p.native],
+        }),
+      );
+
+  /// A new pairing, connected to from now on (replacing an older one with the same computer).
+  Future<void> add(Pairing pairing) async {
+    final at = _all.indexWhere((p) => p.sameHost(pairing) || p.id == pairing.id);
+    if (at >= 0) {
+      _all[at] = pairing;
+    } else {
+      _all.add(pairing);
+    }
+    _activeId = pairing.id;
+    notifyListeners();
+    await _save();
+  }
+
+  Future<void> setActive(Pairing pairing) async {
+    if (_activeId == pairing.id) return;
+    _activeId = pairing.id;
+    notifyListeners();
+    await _save();
+  }
+
+  /// Forgets a pairing (the next one is connected to, if it was this one).
+  Future<void> remove(Pairing pairing) async {
+    _all.removeWhere((p) => p.id == pairing.id);
+    if (_activeId == pairing.id) _activeId = _all.firstOrNull?.id;
+    notifyListeners();
+    await _save();
   }
 }
-
-Future<void> forgetPairing() => _storage.delete(key: _storageKey);
 
 Future<Pairing> pair({
   required String server,
@@ -86,7 +170,6 @@ Future<Pairing> pair({
   } catch (e) {
     throw PairingError('$e'.replaceFirst('Exception: ', ''));
   }
-  await _storage.write(key: _storageKey, value: jsonEncode(native));
   return Pairing(native);
 }
 
@@ -110,5 +193,5 @@ Future<void> unpair(Pairing pairing) async {
       headers: {'authorization': 'Bearer ${pairing.token}'},
     ).timeout(const Duration(seconds: 10));
   } catch (_) {}
-  await forgetPairing();
+  await Pairings.instance.remove(pairing);
 }

@@ -76,7 +76,8 @@ class _PairScreenState extends State<PairScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Pair with Zellij')),
+      appBar: AppBar(
+          title: Text(Pairings.instance.all.isEmpty ? 'Pair with Zellij' : 'Pair another computer')),
       body: SafeArea(
         child: ListView(padding: const EdgeInsets.all(16), children: [
           Text(
