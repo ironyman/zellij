@@ -58,7 +58,12 @@ pub fn log_line(line: &str) {
 /// The time of day (UTC), for the log.
 pub fn timestamp() -> String {
     let seconds = state::now() % 86400;
-    format!("{:02}:{:02}:{:02}", seconds / 3600, seconds / 60 % 60, seconds % 60)
+    format!(
+        "{:02}:{:02}:{:02}",
+        seconds / 3600,
+        seconds / 60 % 60,
+        seconds % 60
+    )
 }
 
 /// Runs a command; returns the exit code.
@@ -74,8 +79,14 @@ pub fn main(args: &[String]) -> i32 {
     let result = match command.unwrap_or("status") {
         "setup" => setup(&files, option(&args[2..], "--server"), !no_bridge),
         "pair" => pair(&files, !no_bridge),
-        "run" => run(&files, starting_session(&args[2..]), args[2..].iter().any(|a| a == "--owned")),
-        "start" => start(&files, starting_session(&args[2..])).map(|message| println!("{}", message)),
+        "run" => run(
+            &files,
+            starting_session(&args[2..]),
+            args[2..].iter().any(|a| a == "--owned"),
+        ),
+        "start" => {
+            start(&files, starting_session(&args[2..])).map(|message| println!("{}", message))
+        },
         "stop" => stop(&files),
         "status" => status(&files),
         // (the palette asks this first, to know that the zellij it runs has Zellij Remote)
@@ -123,7 +134,10 @@ fn starting_session(args: &[String]) -> Option<String> {
 
 /// The value of `--name <value>` in the arguments.
 fn option<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
-    args.iter().position(|arg| arg == name).and_then(|i| args.get(i + 1)).map(String::as_str)
+    args.iter()
+        .position(|arg| arg == name)
+        .and_then(|i| args.get(i + 1))
+        .map(String::as_str)
 }
 
 /// The server to register with: `--server`, else `ZELLIJ_REMOTE_SERVER`, else the default one.
@@ -134,7 +148,11 @@ fn server_url(flag: Option<&str>) -> String {
         .filter(|server| !server.trim().is_empty())
         .unwrap_or_else(|| config::DEFAULT_SERVER.to_owned());
     let server = server.trim();
-    let server = if server.contains("://") { server.to_owned() } else { format!("http://{}", server) };
+    let server = if server.contains("://") {
+        server.to_owned()
+    } else {
+        format!("http://{}", server)
+    };
     server.trim_end_matches('/').to_owned()
 }
 
@@ -150,7 +168,11 @@ fn host_name() -> String {
     std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
         .ok()
-        .or_else(|| fs::read_to_string("/etc/hostname").ok().map(|name| name.trim().to_owned()))
+        .or_else(|| {
+            fs::read_to_string("/etc/hostname")
+                .ok()
+                .map(|name| name.trim().to_owned())
+        })
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| "zellij".to_owned())
 }
@@ -194,7 +216,10 @@ fn setup(files: &Files, server: Option<&str>, start_bridge: bool) -> Result<()> 
             .with_context(|| format!("could not register with {}", server))?;
             let config = Config::new(
                 server,
-                answer["token"].as_str().context("no token in the answer")?.to_owned(),
+                answer["token"]
+                    .as_str()
+                    .context("no token in the answer")?
+                    .to_owned(),
                 answer["host_id"].as_str().unwrap_or("").to_owned(),
                 name,
             );
@@ -216,11 +241,15 @@ fn pair(files: &Files, start_bridge: bool) -> Result<()> {
     let config = files.load_config()?;
     let identity = config.identity()?;
     let created = http_json(
-        crate::wire::http().post(&format!("{}/v1/hosts/me/pair-codes", config.server))
+        crate::wire::http()
+            .post(&format!("{}/v1/hosts/me/pair-codes", config.server))
             .header("authorization", &format!("Bearer {}", config.token))
             .send_empty(),
     )?;
-    let code_id = created["code_id"].as_str().context("no code in the answer")?.to_owned();
+    let code_id = created["code_id"]
+        .as_str()
+        .context("no code in the answer")?
+        .to_owned();
     // the secret never goes to the server
     let secret = pairing::random_code(pairing::SECRET_LENGTH);
     let qr = QrCode::new(pairing::link(&config.server, &code_id, &secret).as_bytes())?
@@ -252,14 +281,22 @@ async fn wait_for_device(
 ) -> Result<PairedDevice> {
     // (a second connection, which does not take over the running bridge's)
     let url = wire::ws_url(&config.server, &config.token, &[("purpose", "pair")])?;
-    let (mut socket, _) =
-        tokio_tungstenite::connect_async_tls_with_config(url.as_str(), None, false, Some(wire::tls_connector()))
-            .await
-            .context("could not reach the server")?;
+    let (mut socket, _) = tokio_tungstenite::connect_async_tls_with_config(
+        url.as_str(),
+        None,
+        false,
+        Some(wire::tls_connector()),
+    )
+    .await
+    .context("could not reach the server")?;
     let wait = async {
         while let Some(message) = socket.next().await {
-            let Message::Text(text) = message? else { continue };
-            let Ok(message) = serde_json::from_str::<Value>(&text) else { continue };
+            let Message::Text(text) = message? else {
+                continue;
+            };
+            let Ok(message) = serde_json::from_str::<Value>(&text) else {
+                continue;
+            };
             if message["t"] != "pair.request" || message["code_id"] != code_id {
                 continue;
             }
@@ -269,7 +306,9 @@ async fn wait_for_device(
             if !pairing::check_device_proof(secret, &device_public, &proof) {
                 let reject = json!({"t": "pair.reject", "req": request, "error": "wrong code"});
                 socket.send(Message::text(reject.to_string())).await?;
-                bail!("a device tried to pair with the wrong code: the code is used up, pair again");
+                bail!(
+                    "a device tried to pair with the wrong code: the code is used up, pair again"
+                );
             }
             let host_public = identity.public_bytes();
             let accept = json!({
@@ -280,7 +319,10 @@ async fn wait_for_device(
             });
             socket.send(Message::text(accept.to_string())).await?;
             return Ok(PairedDevice {
-                id: message["device_id"].as_str().context("no device id")?.to_owned(),
+                id: message["device_id"]
+                    .as_str()
+                    .context("no device id")?
+                    .to_owned(),
                 name: message["name"].as_str().unwrap_or("device").to_owned(),
                 platform: message["platform"].as_str().unwrap_or("?").to_owned(),
                 public: encode(&device_public),
@@ -349,7 +391,8 @@ fn run(files: &Files, session: Option<String>, owned: bool) -> Result<()> {
             let files = files.clone();
             let pid = Some(u64::from(std::process::id()));
             tokio::task::spawn_blocking(move || {
-                let state = settle(&files, |state| started(state, pid)).unwrap_or(BridgeState::NotRunning);
+                let state =
+                    settle(&files, |state| started(state, pid)).unwrap_or(BridgeState::NotRunning);
                 let line = if started(&state, pid) {
                     format!("Started. {}", summary(&state))
                 } else {
@@ -381,7 +424,10 @@ enum BridgeState {
     /// It answered `status` (with whether the server answered its ping just now).
     Running(Value),
     /// It holds the lock, but does not answer: it hangs (or is just starting).
-    Unresponsive { pid: Option<u64>, why: String },
+    Unresponsive {
+        pid: Option<u64>,
+        why: String,
+    },
 }
 
 fn bridge_state(files: &Files) -> Result<BridgeState> {
@@ -401,7 +447,10 @@ fn ask_status(files: &Files) -> BridgeState {
     }
     match asked {
         Ok(answer) => BridgeState::Running(answer),
-        Err(e) => BridgeState::Unresponsive { pid: rpc::pid(files), why: format!("{:#}", e) },
+        Err(e) => BridgeState::Unresponsive {
+            pid: rpc::pid(files),
+            why: format!("{:#}", e),
+        },
     }
 }
 
@@ -426,7 +475,10 @@ fn kill(pid: u64) -> Result<()> {
         command.args(["-9", &pid.to_string()]);
         command
     };
-    let output = command.stdin(Stdio::null()).output().context("could not run taskkill/kill")?;
+    let output = command
+        .stdin(Stdio::null())
+        .output()
+        .context("could not run taskkill/kill")?;
     if !output.status.success() {
         bail!(
             "could not end the bridge (pid {}): {}",
@@ -442,7 +494,9 @@ fn kill_hint(pid: Option<u64>) -> String {
     match (pid, cfg!(windows)) {
         (Some(pid), true) => format!("end it (taskkill /PID {} /F), then start it again", pid),
         (Some(pid), false) => format!("end it (kill {}), then start it again", pid),
-        (None, _) => "end the zellij process running `--remote ... run`, then start it again".to_owned(),
+        (None, _) => {
+            "end the zellij process running `--remote ... run`, then start it again".to_owned()
+        },
     }
 }
 
@@ -461,7 +515,10 @@ fn summary(state: &BridgeState) -> String {
                 Some(session) => format!("owned by session {}, ", session),
                 None => String::new(),
             };
-            let pid = status["pid"].as_u64().map(|pid| format!("pid {}", pid)).unwrap_or_default();
+            let pid = status["pid"]
+                .as_u64()
+                .map(|pid| format!("pid {}", pid))
+                .unwrap_or_default();
             let server = status["server"].as_str().unwrap_or("the server");
             if status["connected"] != true {
                 let phase = match (status["phase"].as_str(), status["reconnect_in"].as_u64()) {
@@ -469,11 +526,24 @@ fn summary(state: &BridgeState) -> String {
                     (Some(phase), _) => phase.to_owned(),
                     (None, _) => "it keeps trying".to_owned(),
                 };
-                let error = status["error"].as_str().map(|e| format!(": {}", e)).unwrap_or_default();
-                return format!("The bridge is running ({}{}) but not connected to {}{} - {}.", owner, pid, server, error, phase);
+                let error = status["error"]
+                    .as_str()
+                    .map(|e| format!(": {}", e))
+                    .unwrap_or_default();
+                return format!(
+                    "The bridge is running ({}{}) but not connected to {}{} - {}.",
+                    owner, pid, server, error, phase
+                );
             }
-            let ping = match (status["ping_ms"].as_u64(), status["connected_since"].as_u64()) {
-                (Some(ms), Some(since)) => format!(" (ping {} ms, for {})", ms, ago(state::now().saturating_sub(since))),
+            let ping = match (
+                status["ping_ms"].as_u64(),
+                status["connected_since"].as_u64(),
+            ) {
+                (Some(ms), Some(since)) => format!(
+                    " (ping {} ms, for {})",
+                    ms,
+                    ago(state::now().saturating_sub(since))
+                ),
                 (Some(ms), None) => format!(" (ping {} ms)", ms),
                 _ => String::new(),
             };
@@ -483,11 +553,20 @@ fn summary(state: &BridgeState) -> String {
             } else {
                 let list: Vec<String> = devices
                     .values()
-                    .map(|d| format!("{} ({})", d["name"].as_str().unwrap_or("?"), d["path"].as_str().unwrap_or("?")))
+                    .map(|d| {
+                        format!(
+                            "{} ({})",
+                            d["name"].as_str().unwrap_or("?"),
+                            d["path"].as_str().unwrap_or("?")
+                        )
+                    })
                     .collect();
                 list.join(", ")
             };
-            format!("The bridge is running ({}{}), connected to {}{}: {}.", owner, pid, server, ping, devices)
+            format!(
+                "The bridge is running ({}{}), connected to {}{}: {}.",
+                owner, pid, server, ping, devices
+            )
         },
     }
 }
@@ -509,7 +588,8 @@ fn settle(files: &Files, mut done: impl FnMut(&BridgeState) -> bool) -> Result<B
 fn started(state: &BridgeState, pid: Option<u64>) -> bool {
     match state {
         BridgeState::Running(status) => {
-            (pid.is_none() || status["pid"].as_u64() == pid) && (status["connected"] == true || status["error"].is_string())
+            (pid.is_none() || status["pid"].as_u64() == pid)
+                && (status["connected"] == true || status["error"].is_string())
         },
         _ => false,
     }
@@ -534,10 +614,7 @@ fn start(files: &Files, session: Option<String>) -> Result<String> {
         .append(true)
         .open(files.path(LOG_FILE))?;
     let mut command = std::process::Command::new(zellij_program());
-    command
-        .arg("--remote")
-        .arg(&files.cache_dir)
-        .arg("run");
+    command.arg("--remote").arg(&files.cache_dir).arg("run");
     if let Some(session) = &session {
         command.arg("--session").arg(session);
     }
@@ -573,7 +650,10 @@ fn start(files: &Files, session: Option<String>) -> Result<String> {
     Ok(if started(&state, pid) {
         format!("Started. {} (log: {})", summary(&state), log)
     } else {
-        format!("Started the bridge; still connecting to the server (log: {}).", log)
+        format!(
+            "Started the bridge; still connecting to the server (log: {}).",
+            log
+        )
     })
 }
 
@@ -601,20 +681,32 @@ fn stop(files: &Files) -> Result<()> {
             // It hangs: end it. (The pid is the one the lock holder wrote, and the lock is still
             // held, so it is that bridge's, not a process that got its number since.)
             let Some(pid) = pid else {
-                bail!("the bridge did not stop within {} s: {}", SETTLE_TIMEOUT.as_secs(), kill_hint(None));
+                bail!(
+                    "the bridge did not stop within {} s: {}",
+                    SETTLE_TIMEOUT.as_secs(),
+                    kill_hint(None)
+                );
             };
             kill(pid)?;
             let until = std::time::Instant::now() + Duration::from_secs(3);
             while lock(files)?.is_none() {
                 if std::time::Instant::now() >= until {
-                    bail!("the bridge (pid {}) did not stop, and could not be ended: {}", pid, kill_hint(Some(pid)));
+                    bail!(
+                        "the bridge (pid {}) did not stop, and could not be ended: {}",
+                        pid,
+                        kill_hint(Some(pid))
+                    );
                 }
                 std::thread::sleep(SETTLE_POLL);
             }
             let _ = fs::remove_file(files.path(STATUS_FILE));
             rpc::remove(files);
             let _ = fs::remove_file(files.path(bridge::STOP_FILE));
-            println!("The bridge (pid {}) did not stop within {} s, so it was ended.", pid, SETTLE_TIMEOUT.as_secs());
+            println!(
+                "The bridge (pid {}) did not stop within {} s, so it was ended.",
+                pid,
+                SETTLE_TIMEOUT.as_secs()
+            );
             Ok(())
         },
     }
@@ -629,8 +721,16 @@ fn status(files: &Files) -> Result<()> {
     println!("  bridge         {}", summary(&state));
     println!(
         "  devices may    {}{}",
-        if config.allow_pane_input { "type into panes, " } else { "" },
-        if config.allow_task_changes { "change tasks" } else { "not change tasks" }
+        if config.allow_pane_input {
+            "type into panes, "
+        } else {
+            ""
+        },
+        if config.allow_task_changes {
+            "change tasks"
+        } else {
+            "not change tasks"
+        }
     );
     println!("  pushes say     {:?}", config.push_content);
     // (only a live bridge's: a hung one's file says what was, not what is)
@@ -646,10 +746,14 @@ fn status(files: &Files) -> Result<()> {
     for device in devices {
         let link = match connected.get(&device.id) {
             Some(peer) if peer["path"] == "direct" => "connected, direct (peer to peer)".to_owned(),
-            Some(_) => "connected, relayed through the server (slower, still end-to-end encrypted)".to_owned(),
+            Some(_) => "connected, relayed through the server (slower, still end-to-end encrypted)"
+                .to_owned(),
             None => "not connected".to_owned(),
         };
-        println!("  {:<24} {:<8} {}  [{}]", device.name, device.platform, link, device.id);
+        println!(
+            "  {:<24} {:<8} {}  [{}]",
+            device.name, device.platform, link, device.id
+        );
     }
     Ok(())
 }
@@ -665,7 +769,8 @@ fn revoke(files: &Files, id: &str) -> Result<()> {
     let config = files.load_config()?;
     let known = files.remove_device(id)?;
     let result = http_json(
-        crate::wire::http().delete(&format!("{}/v1/hosts/me/devices/{}", config.server, id))
+        crate::wire::http()
+            .delete(&format!("{}/v1/hosts/me/devices/{}", config.server, id))
             .header("authorization", &format!("Bearer {}", config.token))
             .call(),
     );
@@ -684,16 +789,27 @@ mod tests {
 
     #[test]
     fn a_bridge_that_does_not_answer_is_not_responding() {
-        let dir = std::env::temp_dir().join(format!("zellij-remote-unresponsive-{}", std::process::id()));
-        let files = Files { cache_dir: dir.clone() };
+        let dir =
+            std::env::temp_dir().join(format!("zellij-remote-unresponsive-{}", std::process::id()));
+        let files = Files {
+            cache_dir: dir.clone(),
+        };
         fs::create_dir_all(files.dir()).unwrap();
         // a bridge that hung: its rpc.json names a port nothing answers on
         let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = dead.local_addr().unwrap().port();
         drop(dead);
-        fs::write(files.path(rpc::RPC_FILE), json!({"port": port, "token": "t", "pid": 7}).to_string()).unwrap();
+        fs::write(
+            files.path(rpc::RPC_FILE),
+            json!({"port": port, "token": "t", "pid": 7}).to_string(),
+        )
+        .unwrap();
         let state = ask_status(&files);
-        assert!(matches!(state, BridgeState::Unresponsive { pid: Some(7), .. }), "{:?}", state);
+        assert!(
+            matches!(state, BridgeState::Unresponsive { pid: Some(7), .. }),
+            "{:?}",
+            state
+        );
         assert!(summary(&state).contains("not responding, pid 7"));
         let _ = fs::remove_dir_all(dir);
     }
@@ -707,8 +823,17 @@ mod tests {
         let down = json!({"pid": 7, "server": "https://s", "connected": false, "error": "refused",
             "phase": "waiting to reconnect", "reconnect_in": 8});
         assert_eq!(running(down), "The bridge is running (pid 7) but not connected to https://s: refused - reconnecting in 8s.");
-        assert!(started(&BridgeState::Running(json!({"pid": 7, "connected": false, "error": "x"})), Some(7)));
-        assert!(!started(&BridgeState::Running(json!({"pid": 6, "connected": true})), Some(7)));
-        assert!(!started(&BridgeState::Running(json!({"pid": 7, "connected": false})), Some(7)));
+        assert!(started(
+            &BridgeState::Running(json!({"pid": 7, "connected": false, "error": "x"})),
+            Some(7)
+        ));
+        assert!(!started(
+            &BridgeState::Running(json!({"pid": 6, "connected": true})),
+            Some(7)
+        ));
+        assert!(!started(
+            &BridgeState::Running(json!({"pid": 7, "connected": false})),
+            Some(7)
+        ));
     }
 }

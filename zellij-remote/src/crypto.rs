@@ -449,7 +449,10 @@ mod tests {
     fn both_sides_agree_and_talk() {
         let (mut device, mut host) = pair();
         let frame = device.seal(Kind::Message, b"{\"t\":\"req\"}");
-        assert_eq!(host.open(&frame).unwrap(), (Kind::Message, b"{\"t\":\"req\"}".to_vec()));
+        assert_eq!(
+            host.open(&frame).unwrap(),
+            (Kind::Message, b"{\"t\":\"req\"}".to_vec())
+        );
         let frame = host.seal(Kind::PathOk, b"p1");
         assert_eq!(device.open(&frame).unwrap(), (Kind::PathOk, b"p1".to_vec()));
     }
@@ -490,8 +493,12 @@ mod tests {
         let impostor = Identity::generate();
         // the device expects `host`, `impostor` answers (eg. a server in the middle)
         let handshake = DeviceHandshake::start(&device, host.public_bytes());
-        let (_, ephemeral, confirm) =
-            host_handshake(&impostor, device.public_bytes(), handshake.ephemeral_public()).unwrap();
+        let (_, ephemeral, confirm) = host_handshake(
+            &impostor,
+            device.public_bytes(),
+            handshake.ephemeral_public(),
+        )
+        .unwrap();
         assert!(handshake.finish(ephemeral, &confirm).is_err());
         // a low order point is refused
         let handshake = DeviceHandshake::start(&device, host.public_bytes());
@@ -552,7 +559,9 @@ mod tests {
         let host = Identity::from_secret([2u8; 32]);
         let device_ephemeral = Identity::from_secret([3u8; 32]);
         let host_ephemeral = Identity::from_secret([4u8; 32]);
-        let ee = device_ephemeral.agree(&host_ephemeral.public_bytes()).unwrap();
+        let ee = device_ephemeral
+            .agree(&host_ephemeral.public_bytes())
+            .unwrap();
         let es = device_ephemeral.agree(&host.public_bytes()).unwrap();
         let se = device.agree(&host_ephemeral.public_bytes()).unwrap();
         let ss = device.agree(&host.public_bytes()).unwrap();
@@ -568,7 +577,12 @@ mod tests {
         );
         let mut session = Session::new(&to_host, &to_device);
         let frame = session.seal(Kind::Message, b"hello");
-        let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{:02x}", b)).collect::<String>();
+        let hex = |bytes: &[u8]| {
+            bytes
+                .iter()
+                .map(|b| format!("{:02x}", b))
+                .collect::<String>()
+        };
         assert_eq!(
             hex(&device.public_bytes()),
             "a4e09292b651c278b9772c569f5fa9bb13d906b46ab68c9df9dc2b4409f8a209"
@@ -577,9 +591,16 @@ mod tests {
             hex(to_host.as_slice()),
             "472438f9eeb0c93e3a23c1d1e4f6eee2335a2c53b29f7b5b39ae99e27a2c74ef"
         );
-        assert_eq!(hex(&frame), "000000000000000078279c8f80ce2878e2d1265341e07462cb5d1c32030c");
         assert_eq!(
-            hex(&pairing_proof(b"SECRETSECRETSECR", "zr-pair-device", &[&device.public_bytes()])),
+            hex(&frame),
+            "000000000000000078279c8f80ce2878e2d1265341e07462cb5d1c32030c"
+        );
+        assert_eq!(
+            hex(&pairing_proof(
+                b"SECRETSECRETSECR",
+                "zr-pair-device",
+                &[&device.public_bytes()]
+            )),
             "009e783771eebd92689ca9f572ca81ce59d2ef4b11076b55d1571077b437ff01"
         );
     }

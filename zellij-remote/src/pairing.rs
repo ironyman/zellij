@@ -79,7 +79,12 @@ pub fn check_device_proof(secret: &str, device_public: &[u8], proof: &[u8]) -> b
     same(&device_proof(secret, device_public), proof)
 }
 
-pub fn check_host_proof(secret: &str, host_public: &[u8], device_public: &[u8], proof: &[u8]) -> bool {
+pub fn check_host_proof(
+    secret: &str,
+    host_public: &[u8],
+    device_public: &[u8],
+    proof: &[u8],
+) -> bool {
     same(&host_proof(secret, host_public, device_public), proof)
 }
 
@@ -92,7 +97,10 @@ mod tests {
         let (id, secret) = (random_code(ID_LENGTH), random_code(SECRET_LENGTH));
         let shown = display(&id, &secret);
         assert_eq!(shown.len(), 24 + 5);
-        assert_eq!(split(&shown.to_lowercase()).unwrap(), (id.clone(), secret.clone()));
+        assert_eq!(
+            split(&shown.to_lowercase()).unwrap(),
+            (id.clone(), secret.clone())
+        );
         assert!(split("ABCD").is_err());
         assert!(split("0BCDEFGHJKMNPQRSTVWXYZ23").is_err());
         assert_eq!(
@@ -107,6 +115,10 @@ mod tests {
         assert!(check_host_proof("S", b"host", b"device", &proof));
         assert!(!check_host_proof("S", b"other", b"device", &proof));
         assert!(!check_host_proof("T", b"host", b"device", &proof));
-        assert!(check_device_proof("S", b"device", &device_proof("S", b"device")));
+        assert!(check_device_proof(
+            "S",
+            b"device",
+            &device_proof("S", b"device")
+        ));
     }
 }

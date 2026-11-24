@@ -13,9 +13,12 @@ fn main() {
     println!("cargo:rerun-if-env-changed=ZELLIJ_REMOTE_ROOT_CA");
     let path = env::var_os("ZELLIJ_REMOTE_ROOT_CA")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("certs/root.pem"));
+        .unwrap_or_else(|| {
+            PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("certs/root.pem")
+        });
     println!("cargo:rerun-if-changed={}", path.display());
-    let pem = fs::read_to_string(&path).unwrap_or_else(|e| panic!("the root CA {}: {}", path.display(), e));
+    let pem = fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("the root CA {}: {}", path.display(), e));
 
     let begin = "-----BEGIN CERTIFICATE-----";
     let end = "-----END CERTIFICATE-----";
@@ -23,9 +26,17 @@ fn main() {
         panic!("{} should have exactly one certificate", path.display());
     }
     let start = pem.find(begin).unwrap() + begin.len();
-    let stop = pem[start..].find(end).map(|i| start + i).expect("an unterminated certificate");
-    let body: String = pem[start..stop].chars().filter(|c| !c.is_whitespace()).collect();
-    let der = STANDARD.decode(body).expect("the root CA is not valid base64");
+    let stop = pem[start..]
+        .find(end)
+        .map(|i| start + i)
+        .expect("an unterminated certificate");
+    let body: String = pem[start..stop]
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    let der = STANDARD
+        .decode(body)
+        .expect("the root CA is not valid base64");
 
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("root_ca.der");
     fs::write(out, der).unwrap();

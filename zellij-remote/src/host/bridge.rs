@@ -89,14 +89,22 @@ fn devices_json(peers: &HashMap<String, Peer>) -> Value {
         .iter()
         .filter(|(_, peer)| peer.confirmed)
         .map(|(id, peer)| {
-            (id.clone(), json!({"name": peer.device.name, "path": peer.path(), "since": peer.since}))
+            (
+                id.clone(),
+                json!({"name": peer.device.name, "path": peer.path(), "since": peer.since}),
+            )
         })
         .collect();
     Value::Object(devices)
 }
 
 /// An answer to `status` (see `rpc`): what is always said, and `extra` for the phase it is in.
-fn status_answer(config: &Config, connected: bool, peers: &HashMap<String, Peer>, extra: Value) -> Value {
+fn status_answer(
+    config: &Config,
+    connected: bool,
+    peers: &HashMap<String, Peer>,
+    extra: Value,
+) -> Value {
     let mut answer = json!({
         "pid": std::process::id(),
         "session": OWNER.lock().ok().and_then(|owner| owner.clone()),
@@ -117,7 +125,9 @@ fn status_answer(config: &Config, connected: bool, peers: &HashMap<String, Peer>
 fn answer_unconnected(config: &Config, request: rpc::Request, phase: Value) -> bool {
     match request.command.as_str() {
         "status" => {
-            let _ = request.reply.send(status_answer(config, false, &HashMap::new(), phase));
+            let _ = request
+                .reply
+                .send(status_answer(config, false, &HashMap::new(), phase));
             false
         },
         "stop" => {
@@ -126,7 +136,9 @@ fn answer_unconnected(config: &Config, request: rpc::Request, phase: Value) -> b
             true
         },
         other => {
-            let _ = request.reply.send(json!({"error": format!("unknown command {}", other)}));
+            let _ = request
+                .reply
+                .send(json!({"error": format!("unknown command {}", other)}));
             false
         },
     }
@@ -171,7 +183,11 @@ impl Watch {
             self.found.extend(notify::task_changes(&self.tasks, &tasks));
             if self.notify_sessions {
                 let titles = &mut self.titles;
-                self.found.extend(notify::session_changes(&self.sessions, &sessions, &mut |s| titles.get(s)));
+                self.found.extend(notify::session_changes(
+                    &self.sessions,
+                    &sessions,
+                    &mut |s| titles.get(s),
+                ));
             }
         }
         self.titles.forget_others(&sessions);
@@ -181,7 +197,13 @@ impl Watch {
     }
 
     fn state(&mut self) -> Value {
-        state::state_json(&self.host, &self.tasks, &self.sessions, &mut self.titles, state::now())
+        state::state_json(
+            &self.host,
+            &self.tasks,
+            &self.sessions,
+            &mut self.titles,
+            state::now(),
+        )
     }
 }
 
@@ -199,7 +221,9 @@ pub async fn run(files: Files, zellij: String) -> Result<()> {
     let identity = config.identity()?;
     log!("watching {}", files.cache_dir.display());
     let mut watch = Watch {
-        files: state::Files { cache_dir: files.cache_dir.clone() },
+        files: state::Files {
+            cache_dir: files.cache_dir.clone(),
+        },
         host: json!({"name": config.name, "os": std::env::consts::OS, "version": env!("CARGO_PKG_VERSION")}),
         notify_sessions: config.notify_sessions,
         modified: (None, None),
@@ -276,8 +300,14 @@ pub async fn stop_with_owner(files: Files, session: Option<String>) {
     // (nothing is sent on it: it only closes)
     while matches!(stdin.read(&mut buffer).await, Ok(n) if n > 0) {}
     let session = session.unwrap_or_else(|| "that owns it".to_owned());
-    if files.load_config().map_or(false, |config| config.keep_running) {
-        log!("session {} ended, keeping running (keep_running is on)", session);
+    if files
+        .load_config()
+        .map_or(false, |config| config.keep_running)
+    {
+        log!(
+            "session {} ended, keeping running (keep_running is on)",
+            session
+        );
         set_owner(None);
         // (no session owns it now)
         let path = files.path(STATUS_FILE);
@@ -300,7 +330,10 @@ pub async fn stop_with_owner(files: Files, session: Option<String>) {
     let files = files.clone();
     std::thread::spawn(move || {
         std::thread::sleep(OWNER_GONE_EXIT);
-        log!("still running {} s after the session ended: exiting", OWNER_GONE_EXIT.as_secs());
+        log!(
+            "still running {} s after the session ended: exiting",
+            OWNER_GONE_EXIT.as_secs()
+        );
         let _ = fs::remove_file(files.path(STATUS_FILE));
         rpc::remove(&files);
         std::process::exit(1);
@@ -405,7 +438,9 @@ impl Typist {
         let key = (session.to_owned(), pane.to_owned());
         {
             let mut panes = self.panes.lock().expect("not poisoned");
-            let queue = panes.entry(key.clone()).or_insert_with(|| spawn_typist(zellij.clone(), key.clone()));
+            let queue = panes
+                .entry(key.clone())
+                .or_insert_with(|| spawn_typist(zellij.clone(), key.clone()));
             if let Err(mpsc::error::SendError((data, done))) = queue.send((data, done)) {
                 // (its writer ended: a new one)
                 let queue = spawn_typist(zellij.clone(), key.clone());
@@ -429,8 +464,14 @@ fn spawn_typist(zellij: Zellij, (session, pane): (String, String)) -> mpsc::Unbo
             while let Ok(more) = typed.try_recv() {
                 batch.push(more);
             }
-            let data: Vec<u8> = batch.iter().flat_map(|(data, _)| data.iter().copied()).collect();
-            let result = zellij.write(&session, &pane, &data).await.map_err(|e| format!("{:#}", e));
+            let data: Vec<u8> = batch
+                .iter()
+                .flat_map(|(data, _)| data.iter().copied())
+                .collect();
+            let result = zellij
+                .write(&session, &pane, &data)
+                .await
+                .map_err(|e| format!("{:#}", e));
             for (_, done) in batch {
                 let _ = done.send(result.clone());
             }
@@ -482,7 +523,9 @@ impl<'a> Bridge<'a> {
             config,
             identity,
             shared: Shared {
-                zellij: Zellij { program: zellij.to_owned() },
+                zellij: Zellij {
+                    program: zellij.to_owned(),
+                },
                 typist: Typist::default(),
                 allow_pane_input: config.allow_pane_input,
                 allow_task_changes: config.allow_task_changes,
@@ -513,8 +556,12 @@ impl<'a> Bridge<'a> {
     ) -> Result<Stop> {
         let url = wire::ws_url(&self.config.server, &self.config.token, &[])?;
         // (answering requests meanwhile, and giving up after a while rather than hang)
-        let connecting =
-            tokio_tungstenite::connect_async_tls_with_config(url.as_str(), None, false, Some(wire::tls_connector()));
+        let connecting = tokio_tungstenite::connect_async_tls_with_config(
+            url.as_str(),
+            None,
+            false,
+            Some(wire::tls_connector()),
+        );
         tokio::pin!(connecting);
         let deadline = tokio::time::sleep(CONNECT_TIMEOUT);
         tokio::pin!(deadline);
@@ -542,7 +589,8 @@ impl<'a> Bridge<'a> {
         let (out, mut outgoing) = mpsc::unbounded_channel::<Outgoing>();
         let (reload, mut reloads) = mpsc::unbounded_channel::<()>();
         let (direct_tx, mut direct_rx) = mpsc::unbounded_channel::<(u64, Option<Vec<u8>>)>();
-        let (candidate_tx, mut candidate_rx) = mpsc::unbounded_channel::<(String, String, Candidate)>();
+        let (candidate_tx, mut candidate_rx) =
+            mpsc::unbounded_channel::<(String, String, Candidate)>();
         let mut poll = tokio::time::interval(POLL_INTERVAL);
         let mut refresh = tokio::time::interval(REFRESH_INTERVAL);
         let mut sent_state = Value::Null;
@@ -772,14 +820,22 @@ impl<'a> Bridge<'a> {
                 since: state::now(),
             },
         );
-        Ok(json!({"t": "relay", "to": device_id, "hs": "resp", "e": encode(&host_ephemeral), "c": encode(&confirm)}))
+        Ok(
+            json!({"t": "relay", "to": device_id, "hs": "resp", "e": encode(&host_ephemeral), "c": encode(&confirm)}),
+        )
     }
 
     /// Opens a frame from a device; returns the messages it completes.
     fn open(&mut self, device: &str, path: Path, frame: &[u8]) -> Vec<Value> {
-        let Some(peer) = self.peers.get_mut(device) else { return vec![] };
-        let Some(session) = peer.session.as_mut() else { return vec![] };
-        let Ok((kind, payload)) = session.open(frame) else { return vec![] };
+        let Some(peer) = self.peers.get_mut(device) else {
+            return vec![];
+        };
+        let Some(session) = peer.session.as_mut() else {
+            return vec![];
+        };
+        let Ok((kind, payload)) = session.open(frame) else {
+            return vec![];
+        };
         let parts = match path {
             Path::Relay => &mut peer.relay_parts,
             Path::Direct => &mut peer.direct_parts,
@@ -796,10 +852,17 @@ impl<'a> Bridge<'a> {
         S: SinkExt<Message> + Unpin,
         S::Error: std::error::Error + Send + Sync + 'static,
     {
-        let Some(peer) = self.peers.get_mut(device) else { return Ok(()) };
-        let Some(session) = peer.session.as_mut() else { return Ok(()) };
+        let Some(peer) = self.peers.get_mut(device) else {
+            return Ok(());
+        };
+        let Some(session) = peer.session.as_mut() else {
+            return Ok(());
+        };
         for frame in session.seal_message(message.to_string().as_bytes()) {
-            let sent = peer.direct.as_ref().map_or(false, |direct| direct.send(frame.clone()));
+            let sent = peer
+                .direct
+                .as_ref()
+                .map_or(false, |direct| direct.send(frame.clone()));
             if !sent {
                 let relayed = json!({"t": "relay", "to": device, "d": encode(&frame)});
                 sink.send(Message::text(relayed.to_string())).await?;
@@ -812,23 +875,39 @@ impl<'a> Bridge<'a> {
     /// without this side hearing of it (eg. a mobile network dropped it), and what is sent on it
     /// would never arrive - and no new direct path could be taken while it is held.
     fn drop_direct(&mut self, device: &str, why: &str) {
-        let Some(peer) = self.peers.get_mut(device) else { return };
-        let Some(direct) = peer.direct.take() else { return };
+        let Some(peer) = self.peers.get_mut(device) else {
+            return;
+        };
+        let Some(direct) = peer.direct.take() else {
+            return;
+        };
         self.paths.remove(&direct.id);
-        log!("{}: the direct connection is gone ({}), relaying", peer.device.name, why);
+        log!(
+            "{}: the direct connection is gone ({}), relaying",
+            peer.device.name,
+            why
+        );
         write_status(self.files, self.config, true, &self.peers);
     }
 
     /// The server asks for a punch (a device wants a direct connection): the target's side.
-    fn punch(&mut self, message: &Value, punch_port: Option<u16>, candidates: mpsc::UnboundedSender<(String, String, Candidate)>) {
+    fn punch(
+        &mut self,
+        message: &Value,
+        punch_port: Option<u16>,
+        candidates: mpsc::UnboundedSender<(String, String, Candidate)>,
+    ) {
         let device = message["device_id"].as_str().unwrap_or("").to_owned();
         let punch_id = message["punch_id"].as_str().unwrap_or("").to_owned();
         let ticket = message["ticket"].as_str().unwrap_or("").to_owned();
         let port = message["port"].as_u64().map(|p| p as u16).or(punch_port);
-        let peer_addresses: Option<PeerAddresses> = serde_json::from_value(message["peer"].clone()).ok();
+        let peer_addresses: Option<PeerAddresses> =
+            serde_json::from_value(message["peer"].clone()).ok();
         // (a device asks for a punch only without a direct path: the one here is gone)
         self.drop_direct(&device, "it asked for a new one");
-        let (Some(peer), Some(port), Some(addresses)) = (self.peers.get_mut(&device), port, peer_addresses) else {
+        let (Some(peer), Some(port), Some(addresses)) =
+            (self.peers.get_mut(&device), port, peer_addresses)
+        else {
             return;
         };
         if peer.session.is_none() || ticket.is_empty() {
@@ -837,7 +916,11 @@ impl<'a> Bridge<'a> {
         if let Some((_, task)) = peer.punch.take() {
             task.abort();
         }
-        log!("punching a hole to {} at {}", peer.device.name, addresses.public);
+        log!(
+            "punching a hole to {} at {}",
+            peer.device.name,
+            addresses.public
+        );
         let host = self.server_host.clone();
         let id = punch_id.clone();
         let task = tokio::spawn(async move {
@@ -846,7 +929,10 @@ impl<'a> Bridge<'a> {
                     let (found, mut claimed) = mpsc::unbounded_channel();
                     let claiming = link::claim_as_host(streams, found);
                     while let Some(candidate) = claimed.recv().await {
-                        if candidates.send((device.clone(), id.clone(), candidate)).is_err() {
+                        if candidates
+                            .send((device.clone(), id.clone(), candidate))
+                            .is_err()
+                        {
                             break;
                         }
                     }
@@ -866,17 +952,25 @@ impl<'a> Bridge<'a> {
         mut candidate: Candidate,
         inbound: mpsc::UnboundedSender<(u64, Option<Vec<u8>>)>,
     ) -> bool {
-        let Some(peer) = self.peers.get_mut(device) else { return false };
-        if peer.direct.is_some() || peer.punch.as_ref().map(|(id, _)| id.as_str()) != Some(punch_id) {
+        let Some(peer) = self.peers.get_mut(device) else {
+            return false;
+        };
+        if peer.direct.is_some() || peer.punch.as_ref().map(|(id, _)| id.as_str()) != Some(punch_id)
+        {
             return false;
         }
-        let Some(session) = peer.session.as_mut() else { return false };
+        let Some(session) = peer.session.as_mut() else {
+            return false;
+        };
         match session.open(&candidate.frame) {
             Ok((Kind::PathHello, payload)) if payload == punch_id.as_bytes() => {},
             _ => return false,
         }
         let answer = session.seal(Kind::PathOk, punch_id.as_bytes());
-        if link::answer_claim(&mut candidate.stream, &answer).await.is_err() {
+        if link::answer_claim(&mut candidate.stream, &answer)
+            .await
+            .is_err()
+        {
             return false;
         }
         self.next_path += 1;
@@ -935,12 +1029,18 @@ impl<'a> Bridge<'a> {
                 match answer {
                     Some(result) => self.send(sink, device, &response(id, result)).await?,
                     None => {
-                        let (shared, out, reload) = (self.shared.clone(), out.clone(), reload.clone());
+                        let (shared, out, reload) =
+                            (self.shared.clone(), out.clone(), reload.clone());
                         let (tasks, sessions) = (watch.tasks.clone(), watch.sessions.clone());
-                        let files = state::Files { cache_dir: self.files.cache_dir.clone() };
+                        let files = state::Files {
+                            cache_dir: self.files.cache_dir.clone(),
+                        };
                         let device = device.to_owned();
                         tokio::spawn(async move {
-                            let result = handle(&shared, &files, &tasks, &sessions, &device, &method, &params).await;
+                            let result = handle(
+                                &shared, &files, &tasks, &sessions, &device, &method, &params,
+                            )
+                            .await;
                             if result.is_ok() && method.starts_with("task.") {
                                 let _ = reload.send(());
                             }
@@ -967,13 +1067,32 @@ impl<'a> Bridge<'a> {
             }
             return;
         }
-        let Some(id) = message["id"].as_u64() else { return };
-        let name = self.peers.get(device).map_or(device, |peer| peer.device.name.as_str()).to_owned();
-        let refuse = |error: &str| {
-            log!("{} asked to forward {}:{}: refused, {}", name, message["host"], message["port"], error);
-            let _ = out.send((device.to_owned(), json!({"t": "fwd.close", "id": id, "error": error})));
+        let Some(id) = message["id"].as_u64() else {
+            return;
         };
-        let host = message["host"].as_str().unwrap_or("localhost").trim().to_owned();
+        let name = self
+            .peers
+            .get(device)
+            .map_or(device, |peer| peer.device.name.as_str())
+            .to_owned();
+        let refuse = |error: &str| {
+            log!(
+                "{} asked to forward {}:{}: refused, {}",
+                name,
+                message["host"],
+                message["port"],
+                error
+            );
+            let _ = out.send((
+                device.to_owned(),
+                json!({"t": "fwd.close", "id": id, "error": error}),
+            ));
+        };
+        let host = message["host"]
+            .as_str()
+            .unwrap_or("localhost")
+            .trim()
+            .to_owned();
         let Some(port) = message["port"].as_u64().filter(|p| (1..=65535).contains(p)) else {
             return refuse("invalid port");
         };
@@ -995,25 +1114,52 @@ impl<'a> Bridge<'a> {
             return refuse("too many forwarded connections");
         }
         let (out, device_id) = (out.clone(), device.to_owned());
-        let send: forward::Out = Arc::new(move |message| out.send((device_id.clone(), message)).is_ok());
-        let host = host.trim_start_matches('[').trim_end_matches(']').to_owned();
-        tunnels.start(id, 0, forward::connect_to(host, port as u16), send, forward::WINDOW, true);
+        let send: forward::Out =
+            Arc::new(move |message| out.send((device_id.clone(), message)).is_ok());
+        let host = host
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .to_owned();
+        tunnels.start(
+            id,
+            0,
+            forward::connect_to(host, port as u16),
+            send,
+            forward::WINDOW,
+            true,
+        );
     }
 
-    fn attach(&mut self, device: &str, params: &Value, out: &mpsc::UnboundedSender<Outgoing>) -> Result<Value> {
+    fn attach(
+        &mut self,
+        device: &str,
+        params: &Value,
+        out: &mpsc::UnboundedSender<Outgoing>,
+    ) -> Result<Value> {
         let session = param(params, "session")?;
         let pane = pane_param(params)?;
-        let scrollback = params["scrollback"].as_u64().map(|lines| lines.min(10_000) as usize);
+        let scrollback = params["scrollback"]
+            .as_u64()
+            .map(|lines| lines.min(10_000) as usize);
         // (a size changes the tab's size on the host, for everyone: like typing into it)
         let size = PaneSize::from_params(params)?;
         if size.is_some() && !self.shared.allow_pane_input {
             bail!("changing panes is turned off on this computer");
         }
         self.subscriptions.retain(|_, s| !s.task.is_finished());
-        if self.subscriptions.values().filter(|s| s.device == device).count() >= MAX_SUBSCRIPTIONS_PER_DEVICE {
+        if self
+            .subscriptions
+            .values()
+            .filter(|s| s.device == device)
+            .count()
+            >= MAX_SUBSCRIPTIONS_PER_DEVICE
+        {
             bail!("too many attached panes");
         }
-        let mut subscription = self.shared.zellij.subscribe(session, &pane, scrollback, size)?;
+        let mut subscription = self
+            .shared
+            .zellij
+            .subscribe(session, &pane, scrollback, size)?;
         let (resize, mut resizes) = mpsc::unbounded_channel::<PaneSize>();
         self.next_subscription += 1;
         let sub = format!("s{}", self.next_subscription);
@@ -1024,9 +1170,7 @@ impl<'a> Bridge<'a> {
                 body["sub"] = json!(sub_id);
                 out.send((device_id.clone(), body)).is_ok()
             };
-            let render = |event: &Value| {
-                json!({"kind": "render", "viewport": event["viewport"], "scrollback": event["scrollback"], "initial": event["is_initial"], "cursor": event["cursor"]})
-            };
+            let render = |event: &Value| json!({"kind": "render", "viewport": event["viewport"], "scrollback": event["scrollback"], "initial": event["is_initial"], "cursor": event["cursor"]});
             // renders can come much faster than a phone needs them: the last one at most every
             // `RENDER_INTERVAL` (the first one, which has the scrollback, right away)
             let mut latest: Option<Value> = None;
@@ -1061,7 +1205,14 @@ impl<'a> Bridge<'a> {
             stream(json!({"kind": "closed"}));
         });
         let resize = size.map(|_| resize);
-        self.subscriptions.insert(sub.clone(), Subscription { device: device.to_owned(), task, resize });
+        self.subscriptions.insert(
+            sub.clone(),
+            Subscription {
+                device: device.to_owned(),
+                task,
+                resize,
+            },
+        );
         Ok(json!({"sub": sub}))
     }
 
@@ -1079,7 +1230,13 @@ impl<'a> Bridge<'a> {
         let limits = transcript::Limits::brief(params["everything"].as_bool().unwrap_or(false));
         let mut end = params["after"].as_u64().unwrap_or(0);
         self.subscriptions.retain(|_, s| !s.task.is_finished());
-        if self.subscriptions.values().filter(|s| s.device == device).count() >= MAX_SUBSCRIPTIONS_PER_DEVICE {
+        if self
+            .subscriptions
+            .values()
+            .filter(|s| s.device == device)
+            .count()
+            >= MAX_SUBSCRIPTIONS_PER_DEVICE
+        {
             bail!("too many attached panes and followed sessions");
         }
         self.next_subscription += 1;
@@ -1109,7 +1266,9 @@ impl<'a> Bridge<'a> {
                             // (lines with nothing to show are not worth a message: the device
                             // follows again from its last `end`, which reads them again)
                             if !messages.is_empty()
-                                && !stream(json!({"kind": "transcript", "messages": messages, "start": piece.start, "end": piece.end, "size": piece.size}))
+                                && !stream(
+                                    json!({"kind": "transcript", "messages": messages, "start": piece.start, "end": piece.end, "size": piece.size}),
+                                )
                             {
                                 return;
                             }
@@ -1125,16 +1284,27 @@ impl<'a> Bridge<'a> {
                 tokio::time::sleep(FOLLOW_INTERVAL).await;
             }
         });
-        self.subscriptions.insert(sub.clone(), Subscription { device: device.to_owned(), task, resize: None });
+        self.subscriptions.insert(
+            sub.clone(),
+            Subscription {
+                device: device.to_owned(),
+                task,
+                resize: None,
+            },
+        );
         Ok(json!({"sub": sub}))
     }
 
     fn resize(&mut self, device: &str, params: &Value) -> Result<Value> {
         let sub = param(params, "sub")?;
-        let size = PaneSize::from_params(params)?.ok_or_else(|| anyhow!("missing columns and rows"))?;
+        let size =
+            PaneSize::from_params(params)?.ok_or_else(|| anyhow!("missing columns and rows"))?;
         match self.subscriptions.get(sub) {
             Some(subscription) if subscription.device == device => {
-                let resize = subscription.resize.as_ref().ok_or_else(|| anyhow!("not attached with a size"))?;
+                let resize = subscription
+                    .resize
+                    .as_ref()
+                    .ok_or_else(|| anyhow!("not attached with a size"))?;
                 resize.send(size).map_err(|_| anyhow!("the pane closed"))?;
                 Ok(json!({}))
             },
@@ -1146,7 +1316,11 @@ impl<'a> Bridge<'a> {
         let sub = param(params, "sub")?;
         match self.subscriptions.get(sub) {
             Some(subscription) if subscription.device == device => {
-                self.subscriptions.remove(sub).expect("present").task.abort();
+                self.subscriptions
+                    .remove(sub)
+                    .expect("present")
+                    .task
+                    .abort();
                 Ok(json!({}))
             },
             _ => bail!("no such subscription"),
@@ -1183,7 +1357,9 @@ fn response(id: Value, result: Result<Value>) -> Value {
 }
 
 fn param<'a>(params: &'a Value, key: &str) -> Result<&'a str> {
-    params[key].as_str().ok_or_else(|| anyhow!("missing {}", key))
+    params[key]
+        .as_str()
+        .ok_or_else(|| anyhow!("missing {}", key))
 }
 
 /// A pane param: `terminal_3`, `plugin_2`, or a bare number (which Zellij takes for a terminal).
@@ -1204,11 +1380,13 @@ fn chat_source(
     params: &Value,
 ) -> Result<(std::path::PathBuf, ChatContext)> {
     let id = param(params, "id")?;
-    let session = sessions.iter().find(|s| s.id == id).ok_or_else(|| anyhow!("no such session"))?;
-    let path = session
-        .transcript
-        .as_deref()
-        .ok_or_else(|| anyhow!("Claude Code has not said where this session's transcript is (yet)"))?;
+    let session = sessions
+        .iter()
+        .find(|s| s.id == id)
+        .ok_or_else(|| anyhow!("no such session"))?;
+    let path = session.transcript.as_deref().ok_or_else(|| {
+        anyhow!("Claude Code has not said where this session's transcript is (yet)")
+    })?;
     let mut path = std::path::PathBuf::from(path);
     if let Some(agent) = params["agent"].as_str() {
         path = transcript::agent_path(&path, agent)?;
@@ -1248,7 +1426,14 @@ impl ChatContext {
                 };
                 if self.allow_files && !text.is_empty() {
                     let cwd = std::path::PathBuf::from(message.cwd.as_deref().unwrap_or(&self.cwd));
-                    let found = screen_files::find_in_text(&self.offers, &self.device, text, Some(&cwd), home, MAX_FILES_PER_MESSAGE);
+                    let found = screen_files::find_in_text(
+                        &self.offers,
+                        &self.device,
+                        text,
+                        Some(&cwd),
+                        home,
+                        MAX_FILES_PER_MESSAGE,
+                    );
                     if !found.is_empty() {
                         value["files"] = json!(found);
                     }
@@ -1260,7 +1445,9 @@ impl ChatContext {
 }
 
 fn task_id(params: &Value) -> Result<u64> {
-    param(params, "id")?.parse().map_err(|_| anyhow!("invalid task id"))
+    param(params, "id")?
+        .parse()
+        .map_err(|_| anyhow!("invalid task id"))
 }
 
 async fn handle(
@@ -1289,7 +1476,8 @@ async fn handle(
     let submit = params["submit"].as_bool().unwrap_or(true);
     match method {
         "task.upsert" => {
-            let input: TaskInput = serde_json::from_value(params["task"].clone()).context("invalid task")?;
+            let input: TaskInput =
+                serde_json::from_value(params["task"].clone()).context("invalid task")?;
             let id = files.update_tasks(|doc| state::upsert_task(doc, &input, &shared.home))?;
             Ok(json!({"id": id.to_string()}))
         },
@@ -1305,12 +1493,18 @@ async fn handle(
         },
         "task.send" => {
             let id = task_id(params)?;
-            let task = tasks.iter().find(|task| task.id == id).ok_or_else(|| anyhow!("no such task"))?;
+            let task = tasks
+                .iter()
+                .find(|task| task.id == id)
+                .ok_or_else(|| anyhow!("no such task"))?;
             // the pane of its last run (as the palette recorded it, or as its session reported)
             let session = sessions
                 .iter()
                 .find(|s| s.task_run == task.last_run.map(|run| (id, run)) && s.is_live());
-            let zellij_session = task.last_session.clone().or_else(|| session.and_then(|s| s.zellij_session.clone()));
+            let zellij_session = task
+                .last_session
+                .clone()
+                .or_else(|| session.and_then(|s| s.zellij_session.clone()));
             let pane = task.last_pane.or_else(|| session.and_then(|s| s.pane));
             let (Some(zellij_session), Some(pane)) = (zellij_session, pane) else {
                 bail!("the task is not running");
@@ -1319,60 +1513,104 @@ async fn handle(
                 bail!("the task is not running");
             }
             zellij
-                .send_message(&zellij_session, &format!("terminal_{}", pane), param(params, "text")?, submit)
+                .send_message(
+                    &zellij_session,
+                    &format!("terminal_{}", pane),
+                    param(params, "text")?,
+                    submit,
+                )
                 .await?;
             Ok(json!({}))
         },
         "session.send" => {
             let id = param(params, "id")?;
-            let session = sessions.iter().find(|s| s.id == id).ok_or_else(|| anyhow!("no such session"))?;
-            let (Some(zellij_session), Some(pane), true) = (&session.zellij_session, session.pane, session.is_live()) else {
+            let session = sessions
+                .iter()
+                .find(|s| s.id == id)
+                .ok_or_else(|| anyhow!("no such session"))?;
+            let (Some(zellij_session), Some(pane), true) =
+                (&session.zellij_session, session.pane, session.is_live())
+            else {
                 bail!("the session is not running in Zellij");
             };
             zellij
-                .send_message(zellij_session, &format!("terminal_{}", pane), param(params, "text")?, submit)
+                .send_message(
+                    zellij_session,
+                    &format!("terminal_{}", pane),
+                    param(params, "text")?,
+                    submit,
+                )
                 .await?;
             Ok(json!({}))
         },
         "zellij.sessions" => Ok(json!({"sessions": zellij.sessions().await?})),
         "zellij.panes" => Ok(json!({"panes": zellij.panes(param(params, "session")?).await?})),
         "zellij.new_tab" => {
-            let text = |key: &str| params[key].as_str().map(str::trim).filter(|text| !text.is_empty());
+            let text = |key: &str| {
+                params[key]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|text| !text.is_empty())
+            };
             // (`~` is the home folder, as in a shell)
             let cwd = text("cwd").map(|cwd| match cwd.strip_prefix('~') {
                 Some(rest) => format!("{}{}", shared.home, rest),
                 None => cwd.to_owned(),
             });
-            let panes = zellij.new_tab(param(params, "session")?, text("name"), cwd.as_deref()).await?;
+            let panes = zellij
+                .new_tab(param(params, "session")?, text("name"), cwd.as_deref())
+                .await?;
             Ok(json!({"panes": panes}))
         },
         "pane.input" => {
             let data = param(params, "data")?;
             let (session, pane) = (param(params, "session")?, pane_param(params)?);
-            shared.typist.write(zellij, session, &pane, data.as_bytes().to_vec()).await?;
+            shared
+                .typist
+                .write(zellij, session, &pane, data.as_bytes().to_vec())
+                .await?;
             Ok(json!({}))
         },
         "pane.keys" => {
-            let keys: Vec<String> = serde_json::from_value(params["keys"].clone()).context("invalid keys")?;
-            zellij.send_keys(param(params, "session")?, &pane_param(params)?, &keys).await?;
+            let keys: Vec<String> =
+                serde_json::from_value(params["keys"].clone()).context("invalid keys")?;
+            zellij
+                .send_keys(param(params, "session")?, &pane_param(params)?, &keys)
+                .await?;
             Ok(json!({}))
         },
         "pane.focus" => {
-            zellij.focus(param(params, "session")?, &pane_param(params)?).await?;
+            zellij
+                .focus(param(params, "session")?, &pane_param(params)?)
+                .await?;
             Ok(json!({}))
         },
         "file.find" => {
             let (session, pane) = (param(params, "session")?, pane_param(params)?);
-            let (lines, cwd) = tokio::try_join!(zellij.screen(session, &pane), zellij.pane_cwd(session, &pane))?;
+            let (lines, cwd) = tokio::try_join!(
+                zellij.screen(session, &pane),
+                zellij.pane_cwd(session, &pane)
+            )?;
             let at = match (params["row"].as_u64(), params["column"].as_u64()) {
                 (Some(row), Some(column)) => Some((row as usize, column as usize)),
                 _ => None,
             };
-            let (offers, device, home) = (shared.offers.clone(), device.to_owned(), shared.home.clone());
+            let (offers, device, home) = (
+                shared.offers.clone(),
+                device.to_owned(),
+                shared.home.clone(),
+            );
             // (it stats and reads files: off the bridge's threads)
             let files = tokio::task::spawn_blocking(move || {
                 let cwd = cwd.map(std::path::PathBuf::from);
-                screen_files::find(&offers, &device, &lines, at, cwd.as_deref(), std::path::Path::new(&home))
+                screen_files::find(
+                    &offers,
+                    &device,
+                    &lines,
+                    at,
+                    cwd.as_deref(),
+                    std::path::Path::new(&home),
+                )
             })
             .await?;
             Ok(json!({"files": files}))
@@ -1400,7 +1638,9 @@ async fn handle(
         },
         "session.entry" => {
             let (path, context) = chat_source(shared, sessions, device, params)?;
-            let offset = params["offset"].as_u64().ok_or_else(|| anyhow!("missing offset"))?;
+            let offset = params["offset"]
+                .as_u64()
+                .ok_or_else(|| anyhow!("missing offset"))?;
             tokio::task::spawn_blocking(move || {
                 let messages = transcript::entry(&path, offset)?;
                 Ok::<_, anyhow::Error>(json!({"messages": context.messages(&messages)}))
@@ -1410,9 +1650,14 @@ async fn handle(
         "file.read" => {
             let token = param(params, "token")?.to_owned();
             let offset = params["offset"].as_u64().unwrap_or(0);
-            let length = params["length"].as_u64().unwrap_or(screen_files::MAX_READ as u64) as usize;
+            let length = params["length"]
+                .as_u64()
+                .unwrap_or(screen_files::MAX_READ as u64) as usize;
             let (offers, device) = (shared.offers.clone(), device.to_owned());
-            tokio::task::spawn_blocking(move || screen_files::read(&offers, &device, &token, offset, length)).await?
+            tokio::task::spawn_blocking(move || {
+                screen_files::read(&offers, &device, &token, offset, length)
+            })
+            .await?
         },
         _ => bail!("unknown method {}", method),
     }

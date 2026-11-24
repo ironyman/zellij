@@ -4565,14 +4565,20 @@ impl Options {
         if let Some(enabled) = self.ai_notifications_focused_pane {
             let mut node = create_node(enabled);
             if add_comments {
-                node.set_leading(format!("{}
-", comment_text));
+                node.set_leading(format!(
+                    "{}
+",
+                    comment_text
+                ));
             }
             Some(node)
         } else if add_comments {
             let mut node = create_node(false);
-            node.set_leading(format!("{}
-// ", comment_text));
+            node.set_leading(format!(
+                "{}
+// ",
+                comment_text
+            ));
             Some(node)
         } else {
             None
@@ -4603,14 +4609,20 @@ impl Options {
         if let Some(host) = &self.windows_console_host {
             let mut node = create_node(host);
             if add_comments {
-                node.set_leading(format!("{}
-", comment_text));
+                node.set_leading(format!(
+                    "{}
+",
+                    comment_text
+                ));
             }
             Some(node)
         } else if add_comments {
             let mut node = create_node("openconsole");
-            node.set_leading(format!("{}
-// ", comment_text));
+            node.set_leading(format!(
+                "{}
+// ",
+                comment_text
+            ));
             Some(node)
         } else {
             None

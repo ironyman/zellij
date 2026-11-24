@@ -117,7 +117,10 @@ impl Tunnels {
 
     /// How many are open per tag.
     pub fn count(&self, tag: u16) -> usize {
-        self.tunnels.values().filter(|t| t.tag == tag && !t.task.is_finished()).count()
+        self.tunnels
+            .values()
+            .filter(|t| t.tag == tag && !t.task.is_finished())
+            .count()
     }
 
     /// Forgets the tunnels that ended; whether there were any.
@@ -134,15 +137,30 @@ impl Tunnels {
     /// Starts a tunnel over the stream `connect` gives. The device starts its tunnels without
     /// credit (it sends nothing until the bridge said `fwd.opened`, see [`Tunnels::handle`]); the
     /// bridge, which says `fwd.opened` once connected (`announce`), with a full window.
-    pub fn start<F>(&mut self, id: u64, tag: u16, connect: F, out: Out, credit: usize, announce: bool)
-    where
+    pub fn start<F>(
+        &mut self,
+        id: u64,
+        tag: u16,
+        connect: F,
+        out: Out,
+        credit: usize,
+        announce: bool,
+    ) where
         F: Future<Output = io::Result<TcpStream>> + Send + 'static,
     {
         self.reap();
         let (input, inputs) = mpsc::unbounded_channel();
         let credit = Arc::new(Semaphore::new(credit));
         let task = tokio::spawn(run(id, connect, out, inputs, credit.clone(), announce));
-        self.tunnels.insert(id, Tunnel { tag, input, credit, task });
+        self.tunnels.insert(
+            id,
+            Tunnel {
+                tag,
+                input,
+                credit,
+                task,
+            },
+        );
     }
 
     /// Takes a `fwd.*` message (other than `fwd.open`) for one of these tunnels. Returns false
@@ -152,18 +170,27 @@ impl Tunnels {
         if !kind.starts_with("fwd.") || kind == "fwd.open" {
             return false;
         }
-        let Some(id) = message["id"].as_u64() else { return true };
-        let Some(tunnel) = self.tunnels.get(&id) else { return true };
+        let Some(id) = message["id"].as_u64() else {
+            return true;
+        };
+        let Some(tunnel) = self.tunnels.get(&id) else {
+            return true;
+        };
         match kind {
             "fwd.data" => {
-                let (Some(piece), Ok(bytes)) = (message["s"].as_u64(), decode(message["d"].as_str().unwrap_or(""))) else {
+                let (Some(piece), Ok(bytes)) = (
+                    message["s"].as_u64(),
+                    decode(message["d"].as_str().unwrap_or("")),
+                ) else {
                     self.tunnels.remove(&id);
                     return true;
                 };
                 let _ = tunnel.input.send(Input::Data(piece, bytes));
             },
             "fwd.end" => {
-                let _ = tunnel.input.send(Input::End(message["s"].as_u64().unwrap_or(0)));
+                let _ = tunnel
+                    .input
+                    .send(Input::End(message["s"].as_u64().unwrap_or(0)));
             },
             "fwd.ack" => {
                 let n = message["n"].as_u64().unwrap_or(0) as usize;
@@ -224,7 +251,10 @@ async fn run<F>(
         let mut buffer = vec![0u8; CHUNK];
         loop {
             // (room for a whole piece first: what is not used of it is given back)
-            let permit = credit.acquire_many(CHUNK as u32).await.map_err(|_| gone())?;
+            let permit = credit
+                .acquire_many(CHUNK as u32)
+                .await
+                .map_err(|_| gone())?;
             permit.forget();
             let n = reader.read(&mut buffer).await?;
             credit.add_permits(CHUNK - n);
@@ -265,7 +295,10 @@ async fn run<F>(
                 return Ok(());
             }
             if ahead.len() > MAX_OUT_OF_ORDER {
-                return Err(io::Error::new(io::ErrorKind::InvalidData, "pieces went missing"));
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "pieces went missing",
+                ));
             }
         }
         Err(gone())
@@ -277,12 +310,22 @@ async fn run<F>(
 }
 
 /// The bridge's side of `fwd.open`: connects to `host:port` (which the caller checked it may).
-pub fn connect_to(host: String, port: u16) -> impl Future<Output = io::Result<TcpStream>> + Send + 'static {
+pub fn connect_to(
+    host: String,
+    port: u16,
+) -> impl Future<Output = io::Result<TcpStream>> + Send + 'static {
     async move {
-        match tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect((host.as_str(), port))).await {
+        match tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect((host.as_str(), port))).await
+        {
             Ok(Ok(stream)) => Ok(stream),
-            Ok(Err(e)) => Err(io::Error::new(e.kind(), format!("could not connect to {}:{}: {}", host, port, e))),
-            Err(_) => Err(io::Error::new(io::ErrorKind::TimedOut, format!("{}:{} did not answer", host, port))),
+            Ok(Err(e)) => Err(io::Error::new(
+                e.kind(),
+                format!("could not connect to {}:{}: {}", host, port, e),
+            )),
+            Err(_) => Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!("{}:{} did not answer", host, port),
+            )),
         }
     }
 }
@@ -312,7 +355,10 @@ mod tests {
             let mut held: Option<Value> = None;
             while let Some(message) = rx.recv().await {
                 // every 5th data piece overtakes the one after it
-                if message["t"] == "fwd.data" && message["s"].as_u64().unwrap() % 5 == 0 && held.is_none() {
+                if message["t"] == "fwd.data"
+                    && message["s"].as_u64().unwrap() % 5 == 0
+                    && held.is_none()
+                {
                     held = Some(message);
                     continue;
                 }
@@ -363,10 +409,27 @@ mod tests {
         });
 
         let (accepted, _) = local.accept().await.unwrap();
-        device.lock().unwrap().start(1, local_port, async move { Ok(accepted) }, to_bridge.clone(), 0, false);
+        device.lock().unwrap().start(
+            1,
+            local_port,
+            async move { Ok(accepted) },
+            to_bridge.clone(),
+            0,
+            false,
+        );
         // what the bridge does with the device's fwd.open
-        bridge.lock().unwrap().start(1, 0, connect_to("localhost".into(), target_port), to_device, WINDOW, true);
-        tokio::time::timeout(Duration::from_secs(20), client).await.unwrap().unwrap();
+        bridge.lock().unwrap().start(
+            1,
+            0,
+            connect_to("localhost".into(), target_port),
+            to_device,
+            WINDOW,
+            true,
+        );
+        tokio::time::timeout(Duration::from_secs(20), client)
+            .await
+            .unwrap()
+            .unwrap();
     }
 
     #[tokio::test]
@@ -376,10 +439,20 @@ mod tests {
         drop(unused);
         let (tx, mut rx) = mpsc::unbounded_channel::<Value>();
         let mut tunnels = Tunnels::default();
-        tunnels.start(7, 0, connect_to("127.0.0.1".into(), port), Arc::new(move |v| tx.send(v).is_ok()), WINDOW, true);
+        tunnels.start(
+            7,
+            0,
+            connect_to("127.0.0.1".into(), port),
+            Arc::new(move |v| tx.send(v).is_ok()),
+            WINDOW,
+            true,
+        );
         let message = rx.recv().await.unwrap();
         assert_eq!(message["t"], "fwd.close");
         assert_eq!(message["id"], 7);
-        assert!(message["error"].as_str().unwrap().contains("could not connect"));
+        assert!(message["error"]
+            .as_str()
+            .unwrap()
+            .contains("could not connect"));
     }
 }

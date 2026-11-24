@@ -49,7 +49,9 @@ pub async fn listen(files: &Files) -> Result<mpsc::Receiver<Request>> {
     let (requests, received) = mpsc::channel(16);
     tokio::spawn(async move {
         loop {
-            let Ok((stream, _)) = listener.accept().await else { continue };
+            let Ok((stream, _)) = listener.accept().await else {
+                continue;
+            };
             let requests: mpsc::Sender<Request> = requests.clone();
             if requests.is_closed() {
                 return;
@@ -63,7 +65,11 @@ pub async fn listen(files: &Files) -> Result<mpsc::Receiver<Request>> {
     Ok(received)
 }
 
-async fn serve_one(stream: tokio::net::TcpStream, token: &str, requests: mpsc::Sender<Request>) -> Result<()> {
+async fn serve_one(
+    stream: tokio::net::TcpStream,
+    token: &str,
+    requests: mpsc::Sender<Request>,
+) -> Result<()> {
     let (read, mut write) = stream.into_split();
     let mut line = String::new();
     let mut reader = BufReader::new(read.take(MAX_REQUEST as u64));
@@ -75,7 +81,10 @@ async fn serve_one(stream: tokio::net::TcpStream, token: &str, requests: mpsc::S
     } else {
         let command = request["command"].as_str().unwrap_or("").to_owned();
         let (reply, answer) = oneshot::channel();
-        requests.send(Request { command, reply }).await.map_err(|_| anyhow!("the bridge is stopping"))?;
+        requests
+            .send(Request { command, reply })
+            .await
+            .map_err(|_| anyhow!("the bridge is stopping"))?;
         // (the loop gives up a ping after PING_TIMEOUT, and answers then)
         match tokio::time::timeout(ANSWER_TIMEOUT, answer).await {
             Ok(Ok(answer)) => answer,
@@ -90,7 +99,9 @@ async fn serve_one(stream: tokio::net::TcpStream, token: &str, requests: mpsc::S
 pub fn ask(files: &Files, command: &str) -> Result<Value> {
     let text = std::fs::read_to_string(files.path(RPC_FILE)).context("no rpc.json")?;
     let info: Value = serde_json::from_str(&text)?;
-    let port = info["port"].as_u64().ok_or_else(|| anyhow!("no port in rpc.json"))? as u16;
+    let port = info["port"]
+        .as_u64()
+        .ok_or_else(|| anyhow!("no port in rpc.json"))? as u16;
     let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     let mut stream = std::net::TcpStream::connect_timeout(&address, CONNECT_TIMEOUT)
         .with_context(|| format!("nothing listens on {}", address))?;
@@ -129,7 +140,9 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn the_loop_answers_with_the_token_only() {
         let dir = std::env::temp_dir().join(format!("zellij-remote-rpc-{}", std::process::id()));
-        let files = Files { cache_dir: dir.clone() };
+        let files = Files {
+            cache_dir: dir.clone(),
+        };
         std::fs::create_dir_all(files.dir()).unwrap();
         let mut requests = listen(&files).await.unwrap();
         tokio::spawn(async move {
@@ -139,7 +152,9 @@ mod tests {
         });
         let asked = {
             let files = files.clone();
-            tokio::task::spawn_blocking(move || ask(&files, "status")).await.unwrap()
+            tokio::task::spawn_blocking(move || ask(&files, "status"))
+                .await
+                .unwrap()
         };
         assert_eq!(asked.unwrap()["command"], "status");
         // a wrong token gets nothing
@@ -147,7 +162,9 @@ mod tests {
         let mut info: Value = serde_json::from_str(&text).unwrap();
         info["token"] = json!("nope");
         std::fs::write(files.path(RPC_FILE), info.to_string()).unwrap();
-        let wrong = tokio::task::spawn_blocking(move || ask(&files, "status")).await.unwrap();
+        let wrong = tokio::task::spawn_blocking(move || ask(&files, "status"))
+            .await
+            .unwrap();
         assert!(wrong.unwrap_err().to_string().contains("wrong token"));
         let _ = std::fs::remove_dir_all(dir);
     }

@@ -33,7 +33,9 @@ pub async fn write_frame<W: AsyncWriteExt + Unpin>(writer: &mut W, frame: &[u8])
     if frame.len() > MAX_FRAME {
         bail!("frame too big");
     }
-    writer.write_all(&(frame.len() as u32).to_be_bytes()).await?;
+    writer
+        .write_all(&(frame.len() as u32).to_be_bytes())
+        .await?;
     writer.write_all(frame).await?;
     writer.flush().await?;
     Ok(())
@@ -126,7 +128,9 @@ mod tests {
         write_frame(&mut a, b"").await.unwrap();
         assert_eq!(read_frame(&mut b).await.unwrap(), b"hello");
         assert_eq!(read_frame(&mut b).await.unwrap(), b"");
-        assert!(write_frame(&mut a, &vec![0u8; MAX_FRAME + 1]).await.is_err());
+        assert!(write_frame(&mut a, &vec![0u8; MAX_FRAME + 1])
+            .await
+            .is_err());
     }
 
     #[test]

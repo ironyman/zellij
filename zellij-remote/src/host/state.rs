@@ -323,7 +323,9 @@ fn task_node_mut(document: &mut KdlDocument, id: u64) -> Option<&mut KdlNode> {
 /// Sets (or with `None`, removes) a field of a task.
 fn set_field(node: &mut KdlNode, key: &str, value: Option<KdlValue>) {
     let children = node.ensure_children();
-    children.nodes_mut().retain(|child| child.name().value() != key);
+    children
+        .nodes_mut()
+        .retain(|child| child.name().value() != key);
     if let Some(value) = value {
         let mut child = KdlNode::new(key);
         child.push(KdlEntry::new(value));
@@ -754,7 +756,10 @@ task 1791795934932343100 {
 }
 "#,
         ));
-        assert_eq!(sessions[0].task_run, Some((1791795934932343100, 1791969301)));
+        assert_eq!(
+            sessions[0].task_run,
+            Some((1791795934932343100, 1791969301))
+        );
         let state = state_json(
             &json!({"name": "desk"}),
             &tasks,

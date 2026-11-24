@@ -55,7 +55,11 @@ pub struct DirectPath {
 }
 
 impl DirectPath {
-    pub fn spawn(id: u64, stream: TcpStream, inbound: mpsc::UnboundedSender<(u64, Option<Vec<u8>>)>) -> Self {
+    pub fn spawn(
+        id: u64,
+        stream: TcpStream,
+        inbound: mpsc::UnboundedSender<(u64, Option<Vec<u8>>)>,
+    ) -> Self {
         let _ = stream.set_nodelay(true);
         let (read_half, mut write_half) = stream.into_split();
         let (send, mut outgoing) = mpsc::unbounded_channel::<Vec<u8>>();

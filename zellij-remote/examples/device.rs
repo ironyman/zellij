@@ -16,7 +16,11 @@ fn forwards(specs: &str) -> Option<Vec<Forward>> {
     specs
         .split_whitespace()
         .map(|spec| match spec.split(':').collect::<Vec<_>>()[..] {
-            [local, host, port] => Some(Forward { local_port: local.parse().ok()?, host: host.into(), port: port.parse().ok()? }),
+            [local, host, port] => Some(Forward {
+                local_port: local.parse().ok()?,
+                host: host.into(),
+                port: port.parse().ok()?,
+            }),
             _ => None,
         })
         .collect()
@@ -42,12 +46,14 @@ fn main() -> anyhow::Result<()> {
                         let command = match line.trim() {
                             "" => continue,
                             "retry" => Command::RetryDirect,
-                            line if line.starts_with("forward") => match forwards(&line["forward".len()..]) {
-                                Some(forwards) => Command::Forwards(forwards),
-                                None => {
-                                    eprintln!("forward <local port>:<host>:<port> ...");
-                                    continue;
-                                },
+                            line if line.starts_with("forward") => {
+                                match forwards(&line["forward".len()..]) {
+                                    Some(forwards) => Command::Forwards(forwards),
+                                    None => {
+                                        eprintln!("forward <local port>:<host>:<port> ...");
+                                        continue;
+                                    },
+                                }
                             },
                             line => match serde_json::from_str(line) {
                                 Ok(message) => Command::Send(message),
@@ -70,7 +76,9 @@ fn main() -> anyhow::Result<()> {
             })
         },
         _ => {
-            eprintln!("usage: device pair <server> <code> <pairing.json> | device connect <pairing.json>");
+            eprintln!(
+                "usage: device pair <server> <code> <pairing.json> | device connect <pairing.json>"
+            );
             std::process::exit(2);
         },
     }

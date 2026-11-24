@@ -145,11 +145,20 @@ pub fn run_in_background(cache_dir: &HostCacheDir, command: RemoteCommand, sessi
 
 /// As `run_in_background`, for a start or stop the user asked for: then the status opens in a
 /// pane (see `shows_status`), whatever came of it.
-pub fn run_then_show_status(cache_dir: &HostCacheDir, command: RemoteCommand, session: Option<&str>) {
+pub fn run_then_show_status(
+    cache_dir: &HostCacheDir,
+    command: RemoteCommand,
+    session: Option<&str>,
+) {
     run_quietly_or_not(cache_dir, command, session, true);
 }
 
-fn run_quietly_or_not(cache_dir: &HostCacheDir, command: RemoteCommand, session: Option<&str>, show_status: bool) {
+fn run_quietly_or_not(
+    cache_dir: &HostCacheDir,
+    command: RemoteCommand,
+    session: Option<&str>,
+    show_status: bool,
+) {
     if command == RemoteCommand::Start {
         start_owned_bridge(cache_dir, session, show_status);
         return;

@@ -66,7 +66,8 @@ pub fn parse_sessions(output: &str) -> Vec<Value> {
 
 /// The panes of `zellij action list-panes --all --json`, as devices get them.
 pub fn parse_panes(output: &str) -> Result<Vec<Value>> {
-    let entries: Vec<Value> = serde_json::from_str(output).context("unexpected list-panes output")?;
+    let entries: Vec<Value> =
+        serde_json::from_str(output).context("unexpected list-panes output")?;
     Ok(entries
         .iter()
         .filter(|entry| entry["is_selectable"].as_bool().unwrap_or(true))
@@ -123,7 +124,11 @@ impl Zellij {
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
             let stdout = String::from_utf8_lossy(&output.stdout);
-            let message = if stderr.trim().is_empty() { stdout } else { stderr };
+            let message = if stderr.trim().is_empty() {
+                stdout
+            } else {
+                stderr
+            };
             bail!("zellij {}: {}", args.first().unwrap_or(&""), message.trim());
         }
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
@@ -170,14 +175,24 @@ impl Zellij {
 
     /// Opens a new tab in a session (named, and in a folder, when given), and returns its panes:
     /// the panes that were not there before.
-    pub async fn new_tab(&self, session: &str, name: Option<&str>, cwd: Option<&str>) -> Result<Vec<Value>> {
+    pub async fn new_tab(
+        &self,
+        session: &str,
+        name: Option<&str>,
+        cwd: Option<&str>,
+    ) -> Result<Vec<Value>> {
         let session = check_session_name(session)?;
         for text in [name, cwd].into_iter().flatten() {
             if text.chars().any(char::is_control) {
                 bail!("invalid tab name or folder");
             }
         }
-        let before: Vec<Value> = self.panes(session).await?.into_iter().map(|p| p["id"].clone()).collect();
+        let before: Vec<Value> = self
+            .panes(session)
+            .await?
+            .into_iter()
+            .map(|p| p["id"].clone())
+            .collect();
         // (`--name=...`: a value that starts with a dash is not taken for an option)
         let mut args = vec!["action".to_owned(), "new-tab".to_owned()];
         if let Some(name) = name {
@@ -214,15 +229,28 @@ impl Zellij {
 
     /// Types a message into a pane (eg. Claude Code's prompt), and submits it with Enter. Text of
     /// more than one line is pasted (bracketed), so that its new lines do not submit it early.
-    pub async fn send_message(&self, session: &str, pane: &str, text: &str, submit: bool) -> Result<()> {
+    pub async fn send_message(
+        &self,
+        session: &str,
+        pane: &str,
+        text: &str,
+        submit: bool,
+    ) -> Result<()> {
         let (session, pane) = (check_session_name(session)?, check_pane_id(pane)?);
         if text.chars().count() > MAX_MESSAGE_CHARS {
             bail!("the message is too long");
         }
         if !text.is_empty() {
-            let action = if text.contains('\n') { "paste" } else { "write-chars" };
-            self.run(Some(session), &["action", action, "--pane-id", pane, "--", text])
-                .await?;
+            let action = if text.contains('\n') {
+                "paste"
+            } else {
+                "write-chars"
+            };
+            self.run(
+                Some(session),
+                &["action", action, "--pane-id", pane, "--", text],
+            )
+            .await?;
         }
         if submit {
             // (TUIs may take a moment to take a paste in)
@@ -237,7 +265,9 @@ impl Zellij {
         let (session, pane) = (check_session_name(session)?, check_pane_id(pane)?);
         let mut command = self.command(Some(session));
         command.args(["subscribe", "--format", "json", "--pane-id", pane]);
-        let child = command.spawn().with_context(|| format!("failed to run {}", self.program))?;
+        let child = command
+            .spawn()
+            .with_context(|| format!("failed to run {}", self.program))?;
         let mut subscription = Subscription::of(child);
         let first = async {
             while let Some(event) = subscription.next().await {
@@ -255,14 +285,22 @@ impl Zellij {
             .map_err(|_| anyhow!("zellij subscribe timed out"))??;
         Ok(event["viewport"]
             .as_array()
-            .map(|rows| rows.iter().map(|row| row.as_str().unwrap_or("").to_owned()).collect())
+            .map(|rows| {
+                rows.iter()
+                    .map(|row| row.as_str().unwrap_or("").to_owned())
+                    .collect()
+            })
             .unwrap_or_default())
     }
 
     /// The folder a pane's shell is in, as Zellij lists it.
     pub async fn pane_cwd(&self, session: &str, pane: &str) -> Result<Option<String>> {
         let pane = check_pane_id(pane)?;
-        let id = if pane.contains('_') { pane.to_owned() } else { format!("terminal_{}", pane) };
+        let id = if pane.contains('_') {
+            pane.to_owned()
+        } else {
+            format!("terminal_{}", pane)
+        };
         Ok(self
             .panes(session)
             .await?
@@ -288,9 +326,14 @@ impl Zellij {
             command.arg("--scrollback").arg(lines.to_string());
         }
         if let Some(size) = size {
-            command.arg("--size").arg(size.to_string()).stdin(Stdio::piped());
+            command
+                .arg("--size")
+                .arg(size.to_string())
+                .stdin(Stdio::piped());
         }
-        let child = command.spawn().with_context(|| format!("failed to run {}", self.program))?;
+        let child = command
+            .spawn()
+            .with_context(|| format!("failed to run {}", self.program))?;
         Ok(Subscription::of(child))
     }
 }
@@ -353,7 +396,10 @@ impl Subscription {
 
     /// Views the pane at another size (only a subscription made with a size can be resized).
     pub async fn resize(&mut self, size: PaneSize) -> Result<()> {
-        let stdin = self.stdin.as_mut().ok_or_else(|| anyhow!("not attached with a size"))?;
+        let stdin = self
+            .stdin
+            .as_mut()
+            .ok_or_else(|| anyhow!("not attached with a size"))?;
         stdin.write_all(format!("{size}\n").as_bytes()).await?;
         stdin.flush().await?;
         Ok(())
@@ -379,13 +425,23 @@ mod tests {
         assert_eq!(PaneSize::from_params(&json!({})).unwrap(), None);
         assert_eq!(
             PaneSize::from_params(&json!({"columns": 60, "rows": 30})).unwrap(),
-            Some(PaneSize { columns: 60, rows: 30 })
+            Some(PaneSize {
+                columns: 60,
+                rows: 30
+            })
         );
         assert!(PaneSize::from_params(&json!({"columns": 60})).is_err());
         assert!(PaneSize::from_params(&json!({"columns": 0, "rows": 30})).is_err());
         assert!(PaneSize::from_params(&json!({"columns": 60, "rows": "--x"})).is_err());
         assert!(PaneSize::from_params(&json!({"columns": 5000, "rows": 30})).is_err());
-        assert_eq!(PaneSize { columns: 60, rows: 30 }.to_string(), "60x30");
+        assert_eq!(
+            PaneSize {
+                columns: 60,
+                rows: 30
+            }
+            .to_string(),
+            "60x30"
+        );
     }
 
     #[test]

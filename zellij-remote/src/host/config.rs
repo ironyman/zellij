@@ -123,7 +123,10 @@ impl Files {
     }
 
     pub fn save_config(&self, config: &Config) -> Result<()> {
-        write_private(&self.path(CONFIG_FILE), &serde_json::to_string_pretty(config)?)
+        write_private(
+            &self.path(CONFIG_FILE),
+            &serde_json::to_string_pretty(config)?,
+        )
     }
 
     pub fn load_devices(&self) -> Vec<PairedDevice> {
@@ -138,7 +141,10 @@ impl Files {
         let list = DeviceList {
             devices: devices.to_vec(),
         };
-        write_private(&self.path(DEVICES_FILE), &serde_json::to_string_pretty(&list)?)
+        write_private(
+            &self.path(DEVICES_FILE),
+            &serde_json::to_string_pretty(&list)?,
+        )
     }
 
     pub fn add_device(&self, device: PairedDevice) -> Result<()> {
@@ -197,12 +203,17 @@ mod tests {
     fn config_and_devices_round_trip() {
         let dir = std::env::temp_dir().join(format!("zellij-remote-config-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        let files = Files { cache_dir: dir.clone() };
+        let files = Files {
+            cache_dir: dir.clone(),
+        };
         assert!(files.load_config().is_err());
         let config = Config::new("http://x".into(), "h.a.b".into(), "a".into(), "desk".into());
         files.save_config(&config).unwrap();
         let loaded = files.load_config().unwrap();
-        assert_eq!(loaded.identity().unwrap().public_bytes(), config.identity().unwrap().public_bytes());
+        assert_eq!(
+            loaded.identity().unwrap().public_bytes(),
+            config.identity().unwrap().public_bytes()
+        );
         assert_eq!(loaded.push_content, PushContent::Full);
         files
             .add_device(PairedDevice {

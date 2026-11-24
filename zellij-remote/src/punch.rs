@@ -79,7 +79,11 @@ fn unspecified(peer: SocketAddr) -> SocketAddr {
 }
 
 /// Connects to `peer` from `local` (any port when not given).
-pub async fn connect_from(peer: SocketAddr, local: Option<SocketAddr>, limit: Duration) -> io::Result<TcpStream> {
+pub async fn connect_from(
+    peer: SocketAddr,
+    local: Option<SocketAddr>,
+    limit: Duration,
+) -> io::Result<TcpStream> {
     let socket = reusable_socket(local.unwrap_or_else(|| unspecified(peer)))?;
     match timeout(limit, socket.connect(peer)).await {
         Ok(result) => result,
@@ -157,7 +161,9 @@ pub async fn punch_as_device(
 ) -> Result<(PeerAddresses, mpsc::Receiver<TcpStream>)> {
     let (mut stream, local) = rendezvous(server_host, port, ticket).await?;
     let reply = read_reply(&mut stream).await?;
-    let peer = reply.peer.ok_or_else(|| anyhow!("rendezvous: no address"))?;
+    let peer = reply
+        .peer
+        .ok_or_else(|| anyhow!("rendezvous: no address"))?;
     // (the rendezvous connection is kept until the punch is over, so that its mapping stays)
     let streams = punch(local, peer.clone(), Some(stream));
     Ok((peer, streams))
@@ -191,7 +197,11 @@ pub async fn punch_as_host(
 
 /// Listens on `local` and connects from it to the peer's addresses, until a stream gets through
 /// or the window is over. `keep` is held as long as the punch lasts.
-fn punch(local: SocketAddr, peer: PeerAddresses, keep: Option<TcpStream>) -> mpsc::Receiver<TcpStream> {
+fn punch(
+    local: SocketAddr,
+    peer: PeerAddresses,
+    keep: Option<TcpStream>,
+) -> mpsc::Receiver<TcpStream> {
     let (found, streams) = mpsc::channel(4);
     let until = Instant::now() + PUNCH_WINDOW;
     // accepting: the other side's SYN through the mapping our attempts opened
@@ -248,24 +258,52 @@ mod tests {
         // a connection, then a listener and more connections on the port it was made from
         let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let server_addr = server.local_addr().unwrap();
-        let first = connect_from(server_addr, None, Duration::from_secs(2)).await.unwrap();
+        let first = connect_from(server_addr, None, Duration::from_secs(2))
+            .await
+            .unwrap();
         let local = first.local_addr().unwrap();
         let _listener = listen_on(local).unwrap();
         let other = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let second = connect_from(other.local_addr().unwrap(), Some(local), Duration::from_secs(2))
-            .await
-            .unwrap();
+        let second = connect_from(
+            other.local_addr().unwrap(),
+            Some(local),
+            Duration::from_secs(2),
+        )
+        .await
+        .unwrap();
         assert_eq!(second.local_addr().unwrap(), local);
     }
 
     #[tokio::test]
     async fn two_sides_meet() {
         // both sides punch at each other's (local) address, as after a rendezvous
-        let a = TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap();
-        let b = TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap();
+        let a = TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let b = TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap()
+            .local_addr()
+            .unwrap();
         // (the probe listeners above are dropped, freeing the ports)
-        let mut from_a = punch(a, PeerAddresses { public: b, local: None }, None);
-        let mut from_b = punch(b, PeerAddresses { public: a, local: Some(a) }, None);
+        let mut from_a = punch(
+            a,
+            PeerAddresses {
+                public: b,
+                local: None,
+            },
+            None,
+        );
+        let mut from_b = punch(
+            b,
+            PeerAddresses {
+                public: a,
+                local: Some(a),
+            },
+            None,
+        );
         let stream = tokio::select! {
             Some(stream) = from_a.recv() => stream,
             Some(stream) = from_b.recv() => stream,

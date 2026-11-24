@@ -3,12 +3,12 @@
 //! through the server otherwise. See remote/README.md and remote/docs/PROTOCOL.md.
 
 pub mod crypto;
+pub mod device;
+pub mod forward;
+pub mod link;
 pub mod pairing;
 pub mod punch;
 pub mod wire;
-pub mod device;
-pub mod link;
-pub mod forward;
 
 #[cfg(feature = "host")]
 pub mod host;

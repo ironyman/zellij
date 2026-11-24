@@ -104,11 +104,18 @@ pub fn words(lines: &[String]) -> Vec<Word> {
 }
 
 fn push_word(found: &mut Vec<Word>, text: &str, row: usize, start: usize, end: usize) {
-    let Some((text, start, end)) = clean(text, start, end) else { return };
+    let Some((text, start, end)) = clean(text, start, end) else {
+        return;
+    };
     if text.chars().count() > MAX_WORD || text.contains("://") {
         return;
     }
-    found.push(Word { text, row, start, end });
+    found.push(Word {
+        text,
+        row,
+        start,
+        end,
+    });
 }
 
 /// Takes off what surrounds a path; `None` when nothing is left.
@@ -133,7 +140,9 @@ fn clean(text: &str, mut start: usize, mut end: usize) -> Option<(String, usize,
         }
     }
     let leading: &[char] = &['(', '[', '{', '<', '\'', '"', '`', ','];
-    let trailing: &[char] = &[')', ']', '}', '>', '\'', '"', '`', ',', '.', ';', ':', '!', '?'];
+    let trailing: &[char] = &[
+        ')', ']', '}', '>', '\'', '"', '`', ',', '.', ';', ':', '!', '?',
+    ];
     loop {
         let before = text;
         if let Some(rest) = text.strip_prefix(leading) {
@@ -146,7 +155,8 @@ fn clean(text: &str, mut start: usize, mut end: usize) -> Option<(String, usize,
         }
         // `src/main.rs:12` and `src/main.rs:12:5`
         if let Some((path, number)) = text.rsplit_once(':') {
-            if !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) && !path.is_empty() {
+            if !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) && !path.is_empty()
+            {
                 end -= number.chars().count() + 1;
                 text = path;
             }
@@ -215,14 +225,18 @@ const VIDEOS: &[(&str, &str)] = &[
 
 /// Extensions that are not text however they start (so they are not sniffed).
 const BINARY: &[&str] = &[
-    "zip", "gz", "tgz", "xz", "bz2", "zst", "7z", "rar", "tar", "pdf", "exe", "dll", "so", "dylib", "a", "o",
-    "rlib", "wasm", "class", "jar", "pyc", "bin", "dmg", "iso", "mp3", "wav", "flac", "ogg", "m4a", "aac",
-    "ttf", "otf", "woff", "woff2", "sqlite", "db", "psd", "tiff", "tif", "svgz",
+    "zip", "gz", "tgz", "xz", "bz2", "zst", "7z", "rar", "tar", "pdf", "exe", "dll", "so", "dylib",
+    "a", "o", "rlib", "wasm", "class", "jar", "pyc", "bin", "dmg", "iso", "mp3", "wav", "flac",
+    "ogg", "m4a", "aac", "ttf", "otf", "woff", "woff2", "sqlite", "db", "psd", "tiff", "tif",
+    "svgz",
 ];
 
 /// What kind of file this is (and its media type), if it is one a device can show.
 pub fn kind_of(path: &Path) -> Option<(Kind, &'static str)> {
-    let extension = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+    let extension = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
     if let Some(extension) = extension.as_deref() {
         if let Some((_, mime)) = IMAGES.iter().find(|(e, _)| *e == extension) {
             return Some((Kind::Image, mime));
@@ -249,7 +263,9 @@ pub fn kind_of(path: &Path) -> Option<(Kind, &'static str)> {
 
 /// Whether a file starts like text: UTF-8 (a character cut off at the end aside), no NULs.
 fn looks_like_text(path: &Path) -> bool {
-    let Ok(mut file) = std::fs::File::open(path) else { return false };
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
     let mut buffer = vec![0u8; SNIFF];
     let mut read = 0;
     while read < SNIFF {
@@ -307,10 +323,22 @@ impl Offers {
             return token;
         }
         let token = encode(&random_bytes::<18>()).replace(['+', '/', '='], "");
-        inner.by_token.insert(token.clone(), Offer { device: device.to_owned(), path: path.to_owned(), order });
+        inner.by_token.insert(
+            token.clone(),
+            Offer {
+                device: device.to_owned(),
+                path: path.to_owned(),
+                order,
+            },
+        );
         inner.by_path.insert(key, token.clone());
         if inner.by_token.len() > MAX_OFFERS {
-            if let Some(oldest) = inner.by_token.iter().min_by_key(|(_, o)| o.order).map(|(t, _)| t.clone()) {
+            if let Some(oldest) = inner
+                .by_token
+                .iter()
+                .min_by_key(|(_, o)| o.order)
+                .map(|(t, _)| t.clone())
+            {
                 if let Some(offer) = inner.by_token.remove(&oldest) {
                     inner.by_path.remove(&(offer.device, offer.path));
                 }
@@ -321,7 +349,11 @@ impl Offers {
 
     fn path(&self, device: &str, token: &str) -> Option<PathBuf> {
         let guard = self.inner.lock().expect("not poisoned");
-        guard.by_token.get(token).filter(|o| o.device == device).map(|o| o.path.clone())
+        guard
+            .by_token
+            .get(token)
+            .filter(|o| o.device == device)
+            .map(|o| o.path.clone())
     }
 }
 
@@ -358,16 +390,25 @@ pub fn find(
 /// The files a message mentions (eg. Claude's answer), in the order it mentions them, offered
 /// to `device`. Only words that look like paths count - with a folder or an extension - since
 /// prose has plenty of words that happen to be file names.
-pub fn find_in_text(offers: &Offers, device: &str, text: &str, cwd: Option<&Path>, home: &Path, max: usize) -> Vec<Value> {
+pub fn find_in_text(
+    offers: &Offers,
+    device: &str,
+    text: &str,
+    cwd: Option<&Path>,
+    home: &Path,
+    max: usize,
+) -> Vec<Value> {
     let lines: Vec<String> = text.lines().map(str::to_owned).collect();
     let words: Vec<Word> = words(&lines)
         .into_iter()
         .filter(|word| {
             let text = word.text.as_str();
-            text.contains('/') || text.contains('\\') || Path::new(text).extension().is_some_and(|e| {
-                let e = e.to_string_lossy();
-                !e.is_empty() && e.len() <= 10 && e.chars().all(|c| c.is_ascii_alphanumeric())
-            })
+            text.contains('/')
+                || text.contains('\\')
+                || Path::new(text).extension().is_some_and(|e| {
+                    let e = e.to_string_lossy();
+                    !e.is_empty() && e.len() <= 10 && e.chars().all(|c| c.is_ascii_alphanumeric())
+                })
         })
         .collect();
     offer_words(offers, device, &words, cwd, home, max, |_| false)
@@ -392,7 +433,9 @@ fn offer_words(
         }
         for path in candidates(&word.text, cwd, home) {
             lookups += 1;
-            let Ok(metadata) = std::fs::metadata(&path) else { continue };
+            let Ok(metadata) = std::fs::metadata(&path) else {
+                continue;
+            };
             if !metadata.is_file() {
                 continue;
             }
@@ -400,9 +443,14 @@ fn offer_words(
             if !seen.insert(path.clone()) {
                 break;
             }
-            let Some((kind, mime)) = kind_of(&path) else { break };
+            let Some((kind, mime)) = kind_of(&path) else {
+                break;
+            };
             let token = offers.offer(device, &path);
-            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
             found.push(json!({
                 "token": token,
                 "name": name,
@@ -422,12 +470,21 @@ fn offer_words(
 }
 
 /// A piece of an offered file, for `file.read`: `{data, size, eof}` (`data` in base64).
-pub fn read(offers: &Offers, device: &str, token: &str, offset: u64, length: usize) -> Result<Value> {
-    let path = offers.path(device, token).ok_or_else(|| anyhow!("no such file (look for it again)"))?;
+pub fn read(
+    offers: &Offers,
+    device: &str,
+    token: &str,
+    offset: u64,
+    length: usize,
+) -> Result<Value> {
+    let path = offers
+        .path(device, token)
+        .ok_or_else(|| anyhow!("no such file (look for it again)"))?;
     if length == 0 || length > MAX_READ {
         bail!("length: expected 1 to {}", MAX_READ);
     }
-    let mut file = std::fs::File::open(&path).map_err(|e| anyhow!("cannot open {}: {}", path.display(), e))?;
+    let mut file =
+        std::fs::File::open(&path).map_err(|e| anyhow!("cannot open {}: {}", path.display(), e))?;
     let size = file.metadata()?.len();
     file.seek(SeekFrom::Start(offset))?;
     let mut buffer = vec![0u8; length];
@@ -459,10 +516,22 @@ mod tests {
         let found = texts(&lines(
             "src/main.rs:12:5: error Update(lib/a.rs)\n(see ./out/plot.png) \"my file.txt\" file:///tmp/a.mp4, --out=x.png",
         ));
-        for expected in ["src/main.rs", "lib/a.rs", "./out/plot.png", "my file.txt", "/tmp/a.mp4", "x.png"] {
-            assert!(found.contains(&expected.to_owned()), "{expected} in {found:?}");
+        for expected in [
+            "src/main.rs",
+            "lib/a.rs",
+            "./out/plot.png",
+            "my file.txt",
+            "/tmp/a.mp4",
+            "x.png",
+        ] {
+            assert!(
+                found.contains(&expected.to_owned()),
+                "{expected} in {found:?}"
+            );
         }
-        assert!(!texts(&lines("https://example.com/a.png")).iter().any(|w| w.contains("example")));
+        assert!(!texts(&lines("https://example.com/a.png"))
+            .iter()
+            .any(|w| w.contains("example")));
     }
 
     #[test]
@@ -478,11 +547,20 @@ mod tests {
     fn paths_resolve_like_the_shell() {
         let home = Path::new("/home/me");
         let cwd = Path::new("/work");
-        assert_eq!(resolve("~/a.png", Some(cwd), home).unwrap(), Path::new("/home/me/a.png"));
-        assert_eq!(resolve("b/c.png", Some(cwd), home).unwrap(), Path::new("/work/b/c.png"));
+        assert_eq!(
+            resolve("~/a.png", Some(cwd), home).unwrap(),
+            Path::new("/home/me/a.png")
+        );
+        assert_eq!(
+            resolve("b/c.png", Some(cwd), home).unwrap(),
+            Path::new("/work/b/c.png")
+        );
         assert_eq!(resolve("b/c.png", None, home), None);
         #[cfg(unix)]
-        assert_eq!(resolve("/x/y.mp4", Some(cwd), home).unwrap(), Path::new("/x/y.mp4"));
+        assert_eq!(
+            resolve("/x/y.mp4", Some(cwd), home).unwrap(),
+            Path::new("/x/y.mp4")
+        );
     }
 
     #[test]
@@ -496,7 +574,14 @@ mod tests {
         std::fs::write(dir.join("README"), "plain text, no extension").unwrap();
         let screen = lines("$ ls\nnotes.md  blob  README  missing.png\n$ open sub/shot.png");
         let offers = Offers::default();
-        let found = find(&offers, "d1", &screen, Some((2, 10)), Some(&dir), Path::new("/nowhere"));
+        let found = find(
+            &offers,
+            "d1",
+            &screen,
+            Some((2, 10)),
+            Some(&dir),
+            Path::new("/nowhere"),
+        );
         let names: Vec<&str> = found.iter().map(|f| f["name"].as_str().unwrap()).collect();
         // the binary and the missing file are not offered; the one pressed comes first
         assert_eq!(names, ["shot.png", "notes.md", "README"]);
@@ -516,15 +601,28 @@ mod tests {
         assert!(read(&offers, "d1", token, 0, MAX_READ + 1).is_err());
         assert!(read(&offers, "d1", "made-up", 0, 10).is_err());
         // the same file keeps its token
-        let again = find(&offers, "d1", &screen, None, Some(&dir), Path::new("/nowhere"));
+        let again = find(
+            &offers,
+            "d1",
+            &screen,
+            None,
+            Some(&dir),
+            Path::new("/nowhere"),
+        );
         assert!(again.iter().any(|f| f["token"] == token));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn kinds_come_from_extensions_or_contents() {
-        assert_eq!(kind_of(Path::new("/nope/a.JPG")).map(|k| k.0), Some(Kind::Image));
-        assert_eq!(kind_of(Path::new("/nope/a.mov")).map(|k| k.0), Some(Kind::Video));
+        assert_eq!(
+            kind_of(Path::new("/nope/a.JPG")).map(|k| k.0),
+            Some(Kind::Image)
+        );
+        assert_eq!(
+            kind_of(Path::new("/nope/a.mov")).map(|k| k.0),
+            Some(Kind::Video)
+        );
         assert_eq!(kind_of(Path::new("/nope/a.zip")), None);
     }
 }

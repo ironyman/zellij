@@ -42,7 +42,13 @@ pub struct DevicePairing {
 }
 
 /// Pairs with the bridge that shows `code` (blocking).
-pub fn pair(server: &str, code: &str, name: &str, platform: &str, push: Option<Value>) -> Result<DevicePairing> {
+pub fn pair(
+    server: &str,
+    code: &str,
+    name: &str,
+    platform: &str,
+    push: Option<Value>,
+) -> Result<DevicePairing> {
     let server = server.trim().trim_end_matches('/').to_owned();
     let (code_id, secret) = pairing::split(code)?;
     let identity = Identity::generate();
@@ -57,7 +63,10 @@ pub fn pair(server: &str, code: &str, name: &str, platform: &str, push: Option<V
     if let Some(push) = push {
         body["push"] = push;
     }
-    let answer: Value = match crate::wire::http().post(&format!("{}/v1/pair", server)).send_json(&body) {
+    let answer: Value = match crate::wire::http()
+        .post(&format!("{}/v1/pair", server))
+        .send_json(&body)
+    {
         Ok(mut response) => response.body_mut().read_json()?,
         Err(ureq::Error::StatusCode(403)) => bail!("the code is wrong or expired"),
         Err(ureq::Error::StatusCode(504)) => bail!("the bridge did not answer"),
@@ -146,8 +155,11 @@ impl Drop for Listener {
 
 impl Listeners {
     fn set(&mut self, forwards: Vec<Forward>) {
-        self.listeners
-            .retain(|port, listener| forwards.iter().any(|f| f.local_port == *port && *f == listener.forward));
+        self.listeners.retain(|port, listener| {
+            forwards
+                .iter()
+                .any(|f| f.local_port == *port && *f == listener.forward)
+        });
         for forward in forwards {
             if self.listeners.contains_key(&forward.local_port) {
                 continue;
@@ -167,17 +179,35 @@ impl Listeners {
                     });
                     (Some(task), None)
                 },
-                Err(e) => (None, Some(format!("cannot listen on port {}: {}", forward.local_port, e))),
+                Err(e) => (
+                    None,
+                    Some(format!(
+                        "cannot listen on port {}: {}",
+                        forward.local_port, e
+                    )),
+                ),
             };
-            self.listeners.insert(forward.local_port, Listener { forward, error, last_error: None, task });
+            self.listeners.insert(
+                forward.local_port,
+                Listener {
+                    forward,
+                    error,
+                    last_error: None,
+                    task,
+                },
+            );
         }
     }
 
     /// Notes how a tunnel's connection went (a `fwd.opened` or `fwd.close` about it); whether that
     /// changed what the status says.
     fn note(&mut self, tunnels: &Tunnels, message: &Value) -> bool {
-        let Some(port) = message["id"].as_u64().and_then(|id| tunnels.tag(id)) else { return false };
-        let Some(listener) = self.listeners.get_mut(&port) else { return false };
+        let Some(port) = message["id"].as_u64().and_then(|id| tunnels.tag(id)) else {
+            return false;
+        };
+        let Some(listener) = self.listeners.get_mut(&port) else {
+            return false;
+        };
         let last_error = match message["t"].as_str() {
             Some("fwd.opened") => None,
             Some("fwd.close") => match message["error"].as_str() {
@@ -226,7 +256,10 @@ async fn run(
     let mut backoff = Duration::from_secs(1);
     let mut queued: VecDeque<Value> = VecDeque::new();
     let (accepted_tx, mut accepted) = mpsc::unbounded_channel();
-    let mut listeners = Listeners { listeners: HashMap::new(), accepted: accepted_tx };
+    let mut listeners = Listeners {
+        listeners: HashMap::new(),
+        accepted: accepted_tx,
+    };
     loop {
         let _ = events.send(link_event("connecting", None));
         let outcome = connect_once(
@@ -300,7 +333,12 @@ enum Outcome {
 }
 
 /// Passes on a message from the bridge: to its tunnel when it is about one, else to the app.
-fn deliver(message: Value, tunnels: &mut Tunnels, listeners: &mut Listeners, events: &mpsc::UnboundedSender<Value>) {
+fn deliver(
+    message: Value,
+    tunnels: &mut Tunnels,
+    listeners: &mut Listeners,
+    events: &mpsc::UnboundedSender<Value>,
+) {
     let noted = listeners.note(tunnels, &message);
     if tunnels.handle(&message) {
         if noted || message["t"] == "fwd.close" {
@@ -615,13 +653,17 @@ impl DeviceLink {
     fn start_handshake(&mut self) -> Value {
         self.reset();
         let handshake = DeviceHandshake::start(&self.identity, self.host_public);
-        let message = json!({"t": "relay", "hs": "init", "e": encode(&handshake.ephemeral_public())});
+        let message =
+            json!({"t": "relay", "hs": "init", "e": encode(&handshake.ephemeral_public())});
         self.handshake = Some(handshake);
         message
     }
 
     fn finish_handshake(&mut self, message: &Value) -> Result<()> {
-        let handshake = self.handshake.take().ok_or_else(|| anyhow!("unexpected handshake"))?;
+        let handshake = self
+            .handshake
+            .take()
+            .ok_or_else(|| anyhow!("unexpected handshake"))?;
         let ephemeral = decode_key(message["e"].as_str().unwrap_or(""))?;
         let confirm = decode(message["c"].as_str().unwrap_or(""))?;
         self.session = Some(handshake.finish(ephemeral, &confirm)?);
@@ -629,7 +671,11 @@ impl DeviceLink {
     }
 
     fn seal_hello(&mut self, punch_id: &str) -> Option<Vec<u8>> {
-        Some(self.session.as_mut()?.seal(Kind::PathHello, punch_id.as_bytes()))
+        Some(
+            self.session
+                .as_mut()?
+                .seal(Kind::PathHello, punch_id.as_bytes()),
+        )
     }
 
     /// Seals a message: frames go on the direct stream when there is one (`None` in the result),
@@ -667,11 +713,16 @@ impl DeviceLink {
     }
 
     /// Takes a punched stream if the bridge answered the claim on it.
-    fn accept_candidate(&mut self, candidate: Candidate, inbound: mpsc::UnboundedSender<(u64, Option<Vec<u8>>)>) -> bool {
+    fn accept_candidate(
+        &mut self,
+        candidate: Candidate,
+        inbound: mpsc::UnboundedSender<(u64, Option<Vec<u8>>)>,
+    ) -> bool {
         if self.direct.is_some() {
             return false;
         }
-        let (Some(session), Some(punch_id)) = (self.session.as_mut(), self.punch_id.as_ref()) else {
+        let (Some(session), Some(punch_id)) = (self.session.as_mut(), self.punch_id.as_ref())
+        else {
             return false;
         };
         match session.open(&candidate.frame) {

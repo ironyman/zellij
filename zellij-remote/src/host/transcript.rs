@@ -57,12 +57,27 @@ pub struct Limits {
 
 impl Limits {
     /// For the conversation as it is shown.
-    pub const BRIEF: Limits = Limits { everything: false, text: 32 * 1024, result: 2 * 1024, note: 2 * 1024, images: false };
+    pub const BRIEF: Limits = Limits {
+        everything: false,
+        text: 32 * 1024,
+        result: 2 * 1024,
+        note: 2 * 1024,
+        images: false,
+    };
     /// For one entry, in full (`entry`).
-    pub const FULL: Limits = Limits { everything: true, text: 4 << 20, result: 4 << 20, note: 4 << 20, images: true };
+    pub const FULL: Limits = Limits {
+        everything: true,
+        text: 4 << 20,
+        result: 4 << 20,
+        note: 4 << 20,
+        images: true,
+    };
 
     pub fn brief(everything: bool) -> Limits {
-        Limits { everything, ..Limits::BRIEF }
+        Limits {
+            everything,
+            ..Limits::BRIEF
+        }
     }
 }
 
@@ -120,7 +135,8 @@ pub struct Message {
 
 impl Message {
     pub fn to_json(&self) -> Value {
-        let mut value = json!({"id": self.id, "role": self.role, "text": self.text, "offset": self.offset});
+        let mut value =
+            json!({"id": self.id, "role": self.role, "text": self.text, "offset": self.offset});
         let object = value.as_object_mut().expect("an object");
         let mut put = |key: &str, v: Value| {
             if !v.is_null() {
@@ -158,10 +174,17 @@ impl Message {
 
 /// The transcript of a sub agent of the session whose transcript is `transcript`.
 pub fn agent_path(transcript: &Path, agent: &str) -> Result<PathBuf> {
-    if agent.is_empty() || !agent.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+    if agent.is_empty()
+        || !agent
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
         bail!("invalid agent id");
     }
-    let path = transcript.with_extension("").join("subagents").join(format!("agent-{}.jsonl", agent));
+    let path = transcript
+        .with_extension("")
+        .join("subagents")
+        .join(format!("agent-{}.jsonl", agent));
     if !path.is_file() {
         bail!("no transcript for that sub agent");
     }
@@ -169,7 +192,8 @@ pub fn agent_path(transcript: &Path, agent: &str) -> Result<PathBuf> {
 }
 
 pub fn read(path: &Path, range: Range, limits: Limits) -> Result<Piece> {
-    let mut file = File::open(path).with_context(|| format!("cannot open the transcript {}", path.display()))?;
+    let mut file = File::open(path)
+        .with_context(|| format!("cannot open the transcript {}", path.display()))?;
     let size = file.metadata()?.len();
     let (mut start, end) = match range {
         Range::Last => (size.saturating_sub(MAX_CHUNK), size),
@@ -189,9 +213,15 @@ pub fn read(path: &Path, range: Range, limits: Limits) -> Result<Piece> {
     // one: the last piece's end), to the last one that ends in it
     let mut from = 0;
     if start > 0 && !matches!(range, Range::After(_)) {
-        from = bytes.iter().position(|&b| b == b'\n').map_or(bytes.len(), |newline| newline + 1);
+        from = bytes
+            .iter()
+            .position(|&b| b == b'\n')
+            .map_or(bytes.len(), |newline| newline + 1);
     }
-    let mut to = bytes.iter().rposition(|&b| b == b'\n').map_or(from, |newline| (newline + 1).max(from));
+    let mut to = bytes
+        .iter()
+        .rposition(|&b| b == b'\n')
+        .map_or(from, |newline| (newline + 1).max(from));
     // (a single line longer than a piece - eg. with big images - is passed over, not stuck on)
     if to == from && matches!(range, Range::After(_)) && end - start == MAX_CHUNK {
         to = bytes.len();
@@ -200,12 +230,19 @@ pub fn read(path: &Path, range: Range, limits: Limits) -> Result<Piece> {
     let more = matches!(range, Range::After(_)) && end < size;
     start += from as u64;
     let end = start + (to - from) as u64;
-    Ok(Piece { messages, start, end, size, more })
+    Ok(Piece {
+        messages,
+        start,
+        end,
+        size,
+        more,
+    })
 }
 
 /// The messages of the line at `offset`, whole, images and all.
 pub fn entry(path: &Path, offset: u64) -> Result<Vec<Message>> {
-    let mut file = File::open(path).with_context(|| format!("cannot open the transcript {}", path.display()))?;
+    let mut file = File::open(path)
+        .with_context(|| format!("cannot open the transcript {}", path.display()))?;
     file.seek(SeekFrom::Start(offset))?;
     let mut line = vec![];
     let mut buffer = vec![0u8; 64 * 1024];
@@ -242,7 +279,9 @@ pub fn parse(bytes: &[u8], offset: u64, limits: Limits) -> Vec<Message> {
         {
             continue;
         }
-        let Ok(entry) = serde_json::from_slice::<Value>(line) else { continue };
+        let Ok(entry) = serde_json::from_slice::<Value>(line) else {
+            continue;
+        };
         messages.extend(messages_of(&entry, line_offset, limits));
     }
     messages
@@ -257,12 +296,22 @@ struct Entry<'a> {
 }
 
 impl Entry<'_> {
-    fn push(&mut self, role: &'static str, kind: Option<&str>, text: &str, max: usize) -> &mut Message {
+    fn push(
+        &mut self,
+        role: &'static str,
+        kind: Option<&str>,
+        text: &str,
+        max: usize,
+    ) -> &mut Message {
         let id = self.entry["uuid"].as_str().unwrap_or("");
         let n = self.found.len();
         let (text, cut) = clip(text, max);
         self.found.push(Message {
-            id: if n == 0 { id.to_owned() } else { format!("{}.{}", id, n) },
+            id: if n == 0 {
+                id.to_owned()
+            } else {
+                format!("{}.{}", id, n)
+            },
             role,
             kind: kind.map(str::to_owned),
             text,
@@ -279,7 +328,10 @@ impl Entry<'_> {
         let source = &block["source"];
         let data = source["data"].as_str()?;
         Some(Image {
-            media_type: source["media_type"].as_str().unwrap_or("image/png").to_owned(),
+            media_type: source["media_type"]
+                .as_str()
+                .unwrap_or("image/png")
+                .to_owned(),
             size: data.len(),
             data: self.limits.images.then(|| data.to_owned()),
         })
@@ -287,7 +339,12 @@ impl Entry<'_> {
 }
 
 fn messages_of(entry: &Value, offset: u64, limits: Limits) -> Vec<Message> {
-    let mut e = Entry { entry, offset, limits, found: vec![] };
+    let mut e = Entry {
+        entry,
+        offset,
+        limits,
+        found: vec![],
+    };
     let kind = entry["type"].as_str().unwrap_or("");
     if kind == "attachment" {
         attachment(&mut e);
@@ -298,7 +355,12 @@ fn messages_of(entry: &Value, offset: u64, limits: Limits) -> Vec<Message> {
     }
     if entry["isCompactSummary"] == true {
         let summary = texts_of(&entry["message"]["content"]).join("\n");
-        let note = e.push("note", Some("compacted"), "The conversation was compacted", limits.note);
+        let note = e.push(
+            "note",
+            Some("compacted"),
+            "The conversation was compacted",
+            limits.note,
+        );
         note.detail = Some(clip(&summary, limits.text).0);
         return e.found;
     }
@@ -356,11 +418,22 @@ fn user(e: &mut Entry, content: &Value, meta: bool) {
                     if role == "user" {
                         prompt.get_or_insert(e.found.len());
                     }
-                    e.push(role, kind, &text, if role == "user" { limits.text } else { limits.note });
+                    e.push(
+                        role,
+                        kind,
+                        &text,
+                        if role == "user" {
+                            limits.text
+                        } else {
+                            limits.note
+                        },
+                    );
                 }
             },
             Some("image") => {
-                let Some(image) = e.image(block) else { continue };
+                let Some(image) = e.image(block) else {
+                    continue;
+                };
                 let index = match prompt {
                     Some(index) => index,
                     None => {
@@ -387,7 +460,9 @@ fn tool_result(e: &mut Entry, block: &Value) {
             .iter()
             .filter_map(|p| match p["type"].as_str() {
                 Some("text") => p["text"].as_str().map(str::to_owned),
-                Some("tool_reference") => p["tool_name"].as_str().map(|name| format!("(the {} tool)", name)),
+                Some("tool_reference") => p["tool_name"]
+                    .as_str()
+                    .map(|name| format!("(the {} tool)", name)),
                 _ => None,
             })
             .collect::<Vec<_>>()
@@ -402,7 +477,10 @@ fn tool_result(e: &mut Entry, block: &Value) {
         .filter_map(|p| e.image(p))
         .collect();
     let structured = &e.entry["toolUseResult"];
-    let diff = structured["structuredPatch"].as_array().map(|hunks| unified(hunks)).filter(|d| !d.is_empty());
+    let diff = structured["structuredPatch"]
+        .as_array()
+        .map(|hunks| unified(hunks))
+        .filter(|d| !d.is_empty());
     let agent = structured["agentId"].as_str().map(str::to_owned);
     let result = e.push("result", None, text.trim_end(), limits.result);
     result.tool_id = block["tool_use_id"].as_str().map(str::to_owned);
@@ -417,7 +495,13 @@ fn unified(hunks: &[Value]) -> String {
     let mut out = String::new();
     for hunk in hunks {
         let n = |key: &str| hunk[key].as_u64().unwrap_or(0);
-        out.push_str(&format!("@@ -{},{} +{},{} @@\n", n("oldStart"), n("oldLines"), n("newStart"), n("newLines")));
+        out.push_str(&format!(
+            "@@ -{},{} +{},{} @@\n",
+            n("oldStart"),
+            n("oldLines"),
+            n("newStart"),
+            n("newLines")
+        ));
         for line in hunk["lines"].as_array().into_iter().flatten() {
             out.push_str(line.as_str().unwrap_or(""));
             out.push('\n');
@@ -455,7 +539,12 @@ fn assistant(e: &mut Entry, content: &Value) {
                 tool.file = ["file_path", "notebook_path"]
                     .iter()
                     .find_map(|key| input[*key].as_str())
-                    .filter(|_| matches!(name.as_str(), "Read" | "Write" | "Edit" | "MultiEdit" | "NotebookEdit"))
+                    .filter(|_| {
+                        matches!(
+                            name.as_str(),
+                            "Read" | "Write" | "Edit" | "MultiEdit" | "NotebookEdit"
+                        )
+                    })
                     .map(str::to_owned);
                 tool.detail = Some(clip(&detail, limits.result).0);
                 tool.tool_id = block["id"].as_str().map(str::to_owned);
@@ -471,7 +560,12 @@ fn attachment(e: &mut Entry) {
     let limits = e.limits;
     let attachment = &e.entry["attachment"];
     let kind = attachment["type"].as_str().unwrap_or("");
-    let field = |key: &str| attachment[key].as_str().map(str::trim).filter(|v| !v.is_empty());
+    let field = |key: &str| {
+        attachment[key]
+            .as_str()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+    };
     match kind {
         "queued_command" => {
             if let Some(prompt) = field("prompt") {
@@ -481,27 +575,49 @@ fn attachment(e: &mut Entry) {
         "edited_text_file" => {
             let file = field("filename").unwrap_or("a file").to_owned();
             let snippet = field("snippet").map(|s| clip(s, limits.result).0);
-            let note = e.push("note", Some("edited"), &format!("Edited outside Claude Code: {}", file), limits.note);
+            let note = e.push(
+                "note",
+                Some("edited"),
+                &format!("Edited outside Claude Code: {}", file),
+                limits.note,
+            );
             note.detail = snippet;
             note.file = Some(file);
         },
-        "hook_system_message" | "hook_blocking_error" | "hook_error_during_execution" | "hook_stopped_continuation" => {
-            let text = field("content").or_else(|| field("blockingError")).or_else(|| field("stderr")).unwrap_or(kind);
+        "hook_system_message"
+        | "hook_blocking_error"
+        | "hook_error_during_execution"
+        | "hook_stopped_continuation" => {
+            let text = field("content")
+                .or_else(|| field("blockingError"))
+                .or_else(|| field("stderr"))
+                .unwrap_or(kind);
             let hook = field("hookName").map_or(String::new(), |name| format!("{}: ", name));
             let text = format!("{}{}", hook, text);
             e.push("note", Some("hook"), &text, limits.note);
         },
         _ if limits.everything => {
             // (whatever it says first, if anything)
-            let text = ["content", "prompt", "snippet", "filename", "path", "displayPath", "message"]
-                .iter()
-                .find_map(|key| match &attachment[*key] {
-                    Value::String(text) => Some(text.trim().to_owned()),
-                    Value::Object(inner) => inner.get("content").and_then(Value::as_str).map(str::to_owned),
-                    _ => None,
-                })
-                .filter(|text| !text.is_empty())
-                .unwrap_or_else(|| serde_json::to_string_pretty(attachment).unwrap_or_default());
+            let text = [
+                "content",
+                "prompt",
+                "snippet",
+                "filename",
+                "path",
+                "displayPath",
+                "message",
+            ]
+            .iter()
+            .find_map(|key| match &attachment[*key] {
+                Value::String(text) => Some(text.trim().to_owned()),
+                Value::Object(inner) => inner
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                _ => None,
+            })
+            .filter(|text| !text.is_empty())
+            .unwrap_or_else(|| serde_json::to_string_pretty(attachment).unwrap_or_default());
             let detail = clip(&text, limits.note).0;
             let label = kind.replace('_', " ");
             let note = e.push("note", Some("attachment"), &label, limits.note);
@@ -523,13 +639,26 @@ fn user_text(text: &str, limits: Limits) -> Option<(&'static str, Option<&'stati
     }
     if let Some(name) = tag(text, "command-name") {
         let args = tag(text, "command-args").unwrap_or_default();
-        let command = if name.starts_with('/') { name } else { format!("/{}", name) };
-        return Some(("user", Some("command"), format!("{} {}", command, args).trim().to_owned()));
+        let command = if name.starts_with('/') {
+            name
+        } else {
+            format!("/{}", name)
+        };
+        return Some((
+            "user",
+            Some("command"),
+            format!("{} {}", command, args).trim().to_owned(),
+        ));
     }
     if let Some(command) = tag(text, "bash-input") {
         return Some(("user", Some("command"), format!("! {}", command)));
     }
-    for output in ["bash-stdout", "bash-stderr", "local-command-stdout", "local-command-stderr"] {
+    for output in [
+        "bash-stdout",
+        "bash-stderr",
+        "local-command-stdout",
+        "local-command-stderr",
+    ] {
         if let Some(out) = tag(text, output) {
             let out = out.trim();
             return (!out.is_empty()).then(|| ("note", Some("output"), out.to_owned()));
@@ -541,7 +670,9 @@ fn user_text(text: &str, limits: Limits) -> Option<(&'static str, Option<&'stati
     }
     if text.starts_with('<') {
         // (another of Claude Code's own: shown only with `everything`)
-        return limits.everything.then(|| ("note", Some("meta"), text.to_owned()));
+        return limits
+            .everything
+            .then(|| ("note", Some("meta"), text.to_owned()));
     }
     Some(("user", None, text.to_owned()))
 }
@@ -610,7 +741,10 @@ fn tool_summary(name: &str, input: &Value) -> String {
     .map(str::to_owned)
     .or_else(|| {
         // (the first text it was given)
-        input.as_object()?.values().find_map(|v| v.as_str().map(str::to_owned))
+        input
+            .as_object()?
+            .values()
+            .find_map(|v| v.as_str().map(str::to_owned))
     })
     .unwrap_or_default();
     let detail = detail.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -638,22 +772,38 @@ mod tests {
     use super::*;
 
     const TRANSCRIPT: &str = concat!(
-        r#"{"type":"ai-title","aiTitle":"Fix it"}"#, "\n",
-        r#"{"parentUuid":null,"isSidechain":false,"type":"user","message":{"role":"user","content":"fix the bug in src/a.rs"},"uuid":"u1","timestamp":"2026-11-24T02:44:42.302Z","cwd":"/work"}"#, "\n",
-        r#"{"parentUuid":"u1","isSidechain":false,"type":"assistant","message":{"id":"m1","content":[{"type":"thinking","thinking":"","signature":"x"}]},"uuid":"a0"}"#, "\n",
-        r#"{"parentUuid":"u1","isSidechain":false,"type":"assistant","message":{"id":"m1","content":[{"type":"thinking","thinking":"Where is it?"}]},"uuid":"a00"}"#, "\n",
-        r#"{"parentUuid":"u1","isSidechain":false,"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"Looking at `src/a.rs`."}]},"uuid":"a1","cwd":"/work"}"#, "\n",
-        r#"{"parentUuid":"a1","isSidechain":false,"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"/work/src/a.rs","old_string":"x","new_string":"y"}}]},"uuid":"a2"}"#, "\n",
-        r#"{"parentUuid":"a2","isSidechain":false,"type":"user","message":{"role":"user","content":[{"tool_use_id":"t1","type":"tool_result","content":"The file was updated"}]},"uuid":"r1","toolUseResult":{"structuredPatch":[{"oldStart":3,"oldLines":1,"newStart":3,"newLines":1,"lines":["-x","+y"]}]}}"#, "\n",
-        r#"{"parentUuid":"a2","isSidechain":false,"type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"Agent","input":{"description":"Look around","prompt":"go"}}]},"uuid":"a3"}"#, "\n",
-        r#"{"parentUuid":"a3","isSidechain":false,"type":"user","message":{"content":[{"tool_use_id":"t2","type":"tool_result","is_error":true,"content":[{"type":"text","text":"failed"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0K"}}]}]},"uuid":"r2","toolUseResult":{"agentId":"abc123"}}"#, "\n",
-        r#"{"parentUuid":"a2","isSidechain":false,"type":"user","isMeta":true,"message":{"content":"<local-command-caveat>x</local-command-caveat>"},"uuid":"m2"}"#, "\n",
-        r#"{"parentUuid":"a2","isSidechain":false,"type":"user","message":{"content":"<command-name>/model</command-name>\n<command-args>opus</command-args>"},"uuid":"c1"}"#, "\n",
-        r#"{"parentUuid":"a2","isSidechain":false,"type":"user","message":{"content":"<local-command-stdout>Set model to opus</local-command-stdout>"},"uuid":"c2"}"#, "\n",
-        r#"{"parentUuid":"a2","isSidechain":false,"type":"user","message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]},"uuid":"i1"}"#, "\n",
-        r#"{"parentUuid":"a2","isSidechain":false,"type":"user","message":{"content":[{"type":"text","text":"thanks, see this<system-reminder>be nice</system-reminder>"},{"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":"/9j/4AAQ"}}]},"uuid":"u2"}"#, "\n",
-        r#"{"parentUuid":"u2","isSidechain":false,"type":"attachment","attachment":{"type":"edited_text_file","filename":"/work/b.rs","snippet":"1\tfn b()"},"uuid":"at1"}"#, "\n",
-        r#"{"parentUuid":"u2","isSidechain":false,"type":"attachment","attachment":{"type":"date","content":"Today is Monday"},"uuid":"at2"}"#, "\n",
+        r#"{"type":"ai-title","aiTitle":"Fix it"}"#,
+        "\n",
+        r#"{"parentUuid":null,"isSidechain":false,"type":"user","message":{"role":"user","content":"fix the bug in src/a.rs"},"uuid":"u1","timestamp":"2026-11-24T02:44:42.302Z","cwd":"/work"}"#,
+        "\n",
+        r#"{"parentUuid":"u1","isSidechain":false,"type":"assistant","message":{"id":"m1","content":[{"type":"thinking","thinking":"","signature":"x"}]},"uuid":"a0"}"#,
+        "\n",
+        r#"{"parentUuid":"u1","isSidechain":false,"type":"assistant","message":{"id":"m1","content":[{"type":"thinking","thinking":"Where is it?"}]},"uuid":"a00"}"#,
+        "\n",
+        r#"{"parentUuid":"u1","isSidechain":false,"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"Looking at `src/a.rs`."}]},"uuid":"a1","cwd":"/work"}"#,
+        "\n",
+        r#"{"parentUuid":"a1","isSidechain":false,"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"/work/src/a.rs","old_string":"x","new_string":"y"}}]},"uuid":"a2"}"#,
+        "\n",
+        r#"{"parentUuid":"a2","isSidechain":false,"type":"user","message":{"role":"user","content":[{"tool_use_id":"t1","type":"tool_result","content":"The file was updated"}]},"uuid":"r1","toolUseResult":{"structuredPatch":[{"oldStart":3,"oldLines":1,"newStart":3,"newLines":1,"lines":["-x","+y"]}]}}"#,
+        "\n",
+        r#"{"parentUuid":"a2","isSidechain":false,"type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"Agent","input":{"description":"Look around","prompt":"go"}}]},"uuid":"a3"}"#,
+        "\n",
+        r#"{"parentUuid":"a3","isSidechain":false,"type":"user","message":{"content":[{"tool_use_id":"t2","type":"tool_result","is_error":true,"content":[{"type":"text","text":"failed"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0K"}}]}]},"uuid":"r2","toolUseResult":{"agentId":"abc123"}}"#,
+        "\n",
+        r#"{"parentUuid":"a2","isSidechain":false,"type":"user","isMeta":true,"message":{"content":"<local-command-caveat>x</local-command-caveat>"},"uuid":"m2"}"#,
+        "\n",
+        r#"{"parentUuid":"a2","isSidechain":false,"type":"user","message":{"content":"<command-name>/model</command-name>\n<command-args>opus</command-args>"},"uuid":"c1"}"#,
+        "\n",
+        r#"{"parentUuid":"a2","isSidechain":false,"type":"user","message":{"content":"<local-command-stdout>Set model to opus</local-command-stdout>"},"uuid":"c2"}"#,
+        "\n",
+        r#"{"parentUuid":"a2","isSidechain":false,"type":"user","message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]},"uuid":"i1"}"#,
+        "\n",
+        r#"{"parentUuid":"a2","isSidechain":false,"type":"user","message":{"content":[{"type":"text","text":"thanks, see this<system-reminder>be nice</system-reminder>"},{"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":"/9j/4AAQ"}}]},"uuid":"u2"}"#,
+        "\n",
+        r#"{"parentUuid":"u2","isSidechain":false,"type":"attachment","attachment":{"type":"edited_text_file","filename":"/work/b.rs","snippet":"1\tfn b()"},"uuid":"at1"}"#,
+        "\n",
+        r#"{"parentUuid":"u2","isSidechain":false,"type":"attachment","attachment":{"type":"date","content":"Today is Monday"},"uuid":"at2"}"#,
+        "\n",
     );
 
     fn shown(messages: &[Message]) -> Vec<(&str, &str)> {
@@ -681,18 +831,35 @@ mod tests {
             ]
         );
         let at = |text: &str| messages.iter().find(|m| m.text == text).unwrap();
-        assert_eq!(at("fix the bug in src/a.rs").time.as_deref(), Some("2026-11-24T02:44:42.302Z"));
+        assert_eq!(
+            at("fix the bug in src/a.rs").time.as_deref(),
+            Some("2026-11-24T02:44:42.302Z")
+        );
         let edit = at("Edit(/work/src/a.rs)");
-        assert_eq!((edit.tool.as_deref(), edit.tool_id.as_deref()), (Some("Edit"), Some("t1")));
+        assert_eq!(
+            (edit.tool.as_deref(), edit.tool_id.as_deref()),
+            (Some("Edit"), Some("t1"))
+        );
         assert_eq!(edit.file.as_deref(), Some("/work/src/a.rs"));
-        assert!(edit.detail.as_deref().unwrap().contains("\"old_string\": \"x\""));
+        assert!(edit
+            .detail
+            .as_deref()
+            .unwrap()
+            .contains("\"old_string\": \"x\""));
         let result = at("The file was updated");
         assert_eq!(result.tool_id.as_deref(), Some("t1"));
         assert_eq!(result.diff.as_deref(), Some("@@ -3,1 +3,1 @@\n-x\n+y\n"));
         let failed = at("failed");
         assert!(failed.error);
         assert_eq!(failed.agent.as_deref(), Some("abc123"));
-        assert_eq!(failed.images, [Image { media_type: "image/png".into(), size: 8, data: None }]);
+        assert_eq!(
+            failed.images,
+            [Image {
+                media_type: "image/png".into(),
+                size: 8,
+                data: None
+            }]
+        );
         assert_eq!(at("thanks, see this").images.len(), 1);
         assert_eq!(at("/model opus").kind.as_deref(), Some("command"));
         // each message knows its line, to be read whole
@@ -703,7 +870,10 @@ mod tests {
     #[test]
     fn everything_has_what_claude_code_hides() {
         let messages = parse(TRANSCRIPT.as_bytes(), 0, Limits::brief(true));
-        let kinds: Vec<(&str, Option<&str>)> = messages.iter().map(|m| (m.role, m.kind.as_deref())).collect();
+        let kinds: Vec<(&str, Option<&str>)> = messages
+            .iter()
+            .map(|m| (m.role, m.kind.as_deref()))
+            .collect();
         assert!(kinds.contains(&("note", Some("meta"))));
         assert!(kinds.contains(&("note", Some("reminder"))));
         assert!(kinds.contains(&("note", Some("attachment"))));
@@ -738,7 +908,8 @@ mod tests {
 
     #[test]
     fn it_is_read_in_pieces_of_whole_lines() {
-        let dir = std::env::temp_dir().join(format!("zellij-remote-transcript-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("zellij-remote-transcript-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("t.jsonl");
         let count = parse(TRANSCRIPT.as_bytes(), 0, Limits::BRIEF).len();
@@ -750,7 +921,10 @@ mod tests {
         assert_eq!((last.start, last.end), (0, TRANSCRIPT.len() as u64));
         assert!(!last.more);
         // nothing new until the line is done
-        assert!(read(&path, Range::After(last.end), Limits::BRIEF).unwrap().messages.is_empty());
+        assert!(read(&path, Range::After(last.end), Limits::BRIEF)
+            .unwrap()
+            .messages
+            .is_empty());
         let rest = r#"","role":"user"},"uuid":"u3"}"#;
         std::fs::write(&path, format!("{}{}{}\n", TRANSCRIPT, partial, rest)).unwrap();
         let after = read(&path, Range::After(last.end), Limits::BRIEF).unwrap();
@@ -768,7 +942,10 @@ mod tests {
         std::fs::create_dir_all(dir.join("s1/subagents")).unwrap();
         std::fs::write(dir.join("s1/subagents/agent-abc123.jsonl"), "").unwrap();
         let transcript = dir.join("s1.jsonl");
-        assert_eq!(agent_path(&transcript, "abc123").unwrap(), dir.join("s1/subagents/agent-abc123.jsonl"));
+        assert_eq!(
+            agent_path(&transcript, "abc123").unwrap(),
+            dir.join("s1/subagents/agent-abc123.jsonl")
+        );
         assert!(agent_path(&transcript, "../x").is_err());
         assert!(agent_path(&transcript, "nope").is_err());
         let _ = std::fs::remove_dir_all(&dir);
@@ -776,9 +953,21 @@ mod tests {
 
     #[test]
     fn tools_are_summed_up() {
-        assert_eq!(tool_summary("Bash", &json!({"command": "ls -la", "description": "List files"})), "Bash(List files)");
-        assert_eq!(tool_summary("Grep", &json!({"pattern": "fn main"})), "Grep(fn main)");
+        assert_eq!(
+            tool_summary(
+                "Bash",
+                &json!({"command": "ls -la", "description": "List files"})
+            ),
+            "Bash(List files)"
+        );
+        assert_eq!(
+            tool_summary("Grep", &json!({"pattern": "fn main"})),
+            "Grep(fn main)"
+        );
         assert_eq!(tool_summary("Mystery", &json!({"x": 1})), "Mystery");
-        assert_eq!(tool_summary("mcp__x__y", &json!({"q": "hello\n  world"})), "mcp__x__y(hello world)");
+        assert_eq!(
+            tool_summary("mcp__x__y", &json!({"q": "hello\n  world"})),
+            "mcp__x__y(hello world)"
+        );
     }
 }
