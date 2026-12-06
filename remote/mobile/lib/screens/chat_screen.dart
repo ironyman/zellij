@@ -143,6 +143,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
+    // (the keyboard is closed on the way out: Android hides it in the background without always
+    // telling Flutter, which then keeps its room at the bottom when back)
+    if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) _inputFocus.unfocus();
     if (_foreground && _follow == null) _refresh();
   }
 
@@ -446,6 +449,19 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     await runRequest(context, () => client.sendToSession(widget.sessionId, text));
   }
 
+  /// The question Claude asks (AskUserQuestion) that is not answered yet.
+  ChatMessage? get _question {
+    final session = this.session;
+    if (session == null || session.state != 'needs_input' || session.activity != 'question') return null;
+    final answered = {for (final m in _messages) if (m.role == ChatRole.result && m.toolId != null) m.toolId!};
+    for (final m in _messages.reversed) {
+      if (m.role == ChatRole.tool && m.tool == 'AskUserQuestion') {
+        return answered.contains(m.toolId) ? null : m;
+      }
+    }
+    return null;
+  }
+
   void _scrollToEnd() {
     if (_scroll.hasClients) {
       _scroll.animateTo(0, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
@@ -523,6 +539,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       body: Column(children: [
         Expanded(child: _conversation()),
         if (!_isAgent) _status(session),
+        if (!_isAgent && session.canReceiveMessages && _question != null)
+          _QuestionCard(
+            key: ValueKey(_question!.id),
+            message: _question!,
+            client: client,
+            sessionId: widget.sessionId,
+            onKey: _key,
+            // (typed into the field of the question's "Type something" row)
+            onType: _inputFocus.requestFocus,
+          ),
         if (!_isAgent) _composer(session),
       ]),
     );
@@ -618,7 +644,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             ),
           ),
         ]),
-        if (waiting && session.canReceiveMessages)
+        if (waiting && session.canReceiveMessages && session.activity != 'question')
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.only(top: 6),
@@ -1181,6 +1207,285 @@ class _PendingBubble extends StatelessWidget {
         else
           Text('Sending…', style: theme.textTheme.labelSmall?.copyWith(color: colors.outline)),
       ]),
+    );
+  }
+}
+
+/// A question Claude asks (AskUserQuestion), to answer from here: its options as buttons, which
+/// press their numbers in the pane, as picking them there does. With several questions, one at a
+/// time (Tab goes to the next one, as in the pane), and then the answers are submitted.
+class _QuestionCard extends StatefulWidget {
+  const _QuestionCard({
+    super.key,
+    required this.message,
+    required this.client,
+    required this.sessionId,
+    required this.onKey,
+    required this.onType,
+  });
+
+  final ChatMessage message;
+  final RemoteClient client;
+  final String sessionId;
+  final Future<void> Function(String key) onKey;
+  final VoidCallback onType;
+
+  @override
+  State<_QuestionCard> createState() => _QuestionCardState();
+}
+
+class _Question {
+  _Question(this.header, this.text, this.options, this.multiple);
+  final String header;
+  final String text;
+  final List<({String label, String description})> options;
+  final bool multiple;
+
+  /// The questions of an AskUserQuestion call's input; null if it is not whole.
+  static List<_Question>? parse(String? detail) {
+    if (detail == null) return null;
+    try {
+      final input = jsonDecode(detail);
+      return [
+        for (final q in (input['questions'] as List))
+          _Question(
+            '${q['header'] ?? ''}',
+            '${q['question'] ?? ''}',
+            [
+              for (final o in (q['options'] as List? ?? const []))
+                (label: '${o['label'] ?? ''}', description: '${o['description'] ?? ''}'),
+            ],
+            q['multiSelect'] == true,
+          ),
+      ];
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+class _QuestionCardState extends State<_QuestionCard> {
+  List<_Question>? _questions;
+  bool _reading = false;
+
+  /// Which question the pane is on (as far as is known here), and the options picked in each.
+  int _at = 0;
+  final _picked = <int, Set<int>>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _questions = _Question.parse(widget.message.detail);
+    if (_questions == null) _readWhole();
+  }
+
+  /// The input was cut (by a bridge from before questions came whole): read it whole.
+  Future<void> _readWhole() async {
+    setState(() => _reading = true);
+    try {
+      final messages = await widget.client.transcriptEntry(widget.sessionId, widget.message.offset);
+      final whole = messages.where((m) => m.id == widget.message.id).firstOrNull;
+      if (mounted) setState(() => _questions = _Question.parse(whole?.detail));
+    } catch (_) {
+      // (answered in the pane, or with the keys)
+    } finally {
+      if (mounted) setState(() => _reading = false);
+    }
+  }
+
+  /// Whether the answers are submitted at the end (one question picked from one option goes at once).
+  bool get _submits => (_questions?.length ?? 0) > 1 || (_questions?.any((q) => q.multiple) ?? false);
+
+  void _pick(int option) {
+    final question = _questions![_at];
+    widget.onKey('${option + 1}');
+    setState(() {
+      final picked = _picked.putIfAbsent(_at, () => {});
+      if (question.multiple) {
+        if (!picked.remove(option)) picked.add(option);
+      } else {
+        picked
+          ..clear()
+          ..add(option);
+        _at++;
+      }
+    });
+  }
+
+  void _next() {
+    widget.onKey('Tab');
+    setState(() => _at++);
+  }
+
+  void _back() {
+    widget.onKey('Left');
+    setState(() => _at = _at > 0 ? _at - 1 : 0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final questions = _questions;
+    final Widget body;
+    if (questions == null || questions.isEmpty) {
+      body = _reading
+          ? const Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)))
+          : Text('Claude asks a question: answer it in the pane, or with the keys below.',
+              style: theme.textTheme.bodyMedium);
+    } else if (_at >= questions.length) {
+      body = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (var i = 0; i < questions.length; i++)
+          Text(
+            '${questions[i].header.isEmpty ? 'Answer ${i + 1}' : questions[i].header}: '
+            '${(_picked[i] ?? {}).map((o) => questions[i].options[o].label).join(', ')}',
+            style: theme.textTheme.bodySmall,
+          ),
+        const SizedBox(height: 8),
+        if (_submits)
+          Row(children: [
+            FilledButton.icon(
+              icon: const Icon(Icons.send, size: 18),
+              label: const Text('Submit answers'),
+              onPressed: () => widget.onKey('Enter'),
+            ),
+            const SizedBox(width: 8),
+            TextButton(onPressed: _back, child: const Text('Back')),
+          ])
+        else
+          Text('Answered', style: theme.textTheme.labelMedium?.copyWith(color: colors.outline)),
+      ]);
+    } else {
+      final question = questions[_at];
+      final picked = _picked[_at] ?? const <int>{};
+      body = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          if (question.header.isNotEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(color: colors.secondaryContainer, borderRadius: BorderRadius.circular(8)),
+              child: Text(question.header, style: theme.textTheme.labelSmall),
+            ),
+          const Spacer(),
+          if (questions.length > 1)
+            Text('${_at + 1} of ${questions.length}', style: theme.textTheme.labelSmall?.copyWith(color: colors.outline)),
+        ]),
+        const SizedBox(height: 6),
+        Text(question.text, style: theme.textTheme.titleSmall),
+        if (question.multiple)
+          Text('Pick all that apply', style: theme.textTheme.labelSmall?.copyWith(color: colors.outline)),
+        const SizedBox(height: 6),
+        for (var i = 0; i < question.options.length; i++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: _OptionButton(
+              number: i + 1,
+              label: question.options[i].label,
+              description: question.options[i].description,
+              picked: picked.contains(i),
+              multiple: question.multiple,
+              onTap: () => _pick(i),
+            ),
+          ),
+        Row(children: [
+          TextButton.icon(
+            icon: const Icon(Icons.edit, size: 16),
+            label: const Text('Type an answer'),
+            onPressed: () {
+              // (the row after the options takes typing)
+              widget.onKey('${question.options.length + 1}');
+              widget.onType();
+            },
+          ),
+          const Spacer(),
+          if (_at > 0) TextButton(onPressed: _back, child: const Text('Back')),
+          if (question.multiple || questions.length > 1) FilledButton.tonal(onPressed: _next, child: const Text('Next')),
+        ]),
+      ]);
+    }
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.45),
+      child: Container(
+        width: double.infinity,
+        margin: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.orange.shade400.withValues(alpha: 0.5)),
+        ),
+        child: SingleChildScrollView(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            body,
+            // the pane's own keys, for whatever the buttons do not get right
+            Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+              for (final (key, icon) in const [
+                ('Up', Icons.keyboard_arrow_up),
+                ('Down', Icons.keyboard_arrow_down),
+                ('Tab', Icons.keyboard_tab),
+                ('Enter', Icons.keyboard_return),
+              ])
+                IconButton(
+                  tooltip: key,
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(icon, size: 20),
+                  onPressed: () => widget.onKey(key),
+                ),
+              TextButton(onPressed: () => widget.onKey('Esc'), child: const Text('Dismiss (Esc)')),
+            ]),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// An option of a question: its number (or, picking several, a box), label and description.
+class _OptionButton extends StatelessWidget {
+  const _OptionButton({
+    required this.number,
+    required this.label,
+    required this.description,
+    required this.picked,
+    required this.multiple,
+    required this.onTap,
+  });
+
+  final int number;
+  final String label;
+  final String description;
+  final bool picked;
+  final bool multiple;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Material(
+      color: picked ? colors.primaryContainer : colors.surfaceContainerLowest,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(children: [
+            if (multiple)
+              Icon(picked ? Icons.check_box : Icons.check_box_outline_blank, size: 20, color: colors.primary)
+            else
+              Text('$number.', style: theme.textTheme.labelLarge?.copyWith(color: colors.outline)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(label, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                if (description.isNotEmpty)
+                  Text(description, style: theme.textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant)),
+              ]),
+            ),
+          ]),
+        ),
+      ),
     );
   }
 }

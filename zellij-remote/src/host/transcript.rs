@@ -192,8 +192,22 @@ pub fn agent_path(transcript: &Path, agent: &str) -> Result<PathBuf> {
 }
 
 pub fn read(path: &Path, range: Range, limits: Limits) -> Result<Piece> {
-    let mut file = File::open(path)
-        .with_context(|| format!("cannot open the transcript {}", path.display()))?;
+    let mut file = match File::open(path) {
+        Ok(file) => file,
+        // (Claude Code writes the transcript once something is said: until then it is empty)
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(Piece {
+                messages: vec![],
+                start: 0,
+                end: 0,
+                size: 0,
+                more: false,
+            })
+        },
+        Err(e) => {
+            return Err(e).with_context(|| format!("cannot open the transcript {}", path.display()))
+        },
+    };
     let size = file.metadata()?.len();
     let (mut start, end) = match range {
         Range::Last => (size.saturating_sub(MAX_CHUNK), size),
@@ -546,7 +560,13 @@ fn assistant(e: &mut Entry, content: &Value) {
                         )
                     })
                     .map(str::to_owned);
-                tool.detail = Some(clip(&detail, limits.result).0);
+                // (a question's input is what a device shows to answer it: whole)
+                let most = if name == "AskUserQuestion" {
+                    limits.text
+                } else {
+                    limits.result
+                };
+                tool.detail = Some(clip(&detail, most).0);
                 tool.tool_id = block["id"].as_str().map(str::to_owned);
                 tool.tool = Some(name);
             },
@@ -934,6 +954,17 @@ mod tests {
         let before = read(&path, Range::Before(TRANSCRIPT.len() as u64), Limits::BRIEF).unwrap();
         assert_eq!((before.messages.len(), before.start), (count, 0));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_transcript_not_written_yet_is_empty() {
+        let path = std::env::temp_dir().join("zellij-remote-no-such-transcript.jsonl");
+        let piece = read(&path, Range::Last, Limits::BRIEF).unwrap();
+        assert!(piece.messages.is_empty());
+        assert_eq!(
+            (piece.start, piece.end, piece.size, piece.more),
+            (0, 0, 0, false)
+        );
     }
 
     #[test]

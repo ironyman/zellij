@@ -1616,6 +1616,14 @@ async fn handle(
             Ok(json!({"files": files}))
         },
         "session.transcript" => {
+            // (a session that has just started may not have said where its transcript is: it
+            // has nothing in it yet)
+            let unsaid = sessions
+                .iter()
+                .any(|s| s.id == params["id"].as_str().unwrap_or("") && s.transcript.is_none());
+            if unsaid && params["agent"].is_null() {
+                return Ok(json!({"messages": [], "start": 0, "end": 0, "size": 0, "more": false}));
+            }
             let (path, context) = chat_source(shared, sessions, device, params)?;
             let range = match (params["after"].as_u64(), params["before"].as_u64()) {
                 (Some(after), _) => transcript::Range::After(after),

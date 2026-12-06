@@ -58,6 +58,13 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Back from the background, the keyboard may have been hidden without Flutter being told
+        // (its room stays at the bottom, and nothing takes it away): the insets are sent again.
+        if (hasFocus) window.decorView.post { window.decorView.requestApplyInsets() }
+    }
+
     /** Opens the URL in the app that handles it (the browser); false if none does. */
     private fun openUrl(url: String): Boolean {
         if (url.isEmpty()) return false
