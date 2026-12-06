@@ -32,7 +32,11 @@ class ZoomTerminalView extends StatefulWidget {
     required this.columns,
     required this.rows,
     required this.fit,
-    required this.fontSize,
+    required this.style,
+    this.theme = TerminalLook.theme,
+    this.cursorType = TerminalCursorType.block,
+    this.zoomOnDoubleTap = true,
+    this.onDoubleTap,
     this.onTap,
     this.onLongPress,
     this.onZoomChanged,
@@ -47,7 +51,15 @@ class ZoomTerminalView extends StatefulWidget {
   final int columns;
   final int rows;
   final TerminalFit fit;
-  final double fontSize;
+  /// The text at [TerminalFit.original] (other fits scale it).
+  final TerminalStyle style;
+  final TerminalTheme theme;
+  final TerminalCursorType cursorType;
+
+  /// A double tap zooms in, or back to the fit; otherwise it is [onDoubleTap]'s (and with neither,
+  /// a tap is not held back to tell it from a double tap).
+  final bool zoomOnDoubleTap;
+  final VoidCallback? onDoubleTap;
   final VoidCallback? onTap;
 
   /// A long press, with the row and column under the finger.
@@ -93,7 +105,7 @@ class ZoomTerminalViewState extends State<ZoomTerminalView> with TickerProviderS
   }
 
   void _measure() {
-    _style = TerminalStyle(fontSize: widget.fontSize);
+    _style = widget.style;
     _cell = cellSize(_style);
   }
 
@@ -101,14 +113,15 @@ class ZoomTerminalViewState extends State<ZoomTerminalView> with TickerProviderS
   void didUpdateWidget(ZoomTerminalView oldWidget) {
     final old = oldWidget;
     super.didUpdateWidget(oldWidget);
-    if (old.fontSize != widget.fontSize) {
+    final restyled = old.style.fontSize != widget.style.fontSize || old.style.height != widget.style.height;
+    if (restyled) {
       // the same view, with the text measured at the new size
-      final ratio = old.fontSize / widget.fontSize;
+      final before = _cell.width;
       _measure();
-      _scale *= ratio;
+      _scale *= before / _cell.width;
     }
     if (old.fit != widget.fit) _zoomed = false;
-    if (old.fit != widget.fit || old.columns != widget.columns || old.rows != widget.rows || old.fontSize != widget.fontSize) {
+    if (old.fit != widget.fit || old.columns != widget.columns || old.rows != widget.rows || restyled) {
       _relayout();
     }
   }
@@ -275,8 +288,8 @@ class ZoomTerminalViewState extends State<ZoomTerminalView> with TickerProviderS
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
-          onDoubleTapDown: (details) => _doubleTapAt = details.localPosition,
-          onDoubleTap: _onDoubleTap,
+          onDoubleTapDown: widget.zoomOnDoubleTap ? (details) => _doubleTapAt = details.localPosition : null,
+          onDoubleTap: widget.zoomOnDoubleTap ? _onDoubleTap : widget.onDoubleTap,
           onLongPressStart: (details) {
             final row = ((details.localPosition.dy - _offset.dy) / (_cell.height * _scale)).floor();
             final column = ((details.localPosition.dx - _offset.dx) / (_cell.width * _scale)).floor();
@@ -288,7 +301,7 @@ class ZoomTerminalViewState extends State<ZoomTerminalView> with TickerProviderS
           onScaleEnd: _onScaleEnd,
           child: ClipRect(
             child: ColoredBox(
-              color: TerminalLook.black,
+              color: widget.theme.background,
               child: Stack(children: [
                 Positioned(
                   left: _offset.dx,
@@ -310,13 +323,13 @@ class ZoomTerminalViewState extends State<ZoomTerminalView> with TickerProviderS
                             widget.terminal,
                             key: widget.terminalKey,
                             autoResize: false,
-                            theme: TerminalLook.theme,
+                            theme: widget.theme,
                             textStyle: _style,
                             textScaler: TextScaler.noScaling,
                             focusNode: widget.focusNode,
                             // (the on-screen keyboard is a TerminalInput's)
                             hardwareKeyboardOnly: true,
-                            cursorType: TerminalCursorType.block,
+                            cursorType: widget.cursorType,
                           ),
                         ),
                       ),

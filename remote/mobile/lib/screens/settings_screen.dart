@@ -1,5 +1,5 @@
-// The Settings tab: the paired computers, Zellij lists, keeping the link up in the background,
-// and the ports forwarded from the bridge's computer.
+// The Settings tab: the paired computers, Zellij lists, the terminal (its own screen), keeping the
+// link up in the background, and the ports forwarded from the bridge's computer.
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,7 +9,9 @@ import '../api/models.dart';
 import '../app_settings.dart';
 import '../background_service.dart';
 import '../system.dart';
+import '../terminal/view_settings.dart';
 import 'computers.dart';
+import 'terminal_settings_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, required this.client, required this.computers});
@@ -28,6 +30,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _checkBattery();
+    ViewSettings.instance.load();
   }
 
   @override
@@ -56,7 +59,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   Widget build(BuildContext context) {
     final settings = AppSettings.instance;
     return ListenableBuilder(
-      listenable: Listenable.merge([settings, widget.client]),
+      listenable: Listenable.merge([settings, widget.client, ViewSettings.instance]),
       builder: (context, _) => ListView(padding: const EdgeInsets.only(bottom: 88), children: [
         _heading(context, 'Computers'),
         Padding(
@@ -75,6 +78,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           value: settings.hideSystemPanes,
           onChanged: (on) => settings.update((s) => s.hideSystemPanes = on),
         ),
+        _heading(context, 'Terminal'),
+        _TerminalTile(),
         if (BackgroundService.supported) ...[
           _heading(context, 'Connection'),
           SwitchListTile(
@@ -119,6 +124,25 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     final edited = await editForward(context, forward);
     if (edited == null) return;
     AppSettings.instance.update((s) => s.forwards = [...s.forwards, edited]);
+  }
+}
+
+/// The terminal settings, summed up, opening them.
+class _TerminalTile extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final s = ViewSettings.instance;
+    final keys = s.keyRows == 0
+        ? 'extra keys off'
+        : '${s.keyGroups.length} key group${s.keyGroups.length == 1 ? '' : 's'} in ${s.keyRows == 1 ? 'one row' : 'two rows'}';
+    return ListTile(
+      leading: const Icon(Icons.terminal),
+      title: const Text('Extra keys, colors and gestures'),
+      subtitle: Text('Also text, cursor, volume buttons and the keyboard. Now: $keys, '
+          '${s.colors.name}, text ${s.fontSize.round()}.'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const TerminalSettingsScreen())),
+    );
   }
 }
 

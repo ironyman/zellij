@@ -18,6 +18,7 @@ import '../terminal/view_settings.dart';
 import '../terminal/zoom_view.dart';
 import '../widgets.dart';
 import 'file_viewer_screen.dart';
+import 'terminal_settings_screen.dart';
 import 'zellij_screen.dart';
 
 class TerminalScreen extends StatefulWidget {
@@ -90,6 +91,7 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
     _input.suggestions = _settings.keyboardSuggestions;
     _settings.addListener(_onSettings);
     WidgetsBinding.instance.addObserver(this);
+    HardwareKeyboard.instance.addHandler(_onHardwareKey);
     _applySystemBars();
     // (attached once the view settings are known: with a size, or not, at the right text size)
     _settings.load().whenComplete(() {
@@ -128,7 +130,7 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
   void _fitTo(Size area) {
     if (area.isEmpty) return;
     _area = area;
-    final cell = cellSize(TerminalStyle(fontSize: _settings.fontSize));
+    final cell = cellSize(_settings.textStyle);
     final fits = (
       columns: (area.width / cell.width).floor().clamp(20, 1000),
       rows: (area.height / cell.height).floor().clamp(5, 1000),
@@ -302,6 +304,42 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
     });
   }
 
+  /// An extra key (or a volume button, or a double tap) pressed: what it sends, with CTRL and ALT
+  /// applied, or what it does.
+  void _press(ExtraKey key) {
+    if (key.isModifier) {
+      _modifiers.tap(key);
+      return;
+    }
+    switch (key.action) {
+      case KeyAction.keyboard:
+        _toggleKeyboard();
+      case KeyAction.paste:
+        _paste();
+      case null:
+        _type(_modifiers.encode(key));
+    }
+  }
+
+  /// The volume buttons, when the settings give them a key (and this screen is on top).
+  bool _onHardwareKey(KeyEvent event) {
+    final GestureAction action;
+    if (event.logicalKey == LogicalKeyboardKey.audioVolumeUp) {
+      action = _settings.volumeUp;
+    } else if (event.logicalKey == LogicalKeyboardKey.audioVolumeDown) {
+      action = _settings.volumeDown;
+    } else {
+      return false;
+    }
+    final key = action.key;
+    if (key == null || !mounted || !(ModalRoute.of(context)?.isCurrent ?? false)) return false;
+    if (event is KeyDownEvent || (event is KeyRepeatEvent && key.repeat)) {
+      if (_settings.haptics) HapticFeedback.lightImpact();
+      _press(key);
+    }
+    return true;
+  }
+
   void _sendLine() {
     final text = _line.text;
     _line.clear();
@@ -354,6 +392,7 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
     if (stream != null) widget.client.detach(stream);
     _settings.removeListener(_onSettings);
     WidgetsBinding.instance.removeObserver(this);
+    HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     _input.dispose();
     _inputFocus.dispose();
     if (_settings.fullScreen) SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -544,11 +583,15 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
               const SizedBox(height: 8),
               const Text('Extra keys'),
               const SizedBox(height: 8),
-              SegmentedButton<ExtraKeyRows>(
+              SegmentedButton<int>(
                 showSelectedIcon: false,
-                segments: [for (final rows in ExtraKeyRows.values) ButtonSegment(value: rows, label: Text(rows.label))],
-                selected: {_settings.keys},
-                onSelectionChanged: (rows) => _settings.update((s) => s.keys = rows.first),
+                segments: const [
+                  ButtonSegment(value: 0, label: Text('Off')),
+                  ButtonSegment(value: 1, label: Text('One row')),
+                  ButtonSegment(value: 2, label: Text('Two rows')),
+                ],
+                selected: {_settings.keyRows},
+                onSelectionChanged: (rows) => _settings.update((s) => s.keyRows = rows.first),
               ),
               const SizedBox(height: 8),
               SwitchListTile(
@@ -558,25 +601,27 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
                 value: _settings.fullScreen,
                 onChanged: (on) => _settings.update((s) => s.fullScreen = on),
               ),
-              SwitchListTile(
+              ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Keyboard suggestions'),
-                subtitle: const Text('Autocorrect, suggestions and voice typing. A correction is sent as '
-                    'backspaces and the corrected text.'),
-                value: _settings.keyboardSuggestions,
-                onChanged: (on) => _settings.update((s) => s.keyboardSuggestions = on),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Vibrate on extra keys'),
-                value: _settings.haptics,
-                onChanged: (on) => _settings.update((s) => s.haptics = on),
+                leading: const Icon(Icons.settings_outlined),
+                title: const Text('All terminal settings'),
+                subtitle: const Text('Key groups, colors, cursor, gestures, volume buttons, keyboard'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  Navigator.pop(context);
+                  _openTerminalSettings();
+                },
               ),
             ]),
           ),
         ),
       ),
     );
+  }
+
+  void _openTerminalSettings() {
+    _input.close();
+    Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const TerminalSettingsScreen()));
   }
 
   void _setFit(TerminalFit fit) {
@@ -696,6 +741,7 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
             'refit' => _refit(),
             'paste' => _paste(),
             'reattach' => _reattach(),
+            'settings' => _openTerminalSettings(),
             _ => _showViewSettings(),
           },
           itemBuilder: (context) => [
@@ -716,6 +762,10 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
               value: 'view',
               child: ListTile(leading: Icon(Icons.tune), title: Text('View settings')),
             ),
+            const PopupMenuItem(
+              value: 'settings',
+              child: ListTile(leading: Icon(Icons.settings_outlined), title: Text('Terminal settings')),
+            ),
           ],
         ),
       ]),
@@ -723,12 +773,9 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
   }
 
   Widget _toolbarPages() {
-    final rows = switch (_settings.keys) {
-      ExtraKeyRows.none => const <List<ExtraKey>>[],
-      ExtraKeyRows.one => compactKeys,
-      ExtraKeyRows.two => defaultKeys,
-    };
-    final height = TerminalLook.keyRowHeight * (rows.isEmpty ? 1 : rows.length);
+    final style = _settings.keyBarStyle;
+    final pages = keyPages(_settings.keyGroups, _settings.keyRows, _settings.groupsPerRow);
+    final height = style.rowHeight * (pages.isEmpty ? 1 : pages.first.length);
     final input = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Row(children: [
@@ -758,18 +805,22 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
       ]),
     );
     // without extra keys, the line is all there is
-    if (rows.isEmpty) return SizedBox(height: height, child: input);
+    if (pages.isEmpty) return SizedBox(height: height, child: input);
     return SizedBox(
       height: height,
       child: Stack(children: [
         PageView(
           controller: _toolbar,
           children: [
-            ExtraKeysBar(rows: rows, modifiers: _modifiers, onSend: _type, haptics: _settings.haptics),
+            for (final page in pages)
+              Align(
+                alignment: Alignment.topCenter,
+                child: ExtraKeysBar(rows: page, modifiers: _modifiers, onPress: _press, style: style),
+              ),
             input,
           ],
         ),
-        // (two faint dots: there is a second page)
+        // (faint dots: a page for each, the line to type last)
         Positioned(
           right: 3,
           bottom: 3,
@@ -779,7 +830,7 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
               builder: (context, _) {
                 final page = _toolbar.hasClients ? (_toolbar.page ?? 0).round() : 0;
                 return Row(children: [
-                  for (var i = 0; i < 2; i++)
+                  for (var i = 0; i <= pages.length; i++)
                     Container(
                       width: 3,
                       height: 3,
@@ -867,7 +918,14 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
                         columns: _columns,
                         rows: _rows,
                         fit: _settings.fit,
-                        fontSize: _settings.fontSize,
+                        style: _settings.textStyle,
+                        theme: _settings.colors.theme,
+                        cursorType: _settings.cursor.type,
+                        zoomOnDoubleTap: _settings.doubleTap == GestureAction.zoom,
+                        onDoubleTap: switch (_settings.doubleTap.key) {
+                          final key? => () => _press(key),
+                          null => null,
+                        },
                         onTap: _input.open,
                         onLongPress: (row, column, _) {
                           HapticFeedback.mediumImpact();
