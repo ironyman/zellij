@@ -1447,8 +1447,18 @@ impl State {
                     CommandKind::RemoteSetting(setting) => {
                         // (stays open, showing the new value)
                         self.status = Some(match remote::toggle_setting(*setting) {
-                            Ok(true) => Status::Done("Turned on".to_owned()),
-                            Ok(false) => Status::Done("Turned off".to_owned()),
+                            Ok(value) => {
+                                let value = match value.as_str() {
+                                    "on" => "Turned on".to_owned(),
+                                    "off" => "Turned off".to_owned(),
+                                    other => format!("Set to {}", other),
+                                };
+                                Status::Done(if setting.needs_restart() {
+                                    format!("{} (a running bridge sees it once restarted)", value)
+                                } else {
+                                    value
+                                })
+                            },
                             Err(e) => Status::Error(e),
                         });
                         return;
@@ -2250,9 +2260,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
     /// setting, or whether a meter is on.
     fn command_value(&self, command: &Command) -> Option<String> {
         match &command.kind {
-            CommandKind::RemoteSetting(setting) => {
-                remote::setting(*setting).map(|on| if on { "on" } else { "off" }.to_owned())
-            },
+            CommandKind::RemoteSetting(setting) => remote::setting(*setting),
             CommandKind::ConfigureMeters => {
                 let meters = self.current_value("system_meters").unwrap_or_default();
                 Some(if meters.is_empty() {
@@ -3172,6 +3180,15 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             };
             let text = Text::from(truncate(message, cols)).dim_all();
             print_text_with_coordinates(text, 0, 2, Some(cols), None);
+            // what the setting does (its doc comment), below
+            let help = SETTINGS[index].help;
+            if !help.is_empty() {
+                let lines = wrap_chars(help, cols.saturating_sub(2));
+                for (row, line) in lines.iter().take(height.saturating_sub(2)).enumerate() {
+                    let text = Text::from(format!(" {}", line)).dim_all();
+                    print_text_with_coordinates(text, 0, 4 + row, Some(cols), None);
+                }
+            }
             return;
         }
         let value_width = matches

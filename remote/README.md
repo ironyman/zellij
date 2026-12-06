@@ -127,11 +127,12 @@ bridge started from a shell (`start`) belongs to no session, and runs until stop
 | Zellij Remote: Start bridge / Stop bridge | |
 | Zellij Remote: Start the bridge with Zellij | turns `autostart` on or off |
 | Zellij Remote: Keep the bridge running after its session exits | turns `keep_running` on or off |
+| Zellij Remote: Let devices … / Notify about … / What push notifications say | one item per other option below (`allow_pane_input`, `allow_task_changes`, `notify_sessions`, `push_content`, `allow_forwarding`, `forward_any_host`, `allow_files`); a running bridge sees these once restarted |
 
 The same from a shell: `zellij --remote <palette cache folder> <command>` (the cache folder is
 `%LOCALAPPDATA%\Zellij\cache\zellij_command-palette\plugin_cache` on Windows,
 `~/.cache/zellij/zellij_command-palette/plugin_cache` on Linux). The configuration is in
-`remote/bridge.json` there:
+`remote/bridge.json` there (every option also has a palette item, which shows its value):
 
 | Option | Default | |
 | --- | --- | --- |

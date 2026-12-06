@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 use kdl::{KdlDocument, KdlValue};
 use zellij_tile::prelude::*;
@@ -25,6 +26,8 @@ pub enum SettingKind {
 pub struct Setting {
     pub key: &'static str,
     pub label: &'static str,
+    /// What it does (the doc comment of its field in `Options`), shown while a value is typed.
+    pub help: &'static str,
     pub kind: SettingKind,
 }
 
@@ -73,261 +76,333 @@ const THEMES: &[&str] = &[
     "vesper",
 ];
 
-pub const SETTINGS: &[Setting] = &[
-    Setting {
-        key: "default_shell",
-        label: "Set default shell",
-        kind: SettingKind::Text(Some(Detect::Shells)),
-    },
-    Setting {
-        key: "system_meters",
-        label: "Set system meters list",
-        kind: SettingKind::Text(None),
-    },
-    Setting {
-        key: "system_meters_position",
-        label: "Set system meters position",
-        kind: SettingKind::Choice(&["bottom", "top"]),
-    },
-    Setting {
-        key: "system_meters_style",
-        label: "Set system meters style",
-        kind: SettingKind::Choice(&["bars", "braille", "text"]),
-    },
-    Setting {
-        key: "system_meters_labels",
-        label: "Set system meters labels",
-        kind: SettingKind::Choice(&["letters", "ascii", "emoji", "none"]),
-    },
-    Setting {
-        key: "system_meters_hide_from",
-        label: "Set which end of the system meters hides first",
-        kind: SettingKind::Choice(&["right", "left"]),
-    },
-    Setting {
-        key: "default_cwd",
-        label: "Set default working directory",
-        kind: SettingKind::Text(None),
-    },
-    Setting {
-        key: "scrollback_editor",
-        label: "Set scrollback editor",
-        kind: SettingKind::Text(Some(Detect::Editors)),
-    },
-    Setting {
-        key: "theme",
-        label: "Set theme",
-        kind: SettingKind::Choice(THEMES),
-    },
-    Setting {
-        key: "theme_dark",
-        label: "Set theme for dark terminals",
-        kind: SettingKind::Choice(THEMES),
-    },
-    Setting {
-        key: "theme_light",
-        label: "Set theme for light terminals",
-        kind: SettingKind::Choice(THEMES),
-    },
-    Setting {
-        key: "default_mode",
-        label: "Set default mode",
-        kind: SettingKind::Choice(&["normal", "locked"]),
-    },
-    Setting {
-        key: "default_layout",
-        label: "Set default layout",
-        kind: SettingKind::Choice(&["default", "compact", "classic", "strider"]),
-    },
-    Setting {
-        key: "pane_frames",
-        label: "Set pane frames",
-        kind: SettingKind::Bool,
-    },
-    Setting {
-        key: "pane_frame_style",
-        label: "Set pane frame style",
-        kind: SettingKind::Choice(&["titles", "full", "none"]),
-    },
-    Setting {
-        key: "top_bar_style",
-        label: "Set top bar style",
-        kind: SettingKind::Choice(&["default", "simplified"]),
-    },
-    Setting {
-        key: "compact_tabs",
-        label: "Set compact tabs (only the active tab shows its name)",
-        kind: SettingKind::Bool,
-    },
-    Setting {
-        key: "task_manager",
-        label: "Set task manager (opened by clicking the system meters)",
-        kind: SettingKind::Choice(zellij_utils::input::options::TASK_MANAGER_CHOICES),
-    },
-    Setting {
-        key: "command_output_pager",
-        label: "Set command output pager (opened by \"Open last command output\")",
-        kind: SettingKind::Choice(zellij_utils::input::options::COMMAND_OUTPUT_PAGER_CHOICES),
-    },
-    Setting {
-        key: "command_output_pager_placement",
-        label: "Set command output pager placement (pane, fullscreen or floating)",
-        kind: SettingKind::Choice(zellij_utils::input::options::COMMAND_OUTPUT_PAGER_PLACEMENTS),
-    },
-    Setting {
-        key: "shell_integration",
-        label: "Set shell integration (appends args to pwsh/powershell to track the cwd)",
-        kind: SettingKind::Bool,
-    },
-    Setting {
-        key: "shell_integration_args",
-        label: "Set shell integration args (appended to the pwsh/powershell command line)",
-        kind: SettingKind::TextWithDefault(
-            zellij_utils::input::options::DEFAULT_SHELL_INTEGRATION_ARGS,
-        ),
-    },
-    Setting {
-        key: "git_tracking",
-        label: "Set git project tracking (records the git projects panes go to)",
-        kind: SettingKind::Bool,
-    },
-    Setting {
-        key: "tmux_keybind",
-        label: "Set tmux keybind (Ctrl b switches to tmux mode)",
-        kind: SettingKind::Bool,
-    },
-    Setting {
-        key: "bottom_bar_style",
-        label: "Set bottom bar style",
-        kind: SettingKind::Choice(&["default", "hidden"]),
-    },
-    Setting {
-        key: "lock_indicator",
-        label: "Set lock indicator (shown in the top bar while locked with the bottom bar hidden)",
-        kind: SettingKind::Choice(zellij_utils::input::options::LOCK_INDICATOR_CHOICES),
-    },
-    Setting {
-        key: "ai_notifications",
-        label:
-            "Set AI notifications (system notifications for all Claude sessions or only AI tasks)",
-        kind: SettingKind::Choice(zellij_utils::input::options::AI_NOTIFICATIONS_CHOICES),
-    },
-    Setting {
-        key: "ai_notifications_focused_pane",
-        label: "Set AI notifications for the focused pane (off: none for the pane you are in)",
-        kind: SettingKind::Bool,
-    },
-    Setting {
-        key: "sticky_pinned_panes",
-        label: "Set sticky pinned panes (pinned floating panes follow you to every tab)",
-        kind: SettingKind::Bool,
-    },
-    Setting {
-        key: "windows_console_host",
-        label: "Set console host for new panes (Windows)",
-        kind: SettingKind::Choice(&["auto", "openconsole", "conhost", "bundled"]),
-    },
-    Setting {
-        key: "notification_duration",
-        label: "Set notification duration (how long system notifications stay on screen)",
-        kind: SettingKind::Choice(zellij_utils::input::options::NOTIFICATION_DURATION_CHOICES),
-    },
-    Setting {
-        key: "path_detection",
-        label: "Set path detection (find the files and folders in panes, to jump to and open)",
-        kind: SettingKind::Choice(zellij_utils::input::options::PATH_DETECTION_CHOICES),
-    },
-    Setting {
-        key: "path_editor",
-        label: "Set the editor that opens detected files",
-        kind: SettingKind::Choice(zellij_utils::input::options::PATH_EDITOR_CHOICES),
-    },
-    Setting {
-        key: "simplified_ui",
-        label: "Set simplified UI (no arrow fonts)",
-        kind: SettingKind::Bool,
-    },
-    Setting {
-        key: "mouse_mode",
-        label: "Set mouse mode",
-        kind: SettingKind::Bool,
-    },
-    Setting {
-        key: "copy_on_select",
-        label: "Set copy on select",
-        kind: SettingKind::Bool,
-    },
-    Setting {
-        key: "copy_command",
-        label: "Set copy command",
-        kind: SettingKind::Text(None),
-    },
-    Setting {
-        key: "copy_clipboard",
-        label: "Set clipboard",
-        kind: SettingKind::Choice(&["system", "primary"]),
-    },
-    Setting {
-        key: "scroll_buffer_size",
-        label: "Set scroll buffer size",
-        kind: SettingKind::Number,
-    },
-    Setting {
-        key: "on_force_close",
-        label: "Set action on force close",
-        kind: SettingKind::Choice(&["detach", "quit"]),
-    },
-    Setting {
-        key: "session_serialization",
-        label: "Set session serialization (resurrection)",
-        kind: SettingKind::Bool,
-    },
-    Setting {
-        key: "auto_layout",
-        label: "Set auto layout",
-        kind: SettingKind::Bool,
-    },
-    Setting {
-        key: "styled_underlines",
-        label: "Set styled underlines",
-        kind: SettingKind::Bool,
-    },
-    Setting {
-        key: "focus_follows_mouse",
-        label: "Set focus follows mouse",
-        kind: SettingKind::Bool,
-    },
-    Setting {
-        key: "focus_on_scroll",
-        label: "Set focus on scroll",
-        kind: SettingKind::Bool,
-    },
-    Setting {
-        key: "pane_right_click",
-        label: "Set what right clicking a pane does (copy/paste, path menu, context menu)",
-        kind: SettingKind::Choice(zellij_utils::input::options::PANE_RIGHT_CLICK_CHOICES),
-    },
-    Setting {
-        key: "visual_bell",
-        label: "Set visual bell",
-        kind: SettingKind::Bool,
-    },
-    Setting {
-        key: "shorten_exe_path_titles",
-        label: "Set shorten exe path titles",
-        kind: SettingKind::Bool,
-    },
-    Setting {
-        key: "show_startup_tips",
-        label: "Set show startup tips",
-        kind: SettingKind::Bool,
-    },
-    Setting {
-        key: "show_release_notes",
-        label: "Set show release notes",
-        kind: SettingKind::Bool,
-    },
+/// Every option of `Options`, as clap describes it (see `all_settings`), less the `SKIPPED` ones.
+/// The ones in `EXTRAS` come first, in its order (the most used); the rest in `Options`' order.
+pub static SETTINGS: LazyLock<Vec<Setting>> = LazyLock::new(all_settings);
+
+/// What clap cannot tell about an option: a better label than "Set <its name>", or a better kind
+/// (eg. the values of a string that only takes some, or where to look for suggestions). Only
+/// options that need one are here: every other option is offered as it is.
+struct Extra {
+    key: &'static str,
+    label: Option<&'static str>,
+    kind: Option<SettingKind>,
+}
+
+const fn label(key: &'static str, label: &'static str) -> Extra {
+    Extra {
+        key,
+        label: Some(label),
+        kind: None,
+    }
+}
+
+const fn kind(key: &'static str, kind: SettingKind) -> Extra {
+    Extra {
+        key,
+        label: None,
+        kind: Some(kind),
+    }
+}
+
+const fn both(key: &'static str, label: &'static str, kind: SettingKind) -> Extra {
+    Extra {
+        key,
+        label: Some(label),
+        kind: Some(kind),
+    }
+}
+
+use zellij_utils::input::options as opts;
+
+const EXTRAS: &[Extra] = &[
+    kind("default_shell", SettingKind::Text(Some(Detect::Shells))),
+    both(
+        "system_meters",
+        "Set system meters list",
+        SettingKind::Text(None),
+    ),
+    kind(
+        "system_meters_position",
+        SettingKind::Choice(&["bottom", "top"]),
+    ),
+    kind(
+        "system_meters_style",
+        SettingKind::Choice(&["bars", "braille", "text"]),
+    ),
+    kind(
+        "system_meters_labels",
+        SettingKind::Choice(&["letters", "ascii", "emoji", "none"]),
+    ),
+    both(
+        "system_meters_hide_from",
+        "Set which end of the system meters hides first",
+        SettingKind::Choice(&["right", "left"]),
+    ),
+    label("default_cwd", "Set default working directory"),
+    kind(
+        "scrollback_editor",
+        SettingKind::Text(Some(Detect::Editors)),
+    ),
+    kind("theme", SettingKind::Choice(THEMES)),
+    both(
+        "theme_dark",
+        "Set theme for dark terminals",
+        SettingKind::Choice(THEMES),
+    ),
+    both(
+        "theme_light",
+        "Set theme for light terminals",
+        SettingKind::Choice(THEMES),
+    ),
+    // (the other modes are not ones to start in)
+    kind("default_mode", SettingKind::Choice(&["normal", "locked"])),
+    kind(
+        "default_layout",
+        SettingKind::Choice(&["default", "compact", "classic", "strider"]),
+    ),
+    kind(
+        "pane_frame_style",
+        SettingKind::Choice(&["titles", "full", "none"]),
+    ),
+    label(
+        "compact_tabs",
+        "Set compact tabs (only the active tab shows its name)",
+    ),
+    both(
+        "task_manager",
+        "Set task manager (opened by clicking the system meters)",
+        SettingKind::Choice(opts::TASK_MANAGER_CHOICES),
+    ),
+    both(
+        "command_output_pager",
+        "Set command output pager (opened by \"Open last command output\")",
+        SettingKind::Choice(opts::COMMAND_OUTPUT_PAGER_CHOICES),
+    ),
+    both(
+        "command_output_pager_placement",
+        "Set command output pager placement (pane, fullscreen or floating)",
+        SettingKind::Choice(opts::COMMAND_OUTPUT_PAGER_PLACEMENTS),
+    ),
+    label(
+        "shell_integration",
+        "Set shell integration (appends args to pwsh/powershell to track the cwd)",
+    ),
+    both(
+        "shell_integration_args",
+        "Set shell integration args (appended to the pwsh/powershell command line)",
+        SettingKind::TextWithDefault(opts::DEFAULT_SHELL_INTEGRATION_ARGS),
+    ),
+    label(
+        "git_tracking",
+        "Set git project tracking (records the git projects panes go to)",
+    ),
+    label(
+        "tmux_keybind",
+        "Set tmux keybind (Ctrl b switches to tmux mode)",
+    ),
+    both(
+        "lock_indicator",
+        "Set lock indicator (shown in the top bar while locked with the bottom bar hidden)",
+        SettingKind::Choice(opts::LOCK_INDICATOR_CHOICES),
+    ),
+    both(
+        "ai_notifications",
+        "Set AI notifications (system notifications for all Claude sessions or only AI tasks)",
+        SettingKind::Choice(opts::AI_NOTIFICATIONS_CHOICES),
+    ),
+    label(
+        "ai_notifications_focused_pane",
+        "Set AI notifications for the focused pane (off: none for the pane you are in)",
+    ),
+    label(
+        "sticky_pinned_panes",
+        "Set sticky pinned panes (pinned floating panes follow you to every tab)",
+    ),
+    both(
+        "windows_console_host",
+        "Set console host for new panes (Windows)",
+        SettingKind::Choice(&["auto", "openconsole", "conhost", "bundled"]),
+    ),
+    both(
+        "notification_duration",
+        "Set notification duration (how long system notifications stay on screen)",
+        SettingKind::Choice(opts::NOTIFICATION_DURATION_CHOICES),
+    ),
+    both(
+        "path_detection",
+        "Set path detection (find the files and folders in panes, to jump to and open)",
+        SettingKind::Choice(opts::PATH_DETECTION_CHOICES),
+    ),
+    // (upstream's HiddenBars: clap can't tell it is text)
+    both(
+        "bars_hidden_on_start",
+        "Set which bars a new session starts with hidden (none, all, or bar names separated by commas)",
+        SettingKind::Text(None),
+    ),
+    both(
+        "pane_right_click",
+        "Set what right clicking a pane does (copy/paste, path menu, context menu)",
+        SettingKind::Choice(opts::PANE_RIGHT_CLICK_CHOICES),
+    ),
+    both(
+        "path_editor",
+        "Set the editor that opens detected files",
+        SettingKind::Choice(opts::PATH_EDITOR_CHOICES),
+    ),
+    label("simplified_ui", "Set simplified UI (no arrow fonts)"),
+    label("copy_clipboard", "Set clipboard"),
+    label("on_force_close", "Set action on force close"),
+    label(
+        "session_serialization",
+        "Set session serialization (resurrection)",
+    ),
+    label("osc8_hyperlinks", "Set OSC 8 hyperlinks"),
+    label(
+        "osc133_command_selection",
+        "Set OSC 133 command selection (triple click selects a command and its output)",
+    ),
 ];
+
+/// Options the palette does not offer, and why.
+const SKIPPED: &[(&str, &str)] = &[
+    ("session_name", "only means something when Zellij starts"),
+    (
+        "attach_to_session",
+        "only means something when Zellij starts",
+    ),
+    (
+        "dangerously_enable_paste_buffer_read",
+        "lets programs in panes read the clipboard: only on purpose, in the config file",
+    ),
+    (
+        "post_command_discovery_hook",
+        "runs a command: only on purpose, in the config file",
+    ),
+    ("client_async_worker_tasks", "an internal tuning knob"),
+    (
+        "web_server_ip",
+        "an IP address, which the palette cannot edit",
+    ),
+    (
+        "web_server_cert",
+        "security: only on purpose, in the config file",
+    ),
+    (
+        "web_server_key",
+        "security: only on purpose, in the config file",
+    ),
+    (
+        "enforce_https_for_localhost",
+        "security: only on purpose, in the config file",
+    ),
+];
+
+fn leak(text: String) -> &'static str {
+    Box::leak(text.into_boxed_str())
+}
+
+/// The options clap knows `Options` to have (each with its value parser and doc comment).
+fn option_args() -> Vec<clap::Arg> {
+    use clap::Args;
+    Options::augment_args(clap::Command::new("options"))
+        .get_arguments()
+        .cloned()
+        .collect()
+}
+
+/// What kind of value clap says `arg` takes, if the palette can edit it.
+fn kind_of(arg: &clap::Arg) -> Option<SettingKind> {
+    use std::any::TypeId;
+    let parser = arg.get_value_parser();
+    if let Some(values) = parser.possible_values() {
+        let values: Vec<&'static str> = values
+            .filter(|v| !v.is_hide_set())
+            .map(|v| leak(v.get_name().to_owned()))
+            .collect();
+        return Some(if values == ["true", "false"] {
+            SettingKind::Bool
+        } else {
+            SettingKind::Choice(Box::leak(values.into_boxed_slice()))
+        });
+    }
+    let type_id = parser.type_id();
+    let is = |id: TypeId| type_id == id;
+    if is(TypeId::of::<String>()) || is(TypeId::of::<std::path::PathBuf>()) {
+        Some(SettingKind::Text(None))
+    } else if [
+        TypeId::of::<u8>(),
+        TypeId::of::<u16>(),
+        TypeId::of::<u32>(),
+        TypeId::of::<u64>(),
+        TypeId::of::<usize>(),
+        TypeId::of::<i32>(),
+        TypeId::of::<i64>(),
+    ]
+    .into_iter()
+    .any(is)
+    {
+        Some(SettingKind::Number)
+    } else {
+        None
+    }
+}
+
+/// "Set <the option's name in words>".
+fn default_label(key: &str) -> String {
+    format!("Set {}", key.replace('_', " "))
+}
+
+fn setting_of(arg: &clap::Arg, extra: Option<&Extra>) -> Option<Setting> {
+    let key = leak(arg.get_id().as_str().to_owned());
+    let kind = match extra.and_then(|e| e.kind.as_ref()) {
+        Some(kind) => copy_kind(kind),
+        None => kind_of(arg)?,
+    };
+    let label = match extra.and_then(|e| e.label) {
+        Some(label) => label,
+        None => leak(default_label(key)),
+    };
+    let help = leak(
+        arg.get_help()
+            .map(|help| help.to_string())
+            .unwrap_or_default(),
+    );
+    Some(Setting {
+        key,
+        label,
+        help,
+        kind,
+    })
+}
+
+fn copy_kind(kind: &SettingKind) -> SettingKind {
+    match kind {
+        SettingKind::Bool => SettingKind::Bool,
+        SettingKind::Number => SettingKind::Number,
+        SettingKind::Choice(values) => SettingKind::Choice(values),
+        SettingKind::Text(detect) => SettingKind::Text(*detect),
+        SettingKind::TextWithDefault(default) => SettingKind::TextWithDefault(default),
+    }
+}
+
+fn all_settings() -> Vec<Setting> {
+    let args = option_args();
+    let arg = |key: &str| args.iter().find(|a| a.get_id().as_str() == key);
+    let mut settings: Vec<Setting> = EXTRAS
+        .iter()
+        .filter_map(|extra| setting_of(arg(extra.key)?, Some(extra)))
+        .collect();
+    for arg in &args {
+        let key = arg.get_id().as_str();
+        let listed = EXTRAS.iter().any(|e| e.key == key);
+        let skipped = SKIPPED.iter().any(|(k, _)| *k == key);
+        if !listed && !skipped {
+            settings.extend(setting_of(arg, None));
+        }
+    }
+    settings
+}
 
 /// A value offered for a setting, eg. a detected shell. `value` is what gets written to the
 /// config, `detail` is extra context shown next to it.
@@ -709,7 +784,7 @@ mod tests {
 
     #[test]
     fn config_values_are_validated_and_escaped() {
-        let shell = &SETTINGS[0];
+        let shell = SETTINGS.iter().find(|s| s.key == "default_shell").unwrap();
         assert_eq!(
             shell.to_config("C:\\Program Files\\Git\\bin\\bash.exe"),
             Ok("default_shell \"C:\\\\Program Files\\\\Git\\\\bin\\\\bash.exe\"".to_owned())
@@ -738,5 +813,78 @@ mod tests {
             compact_tabs.to_config("true"),
             Ok("compact_tabs true".to_owned())
         );
+    }
+
+    #[test]
+    fn every_option_is_offered_or_skipped() {
+        for arg in option_args() {
+            let key = arg.get_id().as_str();
+            let offered = SETTINGS.iter().any(|s| s.key == key);
+            let skipped = SKIPPED.iter().any(|(k, _)| *k == key);
+            assert!(
+                offered != skipped,
+                "{}: offered {}, skipped {} (a new option of a type the palette cannot edit \
+                 goes in SKIPPED, or gets a kind in EXTRAS)",
+                key,
+                offered,
+                skipped
+            );
+        }
+    }
+
+    #[test]
+    fn extras_and_skipped_name_real_options() {
+        let args = option_args();
+        let keys: Vec<&str> = EXTRAS
+            .iter()
+            .map(|e| e.key)
+            .chain(SKIPPED.iter().map(|(k, _)| *k))
+            .collect();
+        for key in keys {
+            assert!(
+                args.iter().any(|a| a.get_id().as_str() == key),
+                "{} is not an option (renamed?)",
+                key
+            );
+        }
+    }
+
+    #[test]
+    fn every_setting_takes_a_value_zellij_accepts() {
+        for setting in SETTINGS.iter() {
+            let value = match &setting.kind {
+                SettingKind::Bool => "true",
+                SettingKind::Number => "1",
+                SettingKind::Choice(values) => values[0],
+                // (a list of meters)
+                SettingKind::Text(_) if setting.key == "system_meters" => "cpu",
+                SettingKind::Text(_) => "x",
+                SettingKind::TextWithDefault(default) => default,
+            };
+            if let Err(e) = setting.to_config(value) {
+                panic!("{} {}: {}", setting.key, value, e);
+            }
+        }
+    }
+
+    #[test]
+    fn options_clap_knows_get_their_kind() {
+        let kind = |key: &str| &SETTINGS.iter().find(|s| s.key == key).unwrap().kind;
+        assert!(matches!(kind("mouse_hover_tips"), SettingKind::Bool));
+        assert!(matches!(
+            kind("serialization_interval"),
+            SettingKind::Number
+        ));
+        assert!(matches!(kind("word_separators"), SettingKind::Text(None)));
+        assert!(matches!(
+            kind("nested_session_handling"),
+            SettingKind::Choice(&["ask", "fullscreen", "descend", "never"])
+        ));
+        let tips = SETTINGS
+            .iter()
+            .find(|s| s.key == "mouse_hover_tips")
+            .unwrap();
+        assert_eq!(tips.label, "Set mouse hover tips");
+        assert!(tips.help.starts_with("Whether to show mouse hover"));
     }
 }

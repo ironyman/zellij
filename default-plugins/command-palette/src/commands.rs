@@ -396,20 +396,11 @@ pub fn all() -> Vec<Command> {
             kind: CommandKind::Remote(command),
         });
     }
-    for (name, setting) in [
-        (
-            "Zellij Remote: Start the bridge with Zellij",
-            RemoteSetting::Autostart,
-        ),
-        (
-            "Zellij Remote: Keep the bridge running after its session exits",
-            RemoteSetting::KeepRunning,
-        ),
-    ] {
+    for setting in RemoteSetting::ALL {
         commands.push(Command {
-            name,
+            name: setting.name(),
             category: "remote",
-            kind: CommandKind::RemoteSetting(setting),
+            kind: CommandKind::RemoteSetting(*setting),
         });
     }
     commands.push(Command {

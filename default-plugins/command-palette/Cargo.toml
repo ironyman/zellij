@@ -11,4 +11,5 @@ kdl = { workspace = true }
 # (the background worker sends what it read to the plugin as JSON)
 serde = { workspace = true }
 # (keeps the order of the keys in Claude Code's settings when changing them)
+clap = { workspace = true }
 serde_json = { workspace = true, features = ["preserve_order"] }
