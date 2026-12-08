@@ -12,7 +12,8 @@
       2. Rebuilds (in release mode) every default plugin whose sources are newer than its asset in
          zellij-utils/assets/plugins, and copies the result there. The zellij binary embeds these
          assets at compile time.
-      3. Builds the zellij binary.
+      3. Builds the zellij binary, with the `terminal` feature (Zellij's own terminal window, opened
+         by `zellij terminal`) and its launcher zellij-terminal.exe, unless -NoTerminal.
       4. Optionally launches it.
 
 .PARAMETER Release
@@ -34,6 +35,10 @@
     panes. Without it, panes use the installed Windows Terminal's OpenConsole.exe, or conhost
     (see zellij-server/src/console_host_windows.rs).
 
+.PARAMETER NoTerminal
+    Build without the `terminal` feature: no terminal window (`zellij terminal` only prints an
+    error) and no zellij-terminal.exe. Faster to build.
+
 .PARAMETER VendoredCurl
     Build with the default `vendored_curl` feature (requires Perl, eg. `winget install StrawberryPerl.StrawberryPerl`).
 #>
@@ -45,7 +50,8 @@ param(
     [switch]$AllPlugins,
     [switch]$SkipPlugins,
     [switch]$VendoredCurl,
-    [switch]$BundledConpty
+    [switch]$BundledConpty,
+    [switch]$NoTerminal
 )
 $ZellijArgs = @($args)
 
@@ -124,6 +130,7 @@ try {
     $features = @('web_server_capability')
     if ($VendoredCurl) { $features += 'vendored_curl' }
     if ($BundledConpty) { $features += 'bundled_conpty' }
+    if (-not $NoTerminal) { $features += 'terminal' }
     $cargoArgs = @('build', '--no-default-features', '--features', ($features -join ','))
     if ($Release) { $cargoArgs += '--release' }
     Invoke-Cargo $cargoArgs
