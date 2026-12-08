@@ -285,13 +285,13 @@ fn sgr_color(color: PaletteColor, foreground: bool) -> String {
     }
 }
 
-/// `text` in `foreground` on `background`, `attribute` being an SGR attribute (eg. 1 for bold).
-fn paint(text: &str, foreground: PaletteColor, background: PaletteColor, attribute: u8) -> String {
+/// `text` in `foreground` on the terminal's own background (so the meters are transparent, like
+/// the rest of the tab bar), `attribute` being an SGR attribute (eg. 1 for bold).
+fn paint(text: &str, foreground: PaletteColor, attribute: u8) -> String {
     format!(
-        "\u{1b}[{};{};{}m{}\u{1b}[m",
+        "\u{1b}[0;{};{}m{}\u{1b}[m",
         attribute,
         sgr_color(foreground, true),
-        sgr_color(background, false),
         text
     )
 }
@@ -299,7 +299,7 @@ fn paint(text: &str, foreground: PaletteColor, background: PaletteColor, attribu
 impl<'a> Painter<'a> {
     fn label(&self, text: &str) -> String {
         let colors = self.palette.text_unselected;
-        paint(text, colors.base, colors.background, 2)
+        paint(text, colors.base, 2)
     }
     fn level(&self, text: &str, percent: f64) -> String {
         let colors = self.palette.text_unselected;
@@ -310,7 +310,7 @@ impl<'a> Painter<'a> {
         } else {
             self.palette.exit_code_success.base
         };
-        paint(text, foreground, colors.background, 1)
+        paint(text, foreground, 1)
     }
 }
 

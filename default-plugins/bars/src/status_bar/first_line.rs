@@ -646,12 +646,10 @@ pub fn first_line(
                 colored_elements,
             ) {
                 remaining_space -= swap_layout_status.len;
-                for _ in 0..remaining_space {
-                    key_indicators.part.push_str(
-                        &PaintedLine(&[colored_elements.superkey_prefix.paint(" ")]).opaque(),
-                    );
-                    key_indicators.len += 1;
-                }
+                key_indicators
+                    .part
+                    .push_str(&crate::painting::transparent_spacer(remaining_space));
+                key_indicators.len += remaining_space;
                 key_indicators.append(&swap_layout_status);
             }
         }

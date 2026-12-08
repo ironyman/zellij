@@ -756,7 +756,7 @@ fn render_common_modifiers(
     line_part_to_render.len += prefix_text_len + display_width(&separator);
 }
 
-fn render_session_hint(help: &ModeInfo, max_len: usize) -> Option<LinePart> {
+fn render_session_hint(_help: &ModeInfo, max_len: usize) -> Option<LinePart> {
     let hints = crate::status_bar::session_hints::session_hints();
     let text = match (hints.transient, hints.pane_note) {
         (Some(transient), Some(note)) => format!("{} · {}", transient, note),
@@ -769,13 +769,9 @@ fn render_session_hint(help: &ModeInfo, max_len: usize) -> Option<LinePart> {
     if width > max_len {
         return None;
     }
-    let colored_elements = color_elements(help.session_dimmed.unwrap_or(false));
     let mut part = LinePart::default();
     let padding_len = max_len.saturating_sub(width).saturating_sub(1);
-    let padding = PaintedLine(&[colored_elements
-        .superkey_prefix
-        .paint(" ".repeat(padding_len))])
-    .opaque();
+    let padding = crate::painting::transparent_spacer(padding_len);
     let styled =
         PaintedLine(&[PaintStyle::new().fg(Ink::Emphasis(2)).italic().paint(text)]).opaque();
     part.part = format!("{}{}", padding, styled);
@@ -789,17 +785,11 @@ fn render_secondary_info(
     max_len: usize,
 ) -> Option<LinePart> {
     let mut secondary_info = LinePart::default();
-    let colored_elements = color_elements(help.session_dimmed.unwrap_or(false));
     let secondary_keybinds = secondary_keybinds(&help, tab_info, max_len);
     secondary_info.append(&secondary_keybinds);
     let remaining_space = max_len.saturating_sub(secondary_info.len).saturating_sub(1);
-    let mut padding = String::new();
-    let mut padding_len = 0;
-    for _ in 0..remaining_space {
-        padding.push_str(&PaintedLine(&[colored_elements.superkey_prefix.paint(" ")]).opaque());
-        padding_len += 1;
-    }
-    secondary_info.prepend_padding(&padding, padding_len);
+    let padding = crate::painting::transparent_spacer(remaining_space);
+    secondary_info.prepend_padding(&padding, remaining_space);
     if secondary_info.len <= max_len {
         Some(secondary_info)
     } else {

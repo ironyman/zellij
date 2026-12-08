@@ -693,11 +693,11 @@ impl StatusBar {
             let meters = meters.map(|(meters, _)| meters).unwrap_or_default();
             let mut output = format!(
                 "{}{}",
-                crate::painting::opaque_spacer(cols.saturating_sub(meters_len)),
+                crate::painting::transparent_spacer(cols.saturating_sub(meters_len)),
                 meters
             );
             for _ in 1..rows {
-                output.push_str(&format!("\n\r{}", crate::painting::opaque_spacer(cols)));
+                output.push_str(&format!("\n\r{}", crate::painting::transparent_spacer(cols)));
             }
             let slot_client = self.slot_clients.entry((slot_id, client_id)).or_default();
             slot_client.clicks.clear();
@@ -712,7 +712,7 @@ impl StatusBar {
                 Some((meters, _)) => format!(
                     "{}{}{}",
                     line.part,
-                    crate::painting::opaque_spacer(cols_without_meters.saturating_sub(line.len)),
+                    crate::painting::transparent_spacer(cols_without_meters.saturating_sub(line.len)),
                     meters
                 ),
                 None => line.part.clone(),
@@ -763,7 +763,7 @@ impl StatusBar {
             slot_client.clicks = std::mem::take(&mut line.clicks);
             slot_client.cols = cols;
             slot_client.meters_ranges = meters_ranges;
-            let fill = crate::painting::fill_line();
+            let fill = crate::painting::clear_line();
             crate::output::emit(&format!("{}{}", with_meters(&line), fill));
             return;
         }
@@ -784,7 +784,7 @@ impl StatusBar {
         let show_nested_session_hint = client.mode_info.session_dimmed.unwrap_or(false)
             || client.mode_info.session_ascended.unwrap_or(false);
 
-        let first_line_fill = crate::painting::fill_line();
+        let first_line_fill = crate::painting::clear_line();
         if rows > 1 {
             crate::output::emit(&format!("{}{}\n", first_line, first_line_fill));
         } else if show_nested_session_hint || client.mode_info.mode != InputMode::Normal {

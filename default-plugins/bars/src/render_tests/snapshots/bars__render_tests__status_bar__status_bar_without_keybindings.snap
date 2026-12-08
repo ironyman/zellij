@@ -1,13 +1,11 @@
 ---
 source: default-plugins/bars/src/render_tests/status_bar.rs
+assertion_line: 123
 expression: report.finish()
 ---
 == one line, Normal
  0 │                                                                                                                                                                │
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab│
-
-a: fg=text_unselected.base bg=text_unselected.bg bold
-b: bg=text_unselected.bg
+   │................................................................................................................................................................│
 
 == classic, Normal
  0 │                                                                                                                                                                │
@@ -19,12 +17,11 @@ a: bold
 
 == one line, Pane
  0 │                                                                                                                                                              │
-   │abcddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+   │abc.............................................................................................................................................................│
 
 a: fg=ribbon_selected.base bg=text_unselected.e0 bold
 b: fg=text_unselected.e0 bg=text_unselected.e0 bold
 c: fg=text_unselected.e0 bg=ribbon_selected.base bold
-d: bg=text_unselected.bg
 
 == classic, Pane
  0 │                                                                                                                                                                │
@@ -34,19 +31,15 @@ d: bg=text_unselected.bg
 
 == one line, Locked
  0 │                                                                                                                                                                │
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab│
-
-a: fg=text_unselected.base bg=text_unselected.bg bold
-b: bg=text_unselected.bg
+   │................................................................................................................................................................│
 
 == classic, Locked
  0 │ <> PANE  <> TAB  <> RESIZE  <> MOVE  <> SEARCH  <> SESSION  <> QUIT                                                                               │
-   │aaaaaaaaabcaaaaaaaabcaaaaaaaaaaabcaaaaaaaaabcaaaaaaaaaaabcaaaaaaaaaaaabcaaaaaaaaabdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+   │aaaaaaaaabcaaaaaaaabcaaaaaaaaaaabcaaaaaaaaabcaaaaaaaaaaabcaaaaaaaaaaaabcaaaaaaaaab..............................................................................│
  1 │ -- INTERFACE LOCKED --                                                                                                                                         │
-   │eeeeeeeeeeeeeeeeeeeeeeee........................................................................................................................................│
+   │dddddddddddddddddddddddd........................................................................................................................................│
 
 a: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim italic
 b: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
-d: bg=text_unselected.bg
-e: fg=text_unselected.base bold
+d: fg=text_unselected.base bold

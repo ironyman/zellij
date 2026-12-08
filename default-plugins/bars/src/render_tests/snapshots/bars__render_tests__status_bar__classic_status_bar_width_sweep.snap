@@ -1,5 +1,6 @@
 ---
 source: default-plugins/bars/src/render_tests/status_bar.rs
+assertion_line: 368
 expression: report.finish()
 ---
 == Default, Normal, simplified_ui false
@@ -11,58 +12,55 @@ expression: report.finish()
 
 == width 65
  0 │ Ctrl + g  Alt p  t  Alt n  h  s  Alt o  Alt q  │
-   │aaaaaaabcdddecdddddddecdddecdddddddecdddecdddecdddddddecdddddddef│
+   │aaaaaaabcdddecdddddddecdddecdddddddecdddecdddecdddddddecddddddde.│
  1 │ QuickNav: Alt + <n> / Alt + <←↓↑→> or Alt + <hjkl> / Alt + <+|->│
-   │...........ggghhhhih...ggghhhhiiiih....ggghhhhiiiih...ggghhhhihih│
+   │...........fffgggghg...fffgggghhhhg....fffgggghhhhg...fffgggghghg│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
 c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-f: bg=text_unselected.bg
-g: fg=text_unselected.e0 bold
-h: fg=text_unselected.base
-i: fg=text_unselected.e2 bold
+f: fg=text_unselected.e0 bold
+g: fg=text_unselected.base
+h: fg=text_unselected.e2 bold
 
 == width 100
  0 │ Ctrl + g  Alt p  t  Alt n  h  s  Alt o  Alt q                                     │
-   │aaaaaaabcdddecdddddddecdddecdddddddecdddecdddecdddddddecdddddddeffffffffffffffffffffffffffffffffffff│
+   │aaaaaaabcdddecdddddddecdddecdddddddecdddecdddecdddddddecddddddde....................................│
  1 │ Tip: Alt + <n> => new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate. Alt + <+|-> => resize pane.  │
-   │......ggghhhhih..............ggghhhhiiiih....ggghhhhiiiih..............ggghhhhihih..................│
+   │......fffgggghg..............fffgggghhhhg....fffgggghhhhg..............fffgggghghg..................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
 c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-f: bg=text_unselected.bg
+f: fg=text_unselected.e0 bold
+g: fg=text_unselected.base
+h: fg=text_unselected.e2 bold
+
+== width 125
+ 0 │ Ctrl + <g> LOCK  <^A p> PANE  <t> TAB  <^A n> RESIZE  <h> MOVE  <s> SEARCH  <^A o> SESSION  <^A q> QUIT    │
+   │aaaaaaabcddedddddddfccceeeeccdddddfcddeddddddfccceeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeddddddddddfccceeeeccdddddf...│
+ 1 │ Tip: Alt + <n> => new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate. Alt + <+|-> => resize pane.                           │
+   │......ggghhhhih..............ggghhhhiiiih....ggghhhhiiiih..............ggghhhhihih...........................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 g: fg=text_unselected.e0 bold
 h: fg=text_unselected.base
 i: fg=text_unselected.e2 bold
 
-== width 125
- 0 │ Ctrl + <g> LOCK  <^A p> PANE  <t> TAB  <^A n> RESIZE  <h> MOVE  <s> SEARCH  <^A o> SESSION  <^A q> QUIT    │
-   │aaaaaaabcddedddddddfccceeeeccdddddfcddeddddddfccceeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeddddddddddfccceeeeccdddddfggg│
- 1 │ Tip: Alt + <n> => new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate. Alt + <+|-> => resize pane.                           │
-   │......hhhiiiiji..............hhhiiiijjjji....hhhiiiijjjji..............hhhiiiijiji...........................................│
-
-a: fg=text_unselected.base bg=text_unselected.bg bold
-b: fg=text_unselected.bg bg=text_unselected.bg
-c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
-d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
-e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
-f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-g: bg=text_unselected.bg
-h: fg=text_unselected.e0 bold
-i: fg=text_unselected.base
-j: fg=text_unselected.e2 bold
-
 == width 130
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT     │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddfgggg│
+   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf....│
  1 │ Tip: Alt + <n> => new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate. Alt + <+|-> => resize pane.                                │
-   │......hhhiiiiji..............hhhiiiijjjji....hhhiiiijjjji..............hhhiiiijiji................................................│
+   │......ggghhhhih..............ggghhhhiiiih....ggghhhhiiiih..............ggghhhhihih................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -70,16 +68,15 @@ c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-g: bg=text_unselected.bg
-h: fg=text_unselected.e0 bold
-i: fg=text_unselected.base
-j: fg=text_unselected.e2 bold
+g: fg=text_unselected.e0 bold
+h: fg=text_unselected.base
+i: fg=text_unselected.e2 bold
 
 == width 135
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT          │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddfggggggggg│
+   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf.........│
  1 │ Tip: Alt + <n> => open new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate between panes. Alt + <+|-> => increase/decrease pane size.  │
-   │......hhhiiiiji...................hhhiiiijjjji....hhhiiiijjjji............................hhhiiiijiji..................................│
+   │......ggghhhhih...................ggghhhhiiiih....ggghhhhiiiih............................ggghhhhihih..................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -87,10 +84,9 @@ c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-g: bg=text_unselected.bg
-h: fg=text_unselected.e0 bold
-i: fg=text_unselected.base
-j: fg=text_unselected.e2 bold
+g: fg=text_unselected.e0 bold
+h: fg=text_unselected.base
+i: fg=text_unselected.e2 bold
 
 
 == Default, Normal, simplified_ui true
@@ -102,48 +98,45 @@ j: fg=text_unselected.e2 bold
 
 == width 50
  0 │ Ctrl +  g  Alt p  t  Alt n  h  s  Alt o  Alt q   │
-   │aaaaaaaabbbcccccccbbbcccccccbbbcccbbbbbbbcccccccdd│
+   │aaaaaaaabbbcccccccbbbcccccccbbbcccbbbbbbbccccccc..│
  1 │                                                  │
    │..................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 c: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
-d: bg=text_unselected.bg
 
 == width 65
  0 │ Ctrl +  g  Alt p  t  Alt n  h  s  Alt o  Alt q                  │
-   │aaaaaaaabbbcccccccbbbcccccccbbbcccbbbbbbbcccccccddddddddddddddddd│
+   │aaaaaaaabbbcccccccbbbcccccccbbbcccbbbbbbbccccccc.................│
  1 │ QuickNav: Alt + <n> / Alt + <←↓↑→> or Alt + <hjkl> / Alt + <+|->│
-   │...........eeeffffgf...eeeffffggggf....eeeffffggggf...eeeffffgfgf│
+   │...........dddeeeefe...dddeeeeffffe....dddeeeeffffe...dddeeeefefe│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 c: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
-d: bg=text_unselected.bg
-e: fg=text_unselected.e0 bold
-f: fg=text_unselected.base
-g: fg=text_unselected.e2 bold
+d: fg=text_unselected.e0 bold
+e: fg=text_unselected.base
+f: fg=text_unselected.e2 bold
 
 == width 100
  0 │ Ctrl +  g  Alt p  t  Alt n  h  s  Alt o  Alt q                                                     │
-   │aaaaaaaabbbcccccccbbbcccccccbbbcccbbbbbbbcccccccdddddddddddddddddddddddddddddddddddddddddddddddddddd│
+   │aaaaaaaabbbcccccccbbbcccccccbbbcccbbbbbbbccccccc....................................................│
  1 │ Tip: Alt + <n> => new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate. Alt + <+|-> => resize pane.  │
-   │......eeeffffgf..............eeeffffggggf....eeeffffggggf..............eeeffffgfgf..................│
+   │......dddeeeefe..............dddeeeeffffe....dddeeeeffffe..............dddeeeefefe..................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 c: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
-d: bg=text_unselected.bg
-e: fg=text_unselected.e0 bold
-f: fg=text_unselected.base
-g: fg=text_unselected.e2 bold
+d: fg=text_unselected.e0 bold
+e: fg=text_unselected.base
+f: fg=text_unselected.e2 bold
 
 == width 110
  0 │ Ctrl +  <g> LOCK  <^A p> PANE  <t> TAB  <^A n> RESIZE  <h> MOVE  <s> SEARCH  <^A o> SESSION  <^A q> QUIT     │
-   │aaaaaaaabbcbbbbbbbddeeeeddfffffbbcbbbbbbddeeeeddfffffffbbcbbbbbbbddeddfffffffbbccccbbbbbbbbbbddeeeeddfffffgggg│
+   │aaaaaaaabbcbbbbbbbddeeeeddfffffbbcbbbbbbddeeeeddfffffffbbcbbbbbbbddeddfffffffbbccccbbbbbbbbbbddeeeeddfffff....│
  1 │ Tip: Alt + <n> => new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate. Alt + <+|-> => resize pane.            │
-   │......hhhiiiiji..............hhhiiiijjjji....hhhiiiijjjji..............hhhiiiijiji............................│
+   │......ggghhhhih..............ggghhhhiiiih....ggghhhhiiiih..............ggghhhhihih............................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -151,16 +144,15 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.bg bg=ribbon_unselected.base bold
 e: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
-g: bg=text_unselected.bg
-h: fg=text_unselected.e0 bold
-i: fg=text_unselected.base
-j: fg=text_unselected.e2 bold
+g: fg=text_unselected.e0 bold
+h: fg=text_unselected.base
+i: fg=text_unselected.e2 bold
 
 == width 115
  0 │ Ctrl +  <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT      │
-   │aaaaaaaabbcbbbbbbbddeeeeeddfffffbbcbbbbbbddeeeeeddfffffffbbcbbbbbbbddeddfffffffbbcccccbbbbbbbbbbddeeeeeddfffffggggg│
+   │aaaaaaaabbcbbbbbbbddeeeeeddfffffbbcbbbbbbddeeeeeddfffffffbbcbbbbbbbddeddfffffffbbcccccbbbbbbbbbbddeeeeeddfffff.....│
  1 │ Tip: Alt + <n> => new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate. Alt + <+|-> => resize pane.                 │
-   │......hhhiiiiji..............hhhiiiijjjji....hhhiiiijjjji..............hhhiiiijiji.................................│
+   │......ggghhhhih..............ggghhhhiiiih....ggghhhhiiiih..............ggghhhhihih.................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -168,16 +160,15 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.bg bg=ribbon_unselected.base bold
 e: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
-g: bg=text_unselected.bg
-h: fg=text_unselected.e0 bold
-i: fg=text_unselected.base
-j: fg=text_unselected.e2 bold
+g: fg=text_unselected.e0 bold
+h: fg=text_unselected.base
+i: fg=text_unselected.e2 bold
 
 == width 135
  0 │ Ctrl +  <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                          │
-   │aaaaaaaabbcbbbbbbbddeeeeeddfffffbbcbbbbbbddeeeeeddfffffffbbcbbbbbbbddeddfffffffbbcccccbbbbbbbbbbddeeeeeddfffffggggggggggggggggggggggggg│
+   │aaaaaaaabbcbbbbbbbddeeeeeddfffffbbcbbbbbbddeeeeeddfffffffbbcbbbbbbbddeddfffffffbbcccccbbbbbbbbbbddeeeeeddfffff.........................│
  1 │ Tip: Alt + <n> => open new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate between panes. Alt + <+|-> => increase/decrease pane size.  │
-   │......hhhiiiiji...................hhhiiiijjjji....hhhiiiijjjji............................hhhiiiijiji..................................│
+   │......ggghhhhih...................ggghhhhiiiih....ggghhhhiiiih............................ggghhhhihih..................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -185,10 +176,9 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.bg bg=ribbon_unselected.base bold
 e: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
-g: bg=text_unselected.bg
-h: fg=text_unselected.e0 bold
-i: fg=text_unselected.base
-j: fg=text_unselected.e2 bold
+g: fg=text_unselected.e0 bold
+h: fg=text_unselected.base
+i: fg=text_unselected.e2 bold
 
 
 == Default, Locked, simplified_ui false
@@ -208,9 +198,9 @@ a: fg=text_unselected.base bold
 
 == width 45
  0 │ Ctrl + g                   │
-   │aaaaaaabcdddefgghfgghfgghfgghfgghfgghfgghiiii│
+   │aaaaaaabcdddefgghfgghfgghfgghfgghfgghfggh....│
  1 │ -- INTERFACE LOCKED --                      │
-   │jjjjjjjjjjjjjjjjjjjjjjjj.....................│
+   │iiiiiiiiiiiiiiiiiiiiiiii.....................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -220,14 +210,13 @@ e: fg=ribbon_selected.bg bg=text_unselected.bg bold
 f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim italic
 h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-i: bg=text_unselected.bg
-j: fg=text_unselected.base bold
+i: fg=text_unselected.base bold
 
 == width 105
  0 │ Ctrl + <g> LOCK  <> PANE  <> TAB  <> RESIZE  <> MOVE  <> SEARCH  <> SESSION  <> QUIT   │
-   │aaaaaaabcddedddddddfghhhhhhhhhighhhhhhhhighhhhhhhhhhhighhhhhhhhhighhhhhhhhhhhighhhhhhhhhhhhighhhhhhhhhijj│
+   │aaaaaaabcddedddddddfghhhhhhhhhighhhhhhhhighhhhhhhhhhhighhhhhhhhhighhhhhhhhhhhighhhhhhhhhhhhighhhhhhhhhi..│
  1 │ -- INTERFACE LOCKED --                                                                                  │
-   │kkkkkkkkkkkkkkkkkkkkkkkk.................................................................................│
+   │jjjjjjjjjjjjjjjjjjjjjjjj.................................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -238,8 +227,7 @@ f: fg=ribbon_selected.bg bg=text_unselected.bg bold
 g: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 h: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim italic
 i: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-j: bg=text_unselected.bg
-k: fg=text_unselected.base bold
+j: fg=text_unselected.base bold
 
 
 == Default, Pane, simplified_ui false
@@ -291,9 +279,9 @@ c: fg=text_unselected.base bold
 
 == width 65
  0 │ Ctrl + g  Alt p  t  Alt n  h  s  Alt o  Alt q  │
-   │aaaaaaabcdddefggggggghcdddecdddddddecdddecdddecdddddddecdddddddei│
+   │aaaaaaabcdddefggggggghcdddecdddddddecdddecdddecdddddddecddddddde.│
  1 │ <n> New / <←↓↑→> Move / <x> Close / <c> Rename ...              │
-   │jjkjlllljjjjkkkkjllllljjjjkjlllllljjjjkjlllllll..................│
+   │iijikkkkiiiijjjjikkkkkiiiijikkkkkkiiiijikkkkkkk..................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -303,16 +291,15 @@ e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 f: fg=text_unselected.bg bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.bg bg=text_unselected.bg bold
-i: bg=text_unselected.bg
-j: fg=text_unselected.base
-k: fg=text_unselected.e2 bold
-l: fg=text_unselected.base bold
+i: fg=text_unselected.base
+j: fg=text_unselected.e2 bold
+k: fg=text_unselected.base bold
 
 == width 70
  0 │ Ctrl + g  Alt p  t  Alt n  h  s  Alt o  Alt q       │
-   │aaaaaaabcdddefggggggghcdddecdddddddecdddecdddecdddddddecdddddddeiiiiii│
+   │aaaaaaabcdddefggggggghcdddecdddddddecdddecdddecdddddddecddddddde......│
  1 │ <n> New / <←↓↑→> Move / <x> Close / <c> Rename / <f> Fullscreen ...  │
-   │jjkjlllljjjjkkkkjllllljjjjkjlllllljjjjkjllllllljjjjkjlllllllllll......│
+   │iijikkkkiiiijjjjikkkkkiiiijikkkkkkiiiijikkkkkkkiiiijikkkkkkkkkkk......│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -322,16 +309,15 @@ e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 f: fg=text_unselected.bg bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.bg bg=text_unselected.bg bold
-i: bg=text_unselected.bg
-j: fg=text_unselected.base
-k: fg=text_unselected.e2 bold
-l: fg=text_unselected.base bold
+i: fg=text_unselected.base
+j: fg=text_unselected.e2 bold
+k: fg=text_unselected.base bold
 
 == width 85
  0 │ Ctrl + g  Alt p  t  Alt n  h  s  Alt o  Alt q                      │
-   │aaaaaaabcdddefggggggghcdddecdddddddecdddecdddecdddddddecdddddddeiiiiiiiiiiiiiiiiiiiii│
+   │aaaaaaabcdddefggggggghcdddecdddddddecdddecdddecdddddddecddddddde.....................│
  1 │ <n> New / <←↓↑→> Move / <x> Close / <c> Rename / <f> Fullscreen / <w> Floating ...  │
-   │jjkjlllljjjjkkkkjllllljjjjkjlllllljjjjkjllllllljjjjkjllllllllllljjjjkjlllllllll......│
+   │iijikkkkiiiijjjjikkkkkiiiijikkkkkkiiiijikkkkkkkiiiijikkkkkkkkkkkiiiijikkkkkkkkk......│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -341,16 +327,15 @@ e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 f: fg=text_unselected.bg bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.bg bg=text_unselected.bg bold
-i: bg=text_unselected.bg
-j: fg=text_unselected.base
-k: fg=text_unselected.e2 bold
-l: fg=text_unselected.base bold
+i: fg=text_unselected.base
+j: fg=text_unselected.e2 bold
+k: fg=text_unselected.base bold
 
 == width 100
  0 │ Ctrl + g  Alt p  t  Alt n  h  s  Alt o  Alt q                                     │
-   │aaaaaaabcdddefggggggghcdddecdddddddecdddecdddecdddddddecdddddddeiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+   │aaaaaaabcdddefggggggghcdddecdddddddecdddecdddecdddddddecddddddde....................................│
  1 │ <n> New / <←↓↑→> Move / <x> Close / <c> Rename / <f> Fullscreen / <w> Floating / <e> Embed ...     │
-   │jjkjlllljjjjkkkkjllllljjjjkjlllllljjjjkjllllllljjjjkjllllllllllljjjjkjllllllllljjjjkjllllll.........│
+   │iijikkkkiiiijjjjikkkkkiiiijikkkkkkiiiijikkkkkkkiiiijikkkkkkkkkkkiiiijikkkkkkkkkiiiijikkkkkk.........│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -360,16 +345,15 @@ e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 f: fg=text_unselected.bg bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.bg bg=text_unselected.bg bold
-i: bg=text_unselected.bg
-j: fg=text_unselected.base
-k: fg=text_unselected.e2 bold
-l: fg=text_unselected.base bold
+i: fg=text_unselected.base
+j: fg=text_unselected.e2 bold
+k: fg=text_unselected.base bold
 
 == width 125
  0 │ Ctrl + <g> LOCK  <^A p> PANE  <t> TAB  <^A n> RESIZE  <h> MOVE  <s> SEARCH  <^A o> SESSION  <^A q> QUIT    │
-   │aaaaaaabcddedddddddfghhiiiihhhhhhhjcddeddddddfccceeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeddddddddddfccceeeeccdddddfkkk│
+   │aaaaaaabcddedddddddfghhiiiihhhhhhhjcddeddddddfccceeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeddddddddddfccceeeeccdddddf...│
  1 │ <n> New / <←↓↑→> Move / <x> Close / <c> Rename / <f> Fullscreen / <w> Floating / <e> Embed / Shift + <s> Stack titles ...   │
-   │llmlnnnnllllmmmmlnnnnnllllmlnnnnnnllllmlnnnnnnnllllmlnnnnnnnnnnnllllmlnnnnnnnnnllllmlnnnnnnlllooooollllmlnnnnnnnnnnnnn.......│
+   │kklkmmmmkkkkllllkmmmmmkkkklkmmmmmmkkkklkmmmmmmmkkkklkmmmmmmmmmmmkkkklkmmmmmmmmmkkkklkmmmmmmkkknnnnnkkkklkmmmmmmmmmmmmm.......│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -381,17 +365,16 @@ g: fg=text_unselected.bg bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 i: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 j: fg=ribbon_selected.bg bg=text_unselected.bg bold
-k: bg=text_unselected.bg
-l: fg=text_unselected.base
-m: fg=text_unselected.e2 bold
-n: fg=text_unselected.base bold
-o: fg=text_unselected.e0 bold
+k: fg=text_unselected.base
+l: fg=text_unselected.e2 bold
+m: fg=text_unselected.base bold
+n: fg=text_unselected.e0 bold
 
 == width 130
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT     │
-   │aaaaaaabcddedddddddfghhiiiiihhhhhhhjcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddfkkkk│
+   │aaaaaaabcddedddddddfghhiiiiihhhhhhhjcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf....│
  1 │ <n> New / <←↓↑→> Move / <x> Close / <c> Rename / <f> Fullscreen / <w> Floating / <e> Embed / Shift + <s> Stack titles ...        │
-   │llmlnnnnllllmmmmlnnnnnllllmlnnnnnnllllmlnnnnnnnllllmlnnnnnnnnnnnllllmlnnnnnnnnnllllmlnnnnnnlllooooollllmlnnnnnnnnnnnnn............│
+   │kklkmmmmkkkkllllkmmmmmkkkklkmmmmmmkkkklkmmmmmmmkkkklkmmmmmmmmmmmkkkklkmmmmmmmmmkkkklkmmmmmmkkknnnnnkkkklkmmmmmmmmmmmmm............│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -403,17 +386,16 @@ g: fg=text_unselected.bg bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 i: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 j: fg=ribbon_selected.bg bg=text_unselected.bg bold
-k: bg=text_unselected.bg
-l: fg=text_unselected.base
-m: fg=text_unselected.e2 bold
-n: fg=text_unselected.base bold
-o: fg=text_unselected.e0 bold
+k: fg=text_unselected.base
+l: fg=text_unselected.e2 bold
+m: fg=text_unselected.base bold
+n: fg=text_unselected.e0 bold
 
 == width 135
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT          │
-   │aaaaaaabcddedddddddfghhiiiiihhhhhhhjcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddfkkkkkkkkk│
+   │aaaaaaabcddedddddddfghhiiiiihhhhhhhjcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf.........│
  1 │ <n> New / <←↓↑→> Move / <x> Close / <c> Rename / <f> Fullscreen / <w> Floating / <e> Embed / Shift + <s> Stack titles / <u> Mute ...  │
-   │llmlnnnnllllmmmmlnnnnnllllmlnnnnnnllllmlnnnnnnnllllmlnnnnnnnnnnnllllmlnnnnnnnnnllllmlnnnnnnlllooooollllmlnnnnnnnnnnnnnllllmlnnnnn......│
+   │kklkmmmmkkkkllllkmmmmmkkkklkmmmmmmkkkklkmmmmmmmkkkklkmmmmmmmmmmmkkkklkmmmmmmmmmkkkklkmmmmmmkkknnnnnkkkklkmmmmmmmmmmmmmkkkklkmmmmm......│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -425,17 +407,16 @@ g: fg=text_unselected.bg bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 i: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 j: fg=ribbon_selected.bg bg=text_unselected.bg bold
-k: bg=text_unselected.bg
-l: fg=text_unselected.base
-m: fg=text_unselected.e2 bold
-n: fg=text_unselected.base bold
-o: fg=text_unselected.e0 bold
+k: fg=text_unselected.base
+l: fg=text_unselected.e2 bold
+m: fg=text_unselected.base bold
+n: fg=text_unselected.e0 bold
 
 == width 150
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                         │
-   │aaaaaaabcddedddddddfghhiiiiihhhhhhhjcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddfkkkkkkkkkkkkkkkkkkkkkkkk│
+   │aaaaaaabcddedddddddfghhiiiiihhhhhhhjcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf........................│
  1 │ <n> New / <←↓↑→> Move / <x> Close / <c> Rename / <f> Fullscreen / <w> Floating / <e> Embed / Shift + <s> Stack titles / <u> Mute / <g> Ignore ...    │
-   │llmlnnnnllllmmmmlnnnnnllllmlnnnnnnllllmlnnnnnnnllllmlnnnnnnnnnnnllllmlnnnnnnnnnllllmlnnnnnnlllooooollllmlnnnnnnnnnnnnnllllmlnnnnnllllmlnnnnnnn........│
+   │kklkmmmmkkkkllllkmmmmmkkkklkmmmmmmkkkklkmmmmmmmkkkklkmmmmmmmmmmmkkkklkmmmmmmmmmkkkklkmmmmmmkkknnnnnkkkklkmmmmmmmmmmmmmkkkklkmmmmmkkkklkmmmmmmm........│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -447,17 +428,16 @@ g: fg=text_unselected.bg bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 i: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 j: fg=ribbon_selected.bg bg=text_unselected.bg bold
-k: bg=text_unselected.bg
-l: fg=text_unselected.base
-m: fg=text_unselected.e2 bold
-n: fg=text_unselected.base bold
-o: fg=text_unselected.e0 bold
+k: fg=text_unselected.base
+l: fg=text_unselected.e2 bold
+m: fg=text_unselected.base bold
+n: fg=text_unselected.e0 bold
 
 == width 160
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                   │
-   │aaaaaaabcddedddddddfghhiiiiihhhhhhhjcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddfkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+   │aaaaaaabcddedddddddfghhiiiiihhhhhhhjcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf..................................│
  1 │ <n> New / <←↓↑→> Move / <x> Close / <c> Rename / <f> Fullscreen / <w> Floating / <e> Embed / Shift + <s> Stack titles / <u> Mute / <g> Ignore / <v> Watch ...  │
-   │llmlnnnnllllmmmmlnnnnnllllmlnnnnnnllllmlnnnnnnnllllmlnnnnnnnnnnnllllmlnnnnnnnnnllllmlnnnnnnlllooooollllmlnnnnnnnnnnnnnllllmlnnnnnllllmlnnnnnnnllllmlnnnnnn......│
+   │kklkmmmmkkkkllllkmmmmmkkkklkmmmmmmkkkklkmmmmmmmkkkklkmmmmmmmmmmmkkkklkmmmmmmmmmkkkklkmmmmmmkkknnnnnkkkklkmmmmmmmmmmmmmkkkklkmmmmmkkkklkmmmmmmmkkkklkmmmmmm......│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -469,17 +449,16 @@ g: fg=text_unselected.bg bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 i: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 j: fg=ribbon_selected.bg bg=text_unselected.bg bold
-k: bg=text_unselected.bg
-l: fg=text_unselected.base
-m: fg=text_unselected.e2 bold
-n: fg=text_unselected.base bold
-o: fg=text_unselected.e0 bold
+k: fg=text_unselected.base
+l: fg=text_unselected.e2 bold
+m: fg=text_unselected.base bold
+n: fg=text_unselected.e0 bold
 
 == width 180
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                       │
-   │aaaaaaabcddedddddddfghhiiiiihhhhhhhjcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddfkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+   │aaaaaaabcddedddddddfghhiiiiihhhhhhhjcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf......................................................│
  1 │ <n> New / <←↓↑→> Move / <x> Close / <c> Rename / <f> Fullscreen / <w> Floating / <e> Embed / Shift + <s> Stack titles / <u> Mute / <g> Ignore / <v> Watch / Shift + <z> Bars ...   │
-   │llmlnnnnllllmmmmlnnnnnllllmlnnnnnnllllmlnnnnnnnllllmlnnnnnnnnnnnllllmlnnnnnnnnnllllmlnnnnnnlllooooollllmlnnnnnnnnnnnnnllllmlnnnnnllllmlnnnnnnnllllmlnnnnnnlllooooollllmlnnnnn.......│
+   │kklkmmmmkkkkllllkmmmmmkkkklkmmmmmmkkkklkmmmmmmmkkkklkmmmmmmmmmmmkkkklkmmmmmmmmmkkkklkmmmmmmkkknnnnnkkkklkmmmmmmmmmmmmmkkkklkmmmmmkkkklkmmmmmmmkkkklkmmmmmmkkknnnnnkkkklkmmmmm.......│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -491,17 +470,16 @@ g: fg=text_unselected.bg bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 i: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 j: fg=ribbon_selected.bg bg=text_unselected.bg bold
-k: bg=text_unselected.bg
-l: fg=text_unselected.base
-m: fg=text_unselected.e2 bold
-n: fg=text_unselected.base bold
-o: fg=text_unselected.e0 bold
+k: fg=text_unselected.base
+l: fg=text_unselected.e2 bold
+m: fg=text_unselected.base bold
+n: fg=text_unselected.e0 bold
 
 == width 190
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                 │
-   │aaaaaaabcddedddddddfghhiiiiihhhhhhhjcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddfkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+   │aaaaaaabcddedddddddfghhiiiiihhhhhhhjcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf................................................................│
  1 │ <n> New / <←↓↑→> Move / <x> Close / <c> Rename / <f> Fullscreen / <w> Floating / <e> Embed / Shift + <s> Stack titles / <u> Mute / <g> Ignore / <v> Watch / Shift + <z> Bars / <ENTER> Select│
-   │llmlnnnnllllmmmmlnnnnnllllmlnnnnnnllllmlnnnnnnnllllmlnnnnnnnnnnnllllmlnnnnnnnnnllllmlnnnnnnlllooooollllmlnnnnnnnnnnnnnllllmlnnnnnllllmlnnnnnnnllllmlnnnnnnlllooooollllmlnnnnnllllmmmmmlnnnnnnn│
+   │kklkmmmmkkkkllllkmmmmmkkkklkmmmmmmkkkklkmmmmmmmkkkklkmmmmmmmmmmmkkkklkmmmmmmmmmkkkklkmmmmmmkkknnnnnkkkklkmmmmmmmmmmmmmkkkklkmmmmmkkkklkmmmmmmmkkkklkmmmmmmkkknnnnnkkkklkmmmmmkkkklllllkmmmmmmm│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -513,11 +491,10 @@ g: fg=text_unselected.bg bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 i: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 j: fg=ribbon_selected.bg bg=text_unselected.bg bold
-k: bg=text_unselected.bg
-l: fg=text_unselected.base
-m: fg=text_unselected.e2 bold
-n: fg=text_unselected.base bold
-o: fg=text_unselected.e0 bold
+k: fg=text_unselected.base
+l: fg=text_unselected.e2 bold
+m: fg=text_unselected.base bold
+n: fg=text_unselected.e0 bold
 
 
 == Default, Tmux, simplified_ui false
@@ -595,9 +572,9 @@ d: fg=text_unselected.base bold
 
 == width 100
  0 │ Ctrl g  Ctrl Alt p  Ctrl t  Ctrl Alt n  Ctrl h  [  Ctrl Alt o  Ctrl Alt q  ESC    │
-   │aaaaaaaabcaaaaaaaaaaaabcaaaaaaaabcaaaaaaaaaaaabcaaaaaaaabcaaabcaaaaaaaaaaaabcaaaaaaaaaaaabdeeeeefggg│
+   │aaaaaaaabcaaaaaaaaaaaabcaaaaaaaabcaaaaaaaaaaaabcaaaaaaaabcaaabcaaaaaaaaaaaabcaaaaaaaaaaaabdeeeeef...│
  1 │ Alt + <↓↑> Move / <"> Down / <%> Right / <z> Fullscreen / <c> New / <p> Previous / <n> Next ...    │
-   │hiiihhhhjjhkkkkkhhhhjhkkkkkhhhhjhkkkkkkhhhhjhkkkkkkkkkkkhhhhjhkkkkhhhhjhkkkkkkkkkhhhhjhkkkkk........│
+   │ghhhggggiigjjjjjggggigjjjjjggggigjjjjjjggggigjjjjjjjjjjjggggigjjjjggggigjjjjjjjjjggggigjjjjj........│
 
 a: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 b: fg=ribbon_unselected.bg bg=text_unselected.bg bold
@@ -605,17 +582,16 @@ c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 d: fg=text_unselected.bg bg=ribbon_selected.bg bold
 e: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 f: fg=ribbon_selected.bg bg=text_unselected.bg bold
-g: bg=text_unselected.bg
-h: fg=text_unselected.base
-i: fg=text_unselected.e0 bold
-j: fg=text_unselected.e2 bold
-k: fg=text_unselected.base bold
+g: fg=text_unselected.base
+h: fg=text_unselected.e0 bold
+i: fg=text_unselected.e2 bold
+j: fg=text_unselected.base bold
 
 == width 110
  0 │ Ctrl g  Ctrl Alt p  Ctrl t  Ctrl Alt n  Ctrl h  [  Ctrl Alt o  Ctrl Alt q  ESC              │
-   │aaaaaaaabcaaaaaaaaaaaabcaaaaaaaabcaaaaaaaaaaaabcaaaaaaaabcaaabcaaaaaaaaaaaabcaaaaaaaaaaaabdeeeeefggggggggggggg│
+   │aaaaaaaabcaaaaaaaaaaaabcaaaaaaaabcaaaaaaaaaaaabcaaaaaaaabcaaabcaaaaaaaaaaaabcaaaaaaaaaaaabdeeeeef.............│
  1 │ Alt + <↓↑> Move / <"> Down / <%> Right / <z> Fullscreen / <c> New / <p> Previous / <n> Next / <ENTER> Select │
-   │hiiihhhhjjhkkkkkhhhhjhkkkkkhhhhjhkkkkkkhhhhjhkkkkkkkkkkkhhhhjhkkkkhhhhjhkkkkkkkkkhhhhjhkkkkkhhhhjjjjjhkkkkkkk.│
+   │ghhhggggiigjjjjjggggigjjjjjggggigjjjjjjggggigjjjjjjjjjjjggggigjjjjggggigjjjjjjjjjggggigjjjjjggggiiiiigjjjjjjj.│
 
 a: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 b: fg=ribbon_unselected.bg bg=text_unselected.bg bold
@@ -623,17 +599,16 @@ c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 d: fg=text_unselected.bg bg=ribbon_selected.bg bold
 e: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 f: fg=ribbon_selected.bg bg=text_unselected.bg bold
-g: bg=text_unselected.bg
-h: fg=text_unselected.base
-i: fg=text_unselected.e0 bold
-j: fg=text_unselected.e2 bold
-k: fg=text_unselected.base bold
+g: fg=text_unselected.base
+h: fg=text_unselected.e0 bold
+i: fg=text_unselected.e2 bold
+j: fg=text_unselected.base bold
 
 == width 145
  0 │ Ctrl g  Ctrl Alt p  Ctrl t  Ctrl Alt n  Ctrl h  [  Ctrl Alt o  Ctrl Alt q  ESC                                                 │
-   │aaaaaaaabcaaaaaaaaaaaabcaaaaaaaabcaaaaaaaaaaaabcaaaaaaaabcaaabcaaaaaaaaaaaabcaaaaaaaaaaaabdeeeeefgggggggggggggggggggggggggggggggggggggggggggggggg│
+   │aaaaaaaabcaaaaaaaaaaaabcaaaaaaaabcaaaaaaaaaaaabcaaaaaaaabcaaabcaaaaaaaaaaaabcaaaaaaaaaaaabdeeeeef................................................│
  1 │ Alt + <↓↑> Move focus / <"> Split down / <%> Split right / <z> Fullscreen / <c> New tab / <p> Previous Tab / <n> Next Tab / <ENTER> Select pane │
-   │hiiihhhhjjhkkkkkkkkkkkhhhhjhkkkkkkkkkkkhhhhjhkkkkkkkkkkkkhhhhjhkkkkkkkkkkkhhhhjhkkkkkkkkhhhhjhkkkkkkkkkkkkkhhhhjhkkkkkkkkkhhhhjjjjjhkkkkkkkkkkkk.│
+   │ghhhggggiigjjjjjjjjjjjggggigjjjjjjjjjjjggggigjjjjjjjjjjjjggggigjjjjjjjjjjjggggigjjjjjjjjggggigjjjjjjjjjjjjjggggigjjjjjjjjjggggiiiiigjjjjjjjjjjjj.│
 
 a: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 b: fg=ribbon_unselected.bg bg=text_unselected.bg bold
@@ -641,17 +616,16 @@ c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 d: fg=text_unselected.bg bg=ribbon_selected.bg bold
 e: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 f: fg=ribbon_selected.bg bg=text_unselected.bg bold
-g: bg=text_unselected.bg
-h: fg=text_unselected.base
-i: fg=text_unselected.e0 bold
-j: fg=text_unselected.e2 bold
-k: fg=text_unselected.base bold
+g: fg=text_unselected.base
+h: fg=text_unselected.e0 bold
+i: fg=text_unselected.e2 bold
+j: fg=text_unselected.base bold
 
 == width 150
  0 │ <^C g> LOCK  <^C-^A p> PANE  <^C t> TAB  <^C-^A n> RESIZE  <^C h> MOVE  <[> SEARCH  <^C-^A o> SESSION  <^C-^A q> QUIT  <ESC> TMUX   │
-   │aabbbbaaaaaaacdddbbbbbbbddaaaaacdaabbbbaaaaaacdddbbbbbbbddaaaaaaacdaabbbbaaaaaaacdddbddaaaaaaacdaabbbbbbbaaaaaaaaaacdddbbbbbbbddaaaaaceffgggfffffffhii│
+   │aabbbbaaaaaaacdddbbbbbbbddaaaaacdaabbbbaaaaaacdddbbbbbbbddaaaaaaacdaabbbbaaaaaaacdddbddaaaaaaacdaabbbbbbbaaaaaaaaaacdddbbbbbbbddaaaaaceffgggfffffffh..│
  1 │ Alt + <↓↑> Move focus / <"> Split down / <%> Split right / <z> Fullscreen / <c> New tab / <p> Previous Tab / <n> Next Tab / <ENTER> Select pane      │
-   │jkkkjjjjlljmmmmmmmmmmmjjjjljmmmmmmmmmmmjjjjljmmmmmmmmmmmmjjjjljmmmmmmmmmmmjjjjljmmmmmmmmjjjjljmmmmmmmmmmmmmjjjjljmmmmmmmmmjjjjllllljmmmmmmmmmmmm......│
+   │ijjjiiiikkillllllllllliiiikillllllllllliiiikilllllllllllliiiikillllllllllliiiikilllllllliiiikillllllllllllliiiikillllllllliiiikkkkkillllllllllll......│
 
 a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
@@ -661,17 +635,16 @@ e: fg=text_unselected.bg bg=ribbon_selected.bg bold
 f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.bg bg=text_unselected.bg bold
-i: bg=text_unselected.bg
-j: fg=text_unselected.base
-k: fg=text_unselected.e0 bold
-l: fg=text_unselected.e2 bold
-m: fg=text_unselected.base bold
+i: fg=text_unselected.base
+j: fg=text_unselected.e0 bold
+k: fg=text_unselected.e2 bold
+l: fg=text_unselected.base bold
 
 == width 170
  0 │ <Ctrl g> LOCK  <Ctrl Alt p> PANE  <Ctrl t> TAB  <Ctrl Alt n> RESIZE  <Ctrl h> MOVE  <[> SEARCH  <Ctrl Alt o> SESSION  <Ctrl Alt q> QUIT  <ESC> TMUX     │
-   │aabbbbbbaaaaaaacdddbbbbbbbbbbddaaaaacdaabbbbbbaaaaaacdddbbbbbbbbbbddaaaaaaacdaabbbbbbaaaaaaacdddbddaaaaaaacdaabbbbbbbbbbaaaaaaaaaacdddbbbbbbbbbbddaaaaaceffgggfffffffhiiii│
+   │aabbbbbbaaaaaaacdddbbbbbbbbbbddaaaaacdaabbbbbbaaaaaacdddbbbbbbbbbbddaaaaaaacdaabbbbbbaaaaaaacdddbddaaaaaaacdaabbbbbbbbbbaaaaaaaaaacdddbbbbbbbbbbddaaaaaceffgggfffffffh....│
  1 │ Alt + <↓↑> Move focus / <"> Split down / <%> Split right / <z> Fullscreen / <c> New tab / <p> Previous Tab / <n> Next Tab / <ENTER> Select pane                          │
-   │jkkkjjjjlljmmmmmmmmmmmjjjjljmmmmmmmmmmmjjjjljmmmmmmmmmmmmjjjjljmmmmmmmmmmmjjjjljmmmmmmmmjjjjljmmmmmmmmmmmmmjjjjljmmmmmmmmmjjjjllllljmmmmmmmmmmmm..........................│
+   │ijjjiiiikkillllllllllliiiikillllllllllliiiikilllllllllllliiiikillllllllllliiiikilllllllliiiikillllllllllllliiiikillllllllliiiikkkkkillllllllllll..........................│
 
 a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
@@ -681,11 +654,10 @@ e: fg=text_unselected.bg bg=ribbon_selected.bg bold
 f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.bg bg=text_unselected.bg bold
-i: bg=text_unselected.bg
-j: fg=text_unselected.base
-k: fg=text_unselected.e0 bold
-l: fg=text_unselected.e2 bold
-m: fg=text_unselected.base bold
+i: fg=text_unselected.base
+j: fg=text_unselected.e0 bold
+k: fg=text_unselected.e2 bold
+l: fg=text_unselected.base bold
 
 
 == UnlockFirst, Locked, simplified_ui false
@@ -705,9 +677,9 @@ a: fg=text_unselected.base bold
 
 == width 45
  0 │ Ctrl + g                   │
-   │aaaaaaabcdddefgghfgghfgghfgghfgghfgghfgghiiii│
+   │aaaaaaabcdddefgghfgghfgghfgghfgghfgghfggh....│
  1 │ -- INTERFACE LOCKED --                      │
-   │jjjjjjjjjjjjjjjjjjjjjjjj.....................│
+   │iiiiiiiiiiiiiiiiiiiiiiii.....................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -717,14 +689,13 @@ e: fg=ribbon_selected.bg bg=text_unselected.bg bold
 f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim italic
 h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-i: bg=text_unselected.bg
-j: fg=text_unselected.base bold
+i: fg=text_unselected.base bold
 
 == width 105
  0 │ Ctrl + <g> LOCK  <> PANE  <> TAB  <> RESIZE  <> MOVE  <> SEARCH  <> SESSION  <> QUIT   │
-   │aaaaaaabcddedddddddfghhhhhhhhhighhhhhhhhighhhhhhhhhhhighhhhhhhhhighhhhhhhhhhhighhhhhhhhhhhhighhhhhhhhhijj│
+   │aaaaaaabcddedddddddfghhhhhhhhhighhhhhhhhighhhhhhhhhhhighhhhhhhhhighhhhhhhhhhhighhhhhhhhhhhhighhhhhhhhhi..│
  1 │ -- INTERFACE LOCKED --                                                                                  │
-   │kkkkkkkkkkkkkkkkkkkkkkkk.................................................................................│
+   │jjjjjjjjjjjjjjjjjjjjjjjj.................................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -735,8 +706,7 @@ f: fg=ribbon_selected.bg bg=text_unselected.bg bold
 g: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 h: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim italic
 i: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-j: bg=text_unselected.bg
-k: fg=text_unselected.base bold
+j: fg=text_unselected.base bold
 
 
 == UnlockFirst, Normal, simplified_ui true
@@ -748,74 +718,69 @@ k: fg=text_unselected.base bold
 
 == width 35
  0 │ Ctrl g  p  t  r  m  s  o  Ctrl q  │
-   │aaaaaaaabbbaaabbbaaabbbaaabbbbbbbbc│
+   │aaaaaaaabbbaaabbbaaabbbaaabbbbbbbb.│
  1 │                                   │
    │...................................│
 
 a: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 b: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
-c: bg=text_unselected.bg
 
 == width 65
  0 │ Ctrl g  p  t  r  m  s  o  Ctrl q                                │
-   │aaaaaaaabbbaaabbbaaabbbaaabbbbbbbbccccccccccccccccccccccccccccccc│
+   │aaaaaaaabbbaaabbbaaabbbaaabbbbbbbb...............................│
  1 │ QuickNav: Alt + <n> / Alt + <←↓↑→> or Alt + <hjkl> / Alt + <+|->│
-   │...........dddeeeefe...dddeeeeffffe....dddeeeeffffe...dddeeeefefe│
+   │...........cccdddded...cccddddeeeed....cccddddeeeed...cccddddeded│
 
 a: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 b: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
-c: bg=text_unselected.bg
-d: fg=text_unselected.e0 bold
-e: fg=text_unselected.base
-f: fg=text_unselected.e2 bold
+c: fg=text_unselected.e0 bold
+d: fg=text_unselected.base
+e: fg=text_unselected.e2 bold
 
 == width 95
  0 │ <^C g> LOCK  <p> PANE  <t> TAB  <r> RESIZE  <m> MOVE  <s> SEARCH  <o> SESSION  <^C q> QUIT    │
-   │aabbbbaaaaaaaccdcceeeeeaabaaaaaaccdcceeeeeeeaabaaaaaaaccdcceeeeeeeaabaaaaaaaaaaccddddcceeeeefff│
+   │aabbbbaaaaaaaccdcceeeeeaabaaaaaaccdcceeeeeeeaabaaaaaaaccdcceeeeeeeaabaaaaaaaaaaccddddcceeeee...│
  1 │ QuickNav: Alt + <n> / Alt + <←↓↑→> or Alt + <hjkl> / Alt + <+|->                              │
-   │...........ggghhhhih...ggghhhhiiiih....ggghhhhiiiih...ggghhhhihih..............................│
+   │...........fffgggghg...fffgggghhhhg....fffgggghhhhg...fffgggghghg..............................│
 
 a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 c: fg=text_unselected.bg bg=ribbon_unselected.base bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
 e: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
-f: bg=text_unselected.bg
-g: fg=text_unselected.e0 bold
-h: fg=text_unselected.base
-i: fg=text_unselected.e2 bold
+f: fg=text_unselected.e0 bold
+g: fg=text_unselected.base
+h: fg=text_unselected.e2 bold
 
 == width 100
  0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <r> RESIZE  <m> MOVE  <s> SEARCH  <o> SESSION  <Ctrl q> QUIT     │
-   │aabbbbbbaaaaaaaccdcceeeeeaabaaaaaaccdcceeeeeeeaabaaaaaaaccdcceeeeeeeaabaaaaaaaaaaccddddddcceeeeeffff│
+   │aabbbbbbaaaaaaaccdcceeeeeaabaaaaaaccdcceeeeeeeaabaaaaaaaccdcceeeeeeeaabaaaaaaaaaaccddddddcceeeee....│
  1 │ Tip: Alt + <n> => new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate. Alt + <+|-> => resize pane.  │
-   │......ggghhhhih..............ggghhhhiiiih....ggghhhhiiiih..............ggghhhhihih..................│
+   │......fffgggghg..............fffgggghhhhg....fffgggghhhhg..............fffgggghghg..................│
 
 a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 c: fg=text_unselected.bg bg=ribbon_unselected.base bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
 e: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
-f: bg=text_unselected.bg
-g: fg=text_unselected.e0 bold
-h: fg=text_unselected.base
-i: fg=text_unselected.e2 bold
+f: fg=text_unselected.e0 bold
+g: fg=text_unselected.base
+h: fg=text_unselected.e2 bold
 
 == width 135
  0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <r> RESIZE  <m> MOVE  <s> SEARCH  <o> SESSION  <Ctrl q> QUIT                                        │
-   │aabbbbbbaaaaaaaccdcceeeeeaabaaaaaaccdcceeeeeeeaabaaaaaaaccdcceeeeeeeaabaaaaaaaaaaccddddddcceeeeefffffffffffffffffffffffffffffffffffffff│
+   │aabbbbbbaaaaaaaccdcceeeeeaabaaaaaaccdcceeeeeeeaabaaaaaaaccdcceeeeeeeaabaaaaaaaaaaccddddddcceeeee.......................................│
  1 │ Tip: Alt + <n> => open new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate between panes. Alt + <+|-> => increase/decrease pane size.  │
-   │......ggghhhhih...................ggghhhhiiiih....ggghhhhiiiih............................ggghhhhihih..................................│
+   │......fffgggghg...................fffgggghhhhg....fffgggghhhhg............................fffgggghghg..................................│
 
 a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 c: fg=text_unselected.bg bg=ribbon_unselected.base bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
 e: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
-f: bg=text_unselected.bg
-g: fg=text_unselected.e0 bold
-h: fg=text_unselected.base
-i: fg=text_unselected.e2 bold
+f: fg=text_unselected.e0 bold
+g: fg=text_unselected.base
+h: fg=text_unselected.e2 bold
 
 
 == UnlockFirst, Tab, simplified_ui false
@@ -847,9 +812,9 @@ c: fg=text_unselected.base bold
 
 == width 45
  0 │ Ctrl g  p  t  m  o  Ctrl q       │
-   │aaaaaaaabcaaabdeeefcaaabcaaabcaaaaaaaabgggggg│
+   │aaaaaaaabcaaabdeeefcaaabcaaabcaaaaaaaab......│
  1 │ <←→> Move / <r> Rename / <TAB> Toggle ...   │
-   │hhiihjjjjjhhhhihjjjjjjjhhhhiiihjjjjjjj.......│
+   │gghhgiiiiigggghgiiiiiiigggghhhgiiiiiii.......│
 
 a: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 b: fg=ribbon_unselected.bg bg=text_unselected.bg bold
@@ -857,16 +822,15 @@ c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 d: fg=text_unselected.bg bg=ribbon_selected.bg bold
 e: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 f: fg=ribbon_selected.bg bg=text_unselected.bg bold
-g: bg=text_unselected.bg
-h: fg=text_unselected.base
-i: fg=text_unselected.e2 bold
-j: fg=text_unselected.base bold
+g: fg=text_unselected.base
+h: fg=text_unselected.e2 bold
+i: fg=text_unselected.base bold
 
 == width 75
  0 │ Ctrl g  p  t  m  o  Ctrl q                                     │
-   │aaaaaaaabcaaabdeeefcaaabcaaabcaaaaaaaabgggggggggggggggggggggggggggggggggggg│
+   │aaaaaaaabcaaabdeeefcaaabcaaabcaaaaaaaab....................................│
  1 │ <←→> Move / <r> Rename / <TAB> Toggle / <SPACE|Shift SPACE> Layout ...    │
-   │hhiihjjjjjhhhhihjjjjjjjhhhhiiihjjjjjjjhhhhiiiiihiiiiiiiiiiihjjjjjjj........│
+   │gghhgiiiiigggghgiiiiiiigggghhhgiiiiiiigggghhhhhghhhhhhhhhhhgiiiiiii........│
 
 a: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 b: fg=ribbon_unselected.bg bg=text_unselected.bg bold
@@ -874,16 +838,15 @@ c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 d: fg=text_unselected.bg bg=ribbon_selected.bg bold
 e: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 f: fg=ribbon_selected.bg bg=text_unselected.bg bold
-g: bg=text_unselected.bg
-h: fg=text_unselected.base
-i: fg=text_unselected.e2 bold
-j: fg=text_unselected.base bold
+g: fg=text_unselected.base
+h: fg=text_unselected.e2 bold
+i: fg=text_unselected.base bold
 
 == width 80
  0 │ <^C g> LOCK  <p> PANE  <t> TAB  <m> MOVE  <o> SESSION  <^C q> QUIT  │
-   │aabbbbaaaaaaacdddbddaaaaaceffgffffffhdaabaaaaaaacdaabaaaaaaaaaacdddbbbbddaaaaaci│
+   │aabbbbaaaaaaacdddbddaaaaaceffgffffffhdaabaaaaaaacdaabaaaaaaaaaacdddbbbbddaaaaac.│
  1 │ <←→> Move / <r> Rename / <TAB> Toggle / <SPACE|Shift SPACE> Layout / <t> Select│
-   │jjkkjllllljjjjkjllllllljjjjkkkjllllllljjjjkkkkkjkkkkkkkkkkkjllllllljjjjkjlllllll│
+   │iijjikkkkkiiiijikkkkkkkiiiijjjikkkkkkkiiiijjjjjijjjjjjjjjjjikkkkkkkiiiijikkkkkkk│
 
 a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
@@ -893,16 +856,15 @@ e: fg=text_unselected.bg bg=ribbon_selected.bg bold
 f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.bg bg=text_unselected.bg bold
-i: bg=text_unselected.bg
-j: fg=text_unselected.base
-k: fg=text_unselected.e2 bold
-l: fg=text_unselected.base bold
+i: fg=text_unselected.base
+j: fg=text_unselected.e2 bold
+k: fg=text_unselected.base bold
 
 == width 85
  0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <m> MOVE  <o> SESSION  <Ctrl q> QUIT   │
-   │aabbbbbbaaaaaaacdddbddaaaaaceffgffffffhdaabaaaaaaacdaabaaaaaaaaaacdddbbbbbbddaaaaacii│
+   │aabbbbbbaaaaaaacdddbddaaaaaceffgffffffhdaabaaaaaaacdaabaaaaaaaaaacdddbbbbbbddaaaaac..│
  1 │ <←→> Move / <r> Rename / <TAB> Toggle / <SPACE|Shift SPACE> Layout / <t> Select     │
-   │jjkkjllllljjjjkjllllllljjjjkkkjllllllljjjjkkkkkjkkkkkkkkkkkjllllllljjjjkjlllllll.....│
+   │iijjikkkkkiiiijikkkkkkkiiiijjjikkkkkkkiiiijjjjjijjjjjjjjjjjikkkkkkkiiiijikkkkkkk.....│
 
 a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
@@ -912,16 +874,15 @@ e: fg=text_unselected.bg bg=ribbon_selected.bg bold
 f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.bg bg=text_unselected.bg bold
-i: bg=text_unselected.bg
-j: fg=text_unselected.base
-k: fg=text_unselected.e2 bold
-l: fg=text_unselected.base bold
+i: fg=text_unselected.base
+j: fg=text_unselected.e2 bold
+k: fg=text_unselected.base bold
 
 == width 95
  0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <m> MOVE  <o> SESSION  <Ctrl q> QUIT             │
-   │aabbbbbbaaaaaaacdddbddaaaaaceffgffffffhdaabaaaaaaacdaabaaaaaaaaaacdddbbbbbbddaaaaaciiiiiiiiiiii│
+   │aabbbbbbaaaaaaacdddbddaaaaaceffgffffffhdaabaaaaaaacdaabaaaaaaaaaacdddbbbbbbddaaaaac............│
  1 │ <←→> Change focus / <r> Rename / <TAB> Toggle / <SPACE|Shift SPACE> Layout / <t> Select pane  │
-   │jjkkjllllllllllllljjjjkjllllllljjjjkkkjllllllljjjjkkkkkjkkkkkkkkkkkjllllllljjjjkjllllllllllll..│
+   │iijjikkkkkkkkkkkkkiiiijikkkkkkkiiiijjjikkkkkkkiiiijjjjjijjjjjjjjjjjikkkkkkkiiiijikkkkkkkkkkkk..│
 
 a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
@@ -931,102 +892,98 @@ e: fg=text_unselected.bg bg=ribbon_selected.bg bold
 f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.bg bg=text_unselected.bg bold
-i: bg=text_unselected.bg
-j: fg=text_unselected.base
-k: fg=text_unselected.e2 bold
-l: fg=text_unselected.base bold
+i: fg=text_unselected.base
+j: fg=text_unselected.e2 bold
+k: fg=text_unselected.base bold
 
 
 == swap layout
 == width 20
  0 │       VERTICAL   │
-   │aaaaaabccccccccccdee│
+   │......abbbbbbbbbbc..│
  1 │                    │
    │....................│
 
-a: fg=text_unselected.base bg=text_unselected.bg bold
-b: fg=text_unselected.bg bg=ribbon_selected.bg bold
-c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
-d: fg=ribbon_selected.bg bg=text_unselected.bg bold
-e: bg=text_unselected.bg
+a: fg=text_unselected.bg bg=ribbon_selected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.bg bg=text_unselected.bg bold
 
 == width 30
  0 │      Alt + <[]>  VERTICAL  │
-   │aaaaaabbbccccddcaeffffffffffga│
+   │......aaabbbbccbdeffffffffffgd│
  1 │                              │
    │..............................│
 
-a: fg=text_unselected.base bg=text_unselected.bg bold
-b: fg=text_unselected.e0 bg=text_unselected.bg bold
-c: fg=text_unselected.base bg=text_unselected.bg
-d: fg=text_unselected.e2 bg=text_unselected.bg bold
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg
+c: fg=text_unselected.e2 bg=text_unselected.bg bold
+d: fg=text_unselected.base bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_selected.bg bold
 f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.bg bg=text_unselected.bg bold
 
 == width 40
  0 │                Alt + <[]>  VERTICAL  │
-   │aaaaaaaaaaaaaaaabbbccccddcaeffffffffffga│
+   │................aaabbbbccbdeffffffffffgd│
  1 │                                        │
    │........................................│
 
-a: fg=text_unselected.base bg=text_unselected.bg bold
-b: fg=text_unselected.e0 bg=text_unselected.bg bold
-c: fg=text_unselected.base bg=text_unselected.bg
-d: fg=text_unselected.e2 bg=text_unselected.bg bold
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg
+c: fg=text_unselected.e2 bg=text_unselected.bg bold
+d: fg=text_unselected.base bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_selected.bg bold
 f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.bg bg=text_unselected.bg bold
 
 == width 50
  0 │                          Alt + <[]>  VERTICAL  │
-   │aaaaaaaaaaaaaaaaaaaaaaaaaabbbccccddcaeffffffffffga│
+   │..........................aaabbbbccbdeffffffffffgd│
  1 │                                                  │
    │..................................................│
 
-a: fg=text_unselected.base bg=text_unselected.bg bold
-b: fg=text_unselected.e0 bg=text_unselected.bg bold
-c: fg=text_unselected.base bg=text_unselected.bg
-d: fg=text_unselected.e2 bg=text_unselected.bg bold
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg
+c: fg=text_unselected.e2 bg=text_unselected.bg bold
+d: fg=text_unselected.base bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_selected.bg bold
 f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.bg bg=text_unselected.bg bold
 
 == width 60
  0 │                                    Alt + <[]>  VERTICAL  │
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbccccddcaeffffffffffga│
+   │....................................aaabbbbccbdeffffffffffgd│
  1 │                                                            │
    │............................................................│
 
-a: fg=text_unselected.base bg=text_unselected.bg bold
-b: fg=text_unselected.e0 bg=text_unselected.bg bold
-c: fg=text_unselected.base bg=text_unselected.bg
-d: fg=text_unselected.e2 bg=text_unselected.bg bold
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg
+c: fg=text_unselected.e2 bg=text_unselected.bg bold
+d: fg=text_unselected.base bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_selected.bg bold
 f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.bg bg=text_unselected.bg bold
 
 == width 70
  0 │ Ctrl + g  Alt p  t  Alt n  h  s  Alt o  Alt q       │
-   │aaaaaaabcdddecdddddddecdddecdddddddecdddecdddecdddddddecdddddddeffffff│
+   │aaaaaaabcdddecdddddddecdddecdddddddecdddecdddecdddddddecddddddde......│
  1 │ QuickNav: Alt + <n> / Alt + <←↓↑→> or Alt + <hjkl> / Alt + <+|->     │
-   │...........ggghhhhih...ggghhhhiiiih....ggghhhhiiiih...ggghhhhihih.....│
+   │...........fffgggghg...fffgggghhhhg....fffgggghhhhg...fffgggghghg.....│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
 c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-f: bg=text_unselected.bg
-g: fg=text_unselected.e0 bold
-h: fg=text_unselected.base
-i: fg=text_unselected.e2 bold
+f: fg=text_unselected.e0 bold
+g: fg=text_unselected.base
+h: fg=text_unselected.e2 bold
 
 == width 80
  0 │ Ctrl + g  Alt p  t  Alt n  h  s  Alt o  Alt q    VERTICAL   │
-   │aaaaaaabcdddecdddddddecdddecdddddddecdddecdddecdddddddecdddddddeaafgggggggggghii│
+   │aaaaaaabcdddecdddddddecdddecdddddddecdddecdddecdddddddecddddddde..fggggggggggh..│
  1 │ QuickNav: Alt + <n> / Alt + <←↓↑→> or Alt + <hjkl> / Alt + <+|->               │
-   │...........jjjkkkklk...jjjkkkkllllk....jjjkkkkllllk...jjjkkkklklk...............│
+   │...........iiijjjjkj...iiijjjjkkkkj....iiijjjjkkkkj...iiijjjjkjkj...............│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -1036,14 +993,13 @@ e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 f: fg=text_unselected.bg bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.bg bg=text_unselected.bg bold
-i: bg=text_unselected.bg
-j: fg=text_unselected.e0 bold
-k: fg=text_unselected.base
-l: fg=text_unselected.e2 bold
+i: fg=text_unselected.e0 bold
+j: fg=text_unselected.base
+k: fg=text_unselected.e2 bold
 
 == width 90
  0 │ Ctrl + g  Alt p  t  Alt n  h  s  Alt o  Alt q   Alt + <[]>  VERTICAL  │
-   │aaaaaaabcdddecdddddddecdddecdddddddecdddecdddecdddddddecdddddddeaafffgggghhgaijjjjjjjjjjka│
+   │aaaaaaabcdddecdddddddecdddecdddddddecdddecdddecdddddddecddddddde..fffgggghhgaijjjjjjjjjjka│
  1 │ QuickNav: Alt + <n> / Alt + <←↓↑→> or Alt + <hjkl> / Alt + <+|->                         │
    │...........lllmmmmnm...lllmmmmnnnnm....lllmmmmnnnnm...lllmmmmnmnm.........................│
 
@@ -1064,7 +1020,7 @@ n: fg=text_unselected.e2 bold
 
 == width 100
  0 │ Ctrl + g  Alt p  t  Alt n  h  s  Alt o  Alt q             Alt + <[]>  VERTICAL  │
-   │aaaaaaabcdddecdddddddecdddecdddddddecdddecdddecdddddddecdddddddeaaaaaaaaaaaafffgggghhgaijjjjjjjjjjka│
+   │aaaaaaabcdddecdddddddecdddecdddddddecdddecdddecdddddddecddddddde............fffgggghhgaijjjjjjjjjjka│
  1 │ Tip: Alt + <n> => new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate. Alt + <+|-> => resize pane.  │
    │......lllmmmmnm..............lllmmmmnnnnm....lllmmmmnnnnm..............lllmmmmnmnm..................│
 
@@ -1085,7 +1041,7 @@ n: fg=text_unselected.e2 bold
 
 == width 110
  0 │ Ctrl + g  Alt p  t  Alt n  h  s  Alt o  Alt q                       Alt + <[]>  VERTICAL  │
-   │aaaaaaabcdddecdddddddecdddecdddddddecdddecdddecdddddddecdddddddeaaaaaaaaaaaaaaaaaaaaaafffgggghhgaijjjjjjjjjjka│
+   │aaaaaaabcdddecdddddddecdddecdddddddecdddecdddecdddddddecddddddde......................fffgggghhgaijjjjjjjjjjka│
  1 │ Tip: Alt + <n> => new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate. Alt + <+|-> => resize pane.            │
    │......lllmmmmnm..............lllmmmmnnnnm....lllmmmmnnnnm..............lllmmmmnmnm............................│
 
@@ -1106,7 +1062,7 @@ n: fg=text_unselected.e2 bold
 
 == width 120
  0 │ Ctrl + g  Alt p  t  Alt n  h  s  Alt o  Alt q                                 Alt + <[]>  VERTICAL  │
-   │aaaaaaabcdddecdddddddecdddecdddddddecdddecdddecdddddddecdddddddeaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaafffgggghhgaijjjjjjjjjjka│
+   │aaaaaaabcdddecdddddddecdddecdddddddecdddecdddecdddddddecddddddde................................fffgggghhgaijjjjjjjjjjka│
  1 │ Tip: Alt + <n> => new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate. Alt + <+|-> => resize pane.                      │
    │......lllmmmmnm..............lllmmmmnnnnm....lllmmmmnnnnm..............lllmmmmnmnm......................................│
 
@@ -1127,9 +1083,9 @@ n: fg=text_unselected.e2 bold
 
 == width 130
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT     │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddfgggg│
+   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf....│
  1 │ Tip: Alt + <n> => new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate. Alt + <+|-> => resize pane.                                │
-   │......hhhiiiiji..............hhhiiiijjjji....hhhiiiijjjji..............hhhiiiijiji................................................│
+   │......ggghhhhih..............ggghhhhiiiih....ggghhhhiiiih..............ggghhhhihih................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -1137,16 +1093,15 @@ c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-g: bg=text_unselected.bg
-h: fg=text_unselected.e0 bold
-i: fg=text_unselected.base
-j: fg=text_unselected.e2 bold
+g: fg=text_unselected.e0 bold
+h: fg=text_unselected.base
+i: fg=text_unselected.e2 bold
 
 == width 140
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT  VERTICAL   │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddfghhhhhhhhhhijj│
+   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddfghhhhhhhhhhi..│
  1 │ Tip: Alt + <n> => open new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate between panes. Alt + <+|-> => increase/decrease pane size.       │
-   │......kkkllllml...................kkkllllmmmml....kkkllllmmmml............................kkkllllmlml.......................................│
+   │......jjjkkkklk...................jjjkkkkllllk....jjjkkkkllllk............................jjjkkkklklk.......................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -1157,10 +1112,9 @@ f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 g: fg=text_unselected.bg bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 i: fg=ribbon_selected.bg bg=text_unselected.bg bold
-j: bg=text_unselected.bg
-k: fg=text_unselected.e0 bold
-l: fg=text_unselected.base
-m: fg=text_unselected.e2 bold
+j: fg=text_unselected.e0 bold
+k: fg=text_unselected.base
+l: fg=text_unselected.e2 bold
 
 == width 150
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT Alt + <[]>  VERTICAL  │
@@ -1186,7 +1140,7 @@ o: fg=text_unselected.e2 bold
 
 == width 160
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT           Alt + <[]>  VERTICAL  │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddfaaaaaaaaaaggghhhhiihajkkkkkkkkkkla│
+   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf..........ggghhhhiihajkkkkkkkkkkla│
  1 │ Tip: Alt + <n> => open new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate between panes. Alt + <+|-> => increase/decrease pane size.                           │
    │......mmmnnnnon...................mmmnnnnoooon....mmmnnnnoooon............................mmmnnnnonon...........................................................│
 
@@ -1208,7 +1162,7 @@ o: fg=text_unselected.e2 bold
 
 == width 170
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                     Alt + <[]>  VERTICAL  │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddfaaaaaaaaaaaaaaaaaaaaggghhhhiihajkkkkkkkkkkla│
+   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf....................ggghhhhiihajkkkkkkkkkkla│
  1 │ Tip: Alt + <n> => open new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate between panes. Alt + <+|-> => increase/decrease pane size.                                     │
    │......mmmnnnnon...................mmmnnnnoooon....mmmnnnnoooon............................mmmnnnnonon.....................................................................│
 
@@ -1230,7 +1184,7 @@ o: fg=text_unselected.e2 bold
 
 == width 180
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                               Alt + <[]>  VERTICAL  │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddfaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaggghhhhiihajkkkkkkkkkkla│
+   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf..............................ggghhhhiihajkkkkkkkkkkla│
  1 │ Tip: Alt + <n> => open new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate between panes. Alt + <+|-> => increase/decrease pane size.                                               │
    │......mmmnnnnon...................mmmnnnnoooon....mmmnnnnoooon............................mmmnnnnonon...............................................................................│
 
@@ -1252,7 +1206,7 @@ o: fg=text_unselected.e2 bold
 
 == width 190
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                         Alt + <[]>  VERTICAL  │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddfaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaggghhhhiihajkkkkkkkkkkla│
+   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf........................................ggghhhhiihajkkkkkkkkkkla│
  1 │ Tip: Alt + <n> => open new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate between panes. Alt + <+|-> => increase/decrease pane size.                                                         │
    │......mmmnnnnon...................mmmnnnnoooon....mmmnnnnoooon............................mmmnnnnonon.........................................................................................│
 
@@ -1274,7 +1228,7 @@ o: fg=text_unselected.e2 bold
 
 == width 200
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                   Alt + <[]>  VERTICAL  │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddfaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaggghhhhiihajkkkkkkkkkkla│
+   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf..................................................ggghhhhiihajkkkkkkkkkkla│
  1 │ Tip: Alt + <n> => open new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate between panes. Alt + <+|-> => increase/decrease pane size.                                                                   │
    │......mmmnnnnon...................mmmnnnnoooon....mmmnnnnoooon............................mmmnnnnonon...................................................................................................│
 
@@ -1296,7 +1250,7 @@ o: fg=text_unselected.e2 bold
 
 == width 210
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                             Alt + <[]>  VERTICAL  │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddfaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaggghhhhiihajkkkkkkkkkkla│
+   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf............................................................ggghhhhiihajkkkkkkkkkkla│
  1 │ Tip: Alt + <n> => open new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate between panes. Alt + <+|-> => increase/decrease pane size.                                                                             │
    │......mmmnnnnon...................mmmnnnnoooon....mmmnnnnoooon............................mmmnnnnonon.............................................................................................................│
 
@@ -1318,7 +1272,7 @@ o: fg=text_unselected.e2 bold
 
 == width 220
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                       Alt + <[]>  VERTICAL  │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddfaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaggghhhhiihajkkkkkkkkkkla│
+   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf......................................................................ggghhhhiihajkkkkkkkkkkla│
  1 │ Tip: Alt + <n> => open new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate between panes. Alt + <+|-> => increase/decrease pane size.                                                                                       │
    │......mmmnnnnon...................mmmnnnnoooon....mmmnnnnoooon............................mmmnnnnonon.......................................................................................................................│
 
@@ -1341,9 +1295,9 @@ o: fg=text_unselected.e2 bold
 
 == dirty swap layout while locked
  0 │ Ctrl + <g> LOCK  <> PANE  <> TAB  <> RESIZE  <> MOVE  <> SEARCH  <> SESSION  <> QUIT                                                                                                          VERTICAL  │
-   │aaaaaaabcddedddddddfghhhhhhhhhighhhhhhhhighhhhhhhhhhhighhhhhhhhhighhhhhhhhhhhighhhhhhhhhhhhighhhhhhhhhiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaghhhhhhhhhhij│
+   │aaaaaaabcddedddddddfghhhhhhhhhighhhhhhhhighhhhhhhhhhhighhhhhhhhhighhhhhhhhhhhighhhhhhhhhhhhighhhhhhhhhi........................................................................................................ghhhhhhhhhhi.│
  1 │ -- INTERFACE LOCKED --                                                                                                                                                                                                     │
-   │kkkkkkkkkkkkkkkkkkkkkkkk....................................................................................................................................................................................................│
+   │jjjjjjjjjjjjjjjjjjjjjjjj....................................................................................................................................................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -1354,5 +1308,4 @@ f: fg=ribbon_selected.bg bg=text_unselected.bg bold
 g: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 h: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim italic
 i: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-j: bg=text_unselected.bg
-k: fg=text_unselected.base bold
+j: fg=text_unselected.base bold

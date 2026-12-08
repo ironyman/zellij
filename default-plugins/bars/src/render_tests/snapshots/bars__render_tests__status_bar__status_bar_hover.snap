@@ -1,11 +1,12 @@
 ---
 source: default-plugins/bars/src/render_tests/status_bar.rs
+assertion_line: 428
 expression: report.finish()
 ---
 == Rgb, Normal, simplified_ui false
 == hovering line 0 column 8
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                    Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaabcddedddddddfghhiiiiihhhhhhhjghhihhhhhhjghhiiiiihhhhhhhhhjghhihhhhhhhjghhihhhhhhhhhjghhiiiiihhhhhhhhhhjghhiiiiihhhhhhhjaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaakkkkkkghhihhhhhhhhhhhjlmmnmmmmmmmmmmmop│
+   │aaaaaaabcddedddddddfghhiiiiihhhhhhhjghhihhhhhhjghhiiiiihhhhhhhhhjghhihhhhhhhjghhihhhhhhhhhjghhiiiiihhhhhhhhhhjghhiiiiihhhhhhhj...................................kkkkkkghhihhhhhhhhhhhjlmmnmmmmmmmmmmmo.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -22,11 +23,10 @@ l: fg=text_unselected.bg bg=ribbon_selected.bg bold
 m: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 n: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 o: fg=ribbon_selected.bg bg=text_unselected.bg bold
-p: bg=text_unselected.bg
 
 == hovering line 0 column 20
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                    Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaabcddedddddddfghhiiiiihhhhhhhjcddeddddddfcddeeeeedddddddddfcddedddddddfcddedddddddddfcddeeeeeddddddddddfcddeeeeedddddddfaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaakkkkkkcddedddddddddddflmmnmmmmmmmmmmmop│
+   │aaaaaaabcddedddddddfghhiiiiihhhhhhhjcddeddddddfcddeeeeedddddddddfcddedddddddfcddedddddddddfcddeeeeeddddddddddfcddeeeeedddddddf...................................kkkkkkcddedddddddddddflmmnmmmmmmmmmmmo.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -43,11 +43,10 @@ l: fg=text_unselected.bg bg=ribbon_selected.bg bold
 m: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 n: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 o: fg=ribbon_selected.bg bg=text_unselected.bg bold
-p: bg=text_unselected.bg
 
 == hovering line 0 column 36
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                    Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaabcddedddddddfcddeeeeedddddddfghhihhhhhhjcddeeeeedddddddddfcddedddddddfcddedddddddddfcddeeeeeddddddddddfcddeeeeedddddddfaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaakkkkkkcddedddddddddddflmmnmmmmmmmmmmmop│
+   │aaaaaaabcddedddddddfcddeeeeedddddddfghhihhhhhhjcddeeeeedddddddddfcddedddddddfcddedddddddddfcddeeeeeddddddddddfcddeeeeedddddddf...................................kkkkkkcddedddddddddddflmmnmmmmmmmmmmmo.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -64,11 +63,10 @@ l: fg=text_unselected.bg bg=ribbon_selected.bg bold
 m: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 n: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 o: fg=ribbon_selected.bg bg=text_unselected.bg bold
-p: bg=text_unselected.bg
 
 == hovering line 0 column 47
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                    Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfghhiiiiihhhhhhhhhjcddedddddddfcddedddddddddfcddeeeeeddddddddddfcddeeeeedddddddfaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaakkkkkkcddedddddddddddflmmnmmmmmmmmmmmop│
+   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfghhiiiiihhhhhhhhhjcddedddddddfcddedddddddddfcddeeeeeddddddddddfcddeeeeedddddddf...................................kkkkkkcddedddddddddddflmmnmmmmmmmmmmmo.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -85,11 +83,10 @@ l: fg=text_unselected.bg bg=ribbon_selected.bg bold
 m: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 n: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 o: fg=ribbon_selected.bg bg=text_unselected.bg bold
-p: bg=text_unselected.bg
 
 == hovering line 0 column 65
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                    Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfcddeeeeedddddddddfghhihhhhhhhjcddedddddddddfcddeeeeeddddddddddfcddeeeeedddddddfaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaakkkkkkcddedddddddddddflmmnmmmmmmmmmmmop│
+   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfcddeeeeedddddddddfghhihhhhhhhjcddedddddddddfcddeeeeeddddddddddfcddeeeeedddddddf...................................kkkkkkcddedddddddddddflmmnmmmmmmmmmmmo.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -106,11 +103,10 @@ l: fg=text_unselected.bg bg=ribbon_selected.bg bold
 m: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 n: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 o: fg=ribbon_selected.bg bg=text_unselected.bg bold
-p: bg=text_unselected.bg
 
 == hovering line 0 column 77
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                    Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfcddeeeeedddddddddfcddedddddddfghhihhhhhhhhhjcddeeeeeddddddddddfcddeeeeedddddddfaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaakkkkkkcddedddddddddddflmmnmmmmmmmmmmmop│
+   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfcddeeeeedddddddddfcddedddddddfghhihhhhhhhhhjcddeeeeeddddddddddfcddeeeeedddddddf...................................kkkkkkcddedddddddddddflmmnmmmmmmmmmmmo.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -127,11 +123,10 @@ l: fg=text_unselected.bg bg=ribbon_selected.bg bold
 m: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 n: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 o: fg=ribbon_selected.bg bg=text_unselected.bg bold
-p: bg=text_unselected.bg
 
 == hovering line 0 column 91
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                    Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfcddeeeeedddddddddfcddedddddddfcddedddddddddfghhiiiiihhhhhhhhhhjcddeeeeedddddddfaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaakkkkkkcddedddddddddddflmmnmmmmmmmmmmmop│
+   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfcddeeeeedddddddddfcddedddddddfcddedddddddddfghhiiiiihhhhhhhhhhjcddeeeeedddddddf...................................kkkkkkcddedddddddddddflmmnmmmmmmmmmmmo.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -148,11 +143,10 @@ l: fg=text_unselected.bg bg=ribbon_selected.bg bold
 m: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 n: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 o: fg=ribbon_selected.bg bg=text_unselected.bg bold
-p: bg=text_unselected.bg
 
 == hovering line 0 column 110
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                    Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfcddeeeeedddddddddfcddedddddddfcddedddddddddfcddeeeeeddddddddddfghhiiiiihhhhhhhjaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaakkkkkkcddedddddddddddflmmnmmmmmmmmmmmop│
+   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfcddeeeeedddddddddfcddedddddddfcddedddddddddfcddeeeeeddddddddddfghhiiiiihhhhhhhj...................................kkkkkkcddedddddddddddflmmnmmmmmmmmmmmo.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -169,11 +163,10 @@ l: fg=text_unselected.bg bg=ribbon_selected.bg bold
 m: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 n: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 o: fg=ribbon_selected.bg bg=text_unselected.bg bold
-p: bg=text_unselected.bg
 
 == hovering line 0 column 167
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                    Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfcddeeeeedddddddddfcddedddddddfcddedddddddddfcddeeeeeddddddddddfcddeeeeedddddddfaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaagggggghiijiiiiiiiiiiiklmmnmmmmmmmmmmmop│
+   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfcddeeeeedddddddddfcddedddddddfcddedddddddddfcddeeeeeddddddddddfcddeeeeedddddddf...................................gggggghiijiiiiiiiiiiiklmmnmmmmmmmmmmmo.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -190,11 +183,10 @@ l: fg=text_unselected.bg bg=ribbon_selected.bg bold
 m: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 n: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 o: fg=ribbon_selected.bg bg=text_unselected.bg bold
-p: bg=text_unselected.bg
 
 == hovering line 0 column 183
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                    Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfcddeeeeedddddddddfcddedddddddfcddedddddddddfcddeeeeeddddddddddfcddeeeeedddddddfaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaggggggcddedddddddddddfhiijiiiiiiiiiiikl│
+   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfcddeeeeedddddddddfcddedddddddfcddedddddddddfcddeeeeeddddddddddfcddeeeeedddddddf...................................ggggggcddedddddddddddfhiijiiiiiiiiiiik.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -207,13 +199,12 @@ h: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
 i: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 j: fg=ribbon_unselected.e0 bg=ribbon_unselected.e1 bold
 k: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
-l: bg=text_unselected.bg
 
 
 == RgbWithHover, Normal, simplified_ui false
 == hovering line 0 column 8
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                    Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaabcddedddddddfghhiiiiihhhhhhhjghhihhhhhhjghhiiiiihhhhhhhhhjghhihhhhhhhjghhihhhhhhhhhjghhiiiiihhhhhhhhhhjghhiiiiihhhhhhhjaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaakkkkkkghhihhhhhhhhhhhjlmmnmmmmmmmmmmmop│
+   │aaaaaaabcddedddddddfghhiiiiihhhhhhhjghhihhhhhhjghhiiiiihhhhhhhhhjghhihhhhhhhjghhihhhhhhhhhjghhiiiiihhhhhhhhhhjghhiiiiihhhhhhhj...................................kkkkkkghhihhhhhhhhhhhjlmmnmmmmmmmmmmmo.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -230,11 +221,10 @@ l: fg=text_unselected.bg bg=ribbon_selected.bg bold
 m: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 n: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 o: fg=ribbon_selected.bg bg=text_unselected.bg bold
-p: bg=text_unselected.bg
 
 == hovering line 0 column 20
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                    Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaabcddedddddddfghhiiiiihhhhhhhjcddeddddddfcddeeeeedddddddddfcddedddddddfcddedddddddddfcddeeeeeddddddddddfcddeeeeedddddddfaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaakkkkkkcddedddddddddddflmmnmmmmmmmmmmmop│
+   │aaaaaaabcddedddddddfghhiiiiihhhhhhhjcddeddddddfcddeeeeedddddddddfcddedddddddfcddedddddddddfcddeeeeeddddddddddfcddeeeeedddddddf...................................kkkkkkcddedddddddddddflmmnmmmmmmmmmmmo.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -251,11 +241,10 @@ l: fg=text_unselected.bg bg=ribbon_selected.bg bold
 m: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 n: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 o: fg=ribbon_selected.bg bg=text_unselected.bg bold
-p: bg=text_unselected.bg
 
 == hovering line 0 column 36
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                    Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaabcddedddddddfcddeeeeedddddddfghhihhhhhhjcddeeeeedddddddddfcddedddddddfcddedddddddddfcddeeeeeddddddddddfcddeeeeedddddddfaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaakkkkkkcddedddddddddddflmmnmmmmmmmmmmmop│
+   │aaaaaaabcddedddddddfcddeeeeedddddddfghhihhhhhhjcddeeeeedddddddddfcddedddddddfcddedddddddddfcddeeeeeddddddddddfcddeeeeedddddddf...................................kkkkkkcddedddddddddddflmmnmmmmmmmmmmmo.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -272,11 +261,10 @@ l: fg=text_unselected.bg bg=ribbon_selected.bg bold
 m: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 n: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 o: fg=ribbon_selected.bg bg=text_unselected.bg bold
-p: bg=text_unselected.bg
 
 == hovering line 0 column 47
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                    Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfghhiiiiihhhhhhhhhjcddedddddddfcddedddddddddfcddeeeeeddddddddddfcddeeeeedddddddfaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaakkkkkkcddedddddddddddflmmnmmmmmmmmmmmop│
+   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfghhiiiiihhhhhhhhhjcddedddddddfcddedddddddddfcddeeeeeddddddddddfcddeeeeedddddddf...................................kkkkkkcddedddddddddddflmmnmmmmmmmmmmmo.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -293,11 +281,10 @@ l: fg=text_unselected.bg bg=ribbon_selected.bg bold
 m: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 n: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 o: fg=ribbon_selected.bg bg=text_unselected.bg bold
-p: bg=text_unselected.bg
 
 == hovering line 0 column 65
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                    Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfcddeeeeedddddddddfghhihhhhhhhjcddedddddddddfcddeeeeeddddddddddfcddeeeeedddddddfaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaakkkkkkcddedddddddddddflmmnmmmmmmmmmmmop│
+   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfcddeeeeedddddddddfghhihhhhhhhjcddedddddddddfcddeeeeeddddddddddfcddeeeeedddddddf...................................kkkkkkcddedddddddddddflmmnmmmmmmmmmmmo.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -314,11 +301,10 @@ l: fg=text_unselected.bg bg=ribbon_selected.bg bold
 m: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 n: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 o: fg=ribbon_selected.bg bg=text_unselected.bg bold
-p: bg=text_unselected.bg
 
 == hovering line 0 column 77
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                    Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfcddeeeeedddddddddfcddedddddddfghhihhhhhhhhhjcddeeeeeddddddddddfcddeeeeedddddddfaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaakkkkkkcddedddddddddddflmmnmmmmmmmmmmmop│
+   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfcddeeeeedddddddddfcddedddddddfghhihhhhhhhhhjcddeeeeeddddddddddfcddeeeeedddddddf...................................kkkkkkcddedddddddddddflmmnmmmmmmmmmmmo.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -335,11 +321,10 @@ l: fg=text_unselected.bg bg=ribbon_selected.bg bold
 m: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 n: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 o: fg=ribbon_selected.bg bg=text_unselected.bg bold
-p: bg=text_unselected.bg
 
 == hovering line 0 column 91
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                    Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfcddeeeeedddddddddfcddedddddddfcddedddddddddfghhiiiiihhhhhhhhhhjcddeeeeedddddddfaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaakkkkkkcddedddddddddddflmmnmmmmmmmmmmmop│
+   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfcddeeeeedddddddddfcddedddddddfcddedddddddddfghhiiiiihhhhhhhhhhjcddeeeeedddddddf...................................kkkkkkcddedddddddddddflmmnmmmmmmmmmmmo.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -356,11 +341,10 @@ l: fg=text_unselected.bg bg=ribbon_selected.bg bold
 m: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 n: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 o: fg=ribbon_selected.bg bg=text_unselected.bg bold
-p: bg=text_unselected.bg
 
 == hovering line 0 column 110
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                    Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfcddeeeeedddddddddfcddedddddddfcddedddddddddfcddeeeeeddddddddddfghhiiiiihhhhhhhjaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaakkkkkkcddedddddddddddflmmnmmmmmmmmmmmop│
+   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfcddeeeeedddddddddfcddedddddddfcddedddddddddfcddeeeeeddddddddddfghhiiiiihhhhhhhj...................................kkkkkkcddedddddddddddflmmnmmmmmmmmmmmo.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -377,11 +361,10 @@ l: fg=text_unselected.bg bg=ribbon_selected.bg bold
 m: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 n: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 o: fg=ribbon_selected.bg bg=text_unselected.bg bold
-p: bg=text_unselected.bg
 
 == hovering line 0 column 167
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                    Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfcddeeeeedddddddddfcddedddddddfcddedddddddddfcddeeeeeddddddddddfcddeeeeedddddddfaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaagggggghiijiiiiiiiiiiiklmmnmmmmmmmmmmmop│
+   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfcddeeeeedddddddddfcddedddddddfcddedddddddddfcddeeeeeddddddddddfcddeeeeedddddddf...................................gggggghiijiiiiiiiiiiiklmmnmmmmmmmmmmmo.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -398,11 +381,10 @@ l: fg=text_unselected.bg bg=ribbon_selected.bg bold
 m: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 n: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
 o: fg=ribbon_selected.bg bg=text_unselected.bg bold
-p: bg=text_unselected.bg
 
 == hovering line 0 column 183
  0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                    Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfcddeeeeedddddddddfcddedddddddfcddedddddddddfcddeeeeeddddddddddfcddeeeeedddddddfaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaggggggcddedddddddddddfhiijiiiiiiiiiiikl│
+   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfcddeeeeedddddddddfcddedddddddfcddedddddddddfcddeeeeeddddddddddfcddeeeeedddddddf...................................ggggggcddedddddddddddfhiijiiiiiiiiiiik.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -415,13 +397,12 @@ h: fg=text_unselected.bg bg=ribbon_hover.bg bold
 i: fg=ribbon_hover.base bg=ribbon_hover.bg bold
 j: fg=ribbon_hover.e0 bg=ribbon_hover.bg bold
 k: fg=ribbon_hover.bg bg=text_unselected.bg bold
-l: bg=text_unselected.bg
 
 
 == EightBit, Normal, simplified_ui true
 == hovering line 0 column 8
  0 │ Ctrl +  <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                        Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaaabbcbbbbbbbddeeeeedddddddddeddddddddeeeeedddddddddddedddddddddedddddddddddeeeeeddddddddddddeeeeedddddddaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaffffffddedddddddddddgghgggggggggggi│
+   │aaaaaaaabbcbbbbbbbddeeeeedddddddddeddddddddeeeeedddddddddddedddddddddedddddddddddeeeeeddddddddddddeeeeeddddddd.......................................................ffffffddedddddddddddgghggggggggggg.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
@@ -431,11 +412,10 @@ e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 f: fg=text_unselected.e0 bg=text_unselected.bg bold
 g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
-i: bg=text_unselected.bg
 
 == hovering line 0 column 18
  0 │ Ctrl +  <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                        Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaaabbcbbbbbbbddeeeeedddddddbbcbbbbbbbbcccccbbbbbbbbbbbcbbbbbbbbbcbbbbbbbbbbbcccccbbbbbbbbbbbbcccccbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaffffffbbcbbbbbbbbbbbgghgggggggggggi│
+   │aaaaaaaabbcbbbbbbbddeeeeedddddddbbcbbbbbbbbcccccbbbbbbbbbbbcbbbbbbbbbcbbbbbbbbbbbcccccbbbbbbbbbbbbcccccbbbbbbb.......................................................ffffffbbcbbbbbbbbbbbgghggggggggggg.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -445,11 +425,10 @@ e: fg=ribbon_unselected.e0 bg=ribbon_unselected.e1 bold
 f: fg=text_unselected.e0 bg=text_unselected.bg bold
 g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
-i: bg=text_unselected.bg
 
 == hovering line 0 column 32
  0 │ Ctrl +  <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                        Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaaabbcbbbbbbbbbcccccbbbbbbbddeddddddbbcccccbbbbbbbbbbbcbbbbbbbbbcbbbbbbbbbbbcccccbbbbbbbbbbbbcccccbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaffffffbbcbbbbbbbbbbbgghgggggggggggi│
+   │aaaaaaaabbcbbbbbbbbbcccccbbbbbbbddeddddddbbcccccbbbbbbbbbbbcbbbbbbbbbcbbbbbbbbbbbcccccbbbbbbbbbbbbcccccbbbbbbb.......................................................ffffffbbcbbbbbbbbbbbgghggggggggggg.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -459,11 +438,10 @@ e: fg=ribbon_unselected.e0 bg=ribbon_unselected.e1 bold
 f: fg=text_unselected.e0 bg=text_unselected.bg bold
 g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
-i: bg=text_unselected.bg
 
 == hovering line 0 column 41
  0 │ Ctrl +  <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                        Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaaabbcbbbbbbbbbcccccbbbbbbbbbcbbbbbbddeeeeedddddddddbbcbbbbbbbbbcbbbbbbbbbbbcccccbbbbbbbbbbbbcccccbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaffffffbbcbbbbbbbbbbbgghgggggggggggi│
+   │aaaaaaaabbcbbbbbbbbbcccccbbbbbbbbbcbbbbbbddeeeeedddddddddbbcbbbbbbbbbcbbbbbbbbbbbcccccbbbbbbbbbbbbcccccbbbbbbb.......................................................ffffffbbcbbbbbbbbbbbgghggggggggggg.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -473,11 +451,10 @@ e: fg=ribbon_unselected.e0 bg=ribbon_unselected.e1 bold
 f: fg=text_unselected.e0 bg=text_unselected.bg bold
 g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
-i: bg=text_unselected.bg
 
 == hovering line 0 column 57
  0 │ Ctrl +  <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                        Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaaabbcbbbbbbbbbcccccbbbbbbbbbcbbbbbbbbcccccbbbbbbbbbddedddddddbbcbbbbbbbbbbbcccccbbbbbbbbbbbbcccccbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaffffffbbcbbbbbbbbbbbgghgggggggggggi│
+   │aaaaaaaabbcbbbbbbbbbcccccbbbbbbbbbcbbbbbbbbcccccbbbbbbbbbddedddddddbbcbbbbbbbbbbbcccccbbbbbbbbbbbbcccccbbbbbbb.......................................................ffffffbbcbbbbbbbbbbbgghggggggggggg.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -487,11 +464,10 @@ e: fg=ribbon_unselected.e0 bg=ribbon_unselected.e1 bold
 f: fg=text_unselected.e0 bg=text_unselected.bg bold
 g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
-i: bg=text_unselected.bg
 
 == hovering line 0 column 67
  0 │ Ctrl +  <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                        Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaaabbcbbbbbbbbbcccccbbbbbbbbbcbbbbbbbbcccccbbbbbbbbbbbcbbbbbbbddedddddddddbbcccccbbbbbbbbbbbbcccccbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaffffffbbcbbbbbbbbbbbgghgggggggggggi│
+   │aaaaaaaabbcbbbbbbbbbcccccbbbbbbbbbcbbbbbbbbcccccbbbbbbbbbbbcbbbbbbbddedddddddddbbcccccbbbbbbbbbbbbcccccbbbbbbb.......................................................ffffffbbcbbbbbbbbbbbgghggggggggggg.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -501,11 +477,10 @@ e: fg=ribbon_unselected.e0 bg=ribbon_unselected.e1 bold
 f: fg=text_unselected.e0 bg=text_unselected.bg bold
 g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
-i: bg=text_unselected.bg
 
 == hovering line 0 column 79
  0 │ Ctrl +  <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                        Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaaabbcbbbbbbbbbcccccbbbbbbbbbcbbbbbbbbcccccbbbbbbbbbbbcbbbbbbbbbcbbbbbbbbbddeeeeeddddddddddbbcccccbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaffffffbbcbbbbbbbbbbbgghgggggggggggi│
+   │aaaaaaaabbcbbbbbbbbbcccccbbbbbbbbbcbbbbbbbbcccccbbbbbbbbbbbcbbbbbbbbbcbbbbbbbbbddeeeeeddddddddddbbcccccbbbbbbb.......................................................ffffffbbcbbbbbbbbbbbgghggggggggggg.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -515,11 +490,10 @@ e: fg=ribbon_unselected.e0 bg=ribbon_unselected.e1 bold
 f: fg=text_unselected.e0 bg=text_unselected.bg bold
 g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
-i: bg=text_unselected.bg
 
 == hovering line 0 column 96
  0 │ Ctrl +  <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                        Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaaabbcbbbbbbbbbcccccbbbbbbbbbcbbbbbbbbcccccbbbbbbbbbbbcbbbbbbbbbcbbbbbbbbbbbcccccbbbbbbbbbbddeeeeedddddddaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaffffffbbcbbbbbbbbbbbgghgggggggggggi│
+   │aaaaaaaabbcbbbbbbbbbcccccbbbbbbbbbcbbbbbbbbcccccbbbbbbbbbbbcbbbbbbbbbcbbbbbbbbbbbcccccbbbbbbbbbbddeeeeeddddddd.......................................................ffffffbbcbbbbbbbbbbbgghggggggggggg.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -529,11 +503,10 @@ e: fg=ribbon_unselected.e0 bg=ribbon_unselected.e1 bold
 f: fg=text_unselected.e0 bg=text_unselected.bg bold
 g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
-i: bg=text_unselected.bg
 
 == hovering line 0 column 171
  0 │ Ctrl +  <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                        Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaaabbcbbbbbbbbbcccccbbbbbbbbbcbbbbbbbbcccccbbbbbbbbbbbcbbbbbbbbbcbbbbbbbbbbbcccccbbbbbbbbbbbbcccccbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaddddddeefeeeeeeeeeeegghgggggggggggi│
+   │aaaaaaaabbcbbbbbbbbbcccccbbbbbbbbbcbbbbbbbbcccccbbbbbbbbbbbcbbbbbbbbbcbbbbbbbbbbbcccccbbbbbbbbbbbbcccccbbbbbbb.......................................................ddddddeefeeeeeeeeeeegghggggggggggg.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -543,11 +516,10 @@ e: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 f: fg=ribbon_unselected.e0 bg=ribbon_unselected.e1 bold
 g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
-i: bg=text_unselected.bg
 
 == hovering line 0 column 185
  0 │ Ctrl +  <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                        Alt +  <n> New Pane  <f> Floating  │
-   │aaaaaaaabbcbbbbbbbbbcccccbbbbbbbbbcbbbbbbbbcccccbbbbbbbbbbbcbbbbbbbbbcbbbbbbbbbbbcccccbbbbbbbbbbbbcccccbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaddddddbbcbbbbbbbbbbbeefeeeeeeeeeeeg│
+   │aaaaaaaabbcbbbbbbbbbcccccbbbbbbbbbcbbbbbbbbcccccbbbbbbbbbbbcbbbbbbbbbcbbbbbbbbbbbcccccbbbbbbbbbbbbcccccbbbbbbb.......................................................ddddddbbcbbbbbbbbbbbeefeeeeeeeeeee.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -555,7 +527,6 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 e: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 f: fg=ribbon_unselected.e0 bg=ribbon_unselected.e1 bold
-g: bg=text_unselected.bg
 
 
 == Rgb, Pane, simplified_ui false
@@ -900,7 +871,7 @@ p: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
 == RgbWithHover, Resize, simplified_ui false
 == hovering line 0 column 8
  0 │ Ctrl + <Alt n> RESIZE   +|-  Increase/Decrease size  ←↓↑→  Increase to  HJKL  Decrease from  ENTER  Select pane                                                                           │
-   │aaaaaaabcddeeeeedddddddddfghijjjjjkllllllllllllllllllllllllmjjjjjjklllllllllllllmjjjjjjklllllllllllllllmjjjjjjjcdddddddddddddfnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn│
+   │aaaaaaabcddeeeeedddddddddfghijjjjjkllllllllllllllllllllllllmjjjjjjklllllllllllllmjjjjjjklllllllllllllllmjjjjjjjcdddddddddddddf..........................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -915,11 +886,10 @@ j: fg=text_unselected.e2 bg=text_unselected.bg bold
 k: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 l: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 m: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-n: bg=text_unselected.bg
 
 == hovering line 0 column 30
  0 │ Ctrl + <Alt n> RESIZE   +|-  Increase/Decrease size  ←↓↑→  Increase to  HJKL  Decrease from  ENTER  Select pane                                                                           │
-   │aaaaaaabcddeeeeedddddddddfghijkjjjlmmmmmmmmmmmmmmmmmmmmmmmmnjjjjjjopppppppppppppqjjjjjjopppppppppppppppqjjjjjjjopppppppppppppqrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr│
+   │aaaaaaabcddeeeeedddddddddfghijkjjjlmmmmmmmmmmmmmmmmmmmmmmmmnjjjjjjopppppppppppppqjjjjjjopppppppppppppppqjjjjjjjopppppppppppppq..........................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -938,11 +908,10 @@ n: fg=ribbon_hover.bg bg=text_unselected.bg bold
 o: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 p: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 q: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-r: bg=text_unselected.bg
 
 == hovering line 0 column 32
  0 │ Ctrl + <Alt n> RESIZE   +|-  Increase/Decrease size  ←↓↑→  Increase to  HJKL  Decrease from  ENTER  Select pane                                                                           │
-   │aaaaaaabcddeeeeedddddddddfghijjjkjlmmmmmmmmmmmmmmmmmmmmmmmmnjjjjjjopppppppppppppqjjjjjjopppppppppppppppqjjjjjjjopppppppppppppqrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr│
+   │aaaaaaabcddeeeeedddddddddfghijjjkjlmmmmmmmmmmmmmmmmmmmmmmmmnjjjjjjopppppppppppppqjjjjjjopppppppppppppppqjjjjjjjopppppppppppppq..........................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -961,11 +930,10 @@ n: fg=ribbon_hover.bg bg=text_unselected.bg bold
 o: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 p: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 q: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-r: bg=text_unselected.bg
 
 == hovering line 0 column 61
  0 │ Ctrl + <Alt n> RESIZE   +|-  Increase/Decrease size  ←↓↑→  Increase to  HJKL  Decrease from  ENTER  Select pane                                                                           │
-   │aaaaaaabcddeeeeedddddddddfghijjjjjkllllllllllllllllllllllllmjnjjjjopppppppppppppqjjjjjjklllllllllllllllmjjjjjjjklllllllllllllmrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr│
+   │aaaaaaabcddeeeeedddddddddfghijjjjjkllllllllllllllllllllllllmjnjjjjopppppppppppppqjjjjjjklllllllllllllllmjjjjjjjklllllllllllllm..........................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -984,11 +952,10 @@ n: fg=text_selected.e2 bg=text_selected.bg bold
 o: fg=text_unselected.bg bg=ribbon_hover.bg bold
 p: fg=ribbon_hover.base bg=ribbon_hover.bg bold
 q: fg=ribbon_hover.bg bg=text_unselected.bg bold
-r: bg=text_unselected.bg
 
 == hovering line 0 column 62
  0 │ Ctrl + <Alt n> RESIZE   +|-  Increase/Decrease size  ←↓↑→  Increase to  HJKL  Decrease from  ENTER  Select pane                                                                           │
-   │aaaaaaabcddeeeeedddddddddfghijjjjjkllllllllllllllllllllllllmjjnjjjopppppppppppppqjjjjjjklllllllllllllllmjjjjjjjklllllllllllllmrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr│
+   │aaaaaaabcddeeeeedddddddddfghijjjjjkllllllllllllllllllllllllmjjnjjjopppppppppppppqjjjjjjklllllllllllllllmjjjjjjjklllllllllllllm..........................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -1007,11 +974,10 @@ n: fg=text_selected.e2 bg=text_selected.bg bold
 o: fg=text_unselected.bg bg=ribbon_hover.bg bold
 p: fg=ribbon_hover.base bg=ribbon_hover.bg bold
 q: fg=ribbon_hover.bg bg=text_unselected.bg bold
-r: bg=text_unselected.bg
 
 == hovering line 0 column 63
  0 │ Ctrl + <Alt n> RESIZE   +|-  Increase/Decrease size  ←↓↑→  Increase to  HJKL  Decrease from  ENTER  Select pane                                                                           │
-   │aaaaaaabcddeeeeedddddddddfghijjjjjkllllllllllllllllllllllllmjjjnjjopppppppppppppqjjjjjjklllllllllllllllmjjjjjjjklllllllllllllmrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr│
+   │aaaaaaabcddeeeeedddddddddfghijjjjjkllllllllllllllllllllllllmjjjnjjopppppppppppppqjjjjjjklllllllllllllllmjjjjjjjklllllllllllllm..........................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -1030,11 +996,10 @@ n: fg=text_selected.e2 bg=text_selected.bg bold
 o: fg=text_unselected.bg bg=ribbon_hover.bg bold
 p: fg=ribbon_hover.base bg=ribbon_hover.bg bold
 q: fg=ribbon_hover.bg bg=text_unselected.bg bold
-r: bg=text_unselected.bg
 
 == hovering line 0 column 64
  0 │ Ctrl + <Alt n> RESIZE   +|-  Increase/Decrease size  ←↓↑→  Increase to  HJKL  Decrease from  ENTER  Select pane                                                                           │
-   │aaaaaaabcddeeeeedddddddddfghijjjjjkllllllllllllllllllllllllmjjjjnjopppppppppppppqjjjjjjklllllllllllllllmjjjjjjjklllllllllllllmrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr│
+   │aaaaaaabcddeeeeedddddddddfghijjjjjkllllllllllllllllllllllllmjjjjnjopppppppppppppqjjjjjjklllllllllllllllmjjjjjjjklllllllllllllm..........................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -1053,11 +1018,10 @@ n: fg=text_selected.e2 bg=text_selected.bg bold
 o: fg=text_unselected.bg bg=ribbon_hover.bg bold
 p: fg=ribbon_hover.base bg=ribbon_hover.bg bold
 q: fg=ribbon_hover.bg bg=text_unselected.bg bold
-r: bg=text_unselected.bg
 
 == hovering line 0 column 82
  0 │ Ctrl + <Alt n> RESIZE   +|-  Increase/Decrease size  ←↓↑→  Increase to  HJKL  Decrease from  ENTER  Select pane                                                                           │
-   │aaaaaaabcddeeeeedddddddddfghijjjjjkllllllllllllllllllllllllmjjjjjjklllllllllllllmjnjjjjopppppppppppppppqjjjjjjjklllllllllllllmrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr│
+   │aaaaaaabcddeeeeedddddddddfghijjjjjkllllllllllllllllllllllllmjjjjjjklllllllllllllmjnjjjjopppppppppppppppqjjjjjjjklllllllllllllm..........................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -1076,11 +1040,10 @@ n: fg=text_selected.e2 bg=text_selected.bg bold
 o: fg=text_unselected.bg bg=ribbon_hover.bg bold
 p: fg=ribbon_hover.base bg=ribbon_hover.bg bold
 q: fg=ribbon_hover.bg bg=text_unselected.bg bold
-r: bg=text_unselected.bg
 
 == hovering line 0 column 83
  0 │ Ctrl + <Alt n> RESIZE   +|-  Increase/Decrease size  ←↓↑→  Increase to  HJKL  Decrease from  ENTER  Select pane                                                                           │
-   │aaaaaaabcddeeeeedddddddddfghijjjjjkllllllllllllllllllllllllmjjjjjjklllllllllllllmjjnjjjopppppppppppppppqjjjjjjjklllllllllllllmrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr│
+   │aaaaaaabcddeeeeedddddddddfghijjjjjkllllllllllllllllllllllllmjjjjjjklllllllllllllmjjnjjjopppppppppppppppqjjjjjjjklllllllllllllm..........................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -1099,11 +1062,10 @@ n: fg=text_selected.e2 bg=text_selected.bg bold
 o: fg=text_unselected.bg bg=ribbon_hover.bg bold
 p: fg=ribbon_hover.base bg=ribbon_hover.bg bold
 q: fg=ribbon_hover.bg bg=text_unselected.bg bold
-r: bg=text_unselected.bg
 
 == hovering line 0 column 84
  0 │ Ctrl + <Alt n> RESIZE   +|-  Increase/Decrease size  ←↓↑→  Increase to  HJKL  Decrease from  ENTER  Select pane                                                                           │
-   │aaaaaaabcddeeeeedddddddddfghijjjjjkllllllllllllllllllllllllmjjjjjjklllllllllllllmjjjnjjopppppppppppppppqjjjjjjjklllllllllllllmrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr│
+   │aaaaaaabcddeeeeedddddddddfghijjjjjkllllllllllllllllllllllllmjjjjjjklllllllllllllmjjjnjjopppppppppppppppqjjjjjjjklllllllllllllm..........................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -1122,11 +1084,10 @@ n: fg=text_selected.e2 bg=text_selected.bg bold
 o: fg=text_unselected.bg bg=ribbon_hover.bg bold
 p: fg=ribbon_hover.base bg=ribbon_hover.bg bold
 q: fg=ribbon_hover.bg bg=text_unselected.bg bold
-r: bg=text_unselected.bg
 
 == hovering line 0 column 85
  0 │ Ctrl + <Alt n> RESIZE   +|-  Increase/Decrease size  ←↓↑→  Increase to  HJKL  Decrease from  ENTER  Select pane                                                                           │
-   │aaaaaaabcddeeeeedddddddddfghijjjjjkllllllllllllllllllllllllmjjjjjjklllllllllllllmjjjjnjopppppppppppppppqjjjjjjjklllllllllllllmrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr│
+   │aaaaaaabcddeeeeedddddddddfghijjjjjkllllllllllllllllllllllllmjjjjjjklllllllllllllmjjjjnjopppppppppppppppqjjjjjjjklllllllllllllm..........................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -1145,13 +1106,12 @@ n: fg=text_selected.e2 bg=text_selected.bg bold
 o: fg=text_unselected.bg bg=ribbon_hover.bg bold
 p: fg=ribbon_hover.base bg=ribbon_hover.bg bold
 q: fg=ribbon_hover.bg bg=text_unselected.bg bold
-r: bg=text_unselected.bg
 
 
 == Rgb, Tab, simplified_ui true
 == hovering line 0 column 8
  0 │ Ctrl +  <t> TAB     n  New  ←→  Change focus  x  Close  r  Rename  s  Sync  b  Break pane to new tab  []  Break pane left/right  TAB  Toggle  SPACE|Shift SPACE  Layout  ENTER  Select pane            │
-   │aaaaaaaabbcbbbbbbdefggghhhhhgggghhhhhhhhhhhhhhggghhhhhhhggghhhhhhhhggghhhhhhggghhhhhhhhhhhhhhhhhhhhhhhgggghhhhhhhhhhhhhhhhhhhhhhhggggghhhhhhhhggggggggggggggggggghhhhhhhhgggggggbbbbbbbbbbbbbiiiiiiiiiii│
+   │aaaaaaaabbcbbbbbbdefggghhhhhgggghhhhhhhhhhhhhhggghhhhhhhggghhhhhhhhggghhhhhhggghhhhhhhhhhhhhhhhhhhhhhhgggghhhhhhhhhhhhhhhhhhhhhhhggggghhhhhhhhggggggggggggggggggghhhhhhhhgggggggbbbbbbbbbbbbb...........│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
@@ -1161,11 +1121,10 @@ e: fg=text_unselected.e0 bg=text_unselected.e0 bold
 f: fg=text_unselected.e0 bg=ribbon_selected.base bold
 g: fg=text_unselected.e2 bg=text_unselected.bg bold
 h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
-i: bg=text_unselected.bg
 
 == hovering line 0 column 20
  0 │ Ctrl +  <t> TAB     n  New  ←→  Change focus  x  Close  r  Rename  s  Sync  b  Break pane to new tab  []  Break pane left/right  TAB  Toggle  SPACE|Shift SPACE  Layout  ENTER  Select pane            │
-   │aaaaaaaabbcbbbbbbdefggghhhhhggggiiiiiiiiiiiiiigggiiiiiiigggiiiiiiiigggiiiiiigggiiiiiiiiiiiiiiiiiiiiiiiggggiiiiiiiiiiiiiiiiiiiiiiigggggiiiiiiiigggggggggggggggggggiiiiiiiigggggggiiiiiiiiiiiiijjjjjjjjjjj│
+   │aaaaaaaabbcbbbbbbdefggghhhhhggggiiiiiiiiiiiiiigggiiiiiiigggiiiiiiiigggiiiiiigggiiiiiiiiiiiiiiiiiiiiiiiggggiiiiiiiiiiiiiiiiiiiiiiigggggiiiiiiiigggggggggggggggggggiiiiiiiigggggggiiiiiiiiiiiii...........│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
@@ -1176,11 +1135,10 @@ f: fg=text_unselected.e0 bg=ribbon_selected.base bold
 g: fg=text_unselected.e2 bg=text_unselected.bg bold
 h: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 i: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
-j: bg=text_unselected.bg
 
 == hovering line 0 column 29
  0 │ Ctrl +  <t> TAB     n  New  ←→  Change focus  x  Close  r  Rename  s  Sync  b  Break pane to new tab  []  Break pane left/right  TAB  Toggle  SPACE|Shift SPACE  Layout  ENTER  Select pane            │
-   │aaaaaaaabbcbbbbbbdefggghhhhhgiggjjjjjjjjjjjjjjggghhhhhhhggghhhhhhhhggghhhhhhggghhhhhhhhhhhhhhhhhhhhhhhgggghhhhhhhhhhhhhhhhhhhhhhhggggghhhhhhhhggggggggggggggggggghhhhhhhhggggggghhhhhhhhhhhhhkkkkkkkkkkk│
+   │aaaaaaaabbcbbbbbbdefggghhhhhgiggjjjjjjjjjjjjjjggghhhhhhhggghhhhhhhhggghhhhhhggghhhhhhhhhhhhhhhhhhhhhhhgggghhhhhhhhhhhhhhhhhhhhhhhggggghhhhhhhhggggggggggggggggggghhhhhhhhggggggghhhhhhhhhhhhh...........│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
@@ -1192,11 +1150,10 @@ g: fg=text_unselected.e2 bg=text_unselected.bg bold
 h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 i: fg=text_selected.e2 bg=text_selected.bg bold
 j: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-k: bg=text_unselected.bg
 
 == hovering line 0 column 30
  0 │ Ctrl +  <t> TAB     n  New  ←→  Change focus  x  Close  r  Rename  s  Sync  b  Break pane to new tab  []  Break pane left/right  TAB  Toggle  SPACE|Shift SPACE  Layout  ENTER  Select pane            │
-   │aaaaaaaabbcbbbbbbdefggghhhhhggigjjjjjjjjjjjjjjggghhhhhhhggghhhhhhhhggghhhhhhggghhhhhhhhhhhhhhhhhhhhhhhgggghhhhhhhhhhhhhhhhhhhhhhhggggghhhhhhhhggggggggggggggggggghhhhhhhhggggggghhhhhhhhhhhhhkkkkkkkkkkk│
+   │aaaaaaaabbcbbbbbbdefggghhhhhggigjjjjjjjjjjjjjjggghhhhhhhggghhhhhhhhggghhhhhhggghhhhhhhhhhhhhhhhhhhhhhhgggghhhhhhhhhhhhhhhhhhhhhhhggggghhhhhhhhggggggggggggggggggghhhhhhhhggggggghhhhhhhhhhhhh...........│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
@@ -1208,11 +1165,10 @@ g: fg=text_unselected.e2 bg=text_unselected.bg bold
 h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 i: fg=text_selected.e2 bg=text_selected.bg bold
 j: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-k: bg=text_unselected.bg
 
 == hovering line 0 column 46
  0 │ Ctrl +  <t> TAB     n  New  ←→  Change focus  x  Close  r  Rename  s  Sync  b  Break pane to new tab  []  Break pane left/right  TAB  Toggle  SPACE|Shift SPACE  Layout  ENTER  Select pane            │
-   │aaaaaaaabbcbbbbbbdefggghhhhhgggghhhhhhhhhhhhhhgggiiiiiiiggghhhhhhhhggghhhhhhggghhhhhhhhhhhhhhhhhhhhhhhgggghhhhhhhhhhhhhhhhhhhhhhhggggghhhhhhhhggggggggggggggggggghhhhhhhhggggggghhhhhhhhhhhhhjjjjjjjjjjj│
+   │aaaaaaaabbcbbbbbbdefggghhhhhgggghhhhhhhhhhhhhhgggiiiiiiiggghhhhhhhhggghhhhhhggghhhhhhhhhhhhhhhhhhhhhhhgggghhhhhhhhhhhhhhhhhhhhhhhggggghhhhhhhhggggggggggggggggggghhhhhhhhggggggghhhhhhhhhhhhh...........│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
@@ -1223,11 +1179,10 @@ f: fg=text_unselected.e0 bg=ribbon_selected.base bold
 g: fg=text_unselected.e2 bg=text_unselected.bg bold
 h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 i: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-j: bg=text_unselected.bg
 
 == hovering line 0 column 56
  0 │ Ctrl +  <t> TAB     n  New  ←→  Change focus  x  Close  r  Rename  s  Sync  b  Break pane to new tab  []  Break pane left/right  TAB  Toggle  SPACE|Shift SPACE  Layout  ENTER  Select pane            │
-   │aaaaaaaabbcbbbbbbdefggghhhhhgggghhhhhhhhhhhhhhggghhhhhhhgggiiiiiiiiggghhhhhhggghhhhhhhhhhhhhhhhhhhhhhhgggghhhhhhhhhhhhhhhhhhhhhhhggggghhhhhhhhggggggggggggggggggghhhhhhhhggggggghhhhhhhhhhhhhjjjjjjjjjjj│
+   │aaaaaaaabbcbbbbbbdefggghhhhhgggghhhhhhhhhhhhhhggghhhhhhhgggiiiiiiiiggghhhhhhggghhhhhhhhhhhhhhhhhhhhhhhgggghhhhhhhhhhhhhhhhhhhhhhhggggghhhhhhhhggggggggggggggggggghhhhhhhhggggggghhhhhhhhhhhhh...........│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
@@ -1238,11 +1193,10 @@ f: fg=text_unselected.e0 bg=ribbon_selected.base bold
 g: fg=text_unselected.e2 bg=text_unselected.bg bold
 h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 i: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-j: bg=text_unselected.bg
 
 == hovering line 0 column 67
  0 │ Ctrl +  <t> TAB     n  New  ←→  Change focus  x  Close  r  Rename  s  Sync  b  Break pane to new tab  []  Break pane left/right  TAB  Toggle  SPACE|Shift SPACE  Layout  ENTER  Select pane            │
-   │aaaaaaaabbcbbbbbbdefggghhhhhgggghhhhhhhhhhhhhhggghhhhhhhggghhhhhhhhgggiiiiiiggghhhhhhhhhhhhhhhhhhhhhhhgggghhhhhhhhhhhhhhhhhhhhhhhggggghhhhhhhhggggggggggggggggggghhhhhhhhggggggghhhhhhhhhhhhhjjjjjjjjjjj│
+   │aaaaaaaabbcbbbbbbdefggghhhhhgggghhhhhhhhhhhhhhggghhhhhhhggghhhhhhhhgggiiiiiiggghhhhhhhhhhhhhhhhhhhhhhhgggghhhhhhhhhhhhhhhhhhhhhhhggggghhhhhhhhggggggggggggggggggghhhhhhhhggggggghhhhhhhhhhhhh...........│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
@@ -1253,11 +1207,10 @@ f: fg=text_unselected.e0 bg=ribbon_selected.base bold
 g: fg=text_unselected.e2 bg=text_unselected.bg bold
 h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 i: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-j: bg=text_unselected.bg
 
 == hovering line 0 column 76
  0 │ Ctrl +  <t> TAB     n  New  ←→  Change focus  x  Close  r  Rename  s  Sync  b  Break pane to new tab  []  Break pane left/right  TAB  Toggle  SPACE|Shift SPACE  Layout  ENTER  Select pane            │
-   │aaaaaaaabbcbbbbbbdefggghhhhhgggghhhhhhhhhhhhhhggghhhhhhhggghhhhhhhhggghhhhhhgggiiiiiiiiiiiiiiiiiiiiiiigggghhhhhhhhhhhhhhhhhhhhhhhggggghhhhhhhhggggggggggggggggggghhhhhhhhggggggghhhhhhhhhhhhhjjjjjjjjjjj│
+   │aaaaaaaabbcbbbbbbdefggghhhhhgggghhhhhhhhhhhhhhggghhhhhhhggghhhhhhhhggghhhhhhgggiiiiiiiiiiiiiiiiiiiiiiigggghhhhhhhhhhhhhhhhhhhhhhhggggghhhhhhhhggggggggggggggggggghhhhhhhhggggggghhhhhhhhhhhhh...........│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
@@ -1268,11 +1221,10 @@ f: fg=text_unselected.e0 bg=ribbon_selected.base bold
 g: fg=text_unselected.e2 bg=text_unselected.bg bold
 h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 i: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-j: bg=text_unselected.bg
 
 == hovering line 0 column 103
  0 │ Ctrl +  <t> TAB     n  New  ←→  Change focus  x  Close  r  Rename  s  Sync  b  Break pane to new tab  []  Break pane left/right  TAB  Toggle  SPACE|Shift SPACE  Layout  ENTER  Select pane            │
-   │aaaaaaaabbcbbbbbbdefggghhhhhgggghhhhhhhhhhhhhhggghhhhhhhggghhhhhhhhggghhhhhhggghhhhhhhhhhhhhhhhhhhhhhhgiggjjjjjjjjjjjjjjjjjjjjjjjggggghhhhhhhhggggggggggggggggggghhhhhhhhggggggghhhhhhhhhhhhhkkkkkkkkkkk│
+   │aaaaaaaabbcbbbbbbdefggghhhhhgggghhhhhhhhhhhhhhggghhhhhhhggghhhhhhhhggghhhhhhggghhhhhhhhhhhhhhhhhhhhhhhgiggjjjjjjjjjjjjjjjjjjjjjjjggggghhhhhhhhggggggggggggggggggghhhhhhhhggggggghhhhhhhhhhhhh...........│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
@@ -1284,11 +1236,10 @@ g: fg=text_unselected.e2 bg=text_unselected.bg bold
 h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 i: fg=text_selected.e2 bg=text_selected.bg bold
 j: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-k: bg=text_unselected.bg
 
 == hovering line 0 column 104
  0 │ Ctrl +  <t> TAB     n  New  ←→  Change focus  x  Close  r  Rename  s  Sync  b  Break pane to new tab  []  Break pane left/right  TAB  Toggle  SPACE|Shift SPACE  Layout  ENTER  Select pane            │
-   │aaaaaaaabbcbbbbbbdefggghhhhhgggghhhhhhhhhhhhhhggghhhhhhhggghhhhhhhhggghhhhhhggghhhhhhhhhhhhhhhhhhhhhhhggigjjjjjjjjjjjjjjjjjjjjjjjggggghhhhhhhhggggggggggggggggggghhhhhhhhggggggghhhhhhhhhhhhhkkkkkkkkkkk│
+   │aaaaaaaabbcbbbbbbdefggghhhhhgggghhhhhhhhhhhhhhggghhhhhhhggghhhhhhhhggghhhhhhggghhhhhhhhhhhhhhhhhhhhhhhggigjjjjjjjjjjjjjjjjjjjjjjjggggghhhhhhhhggggggggggggggggggghhhhhhhhggggggghhhhhhhhhhhhh...........│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
@@ -1300,11 +1251,10 @@ g: fg=text_unselected.e2 bg=text_unselected.bg bold
 h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 i: fg=text_selected.e2 bg=text_selected.bg bold
 j: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-k: bg=text_unselected.bg
 
 == hovering line 0 column 129
  0 │ Ctrl +  <t> TAB     n  New  ←→  Change focus  x  Close  r  Rename  s  Sync  b  Break pane to new tab  []  Break pane left/right  TAB  Toggle  SPACE|Shift SPACE  Layout  ENTER  Select pane            │
-   │aaaaaaaabbcbbbbbbdefggghhhhhgggghhhhhhhhhhhhhhggghhhhhhhggghhhhhhhhggghhhhhhggghhhhhhhhhhhhhhhhhhhhhhhgggghhhhhhhhhhhhhhhhhhhhhhhgggggiiiiiiiiggggggggggggggggggghhhhhhhhggggggghhhhhhhhhhhhhjjjjjjjjjjj│
+   │aaaaaaaabbcbbbbbbdefggghhhhhgggghhhhhhhhhhhhhhggghhhhhhhggghhhhhhhhggghhhhhhggghhhhhhhhhhhhhhhhhhhhhhhgggghhhhhhhhhhhhhhhhhhhhhhhgggggiiiiiiiiggggggggggggggggggghhhhhhhhggggggghhhhhhhhhhhhh...........│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
@@ -1315,11 +1265,10 @@ f: fg=text_unselected.e0 bg=ribbon_selected.base bold
 g: fg=text_unselected.e2 bg=text_unselected.bg bold
 h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 i: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-j: bg=text_unselected.bg
 
 == hovering line 0 column 143
  0 │ Ctrl +  <t> TAB     n  New  ←→  Change focus  x  Close  r  Rename  s  Sync  b  Break pane to new tab  []  Break pane left/right  TAB  Toggle  SPACE|Shift SPACE  Layout  ENTER  Select pane            │
-   │aaaaaaaabbcbbbbbbdefggghhhhhgggghhhhhhhhhhhhhhggghhhhhhhggghhhhhhhhggghhhhhhggghhhhhhhhhhhhhhhhhhhhhhhgggghhhhhhhhhhhhhhhhhhhhhhhggggghhhhhhhhgiiiiigggggggggggggjjjjjjjjggggggghhhhhhhhhhhhhkkkkkkkkkkk│
+   │aaaaaaaabbcbbbbbbdefggghhhhhgggghhhhhhhhhhhhhhggghhhhhhhggghhhhhhhhggghhhhhhggghhhhhhhhhhhhhhhhhhhhhhhgggghhhhhhhhhhhhhhhhhhhhhhhggggghhhhhhhhgiiiiigggggggggggggjjjjjjjjggggggghhhhhhhhhhhhh...........│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
@@ -1331,11 +1280,10 @@ g: fg=text_unselected.e2 bg=text_unselected.bg bold
 h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 i: fg=text_selected.e2 bg=text_selected.bg bold
 j: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-k: bg=text_unselected.bg
 
 == hovering line 0 column 149
  0 │ Ctrl +  <t> TAB     n  New  ←→  Change focus  x  Close  r  Rename  s  Sync  b  Break pane to new tab  []  Break pane left/right  TAB  Toggle  SPACE|Shift SPACE  Layout  ENTER  Select pane            │
-   │aaaaaaaabbcbbbbbbdefggghhhhhgggghhhhhhhhhhhhhhggghhhhhhhggghhhhhhhhggghhhhhhggghhhhhhhhhhhhhhhhhhhhhhhgggghhhhhhhhhhhhhhhhhhhhhhhggggghhhhhhhhgggggggiiiiiiiiiiigjjjjjjjjggggggghhhhhhhhhhhhhkkkkkkkkkkk│
+   │aaaaaaaabbcbbbbbbdefggghhhhhgggghhhhhhhhhhhhhhggghhhhhhhggghhhhhhhhggghhhhhhggghhhhhhhhhhhhhhhhhhhhhhhgggghhhhhhhhhhhhhhhhhhhhhhhggggghhhhhhhhgggggggiiiiiiiiiiigjjjjjjjjggggggghhhhhhhhhhhhh...........│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
@@ -1347,13 +1295,12 @@ g: fg=text_unselected.e2 bg=text_unselected.bg bold
 h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 i: fg=text_selected.e2 bg=text_selected.bg bold
 j: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-k: bg=text_unselected.bg
 
 
 == Rgb, Locked, simplified_ui false
 == hovering line 0 column 8
  0 │ Ctrl + <g> LOCK                                                                                                                                                                                     │
-   │aaaaaaabcddedddddddfaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaag│
+   │aaaaaaabcddedddddddf....................................................................................................................................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -1361,13 +1308,12 @@ c: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
 d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 e: fg=ribbon_unselected.e0 bg=ribbon_unselected.e1 bold
 f: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
-g: bg=text_unselected.bg
 
 
 == unlock-first, normal
 == hovering line 0 column 0
  0 │ Ctrl g  UNLOCK  p  PANE  t  TAB  r  RESIZE  m  MOVE  s  SEARCH  o  SESSION  Ctrl q  QUIT                  Alt +  <n> New Pane  <←↓↑→> Change Focus  <+-> Resize  <f> Floating  │
-   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaaeffffffffgaaaeffffffgaaaeffffffffgaaaefffffffffgaaaaaaaaeffffffghhhhhhhhhhhhhhhhhiiiiiieffjfffffffffffgeffjjjjfffffffffffffffgeffjjfffffffffgeffjfffffffffffgk│
+   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaaeffffffffgaaaeffffffgaaaeffffffffgaaaefffffffffgaaaaaaaaeffffffg.................hhhhhheffifffffffffffgeffiiiifffffffffffffffgeffiifffffffffgeffifffffffffffg.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
@@ -1376,14 +1322,12 @@ d: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: fg=text_unselected.base bg=text_unselected.bg bold
-i: fg=text_unselected.e0 bg=text_unselected.bg bold
-j: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
-k: bg=text_unselected.bg
+h: fg=text_unselected.e0 bg=text_unselected.bg bold
+i: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == hovering line 0 column 18
  0 │ Ctrl g  UNLOCK  p  PANE  t  TAB  r  RESIZE  m  MOVE  s  SEARCH  o  SESSION  Ctrl q  QUIT                  Alt +  <n> New Pane  <←↓↑→> Change Focus  <+-> Resize  <f> Floating  │
-   │aaaaaaaabccccccccdaaaeffffffgaaahiiiiijaaahiiiiiiiijaaahiiiiiijaaahiiiiiiiijaaahiiiiiiiiijaaaaaaaahiiiiiijkkkkkkkkkkkkkkkkkllllllhiimiiiiiiiiiiijhiimmmmiiiiiiiiiiiiiiijhiimmiiiiiiiiijhiimiiiiiiiiiiijn│
+   │aaaaaaaabccccccccdaaaeffffffgaaahiiiiijaaahiiiiiiiijaaahiiiiiijaaahiiiiiiiijaaahiiiiiiiiijaaaaaaaahiiiiiij.................kkkkkkhiiliiiiiiiiiiijhiilllliiiiiiiiiiiiiiijhiilliiiiiiiiijhiiliiiiiiiiiiij.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -1395,14 +1339,12 @@ g: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
 h: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 i: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 j: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-k: fg=text_unselected.base bg=text_unselected.bg bold
-l: fg=text_unselected.e0 bg=text_unselected.bg bold
-m: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
-n: bg=text_unselected.bg
+k: fg=text_unselected.e0 bg=text_unselected.bg bold
+l: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == hovering line 0 column 29
  0 │ Ctrl g  UNLOCK  p  PANE  t  TAB  r  RESIZE  m  MOVE  s  SEARCH  o  SESSION  Ctrl q  QUIT                  Alt +  <n> New Pane  <←↓↑→> Change Focus  <+-> Resize  <f> Floating  │
-   │aaaaaaaabccccccccdaaaeffffffgaaahiiiiijaaaeffffffffgaaaeffffffgaaaeffffffffgaaaefffffffffgaaaaaaaaeffffffgkkkkkkkkkkkkkkkkklllllleffmfffffffffffgeffmmmmfffffffffffffffgeffmmfffffffffgeffmfffffffffffgn│
+   │aaaaaaaabccccccccdaaaeffffffgaaahiiiiijaaaeffffffffgaaaeffffffgaaaeffffffffgaaaefffffffffgaaaaaaaaeffffffg.................kkkkkkefflfffffffffffgeffllllfffffffffffffffgeffllfffffffffgefflfffffffffffg.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -1414,14 +1356,12 @@ g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 h: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
 i: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 j: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
-k: fg=text_unselected.base bg=text_unselected.bg bold
-l: fg=text_unselected.e0 bg=text_unselected.bg bold
-m: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
-n: bg=text_unselected.bg
+k: fg=text_unselected.e0 bg=text_unselected.bg bold
+l: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == hovering line 0 column 39
  0 │ Ctrl g  UNLOCK  p  PANE  t  TAB  r  RESIZE  m  MOVE  s  SEARCH  o  SESSION  Ctrl q  QUIT                  Alt +  <n> New Pane  <←↓↑→> Change Focus  <+-> Resize  <f> Floating  │
-   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaahiiiiiiiijaaaeffffffgaaaeffffffffgaaaefffffffffgaaaaaaaaeffffffgkkkkkkkkkkkkkkkkklllllleffmfffffffffffgeffmmmmfffffffffffffffgeffmmfffffffffgeffmfffffffffffgn│
+   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaahiiiiiiiijaaaeffffffgaaaeffffffffgaaaefffffffffgaaaaaaaaeffffffg.................kkkkkkefflfffffffffffgeffllllfffffffffffffffgeffllfffffffffgefflfffffffffffg.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -1433,14 +1373,12 @@ g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 h: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
 i: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 j: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
-k: fg=text_unselected.base bg=text_unselected.bg bold
-l: fg=text_unselected.e0 bg=text_unselected.bg bold
-m: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
-n: bg=text_unselected.bg
+k: fg=text_unselected.e0 bg=text_unselected.bg bold
+l: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == hovering line 0 column 52
  0 │ Ctrl g  UNLOCK  p  PANE  t  TAB  r  RESIZE  m  MOVE  s  SEARCH  o  SESSION  Ctrl q  QUIT                  Alt +  <n> New Pane  <←↓↑→> Change Focus  <+-> Resize  <f> Floating  │
-   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaaeffffffffgaaahiiiiiijaaaeffffffffgaaaefffffffffgaaaaaaaaeffffffgkkkkkkkkkkkkkkkkklllllleffmfffffffffffgeffmmmmfffffffffffffffgeffmmfffffffffgeffmfffffffffffgn│
+   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaaeffffffffgaaahiiiiiijaaaeffffffffgaaaefffffffffgaaaaaaaaeffffffg.................kkkkkkefflfffffffffffgeffllllfffffffffffffffgeffllfffffffffgefflfffffffffffg.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -1452,14 +1390,12 @@ g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 h: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
 i: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 j: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
-k: fg=text_unselected.base bg=text_unselected.bg bold
-l: fg=text_unselected.e0 bg=text_unselected.bg bold
-m: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
-n: bg=text_unselected.bg
+k: fg=text_unselected.e0 bg=text_unselected.bg bold
+l: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == hovering line 0 column 63
  0 │ Ctrl g  UNLOCK  p  PANE  t  TAB  r  RESIZE  m  MOVE  s  SEARCH  o  SESSION  Ctrl q  QUIT                  Alt +  <n> New Pane  <←↓↑→> Change Focus  <+-> Resize  <f> Floating  │
-   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaaeffffffffgaaaeffffffgaaahiiiiiiiijaaaefffffffffgaaaaaaaaeffffffgkkkkkkkkkkkkkkkkklllllleffmfffffffffffgeffmmmmfffffffffffffffgeffmmfffffffffgeffmfffffffffffgn│
+   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaaeffffffffgaaaeffffffgaaahiiiiiiiijaaaefffffffffgaaaaaaaaeffffffg.................kkkkkkefflfffffffffffgeffllllfffffffffffffffgeffllfffffffffgefflfffffffffffg.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -1471,14 +1407,12 @@ g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 h: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
 i: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 j: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
-k: fg=text_unselected.base bg=text_unselected.bg bold
-l: fg=text_unselected.e0 bg=text_unselected.bg bold
-m: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
-n: bg=text_unselected.bg
+k: fg=text_unselected.e0 bg=text_unselected.bg bold
+l: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == hovering line 0 column 76
  0 │ Ctrl g  UNLOCK  p  PANE  t  TAB  r  RESIZE  m  MOVE  s  SEARCH  o  SESSION  Ctrl q  QUIT                  Alt +  <n> New Pane  <←↓↑→> Change Focus  <+-> Resize  <f> Floating  │
-   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaaeffffffffgaaaeffffffgaaaeffffffffgaaahiiiiiiiiijaaaaaaaaeffffffgkkkkkkkkkkkkkkkkklllllleffmfffffffffffgeffmmmmfffffffffffffffgeffmmfffffffffgeffmfffffffffffgn│
+   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaaeffffffffgaaaeffffffgaaaeffffffffgaaahiiiiiiiiijaaaaaaaaeffffffg.................kkkkkkefflfffffffffffgeffllllfffffffffffffffgeffllfffffffffgefflfffffffffffg.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -1490,14 +1424,12 @@ g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 h: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
 i: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 j: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
-k: fg=text_unselected.base bg=text_unselected.bg bold
-l: fg=text_unselected.e0 bg=text_unselected.bg bold
-m: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
-n: bg=text_unselected.bg
+k: fg=text_unselected.e0 bg=text_unselected.bg bold
+l: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == hovering line 0 column 90
  0 │ Ctrl g  UNLOCK  p  PANE  t  TAB  r  RESIZE  m  MOVE  s  SEARCH  o  SESSION  Ctrl q  QUIT                  Alt +  <n> New Pane  <←↓↑→> Change Focus  <+-> Resize  <f> Floating  │
-   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaaeffffffffgaaaeffffffgaaaeffffffffgaaaefffffffffgaaaaaaaahiiiiiijkkkkkkkkkkkkkkkkklllllleffmfffffffffffgeffmmmmfffffffffffffffgeffmmfffffffffgeffmfffffffffffgn│
+   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaaeffffffffgaaaeffffffgaaaeffffffffgaaaefffffffffgaaaaaaaahiiiiiij.................kkkkkkefflfffffffffffgeffllllfffffffffffffffgeffllfffffffffgefflfffffffffffg.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -1509,14 +1441,12 @@ g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 h: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
 i: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 j: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
-k: fg=text_unselected.base bg=text_unselected.bg bold
-l: fg=text_unselected.e0 bg=text_unselected.bg bold
-m: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
-n: bg=text_unselected.bg
+k: fg=text_unselected.e0 bg=text_unselected.bg bold
+l: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == hovering line 0 column 129
  0 │ Ctrl g  UNLOCK  p  PANE  t  TAB  r  RESIZE  m  MOVE  s  SEARCH  o  SESSION  Ctrl q  QUIT                  Alt +  <n> New Pane  <←↓↑→> Change Focus  <+-> Resize  <f> Floating  │
-   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaaeffffffffgaaaeffffffgaaaeffffffffgaaaefffffffffgaaaaaaaaeffffffghhhhhhhhhhhhhhhhhiiiiiijkklkkkkkkkkkkkmeffnnnnfffffffffffffffgeffnnfffffffffgeffnfffffffffffgo│
+   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaaeffffffffgaaaeffffffgaaaeffffffffgaaaefffffffffgaaaaaaaaeffffffg.................hhhhhhijjkjjjjjjjjjjjleffmmmmfffffffffffffffgeffmmfffffffffgeffmfffffffffffg.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -1525,38 +1455,34 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: fg=text_unselected.base bg=text_unselected.bg bold
-i: fg=text_unselected.e0 bg=text_unselected.bg bold
+h: fg=text_unselected.e0 bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
+j: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+k: fg=ribbon_unselected.e0 bg=ribbon_unselected.e1 bold
+l: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
+m: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+
+== hovering line 0 column 148
+ 0 │ Ctrl g  UNLOCK  p  PANE  t  TAB  r  RESIZE  m  MOVE  s  SEARCH  o  SESSION  Ctrl q  QUIT                  Alt +  <n> New Pane  <←↓↑→> Change Focus  <+-> Resize  <f> Floating  │
+   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaaeffffffffgaaaeffffffgaaaeffffffffgaaaefffffffffgaaaaaaaaeffffffg.................hhhhhheffifffffffffffgjkkclllkkkkkkkkkkkkkkkmeffiifffffffffgeffifffffffffffg.│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: fg=text_unselected.e0 bg=text_unselected.bg bold
+i: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 j: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
 k: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 l: fg=ribbon_unselected.e0 bg=ribbon_unselected.e1 bold
 m: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
-n: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
-o: bg=text_unselected.bg
-
-== hovering line 0 column 148
- 0 │ Ctrl g  UNLOCK  p  PANE  t  TAB  r  RESIZE  m  MOVE  s  SEARCH  o  SESSION  Ctrl q  QUIT                  Alt +  <n> New Pane  <←↓↑→> Change Focus  <+-> Resize  <f> Floating  │
-   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaaeffffffffgaaaeffffffgaaaeffffffffgaaaefffffffffgaaaaaaaaeffffffghhhhhhhhhhhhhhhhhiiiiiieffjfffffffffffgkllcmmmlllllllllllllllneffjjfffffffffgeffjfffffffffffgo│
-
-a: fg=text_unselected.e3 bg=text_unselected.bg bold
-b: fg=text_unselected.bg bg=ribbon_selected.bg bold
-c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
-d: fg=ribbon_selected.bg bg=text_unselected.bg bold
-e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
-f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
-g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: fg=text_unselected.base bg=text_unselected.bg bold
-i: fg=text_unselected.e0 bg=text_unselected.bg bold
-j: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
-k: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
-l: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-m: fg=ribbon_unselected.e0 bg=ribbon_unselected.e1 bold
-n: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
-o: bg=text_unselected.bg
 
 == hovering line 0 column 149
  0 │ Ctrl g  UNLOCK  p  PANE  t  TAB  r  RESIZE  m  MOVE  s  SEARCH  o  SESSION  Ctrl q  QUIT                  Alt +  <n> New Pane  <←↓↑→> Change Focus  <+-> Resize  <f> Floating  │
-   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaaeffffffffgaaaeffffffgaaaeffffffffgaaaefffffffffgaaaaaaaaeffffffghhhhhhhhhhhhhhhhhiiiiiieffjfffffffffffgkllmcmmlllllllllllllllneffjjfffffffffgeffjfffffffffffgo│
+   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaaeffffffffgaaaeffffffgaaaeffffffffgaaaefffffffffgaaaaaaaaeffffffg.................hhhhhheffifffffffffffgjkklcllkkkkkkkkkkkkkkkmeffiifffffffffgeffifffffffffffg.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -1565,18 +1491,16 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: fg=text_unselected.base bg=text_unselected.bg bold
-i: fg=text_unselected.e0 bg=text_unselected.bg bold
-j: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
-k: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
-l: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-m: fg=ribbon_unselected.e0 bg=ribbon_unselected.e1 bold
-n: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
-o: bg=text_unselected.bg
+h: fg=text_unselected.e0 bg=text_unselected.bg bold
+i: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+j: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
+k: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+l: fg=ribbon_unselected.e0 bg=ribbon_unselected.e1 bold
+m: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
 
 == hovering line 0 column 150
  0 │ Ctrl g  UNLOCK  p  PANE  t  TAB  r  RESIZE  m  MOVE  s  SEARCH  o  SESSION  Ctrl q  QUIT                  Alt +  <n> New Pane  <←↓↑→> Change Focus  <+-> Resize  <f> Floating  │
-   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaaeffffffffgaaaeffffffgaaaeffffffffgaaaefffffffffgaaaaaaaaeffffffghhhhhhhhhhhhhhhhhiiiiiieffjfffffffffffgkllmmcmlllllllllllllllneffjjfffffffffgeffjfffffffffffgo│
+   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaaeffffffffgaaaeffffffgaaaeffffffffgaaaefffffffffgaaaaaaaaeffffffg.................hhhhhheffifffffffffffgjkkllclkkkkkkkkkkkkkkkmeffiifffffffffgeffifffffffffffg.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -1585,18 +1509,16 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: fg=text_unselected.base bg=text_unselected.bg bold
-i: fg=text_unselected.e0 bg=text_unselected.bg bold
-j: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
-k: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
-l: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-m: fg=ribbon_unselected.e0 bg=ribbon_unselected.e1 bold
-n: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
-o: bg=text_unselected.bg
+h: fg=text_unselected.e0 bg=text_unselected.bg bold
+i: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+j: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
+k: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+l: fg=ribbon_unselected.e0 bg=ribbon_unselected.e1 bold
+m: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
 
 == hovering line 0 column 151
  0 │ Ctrl g  UNLOCK  p  PANE  t  TAB  r  RESIZE  m  MOVE  s  SEARCH  o  SESSION  Ctrl q  QUIT                  Alt +  <n> New Pane  <←↓↑→> Change Focus  <+-> Resize  <f> Floating  │
-   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaaeffffffffgaaaeffffffgaaaeffffffffgaaaefffffffffgaaaaaaaaeffffffghhhhhhhhhhhhhhhhhiiiiiieffjfffffffffffgkllmmmclllllllllllllllneffjjfffffffffgeffjfffffffffffgo│
+   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaaeffffffffgaaaeffffffgaaaeffffffffgaaaefffffffffgaaaaaaaaeffffffg.................hhhhhheffifffffffffffgjkklllckkkkkkkkkkkkkkkmeffiifffffffffgeffifffffffffffg.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -1605,18 +1527,16 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: fg=text_unselected.base bg=text_unselected.bg bold
-i: fg=text_unselected.e0 bg=text_unselected.bg bold
-j: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
-k: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
-l: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-m: fg=ribbon_unselected.e0 bg=ribbon_unselected.e1 bold
-n: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
-o: bg=text_unselected.bg
+h: fg=text_unselected.e0 bg=text_unselected.bg bold
+i: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+j: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
+k: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+l: fg=ribbon_unselected.e0 bg=ribbon_unselected.e1 bold
+m: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
 
 == hovering line 0 column 171
  0 │ Ctrl g  UNLOCK  p  PANE  t  TAB  r  RESIZE  m  MOVE  s  SEARCH  o  SESSION  Ctrl q  QUIT                  Alt +  <n> New Pane  <←↓↑→> Change Focus  <+-> Resize  <f> Floating  │
-   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaaeffffffffgaaaeffffffgaaaeffffffffgaaaefffffffffgaaaaaaaaeffffffghhhhhhhhhhhhhhhhhiiiiiieffjfffffffffffgeffjjjjfffffffffffffffgkllcmlllllllllneffjfffffffffffgo│
+   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaaeffffffffgaaaeffffffgaaaeffffffffgaaaefffffffffgaaaaaaaaeffffffg.................hhhhhheffifffffffffffgeffiiiifffffffffffffffgjkkclkkkkkkkkkmeffifffffffffffg.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -1625,18 +1545,16 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: fg=text_unselected.base bg=text_unselected.bg bold
-i: fg=text_unselected.e0 bg=text_unselected.bg bold
-j: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
-k: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
-l: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-m: fg=ribbon_unselected.e0 bg=ribbon_unselected.e1 bold
-n: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
-o: bg=text_unselected.bg
+h: fg=text_unselected.e0 bg=text_unselected.bg bold
+i: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+j: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
+k: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+l: fg=ribbon_unselected.e0 bg=ribbon_unselected.e1 bold
+m: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
 
 == hovering line 0 column 172
  0 │ Ctrl g  UNLOCK  p  PANE  t  TAB  r  RESIZE  m  MOVE  s  SEARCH  o  SESSION  Ctrl q  QUIT                  Alt +  <n> New Pane  <←↓↑→> Change Focus  <+-> Resize  <f> Floating  │
-   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaaeffffffffgaaaeffffffgaaaeffffffffgaaaefffffffffgaaaaaaaaeffffffghhhhhhhhhhhhhhhhhiiiiiieffjfffffffffffgeffjjjjfffffffffffffffgkllmclllllllllneffjfffffffffffgo│
+   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaaeffffffffgaaaeffffffgaaaeffffffffgaaaefffffffffgaaaaaaaaeffffffg.................hhhhhheffifffffffffffgeffiiiifffffffffffffffgjkklckkkkkkkkkmeffifffffffffffg.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -1645,18 +1563,16 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: fg=text_unselected.base bg=text_unselected.bg bold
-i: fg=text_unselected.e0 bg=text_unselected.bg bold
-j: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
-k: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
-l: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-m: fg=ribbon_unselected.e0 bg=ribbon_unselected.e1 bold
-n: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
-o: bg=text_unselected.bg
+h: fg=text_unselected.e0 bg=text_unselected.bg bold
+i: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+j: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
+k: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+l: fg=ribbon_unselected.e0 bg=ribbon_unselected.e1 bold
+m: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
 
 == hovering line 0 column 183
  0 │ Ctrl g  UNLOCK  p  PANE  t  TAB  r  RESIZE  m  MOVE  s  SEARCH  o  SESSION  Ctrl q  QUIT                  Alt +  <n> New Pane  <←↓↑→> Change Focus  <+-> Resize  <f> Floating  │
-   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaaeffffffffgaaaeffffffgaaaeffffffffgaaaefffffffffgaaaaaaaaeffffffghhhhhhhhhhhhhhhhhiiiiiieffjfffffffffffgeffjjjjfffffffffffffffgeffjjfffffffffgkllmlllllllllllno│
+   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaaeffffffffgaaaeffffffgaaaeffffffffgaaaefffffffffgaaaaaaaaeffffffg.................hhhhhheffifffffffffffgeffiiiifffffffffffffffgeffiifffffffffgjkklkkkkkkkkkkkm.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -1665,11 +1581,9 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: fg=text_unselected.base bg=text_unselected.bg bold
-i: fg=text_unselected.e0 bg=text_unselected.bg bold
-j: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
-k: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
-l: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-m: fg=ribbon_unselected.e0 bg=ribbon_unselected.e1 bold
-n: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
-o: bg=text_unselected.bg
+h: fg=text_unselected.e0 bg=text_unselected.bg bold
+i: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+j: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
+k: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+l: fg=ribbon_unselected.e0 bg=ribbon_unselected.e1 bold
+m: fg=ribbon_unselected.e1 bg=text_unselected.bg bold

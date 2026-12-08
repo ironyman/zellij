@@ -148,10 +148,6 @@ pub fn plain_width(line: &PaintedLine) -> usize {
     display_width(&plain_text(line))
 }
 
-pub fn fill_line() -> String {
-    format!("{}\u{1b}[0K", serialize_text(&Text::from("").opaque()))
-}
-
 /// Clears the rest of the line to the terminal's own background, so the empty part of a bar is
 /// transparent (for terminals with a transparent or image background).
 pub fn clear_line() -> String {
