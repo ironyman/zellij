@@ -2518,6 +2518,46 @@ fn route_action_with_origin(
                 ))
                 .with_context(err_context)?;
         },
+        Action::NewAgentTab { agent } => {
+            match crate::ai_agents::command_for(&agent) {
+                Some(command) => {
+                    let tab_name = zellij_utils::ai_agents::AiAgent::from_name(&agent)
+                        .map(|agent| agent.label().to_owned());
+                    // like `zellij action new-tab -- <command>`, in the focused pane's folder
+                    let initial_panes = Some(vec![zellij_utils::data::CommandOrPlugin::Command(
+                        RunCommandAction {
+                            command: std::path::PathBuf::from(command),
+                            hold_on_close: true,
+                            ..Default::default()
+                        },
+                    )]);
+                    senders
+                        .send_to_screen(ScreenInstruction::NewTab(
+                            None,
+                            default_shell.clone(),
+                            None,
+                            vec![],
+                            tab_name,
+                            (None, None),
+                            initial_panes,
+                            false,
+                            true,
+                            (client_id, false),
+                            Some(NotificationEnd::new(completion_tx)),
+                        ))
+                        .with_context(err_context)?;
+                },
+                None => log::warn!("The AI agent '{}' isn't installed (see its *_command option)", agent),
+            }
+        },
+        Action::RedetectAiAgents => {
+            senders
+                .send_to_server(ServerInstruction::DetectAiAgents {
+                    client_id,
+                    only_unset: false,
+                })
+                .with_context(err_context)?;
+        },
         Action::TogglePaneSticky => {
             senders
                 .send_to_screen(ScreenInstruction::TogglePaneSticky(

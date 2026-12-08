@@ -219,6 +219,22 @@ const EXTRAS: &[Extra] = &[
         "sticky_pinned_panes",
         "Set sticky pinned panes (pinned floating panes follow you to every tab)",
     ),
+    label(
+        "claude_command",
+        "Set the Claude command (new tab button menu; \"\" hides it)",
+    ),
+    label(
+        "codex_command",
+        "Set the Codex command (new tab button menu; \"\" hides it)",
+    ),
+    label(
+        "opencode_command",
+        "Set the OpenCode command (new tab button menu; \"\" hides it)",
+    ),
+    label(
+        "antigravity_command",
+        "Set the Antigravity command (new tab button menu; \"\" hides it)",
+    ),
     both(
         "windows_console_host",
         "Set console host for new panes (Windows)",

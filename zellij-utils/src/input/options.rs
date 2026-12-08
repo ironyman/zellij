@@ -525,6 +525,30 @@ pub struct Options {
     #[clap(long, value_parser)]
     #[serde(default)]
     pub windows_console_host: Option<String>,
+    /// The command that runs Claude Code in a new tab, from the new tab button's menu: unset until
+    /// Zellij looks for it (it does when a session starts, and on "Redetect AI agents"), and
+    /// "" when it isn't installed (which hides it from the menu)
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub claude_command: Option<String>,
+    /// The command that runs Codex in a new tab, from the new tab button's menu: unset until
+    /// Zellij looks for it (it does when a session starts, and on "Redetect AI agents"), and
+    /// "" when it isn't installed (which hides it from the menu)
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub codex_command: Option<String>,
+    /// The command that runs OpenCode in a new tab, from the new tab button's menu: unset until
+    /// Zellij looks for it (it does when a session starts, and on "Redetect AI agents"), and
+    /// "" when it isn't installed (which hides it from the menu)
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub opencode_command: Option<String>,
+    /// The command that runs Antigravity in a new tab, from the new tab button's menu: unset until
+    /// Zellij looks for it (it does when a session starts, and on "Redetect AI agents"), and
+    /// "" when it isn't installed (which hides it from the menu)
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub antigravity_command: Option<String>,
     /// Detect the paths of files and folders that exist in the text of terminal panes, so they
     /// can be jumped to and opened (see the `DetectedPath` action): "off", "scroll" (while
     /// scrolled back or in scroll mode) or "buffer" (always)
@@ -1073,6 +1097,10 @@ impl Options {
         let windows_console_host = other
             .windows_console_host
             .or_else(|| self.windows_console_host.clone());
+        let claude_command = other.claude_command.or_else(|| self.claude_command.clone());
+        let codex_command = other.codex_command.or_else(|| self.codex_command.clone());
+        let opencode_command = other.opencode_command.or_else(|| self.opencode_command.clone());
+        let antigravity_command = other.antigravity_command.or_else(|| self.antigravity_command.clone());
         let path_detection = other.path_detection.or(self.path_detection.clone());
         let path_editor = other.path_editor.or(self.path_editor.clone());
         let bottom_bar_style = other.bottom_bar_style.or(self.bottom_bar_style);
@@ -1263,6 +1291,10 @@ impl Options {
             ai_notifications_focused_pane,
             sticky_pinned_panes,
             windows_console_host,
+            claude_command,
+            codex_command,
+            opencode_command,
+            antigravity_command,
             path_detection,
             path_editor,
             bottom_bar_style,
@@ -1384,6 +1416,10 @@ impl Options {
         let windows_console_host = other
             .windows_console_host
             .or_else(|| self.windows_console_host.clone());
+        let claude_command = other.claude_command.or_else(|| self.claude_command.clone());
+        let codex_command = other.codex_command.or_else(|| self.codex_command.clone());
+        let opencode_command = other.opencode_command.or_else(|| self.opencode_command.clone());
+        let antigravity_command = other.antigravity_command.or_else(|| self.antigravity_command.clone());
         let path_detection = other.path_detection.or(self.path_detection.clone());
         let path_editor = other.path_editor.or(self.path_editor.clone());
         let bottom_bar_style = other.bottom_bar_style.or(self.bottom_bar_style);
@@ -1577,6 +1613,10 @@ impl Options {
             ai_notifications_focused_pane,
             sticky_pinned_panes,
             windows_console_host,
+            claude_command,
+            codex_command,
+            opencode_command,
+            antigravity_command,
             path_detection,
             path_editor,
             bottom_bar_style,

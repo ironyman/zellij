@@ -262,6 +262,11 @@ const COMMANDS: &[(&str, &str, &str)] = &[
     ("Clear screen", "pane", "Clear"),
     ("Toggle pane in group", "pane", "TogglePaneInGroup"),
     ("New tab", "tab", "NewTab"),
+    (
+        "Redetect AI agents (Claude, Codex, OpenCode, Antigravity)",
+        "tab",
+        "RedetectAiAgents",
+    ),
     ("Close tab", "tab", "CloseTab"),
     (
         "Rename tab",

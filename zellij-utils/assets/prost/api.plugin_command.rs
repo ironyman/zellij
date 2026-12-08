@@ -853,6 +853,8 @@ pub struct OpenContextMenuPayload {
     pub line: u32,
     #[prost(uint32, tag="4")]
     pub column: u32,
+    #[prost(bool, tag="125")]
+    pub target_is_new_tab_button: bool,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

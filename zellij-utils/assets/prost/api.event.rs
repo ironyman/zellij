@@ -2009,6 +2009,7 @@ pub enum ContextMenuKind {
     PaneFrame = 1,
     Tab = 2,
     Bar = 3,
+    NewTabButton = 124,
 }
 impl ContextMenuKind {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -2021,6 +2022,7 @@ impl ContextMenuKind {
             ContextMenuKind::PaneFrame => "ContextMenuKindPaneFrame",
             ContextMenuKind::Tab => "ContextMenuKindTab",
             ContextMenuKind::Bar => "ContextMenuKindBar",
+            ContextMenuKind::NewTabButton => "ContextMenuKindNewTabButton",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -2030,6 +2032,7 @@ impl ContextMenuKind {
             "ContextMenuKindPaneFrame" => Some(Self::PaneFrame),
             "ContextMenuKindTab" => Some(Self::Tab),
             "ContextMenuKindBar" => Some(Self::Bar),
+            "ContextMenuKindNewTabButton" => Some(Self::NewTabButton),
             _ => None,
         }
     }

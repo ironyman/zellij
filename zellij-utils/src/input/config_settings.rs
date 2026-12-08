@@ -199,6 +199,10 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         sticky_pinned_panes,
         windows_console_host,
         tab_attention_style,
+        claude_command,
+        codex_command,
+        opencode_command,
+        antigravity_command,
         client_async_worker_tasks,
         nested_session_handling,
         dangerously_enable_paste_buffer_read,
@@ -433,6 +437,10 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         ),
         (SettingKey::WindowsConsoleHost, windows_console_host.clone()),
         (SettingKey::TabAttentionStyle, tab_attention_style.clone()),
+        (SettingKey::ClaudeCommand, claude_command.clone()),
+        (SettingKey::CodexCommand, codex_command.clone()),
+        (SettingKey::OpencodeCommand, opencode_command.clone()),
+        (SettingKey::AntigravityCommand, antigravity_command.clone()),
         (
             SettingKey::ClientAsyncWorkerTasks,
             display_text(client_async_worker_tasks),
@@ -1160,6 +1168,10 @@ pub fn copy_setting(target: &mut Config, source: &Config, key: SettingKey) {
         SettingKey::TabAttentionStyle => {
             options.tab_attention_style = from.tab_attention_style.clone()
         },
+        SettingKey::ClaudeCommand => options.claude_command = from.claude_command.clone(),
+        SettingKey::CodexCommand => options.codex_command = from.codex_command.clone(),
+        SettingKey::OpencodeCommand => options.opencode_command = from.opencode_command.clone(),
+        SettingKey::AntigravityCommand => options.antigravity_command = from.antigravity_command.clone(),
         SettingKey::ClientAsyncWorkerTasks => {
             options.client_async_worker_tasks = from.client_async_worker_tasks
         },
@@ -1439,6 +1451,7 @@ pub fn context_menu_lines(config: &Config) -> Vec<String> {
         ("pane", &menu.pane),
         ("tab", &menu.tab),
         ("bar", &menu.bar),
+        ("new_tab_button", &menu.new_tab_button),
         ("common", &menu.common),
     ];
     sections

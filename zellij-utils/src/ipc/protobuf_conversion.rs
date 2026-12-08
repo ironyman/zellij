@@ -1297,6 +1297,10 @@ impl From<crate::input::options::Options>
             ai_notifications_focused_pane: options.ai_notifications_focused_pane,
             sticky_pinned_panes: options.sticky_pinned_panes,
             windows_console_host: options.windows_console_host,
+            claude_command: options.claude_command,
+            codex_command: options.codex_command,
+            opencode_command: options.opencode_command,
+            antigravity_command: options.antigravity_command,
             path_detection: options.path_detection,
             path_editor: options.path_editor,
             bottom_bar_style: options.bottom_bar_style.map(|s| s.name().to_owned()),
@@ -1511,6 +1515,10 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Options>
             ai_notifications_focused_pane: options.ai_notifications_focused_pane,
             sticky_pinned_panes: options.sticky_pinned_panes,
             windows_console_host: options.windows_console_host,
+            claude_command: options.claude_command,
+            codex_command: options.codex_command,
+            opencode_command: options.opencode_command,
+            antigravity_command: options.antigravity_command,
             path_detection: options.path_detection,
             path_editor: options.path_editor,
             bottom_bar_style: options
@@ -1596,6 +1604,7 @@ impl From<crate::input::actions::Action>
             DenyAction,
             DetachAction,
             DetectedPathAction,
+            NewAgentTabAction, RedetectAiAgentsAction,
             DismissInfoPopupsAction,
             DumpDiagnosticsAction,
             DumpLayoutAction,
@@ -2644,6 +2653,12 @@ impl From<crate::input::actions::Action>
             },
             crate::input::actions::Action::TogglePaneSticky => {
                 ActionType::TogglePaneSticky(TogglePaneStickyAction {})
+            },
+            crate::input::actions::Action::NewAgentTab { agent } => {
+                ActionType::NewAgentTab(NewAgentTabAction { agent })
+            },
+            crate::input::actions::Action::RedetectAiAgents => {
+                ActionType::RedetectAiAgents(RedetectAiAgentsAction {})
             },
             crate::input::actions::Action::StackPanes { pane_ids } => {
                 ActionType::StackPanes(StackPanesAction {
@@ -3783,6 +3798,10 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Action>
             },
             ActionType::TogglePanePinned(_) => Ok(crate::input::actions::Action::TogglePanePinned),
             ActionType::TogglePaneSticky(_) => Ok(crate::input::actions::Action::TogglePaneSticky),
+            ActionType::NewAgentTab(new_agent_tab) => Ok(crate::input::actions::Action::NewAgentTab {
+                agent: new_agent_tab.agent,
+            }),
+            ActionType::RedetectAiAgents(_) => Ok(crate::input::actions::Action::RedetectAiAgents),
             ActionType::StackPanes(stack_panes_action) => {
                 Ok(crate::input::actions::Action::StackPanes {
                     pane_ids: stack_panes_action

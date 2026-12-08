@@ -1,5 +1,6 @@
 ---
 source: zellij-utils/src/setup.rs
+assertion_line: 1014
 expression: "format!(\"{:#?}\", options)"
 ---
 Options {
@@ -40,6 +41,10 @@ Options {
     ai_notifications_focused_pane: None,
     sticky_pinned_panes: None,
     windows_console_host: None,
+    claude_command: None,
+    codex_command: None,
+    opencode_command: None,
+    antigravity_command: None,
     path_detection: None,
     path_editor: None,
     bottom_bar_style: None,

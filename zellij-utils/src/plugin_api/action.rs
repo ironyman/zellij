@@ -1300,6 +1300,14 @@ impl TryFrom<ProtobufAction> for Action {
                 Some(_) => Err("TogglePanePinned should not have a payload"),
                 None => Ok(Action::TogglePanePinned),
             },
+            Some(ProtobufActionName::NewAgentTab) => match protobuf_action.optional_payload {
+                Some(OptionalPayload::NewAgentTabPayload(agent)) => Ok(Action::NewAgentTab { agent }),
+                _ => Err("Wrong payload for Action::NewAgentTab"),
+            },
+            Some(ProtobufActionName::RedetectAiAgents) => match protobuf_action.optional_payload {
+                Some(_) => Err("RedetectAiAgents should not have a payload"),
+                None => Ok(Action::RedetectAiAgents),
+            },
             Some(ProtobufActionName::TogglePaneSticky) => match protobuf_action.optional_payload {
                 Some(_) => Err("TogglePaneSticky should not have a payload"),
                 None => Ok(Action::TogglePaneSticky),
@@ -2649,6 +2657,14 @@ impl TryFrom<Action> for ProtobufAction {
             }),
             Action::TogglePanePinned { .. } => Ok(ProtobufAction {
                 name: ProtobufActionName::TogglePanePinned as i32,
+                optional_payload: None,
+            }),
+            Action::NewAgentTab { agent } => Ok(ProtobufAction {
+                name: ProtobufActionName::NewAgentTab as i32,
+                optional_payload: Some(OptionalPayload::NewAgentTabPayload(agent.clone())),
+            }),
+            Action::RedetectAiAgents => Ok(ProtobufAction {
+                name: ProtobufActionName::RedetectAiAgents as i32,
                 optional_payload: None,
             }),
             Action::TogglePaneSticky => Ok(ProtobufAction {

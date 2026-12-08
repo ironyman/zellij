@@ -2114,6 +2114,8 @@ pub enum ContextMenuKind {
     PaneFrame,
     Tab,
     Bar,
+    /// The new tab button of a tab bar
+    NewTabButton,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -2342,6 +2344,8 @@ impl ContextMenuEntry {
 pub enum ContextMenuTarget {
     Tab(usize),
     Bar,
+    /// The new tab button of a tab bar
+    NewTabButton,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -6299,6 +6303,10 @@ setting_keys! {
     StickyPinnedPanes => (TopLevel, "sticky_pinned_panes", false, Flag),
     WindowsConsoleHost => (TopLevel, "windows_console_host", false, Text),
     TabAttentionStyle => (TopLevel, "tab_attention_style", false, Text),
+    ClaudeCommand => (TopLevel, "claude_command", false, Text),
+    CodexCommand => (TopLevel, "codex_command", false, Text),
+    OpencodeCommand => (TopLevel, "opencode_command", false, Text),
+    AntigravityCommand => (TopLevel, "antigravity_command", false, Text),
     FrameRoundedCorners => (PaneFrames, "rounded_corners", false, Flag),
     FrameHideSessionName => (PaneFrames, "hide_session_name", false, Flag),
     FrameBorderStyle => (PaneFrames, "border_style", false, Text),

@@ -688,6 +688,9 @@ impl Action {
                 })?;
                 Ok(Action::DetectedPath { action })
             },
+            "NewAgentTab" => Ok(Action::NewAgentTab {
+                agent: string.to_owned(),
+            }),
             "Search" => {
                 let search_direction =
                     SearchDirection::from_str(string.as_str()).map_err(|_| {
@@ -1507,6 +1510,12 @@ impl Action {
             },
             Action::TogglePanePinned => Some(KdlNode::new("TogglePanePinned")),
             Action::TogglePaneSticky => Some(KdlNode::new("TogglePaneSticky")),
+            Action::NewAgentTab { agent } => {
+                let mut node = KdlNode::new("NewAgentTab");
+                node.push(agent.clone());
+                Some(node)
+            },
+            Action::RedetectAiAgents => Some(KdlNode::new("RedetectAiAgents")),
             Action::TogglePaneInGroup => Some(KdlNode::new("TogglePaneInGroup")),
             Action::ToggleGroupMarking => Some(KdlNode::new("ToggleGroupMarking")),
             Action::SetDarkTheme => Some(KdlNode::new("SetDarkTheme")),
@@ -2408,6 +2417,11 @@ impl TryFrom<(&KdlNode, &Options)> for Action {
                 action_arguments,
                 kdl_action
             ),
+            "NewAgentTab" => parse_kdl_action_char_or_string_arguments!(
+                action_name,
+                action_arguments,
+                kdl_action
+            ),
             "Run" => {
                 let arguments = action_arguments.iter().copied();
                 let mut args = kdl_arguments_that_are_strings(arguments)?;
@@ -2895,6 +2909,7 @@ impl TryFrom<(&KdlNode, &Options)> for Action {
                 Ok(Action::MoveTabToPosition { id, position })
             },
             "TogglePaneSticky" => Ok(Action::TogglePaneSticky),
+            "RedetectAiAgents" => Ok(Action::RedetectAiAgents),
             "TogglePaneInGroup" => Ok(Action::TogglePaneInGroup),
             "ToggleGroupMarking" => Ok(Action::ToggleGroupMarking),
             _ => Err(ConfigError::new_kdl_error(
@@ -3489,6 +3504,14 @@ impl Options {
         let windows_console_host =
             kdl_property_first_arg_as_string_or_error!(kdl_options, "windows_console_host")
                 .map(|(host, _entry)| host.to_string());
+        let claude_command = kdl_property_first_arg_as_string_or_error!(kdl_options, "claude_command")
+            .map(|(command, _entry)| command.to_string());
+        let codex_command = kdl_property_first_arg_as_string_or_error!(kdl_options, "codex_command")
+            .map(|(command, _entry)| command.to_string());
+        let opencode_command = kdl_property_first_arg_as_string_or_error!(kdl_options, "opencode_command")
+            .map(|(command, _entry)| command.to_string());
+        let antigravity_command = kdl_property_first_arg_as_string_or_error!(kdl_options, "antigravity_command")
+            .map(|(command, _entry)| command.to_string());
         let bottom_bar_style =
             match kdl_property_first_arg_as_string_or_error!(kdl_options, "bottom_bar_style") {
                 Some((string, entry)) => Some(BottomBarStyle::from_str(string).map_err(|_| {
@@ -3926,6 +3949,10 @@ impl Options {
             ai_notifications_focused_pane,
             sticky_pinned_panes,
             windows_console_host,
+            claude_command,
+            codex_command,
+            opencode_command,
+            antigravity_command,
             path_detection,
             path_editor,
             bottom_bar_style,
@@ -4624,6 +4651,45 @@ impl Options {
             Some(node)
         } else {
             None
+        }
+    }
+    /// One of the AI agent commands (`claude_command` etc.)
+    fn ai_agent_command_to_kdl(
+        &self,
+        name: &str,
+        value: Option<&str>,
+        label: &str,
+        example: &str,
+        add_comments: bool,
+    ) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}
+// The command that runs {} in a new tab, from the new tab button's menu. Zellij
+// looks for it when a session starts (if this is unset) and on \"Redetect AI agents\";
+// \"\" hides it from the menu",
+            " ", label
+        );
+        let create_node = |node_value: &str| -> KdlNode {
+            let mut node = KdlNode::new(name);
+            node.push(node_value.to_owned());
+            node
+        };
+        match value {
+            Some(value) => {
+                let mut node = create_node(value);
+                if add_comments {
+                    node.set_leading(format!("{}
+", comment_text));
+                }
+                Some(node)
+            },
+            None if add_comments => {
+                let mut node = create_node(example);
+                node.set_leading(format!("{}
+// ", comment_text));
+                Some(node)
+            },
+            None => None,
         }
     }
     fn windows_console_host_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
@@ -7017,6 +7083,18 @@ impl Options {
         }
         if let Some(windows_console_host) = self.windows_console_host_to_kdl(add_comments) {
             nodes.push(windows_console_host);
+        }
+        if let Some(node) = self.ai_agent_command_to_kdl("claude_command", self.claude_command.as_deref(), "Claude Code", "claude", add_comments) {
+            nodes.push(node);
+        }
+        if let Some(node) = self.ai_agent_command_to_kdl("codex_command", self.codex_command.as_deref(), "Codex", "codex", add_comments) {
+            nodes.push(node);
+        }
+        if let Some(node) = self.ai_agent_command_to_kdl("opencode_command", self.opencode_command.as_deref(), "OpenCode", "opencode", add_comments) {
+            nodes.push(node);
+        }
+        if let Some(node) = self.ai_agent_command_to_kdl("antigravity_command", self.antigravity_command.as_deref(), "Antigravity", "agy", add_comments) {
+            nodes.push(node);
         }
         if let Some(path_detection) = self.path_detection_to_kdl(add_comments) {
             nodes.push(path_detection);

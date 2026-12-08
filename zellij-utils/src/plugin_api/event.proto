@@ -423,6 +423,7 @@ enum ContextMenuKind {
   ContextMenuKindPaneFrame = 1;
   ContextMenuKindTab = 2;
   ContextMenuKindBar = 3;
+  ContextMenuKindNewTabButton = 124;
 }
 
 enum ClickedPaneAction {

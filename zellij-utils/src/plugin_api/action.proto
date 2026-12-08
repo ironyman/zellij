@@ -263,6 +263,7 @@ message Action {
     BarNamesPayload bar_names_payload = 71;
     KeybindPipePayload keybind_pipe_payload = 185;
     string detected_path_payload = 186;
+    string new_agent_tab_payload = 187;
   }
 }
 
@@ -630,6 +631,8 @@ enum ActionName {
     ToggleDebugLogging = 238;
     DetectedPath = 239;
     TogglePaneSticky = 240;
+    NewAgentTab = 241;
+    RedetectAiAgents = 242;
 }
 
 message Position {

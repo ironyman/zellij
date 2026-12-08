@@ -575,6 +575,10 @@ impl Screen {
                 Ok(tab) => (ContextMenuKind::Bar, Some(tab.position), Some(tab.id)),
                 Err(_) => return,
             },
+            ContextMenuTarget::NewTabButton => match self.get_active_tab(client_id) {
+                Ok(tab) => (ContextMenuKind::NewTabButton, Some(tab.position), Some(tab.id)),
+                Err(_) => return,
+            },
         };
         let pane_id = match kind {
             ContextMenuKind::Bar => Some(PaneId::Plugin(plugin_id).into()),
@@ -626,6 +630,10 @@ impl Screen {
         let entries = self.resolve_toggled_context_menu_labels(entries, &context);
         let entries = self.resolve_session_history_context_menu_entries(entries, client_id);
         let entries = self.resolve_hidden_bars_context_menu_entries(entries, &context);
+        // the AI agents that aren't installed
+        let entries = crate::ai_agents::entries_with_installed_agents(entries, |agent| {
+            crate::ai_agents::command_for(agent).is_some()
+        });
         let entries = if self.attention.config().enabled() {
             entries
         } else {
@@ -1639,10 +1647,31 @@ mod tests {
     #[test]
     fn every_default_tab_and_bar_item_reaches_the_plugin() {
         let config = zellij_utils::input::config::Config::from_default_assets().unwrap();
-        for kind in [ContextMenuKind::Tab, ContextMenuKind::Bar] {
+        for kind in [
+            ContextMenuKind::Tab,
+            ContextMenuKind::Bar,
+            ContextMenuKind::NewTabButton,
+        ] {
             let entries = config.context_menu.entries_for(kind);
             assert_eq!(entries_available_to_plugins(entries.clone()), entries);
         }
+        let new_tab_button: Vec<String> = config
+            .context_menu
+            .entries_for(ContextMenuKind::NewTabButton)
+            .iter()
+            .filter_map(|entry| entry.label().map(|label| label.to_owned()))
+            .collect();
+        assert_eq!(
+            new_tab_button,
+            vec![
+                "Shell",
+                "Claude",
+                "Codex",
+                "OpenCode",
+                "Antigravity",
+                "Redetect AI agents"
+            ]
+        );
         let labels: Vec<String> = config
             .context_menu
             .entries_for(ContextMenuKind::Tab)

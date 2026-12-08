@@ -958,6 +958,7 @@ impl TryFrom<ProtobufEvent> for Event {
                         Ok(ProtobufContextMenuKind::PaneFrame) => ContextMenuKind::PaneFrame,
                         Ok(ProtobufContextMenuKind::Tab) => ContextMenuKind::Tab,
                         Ok(ProtobufContextMenuKind::Bar) => ContextMenuKind::Bar,
+                        Ok(ProtobufContextMenuKind::NewTabButton) => ContextMenuKind::NewTabButton,
                         Err(_) => return Err("Unknown kind in the ContextMenu Event"),
                     };
                     let pane_id = match payload.pane_id {
@@ -1933,6 +1934,7 @@ impl TryFrom<Event> for ProtobufEvent {
                     ContextMenuKind::PaneFrame => ProtobufContextMenuKind::PaneFrame,
                     ContextMenuKind::Tab => ProtobufContextMenuKind::Tab,
                     ContextMenuKind::Bar => ProtobufContextMenuKind::Bar,
+                    ContextMenuKind::NewTabButton => ProtobufContextMenuKind::NewTabButton,
                 };
                 let pane_id = match context.pane_id {
                     Some(pane_id) => Some(pane_id.try_into()?),

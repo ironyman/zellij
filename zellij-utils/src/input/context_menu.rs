@@ -98,10 +98,13 @@ pub struct ContextMenuConfig {
     pub pane: Vec<ContextMenuEntry>,
     pub tab: Vec<ContextMenuEntry>,
     pub bar: Vec<ContextMenuEntry>,
+    /// The menu of a tab bar's new tab button (without the common items)
+    #[serde(default)]
+    pub new_tab_button: Vec<ContextMenuEntry>,
     pub common: Vec<ContextMenuEntry>,
 }
 
-pub const CONTEXT_MENU_SECTIONS: [&str; 4] = ["pane", "tab", "bar", "common"];
+pub const CONTEXT_MENU_SECTIONS: [&str; 5] = ["pane", "tab", "bar", "new_tab_button", "common"];
 
 impl ContextMenuConfig {
     pub fn section(&self, name: &str) -> Option<&Vec<ContextMenuEntry>> {
@@ -109,6 +112,7 @@ impl ContextMenuConfig {
             "pane" => Some(&self.pane),
             "tab" => Some(&self.tab),
             "bar" => Some(&self.bar),
+            "new_tab_button" => Some(&self.new_tab_button),
             "common" => Some(&self.common),
             _ => None,
         }
@@ -118,6 +122,7 @@ impl ContextMenuConfig {
             "pane" => Some(&mut self.pane),
             "tab" => Some(&mut self.tab),
             "bar" => Some(&mut self.bar),
+            "new_tab_button" => Some(&mut self.new_tab_button),
             "common" => Some(&mut self.common),
             _ => None,
         }
@@ -134,6 +139,7 @@ impl ContextMenuConfig {
             pane: pick(&self.pane, other.pane),
             tab: pick(&self.tab, other.tab),
             bar: pick(&self.bar, other.bar),
+            new_tab_button: pick(&self.new_tab_button, other.new_tab_button),
             common: pick(&self.common, other.common),
         }
     }
@@ -142,6 +148,10 @@ impl ContextMenuConfig {
             ContextMenuKind::Pane | ContextMenuKind::PaneFrame => &self.pane,
             ContextMenuKind::Tab => &self.tab,
             ContextMenuKind::Bar => &self.bar,
+            // a menu of its own: what to open in a new tab
+            ContextMenuKind::NewTabButton => {
+                return normalize_separators(self.new_tab_button.clone())
+            },
         };
         let mut entries = section.clone();
         entries.push(ContextMenuEntry::Separator);
@@ -447,6 +457,7 @@ mod tests {
             pane: vec![item("p")],
             tab: vec![item("t")],
             bar: vec![item("b")],
+            new_tab_button: vec![item("n")],
             common: vec![item("c")],
         };
         for (kind, first) in [
@@ -460,6 +471,11 @@ mod tests {
                 vec![item(first), ContextMenuEntry::Separator, item("c")]
             );
         }
+        // the new tab button's menu is only what to open
+        assert_eq!(
+            config.entries_for(ContextMenuKind::NewTabButton),
+            vec![item("n")]
+        );
     }
 
     #[test]
@@ -475,6 +491,7 @@ mod tests {
             ],
             tab: vec![],
             bar: vec![],
+            new_tab_button: vec![],
             common: vec![],
         };
         assert_eq!(

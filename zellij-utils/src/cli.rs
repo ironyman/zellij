@@ -2378,6 +2378,13 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
     /// Toggle whether the focused floating pane is sticky: shown in every tab, following you as
     /// you switch tabs
     TogglePaneSticky,
+    /// Open a new tab running an AI agent (claude, codex, opencode or antigravity), with the
+    /// command of its option (eg. claude_command)
+    NewAgentTab {
+        agent: String,
+    },
+    /// Look again for the AI agents that are installed, and save their commands in the config
+    RedetectAiAgents,
     /// Stack pane ids
     /// Ids are a space separated list of pane ids.
     /// They should either be in the form of `terminal_<int>` (eg. terminal_1), `plugin_<int>` (eg.

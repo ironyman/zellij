@@ -487,6 +487,34 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
             "true",
             Everyone,
         ),
+        SettingKey::ClaudeCommand => info(
+            "Claude command",
+            "The program that runs Claude Code in a new tab, from the new tab button's menu (\"\" hides it; found where it is installed when unset)",
+            Text(TextCheck::AnyText),
+            "claude",
+            Everyone,
+        ),
+        SettingKey::CodexCommand => info(
+            "Codex command",
+            "The program that runs Codex in a new tab, from the new tab button's menu (\"\" hides it; found where it is installed when unset)",
+            Text(TextCheck::AnyText),
+            "codex",
+            Everyone,
+        ),
+        SettingKey::OpencodeCommand => info(
+            "OpenCode command",
+            "The program that runs OpenCode in a new tab, from the new tab button's menu (\"\" hides it; found where it is installed when unset)",
+            Text(TextCheck::AnyText),
+            "opencode",
+            Everyone,
+        ),
+        SettingKey::AntigravityCommand => info(
+            "Antigravity command",
+            "The program that runs Antigravity in a new tab, from the new tab button's menu (\"\" hides it; found where it is installed when unset)",
+            Text(TextCheck::AnyText),
+            "agy",
+            Everyone,
+        ),
         SettingKey::WindowsConsoleHost => info(
             "Console host (Windows)",
             "The console host new panes run under: auto, openconsole, conhost, bundled, or the path to an OpenConsole.exe",
@@ -2102,6 +2130,9 @@ pub fn placement(key: SettingKey) -> (Category, &'static str) {
         OnQuit | OnForceClose => (C::General, "Quitting"),
         DefaultShell | DefaultCwd | DefaultLayout => (C::General, "Starting points"),
         NestedSessionHandling => (C::General, "Nested sessions"),
+        ClaudeCommand | CodexCommand | OpencodeCommand | AntigravityCommand => {
+            (C::General, "Programs")
+        },
         TaskManager | CommandOutputPager | CommandOutputPagerPlacement | PathEditor => {
             (C::General, "Programs")
         },

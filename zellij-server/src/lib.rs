@@ -14,6 +14,7 @@ pub mod panes;
 pub mod tab;
 pub mod vt_parser;
 
+pub mod ai_agents;
 pub mod attention;
 pub mod background_jobs;
 mod desktop_app;
@@ -263,6 +264,18 @@ pub enum ServerInstruction {
     EmitNestedSessionFrameToClient(ClientId, Vec<u8>),
     HostProgramStatus(Option<zellij_utils::attention::HostProgramStatus>),
     PopupStateChanged(ClientId, bool, bool),
+    /// Look for where the AI agents of the new tab button's menu are installed, and set the
+    /// options of the client's config with their commands: only those not looked for yet with
+    /// `only_unset` (when a session starts), all of them otherwise ("Redetect AI agents")
+    DetectAiAgents {
+        client_id: ClientId,
+        only_unset: bool,
+    },
+    AiAgentsDetected {
+        client_id: ClientId,
+        commands: Vec<(zellij_utils::ai_agents::AiAgent, String)>,
+        only_unset: bool,
+    },
 }
 
 impl From<&ServerInstruction> for ServerContext {
@@ -348,6 +361,8 @@ impl From<&ServerInstruction> for ServerContext {
             },
             ServerInstruction::PopupStateChanged(..) => ServerContext::PopupStateChanged,
             ServerInstruction::HostProgramStatus(..) => ServerContext::HostProgramStatus,
+            ServerInstruction::DetectAiAgents { .. } => ServerContext::DetectAiAgents,
+            ServerInstruction::AiAgentsDetected { .. } => ServerContext::AiAgentsDetected,
         }
     }
 }
@@ -1363,6 +1378,7 @@ impl SessionMetaData {
                 new_config.options.path_editor.clone(),
             );
             crate::tab::configure_pane_right_click(new_config.options.pane_right_click.as_deref());
+            crate::ai_agents::configure(&new_config.options);
             let shared_keybinds = match converted_keybinds
                 .iter()
                 .find(|(keybinds, _)| Arc::ptr_eq(keybinds, &new_config.keybinds))
@@ -4348,6 +4364,12 @@ pub fn start_server_impl(
                     client_attributes.size,
                     is_web_client,
                 );
+                // the AI agents of the new tab button's menu not looked for yet
+                #[cfg(not(test))]
+                let _ = to_server.send(ServerInstruction::DetectAiAgents {
+                    client_id,
+                    only_unset: true,
+                });
                 if starts_web_server_with_session(&runtime_config_options) {
                     start_web_server(&session_data);
                 }
@@ -5786,6 +5808,69 @@ pub fn start_server_impl(
                     session_data
                 );
             },
+            ServerInstruction::DetectAiAgents {
+                client_id,
+                only_unset,
+            } => {
+                let options = client_configuration(&session_data, client_id).options;
+                let agents = if only_unset {
+                    zellij_utils::ai_agents::undetected_agents(&options)
+                } else {
+                    zellij_utils::ai_agents::AiAgent::ALL.to_vec()
+                };
+                if !agents.is_empty() {
+                    let to_server = to_server.clone();
+                    let _ = std::thread::Builder::new()
+                        .name("ai_agents".to_owned())
+                        .spawn(move || {
+                            let commands = crate::ai_agents::detect(&agents);
+                            let _ = to_server.send(ServerInstruction::AiAgentsDetected {
+                                client_id,
+                                commands,
+                                only_unset,
+                            });
+                        });
+                }
+            },
+            ServerInstruction::AiAgentsDetected {
+                client_id,
+                commands,
+                only_unset,
+            } => {
+                let config_before = client_configuration(&session_data, client_id);
+                // (leaving the ones set meanwhile, eg. in the Settings pane)
+                let commands: Vec<_> = commands
+                    .into_iter()
+                    .filter(|(agent, _)| {
+                        !only_unset || agent.command_in(&config_before.options).is_none()
+                    })
+                    .collect();
+                let has_config_file = session_data
+                    .read()
+                    .unwrap()
+                    .as_ref()
+                    .map(|session_data| session_data.config_file_path.is_some())
+                    .unwrap_or(false);
+                if !commands.is_empty() {
+                    let config = zellij_utils::ai_agents::commands_as_config(&commands);
+                    let reconfigured = session_data.write().unwrap().as_mut().map(|session_data| {
+                        session_data
+                            .session_configuration
+                            .reconfigure_runtime_config(&client_id, config)
+                    });
+                    if let Some((new_config, runtime_config_changed)) = reconfigured {
+                        // without a config file, they are kept for the session
+                        apply_runtime_change(
+                            config_before,
+                            new_config,
+                            has_config_file,
+                            runtime_config_changed,
+                            &session_data,
+                            client_id,
+                        );
+                    }
+                }
+            },
             ServerInstruction::HostProgramStatus(status) => {
                 if last_host_program_status != status {
                     last_host_program_status = status.clone();
@@ -5917,6 +6002,7 @@ fn init_session(
         config_options.path_editor.clone(),
     );
     tab::configure_pane_right_click(config_options.pane_right_click.as_deref());
+    ai_agents::configure(&config_options);
 
     let pty_thread = thread::Builder::new()
         .name("pty".to_string())

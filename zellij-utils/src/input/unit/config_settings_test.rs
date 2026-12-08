@@ -123,6 +123,10 @@ fn every_option_set() -> Options {
         sticky_pinned_panes: Some(true),
         windows_console_host: Some("conhost".to_string()),
         tab_attention_style: Some("markers".to_string()),
+        claude_command: Some("claude".to_string()),
+        codex_command: Some("codex".to_string()),
+        opencode_command: Some(String::new()),
+        antigravity_command: Some("agy".to_string()),
     }
 }
 

@@ -590,6 +590,10 @@ fn test_client_messages() {
                 ai_notifications_focused_pane: Some(false),
                 sticky_pinned_panes: Some(true),
                 windows_console_host: Some("openconsole".to_owned()),
+                claude_command: Some("claude".to_owned()),
+                codex_command: Some("codex".to_owned()),
+                opencode_command: Some("opencode".to_owned()),
+                antigravity_command: Some("agy".to_owned()),
                 path_detection: Some("scroll".to_owned()),
                 path_editor: Some("zed".to_owned()),
                 bottom_bar_style: Some(crate::input::options::BottomBarStyle::Hidden),
@@ -3437,6 +3441,20 @@ fn test_client_messages() {
     });
     test_client_roundtrip!(ClientToServerMsg::Action {
         action: Action::ListClients,
+        terminal_id: Some(1),
+        client_id: Some(100),
+        is_cli_client: true,
+    });
+    test_client_roundtrip!(ClientToServerMsg::Action {
+        action: Action::NewAgentTab {
+            agent: "claude".to_owned(),
+        },
+        terminal_id: Some(1),
+        client_id: Some(100),
+        is_cli_client: true,
+    });
+    test_client_roundtrip!(ClientToServerMsg::Action {
+        action: Action::RedetectAiAgents,
         terminal_id: Some(1),
         client_id: Some(100),
         is_cli_client: true,

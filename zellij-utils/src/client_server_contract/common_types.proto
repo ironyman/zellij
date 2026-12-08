@@ -365,6 +365,8 @@ message Action {
     DetectedPathAction detected_path = 279;
     MarkPaneAttentionAction mark_pane_attention = 280;
     TogglePaneStickyAction toggle_pane_sticky = 281;
+    NewAgentTabAction new_agent_tab = 282;
+    RedetectAiAgentsAction redetect_ai_agents = 283;
   }
 }
 
@@ -491,6 +493,10 @@ message CurrentTabInfoAction {
 }
 message TogglePanePinnedAction {}
 message TogglePaneStickyAction {}
+message NewAgentTabAction {
+  string agent = 1;
+}
+message RedetectAiAgentsAction {}
 message TogglePaneInGroupAction {}
 message ToggleGroupMarkingAction {}
 
@@ -1431,6 +1437,10 @@ message Options {
   optional string windows_console_host = 225;
   optional string tab_attention_style = 226;
   reserved 227; // was tab_menu
+  optional string claude_command = 228;
+  optional string codex_command = 229;
+  optional string opencode_command = 230;
+  optional string antigravity_command = 231;
 }
 
 enum OnForceClose {

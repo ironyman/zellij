@@ -1,5 +1,6 @@
 ---
 source: zellij-utils/src/setup.rs
+assertion_line: 1090
 expression: "format!(\"{:#?}\", config)"
 ---
 Config {
@@ -7652,6 +7653,10 @@ Config {
         ai_notifications_focused_pane: None,
         sticky_pinned_panes: None,
         windows_console_host: None,
+        claude_command: None,
+        codex_command: None,
+        opencode_command: None,
+        antigravity_command: None,
         path_detection: None,
         path_editor: None,
         bottom_bar_style: None,
@@ -10227,6 +10232,81 @@ Config {
                 actions: [
                     Action(
                         Quit,
+                    ),
+                ],
+                toggled_label: None,
+            },
+        ],
+        new_tab_button: [
+            Item {
+                label: "Shell",
+                actions: [
+                    Action(
+                        NewTab {
+                            tiled_layout: None,
+                            floating_layouts: [],
+                            swap_tiled_layouts: None,
+                            swap_floating_layouts: None,
+                            tab_name: None,
+                            should_change_focus_to_new_tab: true,
+                            cwd: None,
+                            initial_panes: None,
+                            first_pane_unblock_condition: None,
+                        },
+                    ),
+                ],
+                toggled_label: None,
+            },
+            Item {
+                label: "Claude",
+                actions: [
+                    Action(
+                        NewAgentTab {
+                            agent: "claude",
+                        },
+                    ),
+                ],
+                toggled_label: None,
+            },
+            Item {
+                label: "Codex",
+                actions: [
+                    Action(
+                        NewAgentTab {
+                            agent: "codex",
+                        },
+                    ),
+                ],
+                toggled_label: None,
+            },
+            Item {
+                label: "OpenCode",
+                actions: [
+                    Action(
+                        NewAgentTab {
+                            agent: "opencode",
+                        },
+                    ),
+                ],
+                toggled_label: None,
+            },
+            Item {
+                label: "Antigravity",
+                actions: [
+                    Action(
+                        NewAgentTab {
+                            agent: "antigravity",
+                        },
+                    ),
+                ],
+                toggled_label: None,
+            },
+            Separator,
+            Item {
+                label: "Redetect AI agents",
+                actions: [
+                    Action(
+                        RedetectAiAgents,
                     ),
                 ],
                 toggled_label: None,

@@ -2637,6 +2637,8 @@ impl TryFrom<ProtobufPluginCommand> for PluginCommand {
                 Some(Payload::OpenContextMenuPayload(payload)) => {
                     let target = if payload.target_is_tab {
                         ContextMenuTarget::Tab(payload.tab_index as usize)
+                    } else if payload.target_is_new_tab_button {
+                        ContextMenuTarget::NewTabButton
                     } else {
                         ContextMenuTarget::Bar
                     };
@@ -4918,8 +4920,9 @@ impl TryFrom<PluginCommand> for ProtobufPluginCommand {
             } => {
                 let (target_is_tab, tab_index) = match target {
                     ContextMenuTarget::Tab(tab_index) => (true, tab_index as u32),
-                    ContextMenuTarget::Bar => (false, 0),
+                    ContextMenuTarget::Bar | ContextMenuTarget::NewTabButton => (false, 0),
                 };
+                let target_is_new_tab_button = target == ContextMenuTarget::NewTabButton;
                 Ok(ProtobufPluginCommand {
                     name: CommandName::OpenContextMenu as i32,
                     payload: Some(Payload::OpenContextMenuPayload(OpenContextMenuPayload {
@@ -4927,6 +4930,7 @@ impl TryFrom<PluginCommand> for ProtobufPluginCommand {
                         tab_index,
                         line: line as u32,
                         column: column as u32,
+                        target_is_new_tab_button,
                     })),
                 })
             },

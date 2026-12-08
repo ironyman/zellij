@@ -880,6 +880,8 @@ pub enum ServerContext {
     HostProgramStatus,
     PopupStateChanged,
     HostTerminalThemeModeChanged,
+    DetectAiAgents,
+    AiAgentsDetected,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

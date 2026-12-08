@@ -552,9 +552,13 @@ impl TabBar {
                         self.menu_request = Some(request);
                         return should_render;
                     }
-                    // a tab opens the context menu's "tab" section, the new tab button and the
-                    // empty space its "bar" section
-                    let target = context_menu_target(&slot_client.tab_line, col);
+                    // a tab opens the context menu's "tab" section, the new tab button its
+                    // "new_tab_button" section and the empty space its "bar" section
+                    let target = context_menu_target(
+                        &slot_client.tab_line,
+                        slot_client.new_tab_button_range,
+                        col,
+                    );
                     open_context_menu(target, (*line).max(0) as usize, col);
                 },
                 Mouse::ScrollUp(_) => {
@@ -833,7 +837,14 @@ impl TabBar {
 
 /// What a right click at `col` of the tab line opens: the "tab" section of the context menu on a
 /// tab, the "bar" section anywhere else (the new tab button, the empty space).
-fn context_menu_target(tab_line: &[LinePart], col: usize) -> ContextMenuTarget {
+fn context_menu_target(
+    tab_line: &[LinePart],
+    new_tab_button_range: Option<(usize, usize)>,
+    col: usize,
+) -> ContextMenuTarget {
+    if in_range(new_tab_button_range, col) {
+        return ContextMenuTarget::NewTabButton;
+    }
     match get_clicked_line_part(tab_line, col).and_then(|line_part| line_part.tab_index) {
         Some(tab_index) => ContextMenuTarget::Tab(tab_index),
         None => ContextMenuTarget::Bar,
@@ -1162,9 +1173,11 @@ mod tests {
     }
 
     #[test]
-    fn right_clicks_open_the_tab_or_the_bar_section_of_the_context_menu() {
+    fn right_clicks_open_the_tab_new_tab_button_or_bar_section_of_the_context_menu() {
         let client = client_with_tabs(&[10, 11, 12], 0);
         let mut bar = bar_with_line(client);
+        // a new tab button after the tabs (which end at column 12)
+        bar.slot_clients.get_mut(&(0, 1)).unwrap().new_tab_button_range = Some((13, 16));
         // none of them opens the bars' own menu (that is only for the system meters)
         bar.update_client(&Event::Mouse(Mouse::RightClick(0, 5)), 1, Some(0));
         assert!(bar.take_menu_request().is_none());
@@ -1176,19 +1189,21 @@ mod tests {
             .find(|(_, _, region)| matches!(region, TabBarRegion::Tab(_)))
             .map(|(start, _, _)| *start)
             .unwrap();
+        let button = slot_client.new_tab_button_range;
         assert!(matches!(
-            context_menu_target(line, tab_start),
+            context_menu_target(line, button, tab_start),
             ContextMenuTarget::Tab(_)
         ));
-        if let Some((start, _)) = slot_client.new_tab_button_range {
-            assert!(matches!(
-                context_menu_target(line, start),
-                ContextMenuTarget::Bar
-            ));
+        let (start, end) = button.unwrap();
+        for col in start..end {
+            assert_eq!(
+                context_menu_target(line, button, col),
+                ContextMenuTarget::NewTabButton
+            );
         }
-        assert!(matches!(
-            context_menu_target(line, slot_client.cols + 10),
+        assert_eq!(
+            context_menu_target(line, button, slot_client.cols + 10),
             ContextMenuTarget::Bar
-        ));
+        );
     }
 }

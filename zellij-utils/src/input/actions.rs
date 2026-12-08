@@ -722,6 +722,14 @@ pub enum Action {
     /// Toggle whether the focused floating pane is sticky: shown in every tab, following you as
     /// you switch tabs
     TogglePaneSticky,
+    /// Open a new tab running an AI agent ("claude", "codex", "opencode" or "antigravity"):
+    /// the command of its option (eg. `claude_command`), in the focused pane's folder
+    NewAgentTab {
+        agent: String,
+    },
+    /// Look again for the AI agents that are installed (see `NewAgentTab`), and save their
+    /// commands in the config
+    RedetectAiAgents,
     StackPanes {
         pane_ids: Vec<PaneId>,
     },
@@ -2423,6 +2431,8 @@ impl Action {
             },
             CliAction::ToggleMirrorResize => Ok(vec![Action::ToggleMirrorResize]),
             CliAction::TogglePaneSticky => Ok(vec![Action::TogglePaneSticky]),
+            CliAction::NewAgentTab { agent } => Ok(vec![Action::NewAgentTab { agent }]),
+            CliAction::RedetectAiAgents => Ok(vec![Action::RedetectAiAgents]),
             CliAction::StackPanes { pane_ids } => {
                 let mut malformed_ids = vec![];
                 let pane_ids = pane_ids

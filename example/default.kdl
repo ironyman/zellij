@@ -55,8 +55,9 @@ load_plugins {
     // "https://example.com/my-plugin.wasm"
 }
 
-// Right-click menu items, per clicked target: "pane", "tab", "bar" (tab bar or status bar background)
-// "common" items are added to the end of every menu
+// Right-click menu items, per clicked target: "pane", "tab", "bar" (tab bar or status bar background),
+// "new_tab_button" (the + of the tab bar)
+// "common" items are added to the end of every menu but the new tab button's
 // Actions ending in "ByPaneId"/"ById"/"ByTabId" apply to the clicked pane or tab when no id is given
 // Add clear-defaults=true to the block or to a section to replace the default items
 // Without clear-defaults, a section changes the default items:
@@ -136,6 +137,17 @@ context_menu {
         separator
         item "Detach" { Detach; }
         item "Exit session" { Quit; }
+    }
+    // the new tab button (+): what to open in a new tab. The AI agents are only shown when they are
+    // installed (see claude_command, codex_command, opencode_command and antigravity_command)
+    new_tab_button {
+        item "Shell" { NewTab; }
+        item "Claude" { NewAgentTab "claude"; }
+        item "Codex" { NewAgentTab "codex"; }
+        item "OpenCode" { NewAgentTab "opencode"; }
+        item "Antigravity" { NewAgentTab "antigravity"; }
+        separator
+        item "Redetect AI agents" { RedetectAiAgents; }
     }
     common {
         item "Show bars" { ShowBars; }

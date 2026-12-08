@@ -747,6 +747,7 @@ message OpenContextMenuPayload {
   uint32 tab_index = 2;
   uint32 line = 3;
   uint32 column = 4;
+  bool target_is_new_tab_button = 125;
 }
 
 message OpenPluginPopupPayload {
