@@ -170,6 +170,45 @@ pub fn dump_default_config() -> std::io::Result<()> {
     dump_asset(DEFAULT_CONFIG)
 }
 
+/// The config file `zellij setup --reset-config` replaces: --config / ZELLIJ_CONFIG_FILE, else
+/// config.kdl in --config-dir / ZELLIJ_CONFIG_DIR, else in the config dir zellij would use.
+pub fn config_file_to_reset(cli_args: &CliArgs) -> PathBuf {
+    cli_args.config.clone().unwrap_or_else(|| {
+        cli_args
+            .config_dir
+            .clone()
+            .or_else(find_default_config_dir)
+            .unwrap_or_else(xdg_config_dir)
+            .join(CONFIG_NAME)
+    })
+}
+
+/// Writes the default config to `config_file`. An existing file is first renamed to
+/// `<name>.bak` (or `<name>.bak.N` when that exists), and that backup path is returned.
+pub fn reset_config_file(config_file: &PathBuf) -> std::io::Result<Option<PathBuf>> {
+    let backup = if config_file.exists() {
+        let name = config_file
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| CONFIG_NAME.to_owned());
+        let mut backup = config_file.with_file_name(format!("{}.bak", name));
+        let mut n = 1;
+        while backup.exists() {
+            backup = config_file.with_file_name(format!("{}.bak.{}", name, n));
+            n += 1;
+        }
+        fs::rename(config_file, &backup)?;
+        Some(backup)
+    } else {
+        if let Some(parent) = config_file.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        None
+    };
+    fs::write(config_file, DEFAULT_CONFIG)?;
+    Ok(backup)
+}
+
 pub fn dump_specified_layout(layout: &str) -> std::io::Result<()> {
     if let Some(bundled_layout) = crate::distribution::builtin_layout(layout) {
         return dump_asset(bundled_layout.layout.as_bytes());
@@ -285,6 +324,12 @@ pub struct Setup {
     #[clap(long, value_parser)]
     pub dump_config: bool,
 
+    /// Replace the config file with the default one; the old file is kept next to it as
+    /// config.kdl.bak (or config.kdl.bak.N if that exists)
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub reset_config: bool,
+
     /// Disables loading of configuration file at default location,
     /// loads the defaults that zellij ships with
     #[clap(long, value_parser)]
@@ -364,8 +409,9 @@ pub struct Setup {
     pub keybinding_preset: Option<String>,
 }
 
-const SETUP_ONLY_FLAGS: [&str; 9] = [
+const SETUP_ONLY_FLAGS: [&str; 10] = [
     "dump_config",
+    "reset_config",
     "clean",
     "check",
     "dump_layout",
@@ -861,6 +907,26 @@ impl Setup {
     }
     fn handle_setup_commands(cli_args: &CliArgs) {
         if let Some(Command::Setup(ref setup)) = &cli_args.command {
+            if setup.reset_config {
+                let config_file = config_file_to_reset(cli_args);
+                match reset_config_file(&config_file) {
+                    Ok(backup) => {
+                        if let Some(backup) = backup {
+                            println!("Saved the old config as \"{}\"", backup.display());
+                        }
+                        println!("Wrote the default config to \"{}\"", config_file.display());
+                        process::exit(0);
+                    },
+                    Err(e) => {
+                        eprintln!(
+                            "Failed to reset the config file \"{}\": {}",
+                            config_file.display(),
+                            e
+                        );
+                        process::exit(1);
+                    },
+                }
+            }
             setup.from_cli().map_or_else(
                 |e| {
                     eprintln!("{:?}", e);
@@ -895,6 +961,24 @@ fn merge_attach_command_options(
 #[cfg(test)]
 mod setup_test {
     use super::Setup;
+
+    #[test]
+    fn reset_config_backs_up_the_old_file_and_writes_the_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let config_file = dir.path().join("config").join("config.kdl");
+        // no file yet: the folder is created and nothing is backed up
+        assert_eq!(super::reset_config_file(&config_file).unwrap(), None);
+        assert_eq!(std::fs::read(&config_file).unwrap(), super::DEFAULT_CONFIG);
+        std::fs::write(&config_file, "mine 1").unwrap();
+        let backup = super::reset_config_file(&config_file).unwrap().unwrap();
+        assert_eq!(backup, config_file.with_file_name("config.kdl.bak"));
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), "mine 1");
+        std::fs::write(&config_file, "mine 2").unwrap();
+        let backup = super::reset_config_file(&config_file).unwrap().unwrap();
+        assert_eq!(backup, config_file.with_file_name("config.kdl.bak.1"));
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), "mine 2");
+        assert_eq!(std::fs::read(&config_file).unwrap(), super::DEFAULT_CONFIG);
+    }
     use crate::cli::{CliArgs, Command};
     use crate::data::LayoutInfo;
     use crate::input::options::Options;
