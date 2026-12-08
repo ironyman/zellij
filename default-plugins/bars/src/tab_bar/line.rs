@@ -67,6 +67,12 @@ fn populate_tabs_in_tab_line(
         let total_size = collapsed_left.len + middle_size + collapsed_right.len;
 
         if total_size > cols {
+            // not room for both: keep the one that fits, so that the line shows tabs are hidden
+            if collapsed_left.len + middle_size <= cols {
+                tabs_to_render.insert(0, collapsed_left);
+            } else if middle_size + collapsed_right.len <= cols {
+                tabs_to_render.push(collapsed_right);
+            }
             break;
         }
 
@@ -249,6 +255,59 @@ fn tab_line_prefix(
     (parts, breadcrumb_range)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LockIndicator {
+    /// the new tab button turns red
+    Button,
+    /// "LOCKED" left of the tabs
+    Badge,
+}
+
+/// How the top bar shows that the session is locked (the `lock_indicator` option), if it does:
+/// with the "hidden" bottom bar style the bottom bar (which would say so) is hidden in locked
+/// mode. Not when locked is the base mode, since then the bottom bar shows up when unlocking.
+pub fn lock_indicator(mode_info: &ModeInfo) -> Option<LockIndicator> {
+    let locked = mode_info.bottom_bar_style == Some(BottomBarStyle::Hidden)
+        && mode_info.mode == InputMode::Locked
+        && mode_info.base_mode != Some(InputMode::Locked);
+    if !locked {
+        return None;
+    }
+    match mode_info.lock_indicator.as_deref() {
+        Some("badge") => Some(LockIndicator::Badge),
+        _ => Some(LockIndicator::Button),
+    }
+}
+
+fn lock_badge(capabilities: PluginCapabilities, dimmed: bool) -> LinePart {
+    let text = " LOCKED ";
+    let separator_width = display_width(tab_separator(capabilities));
+    let ribbon = Text::from(text).unpadded();
+    let ribbon = if dimmed {
+        ribbon.italic_all().unbold_all()
+    } else {
+        ribbon.color_range(3, ..)
+    };
+    LinePart {
+        part: serialize_ribbon(&ribbon),
+        len: display_width(text) + separator_width * 2,
+        tab_index: None,
+    }
+}
+
+/// What our options add to the tab line.
+#[derive(Default)]
+pub struct LineExtras<'a> {
+    /// only the tabs, without "Zellij (session-name)" (the "simplified" `top_bar_style`)
+    pub simplified: bool,
+    pub lock_indicator: Option<LockIndicator>,
+    /// replaces the right side (eg. with the system meters), given how many columns it can take
+    pub right_side: Option<&'a dyn Fn(usize) -> Option<LinePart>>,
+    /// where the new tab button was dragged to: the tabs get at least that much room, at the
+    /// expense of the right side
+    pub tab_area_end: Option<usize>,
+}
+
 pub fn tab_separator(capabilities: PluginCapabilities) -> &'static str {
     if !capabilities.arrow_fonts {
         ARROW_SEPARATOR
@@ -271,9 +330,10 @@ pub fn tab_line(
     hover: TabLineHover,
     dimmed: bool,
     breadcrumb_ancestry: &[String],
-    right_side_override: Option<LinePart>,
+    extras: LineExtras,
 ) -> (
     Vec<LinePart>,
+    Option<(usize, usize)>,
     Option<(usize, usize)>,
     Option<(usize, usize)>,
     Option<(usize, usize)>,
@@ -286,6 +346,7 @@ pub fn tab_line(
         tabs_before_active.pop().unwrap()
     };
     let (mut prefix, mut breadcrumb_range) = match hide_session_name {
+        _ if extras.simplified => (vec![], None),
         true => tab_line_prefix(None, cols, dimmed, &[], false),
         false => tab_line_prefix(
             session_name,
@@ -295,14 +356,60 @@ pub fn tab_line(
             hover.breadcrumb,
         ),
     };
-    if get_current_title_len(&prefix) + active_tab.len > cols {
+    if !extras.simplified && get_current_title_len(&prefix) + active_tab.len > cols {
         let (short_prefix, short_breadcrumb_range) =
             tab_line_prefix(None, cols, dimmed, &[], false);
         prefix = short_prefix;
         breadcrumb_range = short_breadcrumb_range;
     }
+    let mut lock_badge_range = None;
+    if extras.lock_indicator == Some(LockIndicator::Badge) {
+        let badge = lock_badge(capabilities, dimmed);
+        if badge.len + get_current_title_len(&prefix) + active_tab.len <= cols {
+            lock_badge_range = Some((0, badge.len));
+            breadcrumb_range =
+                breadcrumb_range.map(|(start, end)| (start + badge.len, end + badge.len));
+            prefix.insert(0, badge);
+        }
+    }
+
+    let supports_arrow_fonts = !capabilities.arrow_fonts;
+    let new_tab_button_hovered = if hover.new_tab_button {
+        true
+    } else if supports_arrow_fonts {
+        false
+    } else {
+        is_alternate_tab
+    };
+    let new_tab_button = new_tab_button_line_part(
+        capabilities,
+        new_tab_button_hovered,
+        dimmed,
+        extras.lock_indicator == Some(LockIndicator::Button),
+    );
 
     let prefix_len = get_current_title_len(&prefix);
+    // with our right side, the new tab button stays at the end of the tabs (after the collapsed
+    // ones) when there is room for it next to the active tab, and so do the "+N" of the tabs that
+    // do not fit (the most they can take)
+    let (button_len, collapsed_len) = if extras.right_side.is_some() {
+        let button_len = if prefix_len + active_tab.len + new_tab_button.len <= cols {
+            new_tab_button.len
+        } else {
+            0
+        };
+        let separator = tab_separator(capabilities);
+        let collapsed_len = left_more_message(tabs_before_active.len(), separator, 0, dimmed).len
+            + right_more_message(tabs_after_active.len(), separator, 0, dimmed).len;
+        let collapsed_len = if prefix_len + active_tab.len + button_len + collapsed_len <= cols {
+            collapsed_len
+        } else {
+            0
+        };
+        (button_len, collapsed_len)
+    } else {
+        (0, 0)
+    };
     let indicator_budget = cols.saturating_sub(prefix_len + active_tab.len);
     let mut scroll_part = active_pane_scroll
         .filter(|(position, _)| *position > 0)
@@ -338,11 +445,19 @@ pub fn tab_line(
         session_indicator_text = None;
         scroll_part = None;
     }
-    if let Some(right_side_override) = right_side_override {
-        swap_layout_indicator = Some(right_side_override);
+    if let Some(right_side) = extras.right_side {
+        // it comes before the tabs other than the active one, unless they were given more room
+        let budget = cols.saturating_sub(prefix_len + active_tab.len + button_len + collapsed_len);
+        let budget = match extras.tab_area_end {
+            Some(end) => budget.min(cols.saturating_sub(end)),
+            None => budget,
+        };
+        swap_layout_indicator = right_side(budget);
+        session_indicator_text = None;
+        scroll_part = None;
     }
     let indicator_len = swap_layout_indicator.as_ref().map(|s| s.len).unwrap_or(0);
-    if indicator_len > 0 && prefix_len + active_tab.len + indicator_len > cols {
+    if indicator_len > 0 && prefix_len + active_tab.len + button_len + indicator_len > cols {
         swap_layout_indicator = None;
         session_indicator_text = None;
         scroll_part = None;
@@ -356,21 +471,12 @@ pub fn tab_line(
         &mut tabs_before_active,
         &mut tabs_after_active,
         &mut tabs_to_render,
-        cols.saturating_sub(non_tab_len),
+        cols.saturating_sub(non_tab_len + button_len),
         capabilities,
         dimmed,
     );
     prefix.append(&mut tabs_to_render);
 
-    let supports_arrow_fonts = !capabilities.arrow_fonts;
-    let new_tab_button_hovered = if hover.new_tab_button {
-        true
-    } else if supports_arrow_fonts {
-        false
-    } else {
-        is_alternate_tab
-    };
-    let new_tab_button = new_tab_button_line_part(capabilities, new_tab_button_hovered, dimmed);
     let used = prefix.iter().map(|p| p.len).sum::<usize>();
     let current_indicator_len = swap_layout_indicator.as_ref().map(|s| s.len).unwrap_or(0);
     let room = cols
@@ -407,7 +513,7 @@ pub fn tab_line(
             );
             session_indicator_range = Some((start, start + SessionIndicator::width_of(text)));
         }
-        let padding = opaque_spacer(remaining_space);
+        let padding = crate::painting::transparent_spacer(remaining_space);
         let padding_len = remaining_space;
         if padding_len > 0 {
             prefix.push(LinePart {
@@ -424,6 +530,7 @@ pub fn tab_line(
         new_tab_button_range,
         breadcrumb_range,
         session_indicator_range,
+        lock_badge_range,
     )
 }
 
@@ -469,6 +576,7 @@ fn new_tab_button_line_part(
     capabilities: PluginCapabilities,
     hovered: bool,
     dimmed: bool,
+    locked: bool,
 ) -> LinePart {
     let separator = tab_separator(capabilities);
     let separator_width = display_width(separator);
@@ -476,6 +584,9 @@ fn new_tab_button_line_part(
     let ribbon = Text::from(format!(" {} ", text)).unpadded();
     let ribbon = if dimmed {
         ribbon.italic_all().unbold_all()
+    } else if locked {
+        // (see `lock_indicator`)
+        ribbon.selected().color_range(3, ..)
     } else if hovered {
         ribbon.hovered()
     } else {

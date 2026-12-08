@@ -6131,25 +6131,25 @@ mod tests {
                 SystemMetersStyle::Bars,
                 SystemMetersLabels::Letters
             )),
-            "c ▄ m ▆ d ▂ n ▃ g  +128    -7 AI ▅ AI7 ▃"
+            "c ▄ m ▆ d ▂ n ▃ g +128 -7 AI ▅ AI7 ▃"
         );
         assert_eq!(
             meter_preview(&settings(
                 SystemMetersStyle::Braille,
                 SystemMetersLabels::Emoji
             )),
-            "▣ ⣧ ▤ ⣶ ▮ ⣀ ⇅ ⣤ ±  +128    -7 AI ⣴ AI7 ⣤"
+            "▣ ⣧ ▤ ⣶ ▮ ⣀ ⇅ ⣤ ± +128 -7 AI ⣴ AI7 ⣤"
         );
         assert_eq!(
             meter_preview(&settings(
                 SystemMetersStyle::Text,
                 SystemMetersLabels::Ascii
             )),
-            "CPU  45% RAM  70% DSK  20% NET 3.0M GIT  +128    -7 AI  62% AI7  37%"
+            "CPU  45% RAM  70% DSK  20% NET 3.0M GIT +128 -7 AI  62% AI7  37%"
         );
         assert_eq!(
             meter_preview(&settings(SystemMetersStyle::Bars, SystemMetersLabels::None)),
-            "▄▆▂▃  +128    -7 ▅▃"
+            "▄▆▂▃ +128 -7 ▅▃"
         );
         assert_eq!(
             cycle(&[1, 2, 3], 1, -1),

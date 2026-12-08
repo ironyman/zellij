@@ -1,10 +1,11 @@
 ---
 source: default-plugins/bars/src/render_tests/tab_bar.rs
+assertion_line: 57
 expression: report.finish()
 ---
 == Rgb, simplified_ui: false, case 0
  0 │ Zellij (my-session)  one  two  three  +                                          │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffgbcccccccdbcccdhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffgbcccccccdbcccd.........................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -13,11 +14,10 @@ d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_selected.bg bold
 f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == Rgb, simplified_ui: false, case 1
  0 │ Zellij (my-session)  one  two ●  three  +                                        │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffffgbcccccccdbcccdhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffffgbcccccccdbcccd.......................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -26,11 +26,10 @@ d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_selected.bg bold
 f: fg=ribbon_selected.e3 bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == Rgb, simplified_ui: false, case 2
  0 │ Zellij (my-session)  one  two (FULLSCREEN) ✗ [  ] three  +                       │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffffffffffffffffffghfibcccccccdbcccdjjjjjjjjjjjjjjjjjjjjjj│
+   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffffffffffffffffffghfibcccccccdbcccd......................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -41,11 +40,10 @@ f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 g: fg=text_unselected.base bg=player_4
 h: fg=text_unselected.base bg=player_9
 i: fg=ribbon_selected.bg bg=text_unselected.bg bold
-j: bg=text_unselected.bg
 
 == Rgb, simplified_ui: false, case 3
  0 │ Zellij (my-session)  one  two (SYNC) ⊘  three  +                                 │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdeffffffffffffgghbcccccccdbcccdiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+   │aaaaaaaaaaaaaaaaaaaaabcccccdeffffffffffffgghbcccccccdbcccd................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -55,11 +53,10 @@ e: fg=text_unselected.bg bg=ribbon_selected.bg bold
 f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.base bg=ribbon_selected.bg dim
 h: fg=ribbon_selected.bg bg=text_unselected.bg bold
-i: bg=text_unselected.bg
 
 == Rgb, simplified_ui: false, case 4
  0 │ Zellij (my-session)  one  two ◐ [ ] three  +                                     │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffggfhfibcccccccdbcccdjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj│
+   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffggfhfibcccccccdbcccd....................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -70,31 +67,28 @@ f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.base bg=ribbon_selected.bg
 h: fg=text_unselected.base bg=player_1
 i: fg=ribbon_selected.bg bg=text_unselected.bg bold
-j: bg=text_unselected.bg
 
 == Rgb, simplified_ui: true, case 0
  0 │ Zellij (my-session)  one  two  three  +                                                  │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccbbbbbbbdddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccbbbbbbbddd.................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-e: bg=text_unselected.bg
 
 == Rgb, simplified_ui: true, case 1
  0 │ Zellij (my-session)  one  two !  three  +                                                │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccccbbbbbbbdddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccccbbbbbbbddd...............................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 c: fg=ribbon_selected.e3 bg=ribbon_selected.bg bold
 d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-e: bg=text_unselected.bg
 
 == Rgb, simplified_ui: true, case 2
  0 │ Zellij (my-session)  one  two (FULLSCREEN) x [  ] three  +                               │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccccccccccccccccccdecbbbbbbbfffgggggggggggggggggggggggggggggg│
+   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccccccccccccccccccdecbbbbbbbfff..............................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -102,22 +96,20 @@ c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=text_unselected.base bg=player_4
 e: fg=text_unselected.base bg=player_9
 f: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-g: bg=text_unselected.bg
 
 == Rgb, simplified_ui: true, case 3
  0 │ Zellij (my-session)  one  two (SYNC) -  three  +                                         │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbccccccccccccddbbbbbbbeeeffffffffffffffffffffffffffffffffffffffff│
+   │aaaaaaaaaaaaaaaaaaaaabbbbbccccccccccccddbbbbbbbeee........................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_selected.base bg=ribbon_selected.bg dim
 e: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-f: bg=text_unselected.bg
 
 == Rgb, simplified_ui: true, case 4
  0 │ Zellij (my-session)  one  two > [ ] three  +                                             │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccddcecbbbbbbbfffgggggggggggggggggggggggggggggggggggggggggggg│
+   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccddcecbbbbbbbfff............................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -125,11 +117,10 @@ c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_selected.base bg=ribbon_selected.bg
 e: fg=text_unselected.base bg=player_1
 f: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-g: bg=text_unselected.bg
 
 == EightBit, simplified_ui: false, case 0
  0 │ Zellij (my-session)  one  two  three  +                                          │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffgbcccccccdbcccdhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffgbcccccccdbcccd.........................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -138,11 +129,10 @@ d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_selected.bg bold
 f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == EightBit, simplified_ui: false, case 1
  0 │ Zellij (my-session)  one  two ●  three  +                                        │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffffgbcccccccdbcccdhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffffgbcccccccdbcccd.......................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -151,11 +141,10 @@ d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_selected.bg bold
 f: fg=ribbon_selected.e3 bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == EightBit, simplified_ui: false, case 2
  0 │ Zellij (my-session)  one  two (FULLSCREEN) ✗ [  ] three  +                       │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffffffffffffffffffghfibcccccccdbcccdjjjjjjjjjjjjjjjjjjjjjj│
+   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffffffffffffffffffghfibcccccccdbcccd......................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -166,11 +155,10 @@ f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 g: fg=text_unselected.base bg=player_4
 h: fg=text_unselected.base bg=player_9
 i: fg=ribbon_selected.bg bg=text_unselected.bg bold
-j: bg=text_unselected.bg
 
 == EightBit, simplified_ui: false, case 3
  0 │ Zellij (my-session)  one  two (SYNC) ⊘  three  +                                 │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdeffffffffffffgghbcccccccdbcccdiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+   │aaaaaaaaaaaaaaaaaaaaabcccccdeffffffffffffgghbcccccccdbcccd................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -180,11 +168,10 @@ e: fg=text_unselected.bg bg=ribbon_selected.bg bold
 f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.base bg=ribbon_selected.bg dim
 h: fg=ribbon_selected.bg bg=text_unselected.bg bold
-i: bg=text_unselected.bg
 
 == EightBit, simplified_ui: false, case 4
  0 │ Zellij (my-session)  one  two ◐ [ ] three  +                                     │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffggfhfibcccccccdbcccdjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj│
+   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffggfhfibcccccccdbcccd....................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -195,31 +182,28 @@ f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.base bg=ribbon_selected.bg
 h: fg=text_unselected.base bg=player_1
 i: fg=ribbon_selected.bg bg=text_unselected.bg bold
-j: bg=text_unselected.bg
 
 == EightBit, simplified_ui: true, case 0
  0 │ Zellij (my-session)  one  two  three  +                                                  │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccbbbbbbbdddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccbbbbbbbddd.................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-e: bg=text_unselected.bg
 
 == EightBit, simplified_ui: true, case 1
  0 │ Zellij (my-session)  one  two !  three  +                                                │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccccbbbbbbbdddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccccbbbbbbbddd...............................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 c: fg=ribbon_selected.e3 bg=ribbon_selected.bg bold
 d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-e: bg=text_unselected.bg
 
 == EightBit, simplified_ui: true, case 2
  0 │ Zellij (my-session)  one  two (FULLSCREEN) x [  ] three  +                               │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccccccccccccccccccdecbbbbbbbfffgggggggggggggggggggggggggggggg│
+   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccccccccccccccccccdecbbbbbbbfff..............................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -227,22 +211,20 @@ c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=text_unselected.base bg=player_4
 e: fg=text_unselected.base bg=player_9
 f: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-g: bg=text_unselected.bg
 
 == EightBit, simplified_ui: true, case 3
  0 │ Zellij (my-session)  one  two (SYNC) -  three  +                                         │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbccccccccccccddbbbbbbbeeeffffffffffffffffffffffffffffffffffffffff│
+   │aaaaaaaaaaaaaaaaaaaaabbbbbccccccccccccddbbbbbbbeee........................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_selected.base bg=ribbon_selected.bg dim
 e: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-f: bg=text_unselected.bg
 
 == EightBit, simplified_ui: true, case 4
  0 │ Zellij (my-session)  one  two > [ ] three  +                                             │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccddcecbbbbbbbfffgggggggggggggggggggggggggggggggggggggggggggg│
+   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccddcecbbbbbbbfff............................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -250,11 +232,10 @@ c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_selected.base bg=ribbon_selected.bg
 e: fg=text_unselected.base bg=player_1
 f: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
-g: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: false, case 0
  0 │ Zellij (my-session)  one  two  three  +                                          │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffgbcccccccdbcccdhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffgbcccccccdbcccd.........................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -263,11 +244,10 @@ d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_selected.bg bold
 f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: false, case 1
  0 │ Zellij (my-session)  one  two ●  three  +                                        │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffffgbcccccccdbcccdhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffffgbcccccccdbcccd.......................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -276,11 +256,10 @@ d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_selected.bg bold
 f: fg=ribbon_selected.e3 bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: false, case 2
  0 │ Zellij (my-session)  one  two (FULLSCREEN) ✗ [  ] three  +                       │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffffffffffffffffffghfibcccccccdbcccdjjjjjjjjjjjjjjjjjjjjjj│
+   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffffffffffffffffffghfibcccccccdbcccd......................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -291,11 +270,10 @@ f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 g: fg=text_unselected.base bg=player_4
 h: fg=text_unselected.base bg=player_9
 i: fg=ribbon_selected.bg bg=text_unselected.bg bold
-j: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: false, case 3
  0 │ Zellij (my-session)  one  two (SYNC) ⊘  three  +                                 │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdeffffffffffffgghbcccccccdbcccdiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+   │aaaaaaaaaaaaaaaaaaaaabcccccdeffffffffffffgghbcccccccdbcccd................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -305,11 +283,10 @@ e: fg=text_unselected.bg bg=ribbon_selected.bg bold
 f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.base bg=ribbon_selected.bg dim
 h: fg=ribbon_selected.bg bg=text_unselected.bg bold
-i: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: false, case 4
  0 │ Zellij (my-session)  one  two ◐ [ ] three  +                                     │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffggfhfibcccccccdbcccdjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj│
+   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffggfhfibcccccccdbcccd....................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -320,31 +297,28 @@ f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.base bg=ribbon_selected.bg
 h: fg=text_unselected.base bg=player_1
 i: fg=ribbon_selected.bg bg=text_unselected.bg bold
-j: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: true, case 0
  0 │ Zellij (my-session)  one  two  three  +                                                  │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccbbbbbbbdddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccbbbbbbbddd.................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_hover.base bg=ribbon_hover.bg bold
-e: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: true, case 1
  0 │ Zellij (my-session)  one  two !  three  +                                                │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccccbbbbbbbdddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccccbbbbbbbddd...............................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 c: fg=ribbon_selected.e3 bg=ribbon_selected.bg bold
 d: fg=ribbon_hover.base bg=ribbon_hover.bg bold
-e: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: true, case 2
  0 │ Zellij (my-session)  one  two (FULLSCREEN) x [  ] three  +                               │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccccccccccccccccccdecbbbbbbbfffgggggggggggggggggggggggggggggg│
+   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccccccccccccccccccdecbbbbbbbfff..............................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -352,22 +326,20 @@ c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=text_unselected.base bg=player_4
 e: fg=text_unselected.base bg=player_9
 f: fg=ribbon_hover.base bg=ribbon_hover.bg bold
-g: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: true, case 3
  0 │ Zellij (my-session)  one  two (SYNC) -  three  +                                         │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbccccccccccccddbbbbbbbeeeffffffffffffffffffffffffffffffffffffffff│
+   │aaaaaaaaaaaaaaaaaaaaabbbbbccccccccccccddbbbbbbbeee........................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_selected.base bg=ribbon_selected.bg dim
 e: fg=ribbon_hover.base bg=ribbon_hover.bg bold
-f: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: true, case 4
  0 │ Zellij (my-session)  one  two > [ ] three  +                                             │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccddcecbbbbbbbfffgggggggggggggggggggggggggggggggggggggggggggg│
+   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccddcecbbbbbbbfff............................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -375,4 +347,3 @@ c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_selected.base bg=ribbon_selected.bg
 e: fg=text_unselected.base bg=player_1
 f: fg=ribbon_hover.base bg=ribbon_hover.bg bold
-g: bg=text_unselected.bg

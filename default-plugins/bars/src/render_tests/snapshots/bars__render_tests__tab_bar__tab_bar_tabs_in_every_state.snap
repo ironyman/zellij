@@ -1,10 +1,11 @@
 ---
 source: default-plugins/bars/src/render_tests/tab_bar.rs
+assertion_line: 40
 expression: report.finish()
 ---
 == Rgb, simplified_ui: false, active tab 0
  0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                                 │
-   │aaaaaaaaaaaaaaaaaaaaabcccccccdefffffffffffffffffffgefffffffffffffgehhhhhhhhhgeffffffffgeffffffiigeffffffiigeffffffffgeffffffffgeffffffjjgeffffffffklmfgeffffffffiigefffgnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn│
+   │aaaaaaaaaaaaaaaaaaaaabcccccccdefffffffffffffffffffgefffffffffffffgehhhhhhhhhgeffffffffgeffffffiigeffffffiigeffffffffgeffffffffgeffffffjjgeffffffffklmfgeffffffffiigefffg................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -19,11 +20,10 @@ j: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim
 k: fg=text_unselected.base bg=player_1
 l: fg=text_unselected.base bg=player_2
 m: fg=text_unselected.base bg=player_3
-n: bg=text_unselected.bg
 
 == Rgb, simplified_ui: false, active tab 3
  0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                                 │
-   │aaaaaaaaaaaaaaaaaaaaabcccccccdbcccccccccccccccccccdbcccccccccccccdefffffffffgbccccccccdbcccccchhdbcccccchhdbccccccccdbccccccccdbcccccciidbccccccccjklcdbcccccccchhdbcccdmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm│
+   │aaaaaaaaaaaaaaaaaaaaabcccccccdbcccccccccccccccccccdbcccccccccccccdefffffffffgbccccccccdbcccccchhdbcccccchhdbccccccccdbccccccccdbcccccciidbccccccccjklcdbcccccccchhdbcccd................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -37,11 +37,10 @@ i: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim
 j: fg=text_unselected.base bg=player_1
 k: fg=text_unselected.base bg=player_2
 l: fg=text_unselected.base bg=player_3
-m: bg=text_unselected.bg
 
 == Rgb, simplified_ui: true, active tab 0
  0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                                           │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccdddddddddddddeeeeeeeeeddddddddccccccffddddddggccccccccddddddddcccccchhddddddddijkdccccccccffdddllllllllllllllllllllllllllllllllllllllllllllllllllllllllll│
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccdddddddddddddeeeeeeeeeddddddddccccccffddddddggccccccccddddddddcccccchhddddddddijkdccccccccffddd..........................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
@@ -54,11 +53,10 @@ h: fg=ribbon_unselected.base bg=ribbon_unselected.e1 dim
 i: fg=text_unselected.base bg=player_1
 j: fg=text_unselected.base bg=player_2
 k: fg=text_unselected.base bg=player_3
-l: bg=text_unselected.bg
 
 == Rgb, simplified_ui: true, active tab 3
  0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                                           │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccbbbbbbbbbbbbbdddddddddbbbbbbbbcccccceebbbbbbffccccccccbbbbbbbbccccccggbbbbbbbbhijbcccccccceebbbkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccbbbbbbbbbbbbbdddddddddbbbbbbbbcccccceebbbbbbffccccccccbbbbbbbbccccccggbbbbbbbbhijbcccccccceebbb..........................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -70,11 +68,10 @@ g: fg=ribbon_unselected.base bg=ribbon_unselected.e1 dim
 h: fg=text_unselected.base bg=player_1
 i: fg=text_unselected.base bg=player_2
 j: fg=text_unselected.base bg=player_3
-k: bg=text_unselected.bg
 
 == EightBit, simplified_ui: false, active tab 0
  0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                                 │
-   │aaaaaaaaaaaaaaaaaaaaabcccccccdefffffffffffffffffffgefffffffffffffgehhhhhhhhhgeffffffffgeffffffiigeffffffiigeffffffffgeffffffffgeffffffjjgeffffffffklmfgeffffffffiigefffgnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn│
+   │aaaaaaaaaaaaaaaaaaaaabcccccccdefffffffffffffffffffgefffffffffffffgehhhhhhhhhgeffffffffgeffffffiigeffffffiigeffffffffgeffffffffgeffffffjjgeffffffffklmfgeffffffffiigefffg................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -89,11 +86,10 @@ j: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim
 k: fg=text_unselected.base bg=player_1
 l: fg=text_unselected.base bg=player_2
 m: fg=text_unselected.base bg=player_3
-n: bg=text_unselected.bg
 
 == EightBit, simplified_ui: false, active tab 3
  0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                                 │
-   │aaaaaaaaaaaaaaaaaaaaabcccccccdbcccccccccccccccccccdbcccccccccccccdefffffffffgbccccccccdbcccccchhdbcccccchhdbccccccccdbccccccccdbcccccciidbccccccccjklcdbcccccccchhdbcccdmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm│
+   │aaaaaaaaaaaaaaaaaaaaabcccccccdbcccccccccccccccccccdbcccccccccccccdefffffffffgbccccccccdbcccccchhdbcccccchhdbccccccccdbccccccccdbcccccciidbccccccccjklcdbcccccccchhdbcccd................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -107,11 +103,10 @@ i: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim
 j: fg=text_unselected.base bg=player_1
 k: fg=text_unselected.base bg=player_2
 l: fg=text_unselected.base bg=player_3
-m: bg=text_unselected.bg
 
 == EightBit, simplified_ui: true, active tab 0
  0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                                           │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccdddddddddddddeeeeeeeeeddddddddccccccffddddddggccccccccddddddddcccccchhddddddddijkdccccccccffdddllllllllllllllllllllllllllllllllllllllllllllllllllllllllll│
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccdddddddddddddeeeeeeeeeddddddddccccccffddddddggccccccccddddddddcccccchhddddddddijkdccccccccffddd..........................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
@@ -124,11 +119,10 @@ h: fg=ribbon_unselected.base bg=ribbon_unselected.e1 dim
 i: fg=text_unselected.base bg=player_1
 j: fg=text_unselected.base bg=player_2
 k: fg=text_unselected.base bg=player_3
-l: bg=text_unselected.bg
 
 == EightBit, simplified_ui: true, active tab 3
  0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                                           │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccbbbbbbbbbbbbbdddddddddbbbbbbbbcccccceebbbbbbffccccccccbbbbbbbbccccccggbbbbbbbbhijbcccccccceebbbkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccbbbbbbbbbbbbbdddddddddbbbbbbbbcccccceebbbbbbffccccccccbbbbbbbbccccccggbbbbbbbbhijbcccccccceebbb..........................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -140,11 +134,10 @@ g: fg=ribbon_unselected.base bg=ribbon_unselected.e1 dim
 h: fg=text_unselected.base bg=player_1
 i: fg=text_unselected.base bg=player_2
 j: fg=text_unselected.base bg=player_3
-k: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: false, active tab 0
  0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                                 │
-   │aaaaaaaaaaaaaaaaaaaaabcccccccdefffffffffffffffffffgefffffffffffffgehhhhhhhhhgeffffffffgeffffffiigeffffffiigeffffffffgeffffffffgeffffffjjgeffffffffklmfgeffffffffiigefffgnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn│
+   │aaaaaaaaaaaaaaaaaaaaabcccccccdefffffffffffffffffffgefffffffffffffgehhhhhhhhhgeffffffffgeffffffiigeffffffiigeffffffffgeffffffffgeffffffjjgeffffffffklmfgeffffffffiigefffg................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -159,11 +152,10 @@ j: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim
 k: fg=text_unselected.base bg=player_1
 l: fg=text_unselected.base bg=player_2
 m: fg=text_unselected.base bg=player_3
-n: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: false, active tab 3
  0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                                 │
-   │aaaaaaaaaaaaaaaaaaaaabcccccccdbcccccccccccccccccccdbcccccccccccccdefffffffffgbccccccccdbcccccchhdbcccccchhdbccccccccdbccccccccdbcccccciidbccccccccjklcdbcccccccchhdbcccdmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm│
+   │aaaaaaaaaaaaaaaaaaaaabcccccccdbcccccccccccccccccccdbcccccccccccccdefffffffffgbccccccccdbcccccchhdbcccccchhdbccccccccdbccccccccdbcccccciidbccccccccjklcdbcccccccchhdbcccd................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -177,11 +169,10 @@ i: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim
 j: fg=text_unselected.base bg=player_1
 k: fg=text_unselected.base bg=player_2
 l: fg=text_unselected.base bg=player_3
-m: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: true, active tab 0
  0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                                           │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccdddddddddddddeeeeeeeeeddddddddccccccffddddddggccccccccddddddddcccccchhddddddddijkdccccccccffdddllllllllllllllllllllllllllllllllllllllllllllllllllllllllll│
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccdddddddddddddeeeeeeeeeddddddddccccccffddddddggccccccccddddddddcccccchhddddddddijkdccccccccffddd..........................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
@@ -194,11 +185,10 @@ h: fg=ribbon_hover.base bg=ribbon_hover.bg dim
 i: fg=text_unselected.base bg=player_1
 j: fg=text_unselected.base bg=player_2
 k: fg=text_unselected.base bg=player_3
-l: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: true, active tab 3
  0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                                           │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccbbbbbbbbbbbbbdddddddddbbbbbbbbcccccceebbbbbbffccccccccbbbbbbbbccccccggbbbbbbbbhijbcccccccceebbbkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccbbbbbbbbbbbbbdddddddddbbbbbbbbcccccceebbbbbbffccccccccbbbbbbbbccccccggbbbbbbbbhijbcccccccceebbb..........................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -210,4 +200,3 @@ g: fg=ribbon_hover.base bg=ribbon_hover.bg dim
 h: fg=text_unselected.base bg=player_1
 i: fg=text_unselected.base bg=player_2
 j: fg=text_unselected.base bg=player_3
-k: bg=text_unselected.bg

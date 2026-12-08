@@ -1,6 +1,7 @@
 mod line;
 mod tab;
 
+use std::cell::Cell;
 use std::cmp::{max, min};
 use std::collections::{BTreeMap, VecDeque};
 
@@ -12,13 +13,16 @@ use crate::double_click::{
     DoubleClickConfig,
 };
 use crate::keybinds::KeybindStore;
+use crate::meters::{meters_range, MetersRanges, SystemMeters};
 use crate::session_indicator::SessionIndicator;
 use crate::tab_drag::{
     apply_release, is_tab_move_completion, request_tab_move, segments_of, switch_outcome,
     tab_parts_in_line, TabDrag, TabPart, TabSegment,
 };
+use crate::tab_menu::MenuRequest;
+use crate::tab_ribbon::TabOptions;
 use crate::ClientSeed;
-use line::{tab_line, TabLineHover, PREFIX_TEXT};
+use line::{lock_indicator, tab_line, LineExtras, TabLineHover, PREFIX_TEXT};
 use tab::tab_style;
 
 #[derive(Debug, Default)]
@@ -111,6 +115,19 @@ struct ClientState {
     switch_when_settled: Option<usize>,
     hint_text: Option<BTreeMap<usize, StyledText>>,
     outstanding_hint_timeouts: usize,
+    new_tab_button_press: Option<ButtonPress>,
+    // where the new tab button was dragged to: the tabs get at least that much room, at the
+    // expense of the system meters
+    tab_area_end: Option<usize>,
+}
+
+/// The new tab button, pressed: a click opens a tab, a drag resizes the tab area.
+#[derive(Debug, Clone, Copy)]
+struct ButtonPress {
+    // the columns from where it was pressed to the end of the button
+    to_end: usize,
+    column: usize,
+    dragged: bool,
 }
 
 #[derive(Debug, Default)]
@@ -122,6 +139,8 @@ struct SlotClientState {
     segments: Vec<TabSegment>,
     cols: usize,
     session_indicator_range: Option<(usize, usize)>,
+    lock_badge_range: Option<(usize, usize)>,
+    meters_ranges: MetersRanges,
 }
 
 struct ComposedLine {
@@ -131,6 +150,8 @@ struct ComposedLine {
     regions: Vec<(usize, usize, TabBarRegion)>,
     segments: Vec<TabSegment>,
     session_indicator_range: Option<(usize, usize)>,
+    lock_badge_range: Option<(usize, usize)>,
+    meters_ranges: MetersRanges,
 }
 
 #[derive(Debug, Default)]
@@ -141,6 +162,8 @@ pub struct TabBar {
     hint_timeout_queue: VecDeque<ClientId>,
     timer_requests: Vec<f64>,
     pub session_indicator: SessionIndicator,
+    // a right click on a tab (or the system meters) asks for its menu (opened by `TabMenu`)
+    menu_request: Option<MenuRequest>,
 }
 
 impl TabBar {
@@ -150,6 +173,10 @@ impl TabBar {
 
     pub fn take_timer_requests(&mut self) -> Vec<f64> {
         std::mem::take(&mut self.timer_requests)
+    }
+
+    pub fn take_menu_request(&mut self) -> Option<MenuRequest> {
+        self.menu_request.take()
     }
 
     pub fn slot_added(&mut self, slot: &Slot) {
@@ -384,6 +411,17 @@ impl TabBar {
             Event::Mouse(me) => match me {
                 Mouse::LeftClick(line, col) => {
                     let col = *col;
+                    if slot_client.meters_ranges.click(col) {
+                        return should_render;
+                    }
+                    if let Some((start, end)) = slot_client.lock_badge_range {
+                        if col >= start && col < end {
+                            switch_to_input_mode(
+                                &client.mode_info.base_mode.unwrap_or(InputMode::Normal),
+                            );
+                            return should_render;
+                        }
+                    }
                     if let Some((start, end)) = slot_client.session_indicator_range {
                         if col >= start && col < end {
                             let _ = line;
@@ -403,7 +441,14 @@ impl TabBar {
                             focus_host_session();
                         },
                         Some(TabBarRegion::NewTabButton) => {
-                            crate::double_click::open_new_tab();
+                            // a new tab once released without dragging (a drag resizes the tab
+                            // area, see `tab_area_end`)
+                            let end = slot_client.new_tab_button_range.map_or(col + 1, |r| r.1);
+                            client.new_tab_button_press = Some(ButtonPress {
+                                to_end: end.saturating_sub(col),
+                                column: col,
+                                dragged: false,
+                            });
                         },
                         Some(TabBarRegion::Marker { position, .. }) => {
                             switch_tab_to(position as u32 + 1);
@@ -421,6 +466,16 @@ impl TabBar {
                     if let Some(slot_id) = slot_id {
                         client.hover_at = Some((slot_id, *col));
                     }
+                    if let Some(press) = client.new_tab_button_press.as_mut() {
+                        if press.dragged || *col != press.column {
+                            press.dragged = true;
+                            let end = col + press.to_end;
+                            if client.tab_area_end != Some(end) {
+                                client.tab_area_end = Some(end);
+                                should_render = true;
+                            }
+                        }
+                    }
                     if let Some(drag) = client.drag.as_mut().filter(|drag| drag.slot_id == slot_id)
                     {
                         if let Some((tab_id, target)) =
@@ -433,6 +488,11 @@ impl TabBar {
                 Mouse::Release(_, col) => {
                     if let Some(slot_id) = slot_id {
                         client.hover_at = Some((slot_id, *col));
+                    }
+                    if let Some(press) = client.new_tab_button_press.take() {
+                        if !press.dragged {
+                            crate::double_click::open_new_tab();
+                        }
                     }
                     if let Some(drag) = client.drag.take() {
                         client.switch_when_settled = apply_release(drag.release(&client.tabs));
@@ -485,13 +545,17 @@ impl TabBar {
                     }
                 },
                 Mouse::RightClick(line, col) => {
-                    let target = match get_clicked_line_part(&slot_client.tab_line, *col)
-                        .and_then(|line_part| line_part.tab_index)
+                    let col = *col;
+                    if let Some(request) =
+                        MenuRequest::for_meters(&slot_client.meters_ranges, col, client_id)
                     {
-                        Some(tab_index) => ContextMenuTarget::Tab(tab_index),
-                        None => ContextMenuTarget::Bar,
-                    };
-                    open_context_menu(target, (*line).max(0) as usize, *col);
+                        self.menu_request = Some(request);
+                        return should_render;
+                    }
+                    // a tab opens the context menu's "tab" section, the new tab button and the
+                    // empty space its "bar" section
+                    let target = context_menu_target(&slot_client.tab_line, col);
+                    open_context_menu(target, (*line).max(0) as usize, col);
                 },
                 Mouse::ScrollUp(_) => {
                     switch_tab_to(min(client.active_tab_idx + 1, client.tabs.len()) as u32);
@@ -573,6 +637,7 @@ impl TabBar {
         cols: usize,
         client_id: ClientId,
         hovered: Option<TabBarRegion>,
+        meters: &SystemMeters,
     ) -> Option<ComposedLine> {
         let client = self.clients.get(&client_id)?;
         if client.tabs.is_empty() || !client.has_mode_info {
@@ -611,6 +676,7 @@ impl TabBar {
                 client.mode_info.capabilities,
                 dimmed,
                 max_tab_width,
+                TabOptions::of(&client.mode_info),
             );
             is_alternate_tab = !is_alternate_tab;
             all_tabs.push(tab);
@@ -630,7 +696,37 @@ impl TabBar {
             vec![]
         };
         let session_name = crate::displayed_session_name(&client.mode_info);
-        let (line, new_tab_button_range, breadcrumb_range, session_indicator_range) = tab_line(
+        // the meters replace whatever is on the right side of the bar, as many as fit
+        let palette = client.mode_info.style.colors;
+        let meters_budget = Cell::new(0);
+        let fit_meters = |max_len: usize| {
+            meters_budget.set(max_len);
+            meters
+                .render(SystemMetersPosition::Top, &palette, max_len)
+                .map(|(part, len)| LinePart {
+                    part,
+                    len,
+                    tab_index: None,
+                })
+        };
+        let meters_are_shown = meters.are_shown_at(SystemMetersPosition::Top);
+        let extras = LineExtras {
+            simplified: client.mode_info.top_bar_style == Some(TopBarStyle::Simplified),
+            lock_indicator: lock_indicator(&client.mode_info),
+            right_side: if meters_are_shown {
+                Some(&fit_meters)
+            } else {
+                None
+            },
+            tab_area_end: client.tab_area_end,
+        };
+        let (
+            line,
+            new_tab_button_range,
+            breadcrumb_range,
+            session_indicator_range,
+            lock_badge_range,
+        ) = tab_line(
             session_name.as_deref(),
             all_tabs,
             active_tab_index,
@@ -647,8 +743,19 @@ impl TabBar {
             },
             dimmed,
             &breadcrumb_ancestry,
-            meters,
+            extras,
         );
+        let meters_ranges = if meters_are_shown {
+            let rendered_meters =
+                meters.render(SystemMetersPosition::Top, &palette, meters_budget.get());
+            let all_meters = meters_range(
+                line.iter().map(|part| (part.part.as_str(), part.len)),
+                rendered_meters.as_ref(),
+            );
+            MetersRanges::new(all_meters, meters.click_targets(meters_budget.get()))
+        } else {
+            MetersRanges::default()
+        };
         let (regions, segments) = line_regions(
             &line,
             &tab_parts,
@@ -663,10 +770,19 @@ impl TabBar {
             regions,
             segments,
             session_indicator_range,
+            lock_badge_range,
+            meters_ranges,
         })
     }
 
-    fn render_client(&mut self, _rows: usize, cols: usize, slot_id: SlotId, client_id: ClientId) {
+    fn render_client(
+        &mut self,
+        _rows: usize,
+        cols: usize,
+        slot_id: SlotId,
+        client_id: ClientId,
+        meters: &SystemMeters,
+    ) {
         let Some(client) = self.clients.get(&client_id) else {
             return;
         };
@@ -675,14 +791,14 @@ impl TabBar {
             .filter(|(hover_slot, _)| *hover_slot == slot_id)
             .map(|(_, col)| col);
         let mut hovered = hover_col.and(client.hovered);
-        let Some(mut composed) = self.compose_line(cols, client_id, hovered) else {
+        let Some(mut composed) = self.compose_line(cols, client_id, hovered, meters) else {
             return;
         };
         if let Some(col) = hover_col {
             let under_mouse = region_at(&composed.regions, col);
             if under_mouse != hovered {
                 hovered = under_mouse;
-                if let Some(recomposed) = self.compose_line(cols, client_id, hovered) {
+                if let Some(recomposed) = self.compose_line(cols, client_id, hovered, meters) {
                     composed = recomposed;
                 }
             }
@@ -703,13 +819,24 @@ impl TabBar {
         slot_client.segments = composed.segments;
         slot_client.cols = cols;
         slot_client.session_indicator_range = composed.session_indicator_range;
+        slot_client.lock_badge_range = composed.lock_badge_range;
+        slot_client.meters_ranges = composed.meters_ranges;
 
         let output = slot_client
             .tab_line
             .iter()
             .fold(String::new(), |output, part| output + &part.part);
 
-        crate::output::emit(&format!("{}{}", output, crate::painting::fill_line()));
+        crate::output::emit(&format!("{}{}", output, crate::painting::clear_line()));
+    }
+}
+
+/// What a right click at `col` of the tab line opens: the "tab" section of the context menu on a
+/// tab, the "bar" section anywhere else (the new tab button, the empty space).
+fn context_menu_target(tab_line: &[LinePart], col: usize) -> ContextMenuTarget {
+    match get_clicked_line_part(tab_line, col).and_then(|line_part| line_part.tab_index) {
+        Some(tab_index) => ContextMenuTarget::Tab(tab_index),
+        None => ContextMenuTarget::Bar,
     }
 }
 
@@ -878,7 +1005,7 @@ mod tests {
     fn a_resting_mouse_is_found_again_after_the_tabs_change() {
         let mut bar = bar_with_line(client_with_tabs(&[10, 11, 12], 0));
         bar.slots.insert(0, SlotConfig::default());
-        bar.render_client(1, 100, 0, 1);
+        bar.render_client(1, 100, 0, 1, &SystemMeters::default());
         let second_tab = bar.slot_clients[&(0, 1)]
             .regions
             .iter()
@@ -888,7 +1015,7 @@ mod tests {
         bar.update_client(&Event::Mouse(Mouse::LeftClick(0, second_tab)), 1, Some(0));
         bar.update_client(&Event::Mouse(Mouse::Release(0, second_tab)), 1, Some(0));
         bar.clients.get_mut(&1).unwrap().hovered = None;
-        bar.render_client(1, 100, 0, 1);
+        bar.render_client(1, 100, 0, 1, &SystemMeters::default());
         assert_eq!(bar.clients[&1].hovered, Some(TabBarRegion::Tab(1)));
     }
 
@@ -919,6 +1046,7 @@ mod tests {
             PluginCapabilities::default(),
             false,
             max_width,
+            TabOptions::default(),
         )
     }
 
@@ -971,7 +1099,9 @@ mod tests {
             1,
             client_with_named_tabs(&["one", long_name.as_str(), "three"], 1),
         );
-        let composed = bar.compose_line(40, 1, None).unwrap();
+        let composed = bar
+            .compose_line(40, 1, None, &SystemMeters::default())
+            .unwrap();
         let total: usize = composed.line.iter().map(|part| part.len).sum();
         assert!(total <= 39);
         assert_eq!(total, rendered_width(&composed.line));
@@ -990,7 +1120,9 @@ mod tests {
         let names = ["日本語"; 6];
         let mut bar = TabBar::default();
         bar.clients.insert(1, client_with_named_tabs(&names, 0));
-        let composed = bar.compose_line(40, 1, None).unwrap();
+        let composed = bar
+            .compose_line(40, 1, None, &SystemMeters::default())
+            .unwrap();
         let total: usize = composed.line.iter().map(|part| part.len).sum();
         assert_eq!(total, rendered_width(&composed.line));
         let joined: String = composed
@@ -1027,5 +1159,36 @@ mod tests {
         assert!(bar.update_client(&Event::Mouse(Mouse::Release(0, 1)), 1, Some(0)));
         assert!(bar.clients[&1].drag.is_none());
         assert!(bar.clients[&1].switch_when_settled.is_none());
+    }
+
+    #[test]
+    fn right_clicks_open_the_tab_or_the_bar_section_of_the_context_menu() {
+        let client = client_with_tabs(&[10, 11, 12], 0);
+        let mut bar = bar_with_line(client);
+        // none of them opens the bars' own menu (that is only for the system meters)
+        bar.update_client(&Event::Mouse(Mouse::RightClick(0, 5)), 1, Some(0));
+        assert!(bar.take_menu_request().is_none());
+        let slot_client = bar.slot_clients.values().next().unwrap();
+        let line = &slot_client.tab_line;
+        let tab_start = slot_client
+            .regions
+            .iter()
+            .find(|(_, _, region)| matches!(region, TabBarRegion::Tab(_)))
+            .map(|(start, _, _)| *start)
+            .unwrap();
+        assert!(matches!(
+            context_menu_target(line, tab_start),
+            ContextMenuTarget::Tab(_)
+        ));
+        if let Some((start, _)) = slot_client.new_tab_button_range {
+            assert!(matches!(
+                context_menu_target(line, start),
+                ContextMenuTarget::Bar
+            ));
+        }
+        assert!(matches!(
+            context_menu_target(line, slot_client.cols + 10),
+            ContextMenuTarget::Bar
+        ));
     }
 }

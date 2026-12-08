@@ -122,6 +122,7 @@ fn every_option_set() -> Options {
         ai_notifications_focused_pane: Some(false),
         sticky_pinned_panes: Some(true),
         windows_console_host: Some("conhost".to_string()),
+        tab_attention_style: Some("markers".to_string()),
     }
 }
 

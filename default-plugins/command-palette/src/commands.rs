@@ -294,7 +294,7 @@ const COMMANDS: &[(&str, &str, &str)] = &[
         r#"LaunchOrFocusPlugin "zellij:share" { floating true; move_to_focused_tab true; }"#,
     ),
     (
-        "Configuration",
+        "Settings (configuration)",
         "session",
         r#"LaunchOrFocusPlugin "configuration" { floating true; move_to_focused_tab true; }"#,
     ),

@@ -21,7 +21,8 @@ use second_line::{
 
 use crate::click_actions::{region_at, ActionRunner, ClickRegion};
 use crate::keybinds::KeybindStore;
-use crate::meters::SystemMeters;
+use crate::meters::{MetersRanges, SystemMeters};
+use crate::tab_menu::MenuRequest;
 use crate::ClientSeed;
 use hover::with_hovered;
 
@@ -127,6 +128,36 @@ impl ClientState {
 struct SlotClientState {
     clicks: Vec<ClickRegion>,
     cols: usize,
+    meters_ranges: MetersRanges,
+}
+
+// with the "hidden" bottom bar style, the bar is hidden in the modes that do not list keys of
+// their own: locked and the base mode (in which it would show the keys that switch to the other
+// modes)
+fn bar_is_hidden_for(mode_info: &ModeInfo) -> bool {
+    mode_info.bottom_bar_style == Some(BottomBarStyle::Hidden)
+        && (mode_info.mode == InputMode::Locked
+            || mode_info.mode == mode_info.base_mode.unwrap_or(InputMode::Normal))
+}
+
+/// What the "hidden" bottom bar style asks of the bar's slots: (collapsed, overlaid). Collapsed
+/// (its rows given to the panes above it) while every client has the style and the meters are
+/// not shown in it, and drawn over the bottom row of the panes while any client is in a mode that
+/// lists its keys.
+fn collapse_for<'a>(
+    mode_infos: impl Iterator<Item = &'a ModeInfo> + Clone,
+    meters_are_shown: bool,
+) -> (bool, bool) {
+    let mut all = mode_infos.clone().peekable();
+    let any_client = all.peek().is_some();
+    let should_collapse = !meters_are_shown
+        && any_client
+        && mode_infos
+            .clone()
+            .all(|mode_info| mode_info.bottom_bar_style == Some(BottomBarStyle::Hidden));
+    let should_overlay =
+        should_collapse && !mode_infos.clone().all(|mode_info| bar_is_hidden_for(mode_info));
+    (should_collapse, should_overlay)
 }
 
 #[derive(Default)]
@@ -137,6 +168,10 @@ pub struct StatusBar {
     runner: ActionRunner,
     timer_requests: Vec<f64>,
     desktop_offer: DesktopOffer,
+    // what we asked the server for each slot (the "hidden" bottom bar style): (collapsed, overlaid)
+    collapsed_slots: BTreeMap<SlotId, (bool, bool)>,
+    // a right click on the system meters asks for their menu (opened by `TabMenu`)
+    menu_request: Option<MenuRequest>,
 }
 
 const DESKTOP_OFFER_TEXT: &str =
@@ -285,6 +320,7 @@ impl StatusBar {
             EventType::Timer,
             EventType::CommandFinished,
             EventType::DesktopIntegration,
+            EventType::SystemStats,
         ]);
         if !self.desktop_offer.requested {
             self.desktop_offer.requested = true;
@@ -338,7 +374,39 @@ impl StatusBar {
 
     pub fn slot_removed(&mut self, slot_id: SlotId) {
         self.slots.remove(&slot_id);
+        self.collapsed_slots.remove(&slot_id);
         self.slot_clients.retain(|(s, _), _| *s != slot_id);
+    }
+
+    /// With the "hidden" bottom bar style the bar is collapsed (see `collapse_for`). It is shown
+    /// to every client, so it is hidden only while it should be hidden for all of them.
+    pub fn sync_collapsed(&mut self, meters_are_shown: bool) {
+        let desired = collapse_for(
+            self.clients.values().map(|client| &client.mode_info),
+            meters_are_shown,
+        );
+        for slot_id in self.slots.keys() {
+            let current = self
+                .collapsed_slots
+                .get(slot_id)
+                .copied()
+                .unwrap_or((false, false));
+            if current == desired {
+                continue;
+            }
+            let result = set_collapsed_slot(*slot_id, desired.0)
+                .and_then(|_| set_overlaid_slot(*slot_id, desired.1));
+            match result {
+                Ok(()) => {
+                    self.collapsed_slots.insert(*slot_id, desired);
+                },
+                Err(e) => eprintln!("Failed to collapse the status bar: {}", e),
+            }
+        }
+    }
+
+    pub fn take_menu_request(&mut self) -> Option<MenuRequest> {
+        self.menu_request.take()
     }
 
     pub fn client_connected(&mut self, client_id: ClientId) {
@@ -494,10 +562,19 @@ impl StatusBar {
             },
             Event::Mouse(mouse_event) => match mouse_event {
                 Mouse::RightClick(line, col) => {
-                    open_context_menu(ContextMenuTarget::Bar, (*line).max(0) as usize, *col);
+                    match MenuRequest::for_meters(&slot_client.meters_ranges, *col, client_id) {
+                        Some(request) => self.menu_request = Some(request),
+                        None => open_context_menu(
+                            ContextMenuTarget::Bar,
+                            (*line).max(0) as usize,
+                            *col,
+                        ),
+                    }
                 },
                 Mouse::LeftClick(_, col) => {
-                    if let Some(region) = region_at(&slot_client.clicks, *col) {
+                    if slot_client.meters_ranges.click(*col) {
+                        // the palette takes it from there
+                    } else if let Some(region) = region_at(&slot_client.clicks, *col) {
                         self.runner
                             .run(RUNNER_OWNER, client_id, region.actions.clone());
                     }
@@ -574,7 +651,14 @@ impl StatusBar {
         format!("click regions\n{}\n", regions.join("\n"))
     }
 
-    fn render_client(&mut self, rows: usize, cols: usize, slot_id: SlotId, client_id: ClientId) {
+    fn render_client(
+        &mut self,
+        rows: usize,
+        cols: usize,
+        slot_id: SlotId,
+        client_id: ClientId,
+        meters: &SystemMeters,
+    ) {
         let offer_active = self.desktop_offer.active(session_hints::now_ms());
         let Some(client) = self.clients.get(&client_id) else {
             return;
@@ -589,6 +673,52 @@ impl StatusBar {
             ""
         };
 
+        // the meters replace whatever is on the right side of the first line, as many as fit
+        let meter_click_targets = meters.click_targets(cols);
+        let meters = meters.render(
+            SystemMetersPosition::Bottom,
+            &client.mode_info.style.colors,
+            cols,
+        );
+        let meters_len = meters.as_ref().map(|(_, len)| *len).unwrap_or(0);
+        let hidden_style = client.mode_info.bottom_bar_style == Some(BottomBarStyle::Hidden);
+        let meters_ranges = MetersRanges::new(
+            meters
+                .as_ref()
+                .map(|_| (cols.saturating_sub(meters_len), cols)),
+            meter_click_targets,
+        );
+        if bar_is_hidden_for(&client.mode_info) {
+            // shown only because of the meters (or for another client), so only the meters
+            let meters = meters.map(|(meters, _)| meters).unwrap_or_default();
+            let mut output = format!(
+                "{}{}",
+                crate::painting::opaque_spacer(cols.saturating_sub(meters_len)),
+                meters
+            );
+            for _ in 1..rows {
+                output.push_str(&format!("\n\r{}", crate::painting::opaque_spacer(cols)));
+            }
+            let slot_client = self.slot_clients.entry((slot_id, client_id)).or_default();
+            slot_client.clicks.clear();
+            slot_client.cols = cols;
+            slot_client.meters_ranges = meters_ranges;
+            crate::output::emit(&output);
+            return;
+        }
+        let cols_without_meters = cols.saturating_sub(meters_len);
+        let with_meters = |line: &LinePart| -> String {
+            match &meters {
+                Some((meters, _)) => format!(
+                    "{}{}{}",
+                    line.part,
+                    crate::painting::opaque_spacer(cols_without_meters.saturating_sub(line.len)),
+                    meters
+                ),
+                None => line.part.clone(),
+            }
+        };
+
         if rows == 1 && !slot.classic_ui {
             let active_tab = client.tabs.iter().find(|t| t.active);
             let mut hints = client.session_hints();
@@ -601,11 +731,12 @@ impl StatusBar {
                         one_line_ui(
                             &client.mode_info,
                             active_tab,
-                            cols,
+                            cols_without_meters,
                             separator,
                             client.base_mode_is_locked,
                             client.text_copy_destination,
                             client.display_system_clipboard_failure,
+                            meters.is_some() || hidden_style,
                         )
                     })
                 })
@@ -631,13 +762,15 @@ impl StatusBar {
             let slot_client = self.slot_clients.entry((slot_id, client_id)).or_default();
             slot_client.clicks = std::mem::take(&mut line.clicks);
             slot_client.cols = cols;
+            slot_client.meters_ranges = meters_ranges;
             let fill = crate::painting::fill_line();
-            crate::output::emit(&format!("{}{}", line, fill));
+            crate::output::emit(&format!("{}{}", with_meters(&line), fill));
             return;
         }
         let slot_client = self.slot_clients.entry((slot_id, client_id)).or_default();
         slot_client.clicks.clear();
         slot_client.cols = cols;
+        slot_client.meters_ranges = meters_ranges;
 
         let active_tab = client.tabs.iter().find(|t| t.active);
         let first_line = first_line(
@@ -1233,14 +1366,14 @@ mod hover_tests {
     #[test]
     fn a_resting_mouse_keeps_its_hover_when_the_bar_changes_under_it() {
         let mut bar = status_bar(InputMode::Normal);
-        bar.render_client(1, 200, 0, 1);
+        bar.render_client(1, 200, 0, 1, &SystemMeters::default());
         let lock_col = region_start(&bar, &to_mode(InputMode::Locked));
         assert!(bar.update_client(&Event::Mouse(Mouse::Hover(0, lock_col)), 1, Some(0)));
         assert_eq!(bar.clients[&1].hovered, Some(to_mode(InputMode::Locked)));
 
         bar.update_client(&Event::Mouse(Mouse::LeftClick(0, lock_col)), 1, Some(0));
         bar.update_client(&Event::ModeUpdate(mode_info(InputMode::Locked)), 1, Some(0));
-        bar.render_client(1, 200, 0, 1);
+        bar.render_client(1, 200, 0, 1, &SystemMeters::default());
         assert_eq!(region_start(&bar, &to_mode(InputMode::Normal)), lock_col);
         assert_eq!(bar.clients[&1].hovered, Some(to_mode(InputMode::Normal)));
     }
@@ -1249,8 +1382,8 @@ mod hover_tests {
     fn leaving_another_slot_does_not_clear_the_hover() {
         let mut bar = status_bar(InputMode::Normal);
         bar.slots.insert(7, SlotConfig::default());
-        bar.render_client(1, 200, 0, 1);
-        bar.render_client(1, 200, 7, 1);
+        bar.render_client(1, 200, 0, 1, &SystemMeters::default());
+        bar.render_client(1, 200, 7, 1, &SystemMeters::default());
         let pane_col = region_start(&bar, &to_mode(InputMode::Pane));
         bar.update_client(&Event::Mouse(Mouse::Hover(0, pane_col)), 1, Some(0));
         assert!(!bar.update_client(&Event::Mouse(Mouse::Hover(0, 65535)), 1, Some(7)));
@@ -1258,5 +1391,44 @@ mod hover_tests {
         assert!(bar.update_client(&Event::Mouse(Mouse::Hover(0, 65535)), 1, Some(0)));
         assert_eq!(bar.clients[&1].hovered, None);
         assert_eq!(bar.clients[&1].hover_at, None);
+    }
+
+    fn hidden_style_in(mode: InputMode) -> ModeInfo {
+        ModeInfo {
+            mode,
+            base_mode: Some(InputMode::Normal),
+            bottom_bar_style: Some(BottomBarStyle::Hidden),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn the_hidden_style_collapses_the_bar_and_overlays_it_in_the_other_modes() {
+        let normal = hidden_style_in(InputMode::Normal);
+        let locked = hidden_style_in(InputMode::Locked);
+        let pane = hidden_style_in(InputMode::Pane);
+        // collapsed in the base mode and when locked
+        assert_eq!(collapse_for([&normal].into_iter(), false), (true, false));
+        assert_eq!(collapse_for([&locked].into_iter(), false), (true, false));
+        // drawn over the panes in a mode that lists its keys (by any client)
+        assert_eq!(collapse_for([&pane].into_iter(), false), (true, true));
+        assert_eq!(collapse_for([&normal, &pane].into_iter(), false), (true, true));
+        // the meters need the bar's row
+        assert_eq!(collapse_for([&normal].into_iter(), true), (false, false));
+        assert_eq!(collapse_for([&pane].into_iter(), true), (false, false));
+    }
+
+    #[test]
+    fn the_bar_collapses_only_while_every_client_has_the_hidden_style() {
+        let hidden = hidden_style_in(InputMode::Normal);
+        let shown = ModeInfo {
+            bottom_bar_style: Some(BottomBarStyle::Default),
+            ..Default::default()
+        };
+        let unknown = ModeInfo::default();
+        assert_eq!(collapse_for([&hidden, &shown].into_iter(), false), (false, false));
+        assert_eq!(collapse_for([&unknown].into_iter(), false), (false, false));
+        // no clients: nothing to hide it from
+        assert_eq!(collapse_for(std::iter::empty(), false), (false, false));
     }
 }

@@ -1,6 +1,5 @@
 ---
 source: zellij-utils/src/kdl/mod.rs
-assertion_line: 10792
 expression: fake_config_stringified
 ---
 
@@ -8,6 +7,7 @@ expression: fake_config_stringified
 // changing these requires a restart to take effect
 plugins {
     about location="zellij:about"
+    command-palette location="zellij:command-palette"
     compact-bar location="zellij:bars" {
         role "compact-bar"
     }
@@ -39,6 +39,7 @@ load_plugins {
     zellij:bars {
         role "link"
     }
+    zellij:command-palette
 }
 web_client {
     font "monospace"
@@ -46,8 +47,8 @@ web_client {
  
 // Use a simplified UI without special fonts (arrow glyphs)
 // Options:
-//   - true
-//   - false (Default)
+//   - true (Default)
+//   - false
 // 
 // simplified_ui true
  
@@ -138,9 +139,9 @@ web_client {
 // Set the style of the top bar
 // Options:
 //   - default (shows "Zellij (session-name)" before the tabs)
-//   - simplified (shows only the tabs)
+//   - simplified (default - shows only the tabs)
 // 
-// top_bar_style "default"
+// top_bar_style "simplified"
  
 // Show only the number of the tabs that are not active in the tab bar
 // default is true
@@ -152,10 +153,99 @@ web_client {
 //   - btop, htop, bottom or top
 // task_manager "auto"
  
+// The pager that opens the last command's output (OpenLastCommandOutput)
+// Options:
+//   - auto (the first one installed of more, nvim and edit)
+//   - more, nvim or edit
+//   - any other pager command, eg. "less -R"
+// command_output_pager "auto"
+ 
+// Where the command output pager (OpenLastCommandOutput) opens
+// Options:
+//   - pane (in place of the focused pane)
+//   - fullscreen (in place of the focused pane, made fullscreen until it closes)
+//   - floating (a floating pane over most of the tab, the focused pane stays as it is)
+// command_output_pager_placement "pane"
+ 
+// Whether to load Zellij's shell integration into PowerShell (pwsh and powershell) panes,
+// by appending shell_integration_args to the shell's command line. The default script
+// reports the working directory (OSC 7) at each prompt, so new panes and tabs open where the
+// shell is. Only interactive shells get it (no arguments other than eg. -NoLogo).
+// default is true
+// shell_integration true
+ 
+// Whether to record the git projects panes go to (the root of the repository their working
+// directory is in), to list them in the command palette ("Show git projects")
+// default is true
+// git_tracking true
+ 
+// Whether Ctrl b switches to tmux mode (as in tmux, for those used to it). When off, Ctrl b
+// reaches the terminal instead
+// default is false
+// tmux_keybind true
+ 
+// How the top bar shows that the session is locked while the bottom bar is hidden
+// (bottom_bar_style "hidden")
+// Options:
+//   - button (the new tab button turns red, default)
+//   - badge ("LOCKED" left of the tabs)
+// lock_indicator "badge"
+ 
+// Which AI work shows a system notification (eg. a Windows toast) when it finished
+// Options:
+//   - all (every Claude session the command palette tracks, default)
+//   - tasks (only the AI tasks run from the command palette)
+// ai_notifications "tasks"
+ 
+// How long system notifications (eg. Windows toasts) stay on screen
+// Options:
+//   - short (the system default, about 5 seconds on Windows)
+//   - long (about 25 seconds on Windows, default)
+//   - persistent (until dismissed)
+// notification_duration "persistent"
+ 
+// How the tab bar shows tabs that need attention
+// Options:
+//   - blink (default - the tab blinks orange until you switch to it)
+//   - markers (the markers of the attention system: working, done, failed, needs you)
+// tab_attention_style "markers"
+ 
+// Whether AI work in the pane you are in (focused in your active tab) shows a system
+// notification too. When off, only AI work in other panes does
+// default is true
+// ai_notifications_focused_pane false
+ 
+// Whether pinned floating panes are also sticky: shown in every tab, following you as
+// you switch tabs
+// default is false
+// sticky_pinned_panes true
+ 
+// Windows only: the console host panes run under (applies to new panes)
+// "openconsole" - the installed Windows Terminal's, which passes terminal queries (eg.
+//                 Sixel detection) through to Zellij
+// "conhost"     - the one built into Windows
+// "bundled" (builds with the bundled_conpty feature), or the path to an OpenConsole.exe
+// default is "auto" (bundled, then openconsole, then conhost)
+// windows_console_host "openconsole"
+ 
+// Detect the paths of files and folders that exist in the text of terminal panes
+// (relative ones in the working directory of the pane's shell), to jump to and open
+// them with the DetectedPath action (see the scroll mode keybindings)
+// Options:
+//   - scroll (default - while scrolled back or in scroll mode), off
+//   - buffer (always, also while not scrolled back)
+// path_detection "scroll"
+ 
+// The editor that opens detected files (folders open in yazi)
+// Options:
+//   - auto (the first one installed of nvim, edit and code)
+//   - any other editor command, eg. "vim", "zed", "hx"
+// path_editor "auto"
+ 
 // Set the style of the bottom bar
 // Options:
 //   - default (always shown)
-//   - hidden (shown only while a mode other than normal or locked is active, unless
+//   - hidden (default - shown only while a mode other than normal or locked is active, unless
 //     the system meters are shown in it)
 // 
 // bottom_bar_style "hidden"
@@ -440,6 +530,15 @@ web_client {
 // default is true
 // focus_on_scroll true
  
+// What right clicking the text of a terminal pane does
+// Options:
+//   - copy-paste (copies the selected text, else shows the menu of the path under the pointer, else pastes, default)
+//   - copy-menu (copies the selected text, else the menu of the path, else the context menu)
+//   - menu (the menu of the path, else the context menu; copy-paste when context_menu_enabled is false)
+//   - menu-only (the menu of the path, else the context menu)
+//
+// pane_right_click "copy-paste"
+ 
 // Whether clicking a pane to focus it also sends the click into the pane
 // default is false
 // mouse_click_through false
@@ -477,30 +576,37 @@ web_client {
 // post_command_discovery_hook "echo $RESURRECT_COMMAND | sed <your_regex_here>"
  
 // System resource meters to show in the tab or status bar, in order, separated by spaces
-// Options: cpu, ram, disk, net, ai (Claude session usage), ai7 (Claude weekly usage)
-// Default: "" (no meters)
-// system_meters "cpu ram disk net"
+// Options: cpu, ram, disk, net, git (lines changed in the focused pane's repository), ai (Claude
+// session usage), ai7 (Claude weekly usage)
+// Default: "cpu ram disk net git ai"
+// system_meters "cpu ram disk net git ai"
  
 // Which bar the system meters replace the right side of
 // Options:
-//   - top (the tab bar)
-//   - bottom (default - the status bar or the compact bar)
+//   - top (default - the tab bar)
+//   - bottom (the status bar or the compact bar)
 // system_meters_position "top"
  
 // How the system meters are drawn
 // Options:
-//   - bars (default - a one column bar per meter, eg. c ▅)
+//   - bars (a one column bar per meter, eg. c ▅)
 //   - braille (the last two samples of a meter in one column, eg. c ⣰)
-//   - text (percentages and rates, eg. c  42%)
-// system_meters_style "braille"
+//   - text (default - percentages and rates, eg. c  42%)
+// system_meters_style "text"
  
 // What the system meters are labelled with
 // Options:
-//   - letters (default - c m d n)
-//   - ascii (CPU RAM DSK NET)
+//   - letters (c m d n)
+//   - ascii (default - CPU RAM DSK NET)
 //   - emoji (▣ ▤ ▮ ⇅)
 //   - none
 // system_meters_labels "ascii"
+ 
+// Which end of the system meters hides a meter at a time when the bar is too narrow
+// Options:
+//   - right (default - the last meters go first)
+//   - left (the first meters go first)
+// system_meters_hide_from "right"
 
 // Number of background threads used by `zellij attach <url>` when it connects
 // from a terminal to a session on another machine. One set of threads is made

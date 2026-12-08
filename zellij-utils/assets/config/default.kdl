@@ -94,12 +94,25 @@ context_menu {
         item "Move right" { MoveTabByTabId "right"; }
         item "Move to start" { MoveTabToPosition "start"; }
         item "Move to end" { MoveTabToPosition "end"; }
+        item "Sync panes" toggled_label="Stop syncing panes" { ToggleActiveSyncTabByTabId; }
         item "Mute tab" toggled_label="Unmute tab" { MuteTabByTabId; }
         separator
         item "Close tab" { CloseTabById; }
+        item "Close other tabs" { CloseOtherTabs; }
     }
     bar {
         item "New tab" { NewTab; }
+        item "Command palette" {
+            MessagePlugin "zellij:command-palette" {
+                name "open"
+            }
+        }
+        item "Show panes" {
+            MessagePlugin "zellij:command-palette" {
+                name "show_panes"
+            }
+        }
+        item "Lock" toggled_label="Unlock" { SwitchToMode "Locked"; }
         separator
         item "Rename session…" { SwitchToMode "RenameSession"; SessionNameInput 0; }
         item "Back to {}" { ToggleSession; }
@@ -113,8 +126,19 @@ context_menu {
         separator
         item "Hide {}" { HideBarByPaneId; }
         item "Hide all bars" { HideBars; }
+        item "Toggle bottom bar" {
+            MessagePlugin "zellij:command-palette" {
+                name "toggle_bottom_bar"
+            }
+        }
+        item "Toggle compact tabs" {
+            MessagePlugin "zellij:command-palette" {
+                name "toggle_compact_tabs"
+            }
+        }
         separator
         item "Detach" { Detach; }
+        item "Exit session" { Quit; }
     }
     common {
         item "Show bars" { ShowBars; }
@@ -284,6 +308,157 @@ context_menu {
 //   - left (the first meters go first)
 //
 // system_meters_hide_from "right"
+
+// Shorten pane titles that are a full path to a program (the default console title on Windows,
+// eg. C:\WINDOWS\system32\cmd.exe) to the program's name
+// Options:
+//   - true (Default)
+//   - false
+//
+// shorten_exe_path_titles true
+
+// The style of the top bar
+// Options:
+//   - simplified (Default - only the tabs)
+//   - default (shows "Zellij (session-name)" before the tabs)
+//
+// top_bar_style "simplified"
+
+// Show only the number of the tabs that are not active in the tab bar
+// Options:
+//   - true (Default)
+//   - false
+//
+// compact_tabs true
+
+// The style of the bottom bar
+// Options:
+//   - hidden (Default - shown only while a mode other than normal or locked is active)
+//   - default (always shown)
+//
+// bottom_bar_style "hidden"
+
+// How the top bar shows that the session is locked while the bottom bar is hidden
+// Options:
+//   - button (Default - the new tab button turns red)
+//   - badge (shows LOCKED left of the tabs)
+//
+// lock_indicator "button"
+
+// How the tab bar shows tabs that need attention
+// Options:
+//   - blink (Default - the tab blinks orange until you switch to it)
+//   - markers (the markers of the attention system: working, done, failed, needs you)
+//
+// tab_attention_style "markers"
+
+// The task manager that clicking the system meters (or the "Launch task manager" command) opens
+// Options:
+//   - auto (Default - the first one installed of btop, htop, bottom and top)
+//   - btop, htop, bottom or top
+//
+// task_manager "auto"
+
+// The pager that opens the last command's output
+// Options:
+//   - auto (Default - the first one installed of more, nvim and edit)
+//   - more, nvim or edit
+//   - any other pager command, eg. "less -R"
+//
+// command_output_pager "auto"
+
+// Where the command output pager opens
+// Options:
+//   - pane (Default - in place of the focused pane)
+//   - fullscreen (in place of the focused pane, made fullscreen in the tab until it closes)
+//   - floating (a floating pane over most of the tab)
+//
+// command_output_pager_placement "pane"
+
+// Load Zellij's shell integration into PowerShell (pwsh and powershell) panes, by appending
+// shell_integration_args to the shell's command line. It reports the working directory at each
+// prompt, so new panes and tabs open where the shell is
+// Options:
+//   - true (Default)
+//   - false
+//
+// shell_integration true
+
+// What shell_integration appends to the command line of PowerShell panes, quoted like a Windows
+// command line (unset: Zellij's own script)
+//
+// shell_integration_args "-NoExit -Command \". C:\\path\\to\\script.ps1\""
+
+// Record the git projects panes go to, to list them in the command palette ("Show git projects")
+// Options:
+//   - true (Default)
+//   - false
+//
+// git_tracking true
+
+// Ctrl b switches to tmux mode (as in tmux); when off, Ctrl b reaches the terminal
+// Options:
+//   - false (Default)
+//   - true
+//
+// tmux_keybind true
+
+// Scrolling the mouse wheel over a pane also focuses it
+// Options:
+//   - true (Default)
+//   - false
+//
+// focus_on_scroll true
+
+// What right clicking the text of a terminal pane does
+// Options:
+//   - copy-paste (Default - copies the selected text, else shows the menu of the path under the
+//     pointer, else pastes)
+//   - copy-menu (the same, with the context menu instead of pasting)
+//   - menu (the menu of the path, else the context menu)
+//   - menu-only (the context menu)
+//
+// pane_right_click "menu"
+
+// Pinned floating panes are also sticky: shown in every tab, following you as you switch tabs
+// Options:
+//   - false (Default)
+//   - true
+//
+// sticky_pinned_panes true
+
+// Which finished AI work shows a system notification (eg. a Windows toast)
+// Options:
+//   - all (Default - every Claude session the command palette tracks, and its AI tasks)
+//   - tasks (only the AI tasks run from the command palette)
+//
+// ai_notifications "tasks"
+
+// How long system notifications stay on screen
+// Options:
+//   - long (Default - about 25 seconds on Windows)
+//   - short (the system default, about 5 seconds on Windows)
+//   - persistent (until dismissed)
+//
+// notification_duration "short"
+
+// Notify about AI work in the pane you are in too; when off, only about AI work in other panes
+// Options:
+//   - true (Default)
+//   - false
+//
+// ai_notifications_focused_pane false
+
+// Windows only: the console host new panes run under
+// Options:
+//   - auto (Default - a conpty.dll set up next to zellij or with ZELLIJ_CONPTY_DLL, then the
+//     bundled one, then Windows Terminal's OpenConsole.exe, then conhost)
+//   - openconsole (the installed Windows Terminal's)
+//   - conhost (the one built into Windows)
+//   - bundled (in builds with the bundled_conpty feature)
+//   - the path to an OpenConsole.exe
+//
+// windows_console_host "openconsole"
 
 // Configure the look of the pane frame borders
 //

@@ -1429,6 +1429,8 @@ message Options {
   optional bool ai_notifications_focused_pane = 223;
   optional bool sticky_pinned_panes = 224;
   optional string windows_console_host = 225;
+  optional string tab_attention_style = 226;
+  reserved 227; // was tab_menu
 }
 
 enum OnForceClose {

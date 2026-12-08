@@ -3,12 +3,12 @@ source: default-plugins/bars/src/render_tests/mode_hints.rs
 expression: report.finish()
 ---
 == Rgb, Default, Normal
- 0 │╭─ NORMAL ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│
-   │aaabbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
- 1 ││ Ctrl g  Lock  Ctrl p  Pane  Ctrl t  Tab  Ctrl n  Resize  Ctrl h  Move  Ctrl s  Scroll  Ctrl o  Session ...              ││
-   │a.cccccccdeeeeeefccccccccdeeeeeefccccccccdeeeeefccccccccdeeeeeeeefccccccccdeeeeeefccccccccdeeeeeeeefccccccccdeeeeeeeeefgggggggggggggggg.a│
- 2 │╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯│
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+ 0 │╭─ NORMAL ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│
+   │aaabbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+ 1 ││ Ctrl g  Lock  Ctrl Alt p  Pane  Ctrl t  Tab  Ctrl Alt n  Resize  Ctrl h  Move  Ctrl s  Scroll  Ctrl Alt o  Session ...                  ││
+   │a.cccccccdeeeeeefccccccccccccdeeeeeefccccccccdeeeeefccccccccccccdeeeeeeeefccccccccdeeeeeefccccccccdeeeeeeeefccccccccccccdeeeeeeeeefgggggggggggggggggggg.a│
+ 2 │╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯│
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
 
 a: fg=text_unselected.base bold
 b: fg=text_unselected.e2 bold

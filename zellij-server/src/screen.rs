@@ -899,6 +899,7 @@ pub enum ScreenInstruction {
         git_tracking: bool,
         lock_indicator: String,
         ai_notifications: String,
+        tab_attention_style: String,
         notification_duration: String,
         ai_notifications_focused_pane: bool,
         sticky_pinned_panes: bool,
@@ -9931,6 +9932,7 @@ impl Screen {
         git_tracking: bool,
         lock_indicator: String,
         ai_notifications: String,
+        tab_attention_style: String,
         notification_duration: String,
         ai_notifications_focused_pane: bool,
         sticky_pinned_panes: bool,
@@ -10011,6 +10013,8 @@ impl Screen {
         self.default_mode_info
             .update_ai_notifications(ai_notifications.clone());
         self.default_mode_info
+            .update_tab_attention_style(tab_attention_style.clone());
+        self.default_mode_info
             .update_notification_duration(notification_duration.clone());
         self.default_mode_info
             .update_ai_notifications_focused_pane(ai_notifications_focused_pane);
@@ -10076,6 +10080,7 @@ impl Screen {
             mode_info.update_git_tracking(git_tracking);
             mode_info.update_lock_indicator(lock_indicator.clone());
             mode_info.update_ai_notifications(ai_notifications.clone());
+            mode_info.update_tab_attention_style(tab_attention_style.clone());
             mode_info.update_notification_duration(notification_duration.clone());
             mode_info.update_ai_notifications_focused_pane(ai_notifications_focused_pane);
             mode_info.update_sticky_pinned_panes(sticky_pinned_panes);
@@ -11737,6 +11742,12 @@ pub(crate) fn screen_thread_main(
             .ai_notifications
             .clone()
             .unwrap_or_else(|| "all".to_owned()),
+    );
+    screen.default_mode_info.update_tab_attention_style(
+        config_options
+            .tab_attention_style
+            .clone()
+            .unwrap_or_else(|| "blink".to_owned()),
     );
     screen.default_mode_info.update_notification_duration(
         config_options
@@ -15689,6 +15700,7 @@ pub(crate) fn screen_thread_main(
                 git_tracking,
                 lock_indicator,
                 ai_notifications,
+                tab_attention_style,
                 notification_duration,
                 ai_notifications_focused_pane,
                 sticky_pinned_panes,
@@ -15739,6 +15751,7 @@ pub(crate) fn screen_thread_main(
                         git_tracking,
                         lock_indicator,
                         ai_notifications,
+                        tab_attention_style,
                         notification_duration,
                         ai_notifications_focused_pane,
                         sticky_pinned_panes,

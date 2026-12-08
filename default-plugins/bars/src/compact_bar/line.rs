@@ -1,5 +1,5 @@
 use crate::compact_bar::{LinePart, TabRenderData, ARROW_SEPARATOR};
-use crate::painting::{opaque_spacer, Ink, PaintStyle, PaintedLine};
+use crate::painting::{Ink, PaintStyle, PaintedLine};
 use crate::session_indicator::{IndicatorText, SessionIndicator};
 use zellij_tile::graphemes::display_width;
 use zellij_tile::prelude::*;
@@ -26,6 +26,9 @@ pub fn tab_line(
     tooltip_is_active: bool,
     hover: CompactHover,
     session_indicator: &SessionIndicator,
+    // replaces the elements on the right side (eg. with the system meters), given how many
+    // columns it can take
+    right_side_override: Option<&dyn Fn(usize) -> Option<LinePart>>,
 ) -> TabLineOutput {
     let dimmed = mode_info.session_ascended == Some(true) || mode_info.session_dimmed == Some(true);
     let breadcrumb_ancestry = if mode_info.host_fullscreen == Some(true) {
@@ -37,6 +40,7 @@ pub fn tab_line(
     let config = TabLineConfig {
         session_name: crate::displayed_session_name(mode_info),
         hide_session_name: crate::session_name_hidden(mode_info),
+        simplified: mode_info.top_bar_style == Some(TopBarStyle::Simplified),
         mode: mode_info.mode,
         session_indicator: session_indicator.clone(),
         toggle_tooltip_key,
@@ -45,10 +49,15 @@ pub fn tab_line(
         breadcrumb_ancestry,
         nested_hint,
         hover,
+        right_side_override: None,
     };
 
     let builder = TabLineBuilder::new(config, mode_info.capabilities, cols);
-    builder.build(tab_data.tabs, tab_data.active_tab_index)
+    builder.build(
+        tab_data.tabs,
+        tab_data.active_tab_index,
+        right_side_override,
+    )
 }
 
 #[derive(Debug, Clone)]
@@ -78,6 +87,8 @@ impl NestedSessionHint {
 pub struct TabLineConfig {
     pub session_name: Option<String>,
     pub hide_session_name: bool,
+    // only the mode and the tabs, without "Zellij (session-name)"
+    pub simplified: bool,
     pub mode: InputMode,
     pub session_indicator: SessionIndicator,
     pub toggle_tooltip_key: Option<String>,
@@ -86,6 +97,8 @@ pub struct TabLineConfig {
     pub breadcrumb_ancestry: Vec<String>,
     pub nested_hint: NestedSessionHint,
     pub hover: CompactHover,
+    /// Replaces the elements on the right side (eg. with the system meters)
+    pub right_side_override: Option<LinePart>,
 }
 
 fn calculate_total_length(parts: &[LinePart]) -> usize {
@@ -132,6 +145,13 @@ impl TabLinePopulator {
                 collapsed_indicators.left.len + middle_size + collapsed_indicators.right.len;
 
             if total_size > self.cols {
+                // not room for both: keep the one that fits, so that the line shows tabs are
+                // hidden
+                if collapsed_indicators.left.len + middle_size <= self.cols {
+                    tabs_to_render.insert(0, collapsed_indicators.left);
+                } else if middle_size + collapsed_indicators.right.len <= self.cols {
+                    tabs_to_render.push(collapsed_indicators.right);
+                }
                 break;
             }
 
@@ -333,12 +353,16 @@ impl<'a> TabLinePrefixBuilder<'a> {
         }
     }
 
-    fn build(&self, session_name: Option<&str>, mode: InputMode) -> TabLinePrefix {
-        let mut parts = vec![self.create_zellij_part()];
+    fn build(&self, session_name: Option<&str>, mode: InputMode, simplified: bool) -> TabLinePrefix {
+        let mut parts = if simplified {
+            vec![]
+        } else {
+            vec![self.create_zellij_part()]
+        };
         let mut used_len = parts.get(0).map_or(0, |p| p.len);
         let mut breadcrumb_range = None;
 
-        if let Some(name) = session_name {
+        if let Some(name) = session_name.filter(|_| !simplified) {
             if !self.breadcrumb_ancestry.is_empty() {
                 if let Some((mut breadcrumb_parts, range, breadcrumb_len)) =
                     self.create_breadcrumb_parts(name, used_len)
@@ -522,7 +546,7 @@ impl RightSideElementsBuilder {
         }
 
         if let Some(right_side_override) = &config.right_side_override {
-            return vec![right_side_override.clone()];
+            return (vec![right_side_override.clone()], None);
         }
 
         let mut elements = Vec::new();
@@ -646,7 +670,12 @@ impl TabLineBuilder {
         }
     }
 
-    pub fn build(self, all_tabs: Vec<LinePart>, active_tab_index: usize) -> TabLineOutput {
+    pub fn build(
+        mut self,
+        all_tabs: Vec<LinePart>,
+        active_tab_index: usize,
+        right_side_override: Option<&dyn Fn(usize) -> Option<LinePart>>,
+    ) -> TabLineOutput {
         let (tabs_before_active, active_tab, tabs_after_active) =
             self.split_tabs(all_tabs, active_tab_index);
 
@@ -667,9 +696,10 @@ impl TabLineBuilder {
             self.config.hover,
         );
 
-        let mut prefix_result = prefix_builder.build(session_name, self.config.mode);
+        let simplified = self.config.simplified;
+        let mut prefix_result = prefix_builder.build(session_name, self.config.mode, simplified);
         if calculate_total_length(&prefix_result.parts) + active_tab.len > self.cols {
-            prefix_result = prefix_builder.build(None, self.config.mode);
+            prefix_result = prefix_builder.build(None, self.config.mode, simplified);
         }
         if calculate_total_length(&prefix_result.parts) + active_tab.len > self.cols {
             prefix_result = prefix_builder.build_minimal();
@@ -688,9 +718,35 @@ impl TabLineBuilder {
             };
         }
 
+        // the override comes before the tabs other than the active one (with nothing on the
+        // right side when it does not fit)
+        let mut right_side_len = 0;
+        if let Some(right_side_override) = right_side_override {
+            // and the "+N" of the tabs that do not fit stay too (the most they can take)
+            let collapsed =
+                TabLinePopulator::new(self.cols, self.capabilities, self.config.dimmed)
+                    .create_collapsed_indicators(
+                        tabs_before_active.len(),
+                        tabs_after_active.len(),
+                        1,
+                    );
+            let collapsed_len = collapsed.left.len + collapsed.right.len;
+            let collapsed_len = if prefix_len + active_tab.len + collapsed_len <= self.cols {
+                collapsed_len
+            } else {
+                0
+            };
+            let budget = self
+                .cols
+                .saturating_sub(prefix_len + active_tab.len + collapsed_len);
+            let right_side = right_side_override(budget).unwrap_or_default();
+            right_side_len = right_side.len;
+            self.config.right_side_override = Some(right_side);
+        }
+
         let mut tabs_to_render = vec![active_tab];
         let populator = TabLinePopulator::new(
-            self.cols.saturating_sub(prefix_len),
+            self.cols.saturating_sub(prefix_len + right_side_len),
             self.capabilities,
             self.config.dimmed,
         );
@@ -769,7 +825,7 @@ impl TabLineBuilder {
 
     fn create_spacer(&self, space: usize) -> LinePart {
         LinePart {
-            part: opaque_spacer(space),
+            part: crate::painting::transparent_spacer(space),
             len: space,
             tab_index: None,
         }

@@ -248,6 +248,9 @@ pub const LOCK_INDICATOR_CHOICES: &[&str] = &["button", "badge"];
 /// The values of the `ai_notifications` option.
 pub const AI_NOTIFICATIONS_CHOICES: &[&str] = &["all", "tasks"];
 
+/// The values of the `tab_attention_style` option.
+pub const TAB_ATTENTION_STYLE_CHOICES: &[&str] = &["blink", "markers"];
+
 /// The values of the `notification_duration` option.
 pub const NOTIFICATION_DURATION_CHOICES: &[&str] = &["short", "long", "persistent"];
 
@@ -495,6 +498,13 @@ pub struct Options {
     #[clap(long, value_parser)]
     #[serde(default)]
     pub notification_duration: Option<String>,
+    /// How the tab bar shows tabs that need attention: "blink" (the tab blinks orange until you
+    /// switch to it, eg. when an AI agent in it finished) or "markers" (the attention markers of the
+    /// attention system: working, done, failed, needs you)
+    /// default is "blink"
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub tab_attention_style: Option<String>,
     /// Whether AI work in the pane you are in (focused in your active tab) shows a system
     /// notification too. When off, only AI work in other panes does
     /// default is true
@@ -1053,6 +1063,9 @@ impl Options {
         let notification_duration = other
             .notification_duration
             .or(self.notification_duration.clone());
+        let tab_attention_style = other
+            .tab_attention_style
+            .or(self.tab_attention_style.clone());
         let ai_notifications_focused_pane = other
             .ai_notifications_focused_pane
             .or(self.ai_notifications_focused_pane);
@@ -1246,6 +1259,7 @@ impl Options {
             lock_indicator,
             ai_notifications,
             notification_duration,
+            tab_attention_style,
             ai_notifications_focused_pane,
             sticky_pinned_panes,
             windows_console_host,
@@ -1360,6 +1374,9 @@ impl Options {
         let notification_duration = other
             .notification_duration
             .or(self.notification_duration.clone());
+        let tab_attention_style = other
+            .tab_attention_style
+            .or(self.tab_attention_style.clone());
         let ai_notifications_focused_pane = other
             .ai_notifications_focused_pane
             .or(self.ai_notifications_focused_pane);
@@ -1556,6 +1573,7 @@ impl Options {
             lock_indicator,
             ai_notifications,
             notification_duration,
+            tab_attention_style,
             ai_notifications_focused_pane,
             sticky_pinned_panes,
             windows_console_host,

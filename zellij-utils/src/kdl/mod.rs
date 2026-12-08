@@ -29,7 +29,8 @@ use crate::input::layout::{
 };
 use crate::input::mousebinds::{MouseBehaviour, MouseBinding, MouseBindingKind};
 use crate::input::options::{
-    Clipboard, OnForceClose, Options, PaneFrameStyle, StackListOrientation, TopBarStyle, BottomBarStyle, DEFAULT_WORD_SEPARATORS,
+    BottomBarStyle, Clipboard, OnForceClose, Options, PaneFrameStyle, StackListOrientation,
+    TopBarStyle, DEFAULT_WORD_SEPARATORS,
 };
 use crate::input::permission::{GrantedPermission, PermissionCache};
 use crate::input::plugins::PluginAliases;
@@ -3462,6 +3463,23 @@ impl Options {
             },
             None => None,
         };
+        let tab_attention_style =
+            match kdl_property_first_arg_as_string_or_error!(kdl_options, "tab_attention_style") {
+                Some((string, entry)) => {
+                    if !crate::input::options::TAB_ATTENTION_STYLE_CHOICES.contains(&string) {
+                        return Err(kdl_parsing_error!(
+                            format!(
+                                "Invalid value for tab_attention_style: '{}' (expected one of: {})",
+                                string,
+                                crate::input::options::TAB_ATTENTION_STYLE_CHOICES.join(", ")
+                            ),
+                            entry
+                        ));
+                    }
+                    Some(string.to_owned())
+                },
+                None => None,
+            };
         let ai_notifications_focused_pane =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "ai_notifications_focused_pane")
                 .map(|(v, _)| v);
@@ -3904,6 +3922,7 @@ impl Options {
             lock_indicator,
             ai_notifications,
             notification_duration,
+            tab_attention_style,
             ai_notifications_focused_pane,
             sticky_pinned_panes,
             windows_console_host,
@@ -4539,6 +4558,29 @@ impl Options {
             Some(node)
         } else if add_comments {
             let mut node = create_node("persistent");
+            node.set_leading(format!("{}\n// ", comment_text));
+            Some(node)
+        } else {
+            None
+        }
+    }
+    fn tab_attention_style_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = [" ", "// How the tab bar shows tabs that need attention", "// Options:", "//   - blink (default - the tab blinks orange until you switch to it)", "//   - markers (the markers of the attention system: working, done, failed, needs you)"].join("
+");
+
+        let create_node = |node_value: &str| -> KdlNode {
+            let mut node = KdlNode::new("tab_attention_style");
+            node.push(node_value.to_owned());
+            node
+        };
+        if let Some(tab_attention_style) = &self.tab_attention_style {
+            let mut node = create_node(tab_attention_style);
+            if add_comments {
+                node.set_leading(format!("{}\n", comment_text));
+            }
+            Some(node)
+        } else if add_comments {
+            let mut node = create_node("markers");
             node.set_leading(format!("{}\n// ", comment_text));
             Some(node)
         } else {
@@ -6964,6 +7006,9 @@ impl Options {
         if let Some(notification_duration) = self.notification_duration_to_kdl(add_comments) {
             nodes.push(notification_duration);
         }
+        if let Some(tab_attention_style) = self.tab_attention_style_to_kdl(add_comments) {
+            nodes.push(tab_attention_style);
+        }
         if let Some(focused_pane) = self.ai_notifications_focused_pane_to_kdl(add_comments) {
             nodes.push(focused_pane);
         }
@@ -8618,6 +8663,12 @@ impl ContextMenuAction {
                 },
                 "MuteTabByTabId" => {
                     return Ok(ContextMenuAction::ClickedTab(ClickedTabAction::Mute))
+                },
+                "ToggleActiveSyncTabByTabId" => {
+                    return Ok(ContextMenuAction::ClickedTab(ClickedTabAction::ToggleSync))
+                },
+                "CloseOtherTabs" => {
+                    return Ok(ContextMenuAction::ClickedTab(ClickedTabAction::CloseOthers))
                 },
                 _ => {},
             }

@@ -4,6 +4,7 @@ use zellij_tile::prelude::set_timeout;
 pub enum TimerOwner {
     TabBar,
     StatusBar,
+    AttentionBlink,
 }
 
 #[derive(Debug, Default)]

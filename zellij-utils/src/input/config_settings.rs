@@ -198,6 +198,7 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         ai_notifications_focused_pane,
         sticky_pinned_panes,
         windows_console_host,
+        tab_attention_style,
         client_async_worker_tasks,
         nested_session_handling,
         dangerously_enable_paste_buffer_read,
@@ -373,7 +374,10 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
             post_command_discovery_hook.clone(),
         ),
         (SettingKey::SystemMeters, system_meters.clone()),
-        (SettingKey::SystemMetersPosition, system_meters_position.clone()),
+        (
+            SettingKey::SystemMetersPosition,
+            system_meters_position.clone(),
+        ),
         (SettingKey::SystemMetersStyle, system_meters_style.clone()),
         (SettingKey::SystemMetersLabels, system_meters_labels.clone()),
         (
@@ -395,7 +399,10 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
             SettingKey::CommandOutputPagerPlacement,
             command_output_pager_placement.clone(),
         ),
-        (SettingKey::ShellIntegration, display_text(shell_integration)),
+        (
+            SettingKey::ShellIntegration,
+            display_text(shell_integration),
+        ),
         (
             SettingKey::ShellIntegrationArgs,
             shell_integration_args.clone(),
@@ -408,11 +415,24 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         (SettingKey::FocusOnScroll, display_text(focus_on_scroll)),
         (SettingKey::PaneRightClick, pane_right_click.clone()),
         (SettingKey::AiNotifications, ai_notifications.clone()),
-        (SettingKey::NotificationDuration, notification_duration.clone()),
-        (SettingKey::SystemMetersHideFrom, system_meters_hide_from.clone()),
-        (SettingKey::AiNotificationsFocusedPane, display_text(ai_notifications_focused_pane)),
-        (SettingKey::StickyPinnedPanes, display_text(sticky_pinned_panes)),
+        (
+            SettingKey::NotificationDuration,
+            notification_duration.clone(),
+        ),
+        (
+            SettingKey::SystemMetersHideFrom,
+            system_meters_hide_from.clone(),
+        ),
+        (
+            SettingKey::AiNotificationsFocusedPane,
+            display_text(ai_notifications_focused_pane),
+        ),
+        (
+            SettingKey::StickyPinnedPanes,
+            display_text(sticky_pinned_panes),
+        ),
         (SettingKey::WindowsConsoleHost, windows_console_host.clone()),
+        (SettingKey::TabAttentionStyle, tab_attention_style.clone()),
         (
             SettingKey::ClientAsyncWorkerTasks,
             display_text(client_async_worker_tasks),
@@ -1091,9 +1111,15 @@ pub fn copy_setting(target: &mut Config, source: &Config, key: SettingKey) {
             options.post_command_discovery_hook = from.post_command_discovery_hook.clone()
         },
         SettingKey::SystemMeters => options.system_meters = from.system_meters.clone(),
-        SettingKey::SystemMetersPosition => options.system_meters_position = from.system_meters_position.clone(),
-        SettingKey::SystemMetersStyle => options.system_meters_style = from.system_meters_style.clone(),
-        SettingKey::SystemMetersLabels => options.system_meters_labels = from.system_meters_labels.clone(),
+        SettingKey::SystemMetersPosition => {
+            options.system_meters_position = from.system_meters_position.clone()
+        },
+        SettingKey::SystemMetersStyle => {
+            options.system_meters_style = from.system_meters_style.clone()
+        },
+        SettingKey::SystemMetersLabels => {
+            options.system_meters_labels = from.system_meters_labels.clone()
+        },
         SettingKey::ShortenExePathTitles => {
             options.shorten_exe_path_titles = from.shorten_exe_path_titles
         },
@@ -1118,11 +1144,22 @@ pub fn copy_setting(target: &mut Config, source: &Config, key: SettingKey) {
         SettingKey::FocusOnScroll => options.focus_on_scroll = from.focus_on_scroll,
         SettingKey::PaneRightClick => options.pane_right_click = from.pane_right_click.clone(),
         SettingKey::AiNotifications => options.ai_notifications = from.ai_notifications.clone(),
-        SettingKey::NotificationDuration => options.notification_duration = from.notification_duration.clone(),
-        SettingKey::SystemMetersHideFrom => options.system_meters_hide_from = from.system_meters_hide_from.clone(),
-        SettingKey::AiNotificationsFocusedPane => options.ai_notifications_focused_pane = from.ai_notifications_focused_pane,
+        SettingKey::NotificationDuration => {
+            options.notification_duration = from.notification_duration.clone()
+        },
+        SettingKey::SystemMetersHideFrom => {
+            options.system_meters_hide_from = from.system_meters_hide_from.clone()
+        },
+        SettingKey::AiNotificationsFocusedPane => {
+            options.ai_notifications_focused_pane = from.ai_notifications_focused_pane
+        },
         SettingKey::StickyPinnedPanes => options.sticky_pinned_panes = from.sticky_pinned_panes,
-        SettingKey::WindowsConsoleHost => options.windows_console_host = from.windows_console_host.clone(),
+        SettingKey::WindowsConsoleHost => {
+            options.windows_console_host = from.windows_console_host.clone()
+        },
+        SettingKey::TabAttentionStyle => {
+            options.tab_attention_style = from.tab_attention_style.clone()
+        },
         SettingKey::ClientAsyncWorkerTasks => {
             options.client_async_worker_tasks = from.client_async_worker_tasks
         },

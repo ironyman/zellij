@@ -18,6 +18,46 @@ fn shown_players(focused_client_slots: &[usize]) -> Vec<usize> {
         .collect()
 }
 
+/// What our options change in how a tab is drawn.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TabOptions {
+    /// `compact_tabs`: the tabs other than the active one show only their number
+    pub compact: bool,
+    /// `tab_attention_style` "blink": tabs that need attention blink, without attention markers
+    pub blink: bool,
+}
+
+impl TabOptions {
+    pub fn of(mode_info: &ModeInfo) -> Self {
+        TabOptions {
+            compact: mode_info.compact_tabs == Some(true),
+            blink: crate::attention::blinks(mode_info),
+        }
+    }
+    /// The text of `tab` (its name, or `tabname` while being renamed), and its marker.
+    pub fn text_and_marker(
+        &self,
+        mut tabname: String,
+        tab: &TabInfo,
+        arrow_fonts: bool,
+    ) -> (String, Option<TabMarker>) {
+        if self.compact && !tab.active {
+            // only the number
+            tabname = (tab.position + 1).to_string();
+        } else if tab.is_fullscreen_active {
+            tabname.push_str(" (FULLSCREEN)");
+        } else if tab.is_sync_panes_active {
+            tabname.push_str(" (SYNC)");
+        }
+        let marker = if self.blink {
+            None
+        } else {
+            TabMarker::for_tab(tab, arrow_fonts)
+        };
+        (tabname, marker)
+    }
+}
+
 pub struct TabLook {
     pub is_alternate_tab: bool,
     pub is_hovered: bool,
@@ -25,6 +65,8 @@ pub struct TabLook {
     pub dimmed: bool,
     pub separator_width: usize,
     pub max_width: usize,
+    /// blinking because it needs attention (see `crate::attention`): `Some(true)` while lit
+    pub attention_blink: Option<bool>,
 }
 
 pub fn tab_ribbon(
@@ -83,6 +125,13 @@ pub fn tab_ribbon(
             .color_range(3, text_range.clone())
             .color_indices(3, bracket_indices.clone())
             .color_range(3, marker_range.clone());
+    }
+    if !look.dimmed {
+        match look.attention_blink {
+            Some(true) => ribbon = ribbon.selected().color_range(0, text_range.clone()),
+            Some(false) => ribbon = ribbon.color_range(0, text_range.clone()),
+            None => {},
+        }
     }
     if look.dimmed {
         ribbon = ribbon

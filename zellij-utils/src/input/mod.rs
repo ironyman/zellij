@@ -83,6 +83,7 @@ mod not_wasm {
             lock_indicator: None,
             ai_notifications: None,
             notification_duration: None,
+            tab_attention_style: None,
             ai_notifications_focused_pane: None,
             sticky_pinned_panes: None,
         }

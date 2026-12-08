@@ -928,6 +928,13 @@ impl Screen {
             ContextMenuAction::ClickedTab(ClickedTabAction::Mute) => clicked_tab
                 .map(|t| self.attention.tab_is_muted(t))
                 .unwrap_or(false),
+            ContextMenuAction::ClickedTab(ClickedTabAction::ToggleSync) => clicked_tab
+                .and_then(|t| self.tabs.values().find(|tab| tab.id == t))
+                .map(|tab| tab.is_sync_panes_active())
+                .unwrap_or(false),
+            ContextMenuAction::Action(Action::SwitchToMode { input_mode }) => {
+                self.mode_info.get(&context.client_id).map(|m| m.mode) == Some(*input_mode)
+            },
             ContextMenuAction::Action(Action::MutePane) => focused_pane
                 .map(|p| self.attention.pane_is_muted(&p))
                 .unwrap_or(false),

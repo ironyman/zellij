@@ -52,8 +52,9 @@ pub use super::generated_api::api::{
         ResurrectableSession as ProtobufResurrectableSession, SelectedText as ProtobufSelectedText,
         SessionManifest as ProtobufSessionManifest,
         SoftKeyboardVisibilityChangedPayload as ProtobufSoftKeyboardVisibilityChangedPayload,
-        SyntaxError as ProtobufSyntaxError, SystemStatsPayload as ProtobufSystemStatsPayload, TabInfo as ProtobufTabInfo,
-        TabMetadata as ProtobufTabMetadata, UserActionPayload as ProtobufUserActionPayload,
+        SyntaxError as ProtobufSyntaxError, SystemStatsPayload as ProtobufSystemStatsPayload,
+        TabInfo as ProtobufTabInfo, TabMetadata as ProtobufTabMetadata,
+        UserActionPayload as ProtobufUserActionPayload,
         WebServerStatusPayload as ProtobufWebServerStatusPayload, WebSharing as ProtobufWebSharing,
         *,
     },
@@ -73,8 +74,8 @@ use crate::data::{
     LayoutInfo, LayoutMetadata, ModeInfo, Mouse, NestedSessionEndReason, NestedSessionKeybinds,
     NestedSessionKeybindsError, NestedSessionKeybindsResponse, PaneContents, PaneId, PaneInfo,
     PaneManifest, PaneMetadata, PaneScrollbackResponse, PermissionStatus, PluginCapabilities,
-    PluginInfo, PluginSettingsEntry, SelectedText, SessionInfo, SettingKey, Style, StyledText, SystemMeter, SystemStats,
-    TabInfo, TabMetadata, WebServerStatus, WebSharing,
+    PluginInfo, PluginSettingsEntry, SelectedText, SessionInfo, SettingKey, Style, StyledText,
+    SystemMeter, SystemStats, TabInfo, TabMetadata, WebServerStatus, WebSharing,
 };
 #[allow(hidden_glob_reexports)]
 use crate::data::{HostId, LiveViewRelease, MirrorClosedReason, MirrorState, PaneAddress};
@@ -2883,6 +2884,7 @@ impl TryFrom<ProtobufModeUpdatePayload> for ModeInfo {
         let git_tracking = protobuf_mode_update_payload.git_tracking;
         let lock_indicator = protobuf_mode_update_payload.lock_indicator;
         let ai_notifications = protobuf_mode_update_payload.ai_notifications;
+        let tab_attention_style = protobuf_mode_update_payload.tab_attention_style;
         let notification_duration = protobuf_mode_update_payload.notification_duration;
         let ai_notifications_focused_pane =
             protobuf_mode_update_payload.ai_notifications_focused_pane;
@@ -2926,6 +2928,7 @@ impl TryFrom<ProtobufModeUpdatePayload> for ModeInfo {
             git_tracking,
             lock_indicator,
             ai_notifications,
+            tab_attention_style,
             notification_duration,
             ai_notifications_focused_pane,
             sticky_pinned_panes,
@@ -2981,6 +2984,7 @@ impl TryFrom<ModeInfo> for ProtobufModeUpdatePayload {
         let git_tracking = mode_info.git_tracking;
         let lock_indicator = mode_info.lock_indicator;
         let ai_notifications = mode_info.ai_notifications;
+        let tab_attention_style = mode_info.tab_attention_style;
         let notification_duration = mode_info.notification_duration;
         let ai_notifications_focused_pane = mode_info.ai_notifications_focused_pane;
         let sticky_pinned_panes = mode_info.sticky_pinned_panes;
@@ -3020,6 +3024,7 @@ impl TryFrom<ModeInfo> for ProtobufModeUpdatePayload {
             git_tracking,
             lock_indicator,
             ai_notifications,
+            tab_attention_style,
             notification_duration,
             ai_notifications_focused_pane,
             sticky_pinned_panes,
@@ -3437,6 +3442,7 @@ fn serialize_mode_update_event_with_non_default_values() {
         git_tracking: Some(false),
         lock_indicator: Some("badge".to_owned()),
         ai_notifications: Some("tasks".to_owned()),
+        tab_attention_style: Some("markers".to_owned()),
         notification_duration: Some("persistent".to_owned()),
         ai_notifications_focused_pane: Some(false),
         sticky_pinned_panes: Some(true),
@@ -4836,6 +4842,8 @@ impl TryFrom<ProtobufContextMenuAction> for ContextMenuAction {
                         ClickedTabAction::Move(Direction::Right)
                     },
                     Ok(ProtobufClickedTabAction::Mute) => ClickedTabAction::Mute,
+                    Ok(ProtobufClickedTabAction::ToggleSync) => ClickedTabAction::ToggleSync,
+                    Ok(ProtobufClickedTabAction::CloseOthers) => ClickedTabAction::CloseOthers,
                     Err(_) => return Err("Unknown clicked tab action in a context menu entry"),
                 };
                 Ok(ContextMenuAction::ClickedTab(action))
@@ -4892,6 +4900,8 @@ impl TryFrom<ContextMenuAction> for ProtobufContextMenuAction {
                     ClickedTabAction::Move(Direction::Left) => ProtobufClickedTabAction::MoveLeft,
                     ClickedTabAction::Move(Direction::Right) => ProtobufClickedTabAction::MoveRight,
                     ClickedTabAction::Mute => ProtobufClickedTabAction::Mute,
+                    ClickedTabAction::ToggleSync => ProtobufClickedTabAction::ToggleSync,
+                    ClickedTabAction::CloseOthers => ProtobufClickedTabAction::CloseOthers,
                     ClickedTabAction::Move(_) => {
                         return Err("Tabs can only be moved left or right")
                     },
@@ -4946,6 +4956,8 @@ mod context_menu_tests {
         actions.extend([
             ContextMenuAction::ClickedTab(ClickedTabAction::Close),
             ContextMenuAction::ClickedTab(ClickedTabAction::StartRename),
+            ContextMenuAction::ClickedTab(ClickedTabAction::ToggleSync),
+            ContextMenuAction::ClickedTab(ClickedTabAction::CloseOthers),
             ContextMenuAction::ClickedTab(ClickedTabAction::Move(Direction::Left)),
             ContextMenuAction::ClickedTab(ClickedTabAction::Move(Direction::Right)),
             ContextMenuAction::ClickedTab(ClickedTabAction::MoveToPosition(0)),

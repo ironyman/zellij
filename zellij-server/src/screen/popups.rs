@@ -10,9 +10,9 @@ use std::collections::BTreeMap;
 const PREVIEW_SCROLLBACK_LINES: usize = 300;
 use std::time::Instant;
 use zellij_utils::data::{
-    ClickedPaneAction, ContextMenuAction, ContextMenuContext, ContextMenuEntry, ContextMenuKind,
-    ContextMenuTarget, Event, InputMode, KeybindsVec, OutsideClick, PipePopupPlacement,
-    PopupCorner, PopupOptions,
+    ClickedPaneAction, ClickedTabAction, ContextMenuAction, ContextMenuContext, ContextMenuEntry,
+    ContextMenuKind, ContextMenuTarget, Event, InputMode, KeybindsVec, OutsideClick,
+    PipePopupPlacement, PopupCorner, PopupOptions,
 };
 use zellij_utils::errors::prelude::*;
 use zellij_utils::input::actions::Action;
@@ -97,6 +97,42 @@ pub fn estimated_context_menu_size(
     let width = (widest_item + 3).max(16);
     let height = entries.len() + 2;
     (width, height)
+}
+
+/// The actions that a context menu item's `action` does, opened with `context` in a session with
+/// the tabs `tab_ids`, for a client in `current_mode`.
+fn context_menu_item_action(
+    action: ContextMenuAction,
+    context: &ContextMenuContext,
+    tab_ids: &[u64],
+    current_mode: Option<InputMode>,
+) -> Vec<Action> {
+    match action {
+        // the tabs of the session but the one clicked
+        ContextMenuAction::ClickedTab(ClickedTabAction::CloseOthers) => {
+            match context.target_tab_id() {
+                Some(clicked) => tab_ids
+                    .iter()
+                    .filter(|id| **id != clicked)
+                    .map(|id| Action::CloseTabById { id: *id })
+                    .collect(),
+                None => vec![],
+            }
+        },
+        // switching to the mode the client is in leaves it, eg. "Lock" unlocks a locked client
+        // (its label says "Unlock" then, see `context_menu_toggle_is_on`)
+        ContextMenuAction::Action(Action::SwitchToMode { input_mode })
+            if Some(input_mode) == current_mode && input_mode != InputMode::Normal =>
+        {
+            vec![Action::SwitchToMode {
+                input_mode: InputMode::Normal,
+            }]
+        },
+        action => action
+            .into_action(context.target_pane_id(), context.target_tab_id())
+            .into_iter()
+            .collect(),
+    }
 }
 
 pub fn entries_available_to_plugins(entries: Vec<ContextMenuEntry>) -> Vec<ContextMenuEntry> {
@@ -325,12 +361,17 @@ impl Screen {
         let Some((context, entries)) = self.open_context_menus.get(&client_id) else {
             return vec![];
         };
+        let current_mode = self
+            .mode_info
+            .get(&client_id)
+            .map(|mode_info| mode_info.mode);
+        let tab_ids: Vec<u64> = self.tabs.values().map(|tab| tab.id as u64).collect();
         match entries.get(index) {
             Some(ContextMenuEntry::Item { actions, .. }) => actions
                 .iter()
                 .cloned()
-                .filter_map(|action| {
-                    action.into_action(context.target_pane_id(), context.target_tab_id())
+                .flat_map(|action| {
+                    context_menu_item_action(action, context, &tab_ids, current_mode)
                 })
                 .collect(),
             _ => vec![],
@@ -1592,6 +1633,78 @@ mod tests {
         assert_eq!(
             labels(entries_available_here(entries, true, true, true)),
             vec!["Show titles in a row".to_owned(), "Detach".to_owned()]
+        );
+    }
+
+    #[test]
+    fn every_default_tab_and_bar_item_reaches_the_plugin() {
+        let config = zellij_utils::input::config::Config::from_default_assets().unwrap();
+        for kind in [ContextMenuKind::Tab, ContextMenuKind::Bar] {
+            let entries = config.context_menu.entries_for(kind);
+            assert_eq!(entries_available_to_plugins(entries.clone()), entries);
+        }
+        let labels: Vec<String> = config
+            .context_menu
+            .entries_for(ContextMenuKind::Tab)
+            .iter()
+            .filter_map(|entry| entry.label().map(|label| label.to_owned()))
+            .collect();
+        assert!(labels.contains(&"Sync panes".to_owned()));
+        assert!(labels.contains(&"Close other tabs".to_owned()));
+    }
+
+    #[test]
+    fn close_other_tabs_sync_and_lock_resolve_for_the_clicked_tab_and_client() {
+        let context = ContextMenuContext {
+            kind: ContextMenuKind::Tab,
+            pane_id: None,
+            pane_is_floating: false,
+            tab_index: Some(1),
+            tab_id: Some(5),
+            tab_count: 3,
+            line: 0,
+            column: 0,
+            client_id: 1,
+            paste_shortcut: None,
+        };
+        let tab_ids = [4, 5, 9];
+        let resolve = |action: ContextMenuAction, mode: InputMode| {
+            context_menu_item_action(action, &context, &tab_ids, Some(mode))
+        };
+        assert_eq!(
+            resolve(
+                ContextMenuAction::ClickedTab(ClickedTabAction::CloseOthers),
+                InputMode::Normal
+            ),
+            vec![
+                Action::CloseTabById { id: 4 },
+                Action::CloseTabById { id: 9 }
+            ]
+        );
+        assert_eq!(
+            resolve(
+                ContextMenuAction::ClickedTab(ClickedTabAction::ToggleSync),
+                InputMode::Normal
+            ),
+            vec![Action::ToggleActiveSyncTabByTabId { id: 5 }]
+        );
+        let lock = || {
+            ContextMenuAction::Action(Action::SwitchToMode {
+                input_mode: InputMode::Locked,
+            })
+        };
+        assert_eq!(
+            resolve(lock(), InputMode::Normal),
+            vec![Action::SwitchToMode {
+                input_mode: InputMode::Locked
+            }]
+        );
+        // "Unlock"
+        assert_eq!(
+            resolve(lock(), InputMode::Locked),
+            vec![Action::SwitchToMode {
+                input_mode: InputMode::Normal
+            }]
         );
     }
 

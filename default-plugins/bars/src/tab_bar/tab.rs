@@ -12,6 +12,7 @@ pub fn render_tab(
     dimmed: bool,
     max_width: usize,
     marker: Option<crate::tab_marker::TabMarker>,
+    attention_blink: Option<bool>,
 ) -> LinePart {
     let (part, len) = crate::tab_ribbon::tab_ribbon(
         text,
@@ -23,6 +24,7 @@ pub fn render_tab(
             dimmed,
             separator_width: graphemes::display_width(separator),
             max_width,
+            attention_blink,
         },
         marker,
     );
@@ -34,7 +36,7 @@ pub fn render_tab(
 }
 
 pub fn tab_style(
-    mut tabname: String,
+    tabname: String,
     tab: &TabInfo,
     mut is_alternate_tab: bool,
     is_hovered: bool,
@@ -42,15 +44,12 @@ pub fn tab_style(
     capabilities: PluginCapabilities,
     dimmed: bool,
     max_width: usize,
+    options: crate::tab_ribbon::TabOptions,
 ) -> LinePart {
     let separator = tab_separator(capabilities);
 
-    if tab.is_fullscreen_active {
-        tabname.push_str(" (FULLSCREEN)");
-    } else if tab.is_sync_panes_active {
-        tabname.push_str(" (SYNC)");
-    }
-    let marker = crate::tab_marker::TabMarker::for_tab(tab, capabilities.arrow_fonts);
+    let (tabname, marker) = options.text_and_marker(tabname, tab, capabilities.arrow_fonts);
+    let attention_blink = crate::attention::blink_of(tab, options.blink);
     if !capabilities.arrow_fonts {
         is_alternate_tab = false;
     }
@@ -65,6 +64,7 @@ pub fn tab_style(
         dimmed,
         max_width,
         marker,
+        attention_blink,
     )
 }
 

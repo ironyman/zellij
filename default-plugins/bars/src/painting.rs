@@ -152,6 +152,20 @@ pub fn fill_line() -> String {
     format!("{}\u{1b}[0K", serialize_text(&Text::from("").opaque()))
 }
 
+/// Clears the rest of the line to the terminal's own background, so the empty part of a bar is
+/// transparent (for terminals with a transparent or image background).
+pub fn clear_line() -> String {
+    "\u{1b}[0m\u{1b}[0K".to_string()
+}
+
+/// `width` blank columns in the terminal's own background (see `clear_line`).
+pub fn transparent_spacer(width: usize) -> String {
+    if width == 0 {
+        return String::new();
+    }
+    format!("\u{1b}[0m{}", " ".repeat(width))
+}
+
 pub fn opaque_spacer(width: usize) -> String {
     if width == 0 {
         return String::new();

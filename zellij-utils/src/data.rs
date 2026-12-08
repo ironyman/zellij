@@ -2228,6 +2228,10 @@ pub enum ClickedTabAction {
     Move(Direction),
     MoveToPosition(u64),
     Mute,
+    /// Toggles syncing the input of the tab's panes
+    ToggleSync,
+    /// Closes every tab but this one
+    CloseOthers,
 }
 
 pub const TAB_POSITION_END: u64 = u64::MAX;
@@ -2240,10 +2244,14 @@ impl ClickedTabAction {
             ClickedTabAction::Move(_) => "MoveTabByTabId",
             ClickedTabAction::MoveToPosition(_) => "MoveTabToPosition",
             ClickedTabAction::Mute => "MuteTabByTabId",
+            ClickedTabAction::ToggleSync => "ToggleActiveSyncTabByTabId",
+            ClickedTabAction::CloseOthers => "CloseOtherTabs",
         }
     }
-    pub fn with_tab(&self, id: u64) -> Action {
-        match self {
+    /// The action that does it to the tab `id` - none for `CloseOthers`, which closes several
+    /// tabs (see `ContextMenuAction::into_actions`).
+    pub fn with_tab(&self, id: u64) -> Option<Action> {
+        let action = match self {
             ClickedTabAction::Close => Action::CloseTabById { id },
             ClickedTabAction::StartRename => Action::StartRenameTabByTabId { id },
             ClickedTabAction::Move(direction) => Action::MoveTabByTabId {
@@ -2255,7 +2263,10 @@ impl ClickedTabAction {
                 position: *position,
             },
             ClickedTabAction::Mute => Action::MuteTabByTabId { id },
-        }
+            ClickedTabAction::ToggleSync => Action::ToggleActiveSyncTabByTabId { id },
+            ClickedTabAction::CloseOthers => return None,
+        };
+        Some(action)
     }
 }
 
@@ -2277,7 +2288,7 @@ impl ContextMenuAction {
         match self {
             ContextMenuAction::Action(action) => Some(action),
             ContextMenuAction::ClickedPane(action) => pane_id.map(|id| action.with_pane(id)),
-            ContextMenuAction::ClickedTab(action) => tab_id.map(|id| action.with_tab(id)),
+            ContextMenuAction::ClickedTab(action) => tab_id.and_then(|id| action.with_tab(id)),
         }
     }
     pub fn keybinding_equivalent(&self) -> Vec<Action> {
@@ -2286,7 +2297,10 @@ impl ContextMenuAction {
             ContextMenuAction::ClickedPane(action) => action
                 .with_pane(PaneId::Terminal(0))
                 .keybinding_equivalent(),
-            ContextMenuAction::ClickedTab(action) => action.with_tab(0).keybinding_equivalent(),
+            ContextMenuAction::ClickedTab(action) => action
+                .with_tab(0)
+                .map(|action| action.keybinding_equivalent())
+                .unwrap_or_default(),
         }
     }
     pub fn as_action(&self) -> Option<&Action> {
@@ -3384,6 +3398,7 @@ pub struct ModeInfo {
     pub git_tracking: Option<bool>,
     pub lock_indicator: Option<String>,
     pub ai_notifications: Option<String>,
+    pub tab_attention_style: Option<String>,
     pub notification_duration: Option<String>,
     pub ai_notifications_focused_pane: Option<bool>,
     pub sticky_pinned_panes: Option<bool>,
@@ -3547,6 +3562,9 @@ impl ModeInfo {
     }
     pub fn update_ai_notifications(&mut self, ai_notifications: String) {
         self.ai_notifications = Some(ai_notifications);
+    }
+    pub fn update_tab_attention_style(&mut self, tab_attention_style: String) {
+        self.tab_attention_style = Some(tab_attention_style);
     }
     pub fn update_notification_duration(&mut self, notification_duration: String) {
         self.notification_duration = Some(notification_duration);
@@ -6280,6 +6298,7 @@ setting_keys! {
     AiNotificationsFocusedPane => (TopLevel, "ai_notifications_focused_pane", false, Flag),
     StickyPinnedPanes => (TopLevel, "sticky_pinned_panes", false, Flag),
     WindowsConsoleHost => (TopLevel, "windows_console_host", false, Text),
+    TabAttentionStyle => (TopLevel, "tab_attention_style", false, Text),
     FrameRoundedCorners => (PaneFrames, "rounded_corners", false, Flag),
     FrameHideSessionName => (PaneFrames, "hide_session_name", false, Flag),
     FrameBorderStyle => (PaneFrames, "border_style", false, Text),

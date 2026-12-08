@@ -1,10 +1,11 @@
 ---
 source: default-plugins/bars/src/render_tests/tab_bar.rs
+assertion_line: 195
 expression: report.finish()
 ---
 == named session, Rgb
  0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                 │
-   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffg................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -13,21 +14,19 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == named session, Rgb, narrow
  0 │ Zellij (my-session)  Tab #1    │
-   │aaaaaaaaaaaaaaaaaaaaabccccccccdeee│
+   │aaaaaaaaaaaaaaaaaaaaabccccccccd...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
 c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_selected.bg bg=text_unselected.bg bold
-e: bg=text_unselected.bg
 
 == named session, EightBit
  0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                 │
-   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffg................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -36,21 +35,19 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == named session, EightBit, narrow
  0 │ Zellij (my-session)  Tab #1    │
-   │aaaaaaaaaaaaaaaaaaaaabccccccccdeee│
+   │aaaaaaaaaaaaaaaaaaaaabccccccccd...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
 c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_selected.bg bg=text_unselected.bg bold
-e: bg=text_unselected.bg
 
 == no session name, Rgb
  0 │ Zellij  Tab #1  Tab #2  Tab #3  +                                                                              │
-   │aaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+   │aaaaaaaabccccccccdeffffffffgeffffffffgefffg.............................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -59,11 +56,10 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == no session name, Rgb, narrow
  0 │ Zellij  Tab #1  +2 →  +    │
-   │aaaaaaaabccccccccdeffffffgefffghhh│
+   │aaaaaaaabccccccccdeffffffgefffg...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -72,11 +68,10 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == no session name, EightBit
  0 │ Zellij  Tab #1  Tab #2  Tab #3  +                                                                              │
-   │aaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+   │aaaaaaaabccccccccdeffffffffgeffffffffgefffg.............................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -85,11 +80,10 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == no session name, EightBit, narrow
  0 │ Zellij  Tab #1  +2 →  +    │
-   │aaaaaaaabccccccccdeffffffgefffghhh│
+   │aaaaaaaabccccccccdeffffffgefffg...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -98,11 +92,10 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == hidden session name, Rgb
  0 │ Zellij  Tab #1  Tab #2  Tab #3  +                                                                              │
-   │aaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+   │aaaaaaaabccccccccdeffffffffgeffffffffgefffg.............................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -111,11 +104,10 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == hidden session name, Rgb, narrow
  0 │ Zellij  Tab #1  +2 →  +    │
-   │aaaaaaaabccccccccdeffffffgefffghhh│
+   │aaaaaaaabccccccccdeffffffgefffg...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -124,11 +116,10 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == hidden session name, EightBit
  0 │ Zellij  Tab #1  Tab #2  Tab #3  +                                                                              │
-   │aaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+   │aaaaaaaabccccccccdeffffffffgeffffffffgefffg.............................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -137,11 +128,10 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == hidden session name, EightBit, narrow
  0 │ Zellij  Tab #1  +2 →  +    │
-   │aaaaaaaabccccccccdeffffffgefffghhh│
+   │aaaaaaaabccccccccdeffffffgefffg...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -150,11 +140,10 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == renaming the session, Rgb
  0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                 │
-   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffg................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -163,21 +152,19 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == renaming the session, Rgb, narrow
  0 │ Zellij (my-session)  Tab #1    │
-   │aaaaaaaaaaaaaaaaaaaaabccccccccdeee│
+   │aaaaaaaaaaaaaaaaaaaaabccccccccd...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
 c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_selected.bg bg=text_unselected.bg bold
-e: bg=text_unselected.bg
 
 == renaming the session, EightBit
  0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                 │
-   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffg................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -186,21 +173,19 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == renaming the session, EightBit, narrow
  0 │ Zellij (my-session)  Tab #1    │
-   │aaaaaaaaaaaaaaaaaaaaabccccccccdeee│
+   │aaaaaaaaaaaaaaaaaaaaabccccccccd...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
 c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_selected.bg bg=text_unselected.bg bold
-e: bg=text_unselected.bg
 
 == renaming the session to nothing yet, Rgb
  0 │ Zellij (Enter name...)  Tab #1  Tab #2  Tab #3  +                                                              │
-   │aaaaaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+   │aaaaaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffg.............................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -209,11 +194,10 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == renaming the session to nothing yet, Rgb, narrow
  0 │ Zellij  Tab #1  +2 →  +    │
-   │aaaaaaaabccccccccdeffffffgefffghhh│
+   │aaaaaaaabccccccccdeffffffgefffg...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -222,11 +206,10 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == renaming the session to nothing yet, EightBit
  0 │ Zellij (Enter name...)  Tab #1  Tab #2  Tab #3  +                                                              │
-   │aaaaaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+   │aaaaaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffg.............................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -235,11 +218,10 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == renaming the session to nothing yet, EightBit, narrow
  0 │ Zellij  Tab #1  +2 →  +    │
-   │aaaaaaaabccccccccdeffffffgefffghhh│
+   │aaaaaaaabccccccccdeffffffgefffg...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -248,11 +230,10 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == renaming the session while the name is hidden, Rgb
  0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                 │
-   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffg................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -261,21 +242,19 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == renaming the session while the name is hidden, Rgb, narrow
  0 │ Zellij (my-session)  Tab #1    │
-   │aaaaaaaaaaaaaaaaaaaaabccccccccdeee│
+   │aaaaaaaaaaaaaaaaaaaaabccccccccd...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
 c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_selected.bg bg=text_unselected.bg bold
-e: bg=text_unselected.bg
 
 == renaming the session while the name is hidden, EightBit
  0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                 │
-   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffg................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -284,21 +263,19 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == renaming the session while the name is hidden, EightBit, narrow
  0 │ Zellij (my-session)  Tab #1    │
-   │aaaaaaaaaaaaaaaaaaaaabccccccccdeee│
+   │aaaaaaaaaaaaaaaaaaaaabccccccccd...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
 c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_selected.bg bg=text_unselected.bg bold
-e: bg=text_unselected.bg
 
 == renaming a tab to nothing yet, Rgb
  0 │ Zellij (my-session)  Enter name...  Tab #2  Tab #3  +                                                          │
-   │aaaaaaaaaaaaaaaaaaaaabcccccccccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+   │aaaaaaaaaaaaaaaaaaaaabcccccccccccccccdeffffffffgeffffffffgefffg.........................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -307,11 +284,10 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == renaming a tab to nothing yet, Rgb, narrow
  0 │ Zellij  Enter name...  +2 →  │
-   │aaaaaaaabcccccccccccccccdeffffffgh│
+   │aaaaaaaabcccccccccccccccdeffffffg.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -320,11 +296,10 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == renaming a tab to nothing yet, EightBit
  0 │ Zellij (my-session)  Enter name...  Tab #2  Tab #3  +                                                          │
-   │aaaaaaaaaaaaaaaaaaaaabcccccccccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+   │aaaaaaaaaaaaaaaaaaaaabcccccccccccccccdeffffffffgeffffffffgefffg.........................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -333,11 +308,10 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == renaming a tab to nothing yet, EightBit, narrow
  0 │ Zellij  Enter name...  +2 →  │
-   │aaaaaaaabcccccccccccccccdeffffffgh│
+   │aaaaaaaabcccccccccccccccdeffffffg.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -346,11 +320,10 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == renaming a tab, Rgb
  0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                 │
-   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffg................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -359,21 +332,19 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == renaming a tab, Rgb, narrow
  0 │ Zellij (my-session)  Tab #1    │
-   │aaaaaaaaaaaaaaaaaaaaabccccccccdeee│
+   │aaaaaaaaaaaaaaaaaaaaabccccccccd...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
 c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_selected.bg bg=text_unselected.bg bold
-e: bg=text_unselected.bg
 
 == renaming a tab, EightBit
  0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                 │
-   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffg................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -382,21 +353,19 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == renaming a tab, EightBit, narrow
  0 │ Zellij (my-session)  Tab #1    │
-   │aaaaaaaaaaaaaaaaaaaaabccccccccdeee│
+   │aaaaaaaaaaaaaaaaaaaaabccccccccd...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
 c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_selected.bg bg=text_unselected.bg bold
-e: bg=text_unselected.bg
 
 == breadcrumbs, Rgb
  0 │ Zellij (outer ▸ middle ▸ my-session)  Tab #1  Tab #2  Tab #3  +                                                │
-   │aaaaaaaabbbbbbbbbbbbbbbbbbccccccccccaadeeeeeeeefghhhhhhhhighhhhhhhhighhhijjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj│
+   │aaaaaaaabbbbbbbbbbbbbbbbbbccccccccccaadeeeeeeeefghhhhhhhhighhhhhhhhighhhi...............................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -407,11 +376,10 @@ f: fg=ribbon_selected.bg bg=text_unselected.bg bold
 g: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 i: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-j: bg=text_unselected.bg
 
 == breadcrumbs, Rgb, narrow
  0 │ Zellij  Tab #1  +2 →  +    │
-   │aaaaaaaabccccccccdeffffffgefffghhh│
+   │aaaaaaaabccccccccdeffffffgefffg...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -420,11 +388,10 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == breadcrumbs, EightBit
  0 │ Zellij (outer ▸ middle ▸ my-session)  Tab #1  Tab #2  Tab #3  +                                                │
-   │aaaaaaaabbbbbbbbbbbbbbbbbbccccccccccaadeeeeeeeefghhhhhhhhighhhhhhhhighhhijjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj│
+   │aaaaaaaabbbbbbbbbbbbbbbbbbccccccccccaadeeeeeeeefghhhhhhhhighhhhhhhhighhhi...............................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -435,11 +402,10 @@ f: fg=ribbon_selected.bg bg=text_unselected.bg bold
 g: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 i: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-j: bg=text_unselected.bg
 
 == breadcrumbs, EightBit, narrow
  0 │ Zellij  Tab #1  +2 →  +    │
-   │aaaaaaaabccccccccdeffffffgefffghhh│
+   │aaaaaaaabccccccccdeffffffgefffg...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -448,11 +414,10 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == breadcrumbs without a session name, Rgb
  0 │ Zellij  Tab #1  Tab #2  Tab #3  +                                                                              │
-   │aaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+   │aaaaaaaabccccccccdeffffffffgeffffffffgefffg.............................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -461,11 +426,10 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == breadcrumbs without a session name, Rgb, narrow
  0 │ Zellij  Tab #1  +2 →  +    │
-   │aaaaaaaabccccccccdeffffffgefffghhh│
+   │aaaaaaaabccccccccdeffffffgefffg...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -474,11 +438,10 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == breadcrumbs without a session name, EightBit
  0 │ Zellij  Tab #1  Tab #2  Tab #3  +                                                                              │
-   │aaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+   │aaaaaaaabccccccccdeffffffffgeffffffffgefffg.............................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -487,11 +450,10 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == breadcrumbs without a session name, EightBit, narrow
  0 │ Zellij  Tab #1  +2 →  +    │
-   │aaaaaaaabccccccccdeffffffgefffghhh│
+   │aaaaaaaabccccccccdeffffffgefffg...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -500,51 +462,46 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == breadcrumbs while dimmed, Rgb
  0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  +                                                         │
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdbcccdeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdbcccd........................................................│
 
 a: bg=text_unselected.bg dim
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
 d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-e: bg=text_unselected.bg
 
 == breadcrumbs while dimmed, Rgb, narrow
  0 │ Zellij  Tab #1  +2 →  +    │
-   │aaaaaaaabccccccccdbccccccdbcccdeee│
+   │aaaaaaaabccccccccdbccccccdbcccd...│
 
 a: bg=text_unselected.bg dim
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
 d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-e: bg=text_unselected.bg
 
 == breadcrumbs while dimmed, EightBit
  0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  +                                                         │
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdbcccdeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdbcccd........................................................│
 
 a: bg=text_unselected.bg dim
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
 d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-e: bg=text_unselected.bg
 
 == breadcrumbs while dimmed, EightBit, narrow
  0 │ Zellij  Tab #1  +2 →  +    │
-   │aaaaaaaabccccccccdbccccccdbcccdeee│
+   │aaaaaaaabccccccccdbccccccdbcccd...│
 
 a: bg=text_unselected.bg dim
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
 d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-e: bg=text_unselected.bg
 
 == ancestry without fullscreen host, Rgb
  0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                 │
-   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffg................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -553,21 +510,19 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == ancestry without fullscreen host, Rgb, narrow
  0 │ Zellij (my-session)  Tab #1    │
-   │aaaaaaaaaaaaaaaaaaaaabccccccccdeee│
+   │aaaaaaaaaaaaaaaaaaaaabccccccccd...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
 c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_selected.bg bg=text_unselected.bg bold
-e: bg=text_unselected.bg
 
 == ancestry without fullscreen host, EightBit
  0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                 │
-   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffg................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -576,54 +531,48 @@ d: fg=ribbon_selected.bg bg=text_unselected.bg bold
 e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-h: bg=text_unselected.bg
 
 == ancestry without fullscreen host, EightBit, narrow
  0 │ Zellij (my-session)  Tab #1    │
-   │aaaaaaaaaaaaaaaaaaaaabccccccccdeee│
+   │aaaaaaaaaaaaaaaaaaaaabccccccccd...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
 c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_selected.bg bg=text_unselected.bg bold
-e: bg=text_unselected.bg
 
 == dimmed with a session name, Rgb
  0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                 │
-   │aaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdbcccdeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdbcccd................................................................│
 
 a: bg=text_unselected.bg dim
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
 d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-e: bg=text_unselected.bg
 
 == dimmed with a session name, Rgb, narrow
  0 │ Zellij (my-session)  Tab #1    │
-   │aaaaaaaaaaaaaaaaaaaaabccccccccdeee│
+   │aaaaaaaaaaaaaaaaaaaaabccccccccd...│
 
 a: bg=text_unselected.bg dim
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
 d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-e: bg=text_unselected.bg
 
 == dimmed with a session name, EightBit
  0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                 │
-   │aaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdbcccdeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdbcccd................................................................│
 
 a: bg=text_unselected.bg dim
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
 d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-e: bg=text_unselected.bg
 
 == dimmed with a session name, EightBit, narrow
  0 │ Zellij (my-session)  Tab #1    │
-   │aaaaaaaaaaaaaaaaaaaaabccccccccdeee│
+   │aaaaaaaaaaaaaaaaaaaaabccccccccd...│
 
 a: bg=text_unselected.bg dim
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
 d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-e: bg=text_unselected.bg

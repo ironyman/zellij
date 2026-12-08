@@ -6,6 +6,7 @@ mod tab;
 pub(crate) mod tooltip;
 
 use crate::session_indicator::SessionIndicator;
+use std::cell::Cell;
 use std::cmp::{max, min};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,6 +19,8 @@ use crate::double_click::{
     DoubleClickConfig,
 };
 use crate::keybinds::KeybindStore;
+use crate::meters::{meters_range, MetersRanges, SystemMeters};
+use crate::tab_menu::MenuRequest;
 use crate::tab_drag::{
     apply_release, is_tab_move_completion, request_tab_move, segments_of, switch_outcome,
     tab_parts_in_line, TabDrag, TabPart, TabSegment,
@@ -166,6 +169,7 @@ struct SlotClientState {
     tooltip_regions: Vec<TooltipRegion>,
     cols: usize,
     session_indicator_range: Option<(usize, usize)>,
+    meters_ranges: MetersRanges,
 }
 
 #[derive(Default)]
@@ -178,9 +182,15 @@ pub struct CompactBar {
     configured_toggle_keys: BTreeSet<(String, ClientId)>,
     runner: ActionRunner,
     session_indicator: SessionIndicator,
+    // a right click on the system meters asks for their menu (opened by `TabMenu`)
+    menu_request: Option<MenuRequest>,
 }
 
 impl CompactBar {
+    pub fn take_menu_request(&mut self) -> Option<MenuRequest> {
+        self.menu_request.take()
+    }
+
     pub fn has_slots(&self) -> bool {
         !self.slots.is_empty()
     }
@@ -201,6 +211,7 @@ impl CompactBar {
                 EventType::ModeUpdate,
                 EventType::TabUpdate,
                 EventType::InitialKeybinds,
+                EventType::SystemStats,
                 EventType::Mouse,
                 EventType::ActionComplete,
             ]
@@ -214,6 +225,7 @@ impl CompactBar {
                 EventType::InputReceived,
                 EventType::SystemClipboardFailure,
                 EventType::InitialKeybinds,
+                EventType::SystemStats,
                 EventType::ActionComplete,
                 EventType::GlobalAttentionUpdate,
                 EventType::SessionCountsUpdate,
@@ -699,6 +711,10 @@ impl CompactBar {
         match mouse_event {
             Mouse::LeftClick(line, col) => {
                 let col = *col;
+                if slot_client.meters_ranges.click(col) {
+                    // the palette takes it from there
+                    return should_render;
+                }
                 if let Some((start, end)) =
                     indicator_range.filter(|(start, end)| col >= *start && col < *end)
                 {
@@ -792,6 +808,12 @@ impl CompactBar {
                 apply_double_click_outcome(outcome, &client.tabs, client.active_tab_idx);
             },
             Mouse::RightClick(line, col) => {
+                if let Some(request) =
+                    MenuRequest::for_meters(&slot_client.meters_ranges, *col, client_id)
+                {
+                    self.menu_request = Some(request);
+                    return should_render;
+                }
                 let target = match get_clicked_line_part(&slot_client.tab_line, *col)
                     .and_then(|line_part| line_part.tab_index)
                 {
@@ -1117,6 +1139,20 @@ impl CompactBar {
                 return;
             }
 
+            // the meters replace whatever is on the right side of the bar, as many as fit
+            let palette = client.mode_info.style.colors;
+            let meters_budget = Cell::new(0);
+            let fit_meters = |max_len: usize| {
+                meters_budget.set(max_len);
+                meters
+                    .render(SystemMetersPosition::Bottom, &palette, max_len)
+                    .map(|(part, len)| LinePart {
+                        part,
+                        len,
+                        tab_index: None,
+                    })
+            };
+            let meters_are_shown = meters.are_shown_at(SystemMetersPosition::Bottom);
             let compose = |hovered: Option<CompactRegion>| {
                 let tab_data = prepare_tab_data(client, hovered, cols);
                 let rendered_tabs: Vec<String> =
@@ -1133,6 +1169,11 @@ impl CompactBar {
                     self.tooltip_is_active,
                     hover,
                     &self.session_indicator.for_client(client.home.clone()),
+                    if meters_are_shown {
+                        Some(&fit_meters)
+                    } else {
+                        None
+                    },
                 );
                 let (regions, segments) = compact_regions(
                     &tab_line_output.parts,
@@ -1172,6 +1213,20 @@ impl CompactBar {
             slot_client.regions = regions;
             slot_client.segments = segments;
             slot_client.session_indicator_range = tab_line_output.session_indicator_range;
+            slot_client.meters_ranges = if meters_are_shown {
+                let rendered_meters =
+                    meters.render(SystemMetersPosition::Bottom, &palette, meters_budget.get());
+                let all_meters = meters_range(
+                    slot_client
+                        .tab_line
+                        .iter()
+                        .map(|part| (part.part.as_str(), part.len)),
+                    rendered_meters.as_ref(),
+                );
+                MetersRanges::new(all_meters, meters.click_targets(meters_budget.get()))
+            } else {
+                MetersRanges::default()
+            };
 
             let output = slot_client
                 .tab_line
@@ -1212,7 +1267,7 @@ fn create_persist_args() -> BTreeMap<String, String> {
 }
 
 fn render_background_with_text(text: &str) {
-    crate::output::emit(&format!("{}{}", text, crate::painting::fill_line()));
+    crate::output::emit(&format!("{}{}", text, crate::painting::clear_line()));
 }
 
 fn prepare_tab_data(
@@ -1250,6 +1305,7 @@ fn prepare_tab_data(
             client.mode_info.capabilities,
             dimmed,
             max_tab_width,
+            crate::tab_ribbon::TabOptions::of(&client.mode_info),
         );
 
         is_alternate_tab = !is_alternate_tab;
@@ -1433,7 +1489,7 @@ mod tests {
             InputMode::Resize,
             vec![(KeyWithModifier::new(BareKey::Char('+')), increase.clone())],
         )];
-        bar.render_client(10, 40, 5, 1);
+        bar.render_client(10, 40, 5, 1, &SystemMeters::default());
         let region = bar.slot_clients[&(5, 1)].tooltip_regions[0].clone();
         bar.handle_mouse_event(
             5,
@@ -1446,7 +1502,7 @@ mod tests {
             &Mouse::LeftClick(region.row as isize, region.region.start),
         );
         bar.clients.get_mut(&1).unwrap().tooltip_hovered = None;
-        bar.render_client(10, 40, 5, 1);
+        bar.render_client(10, 40, 5, 1, &SystemMeters::default());
         assert_eq!(bar.clients[&1].tooltip_hovered, Some(increase));
     }
 
@@ -1521,6 +1577,7 @@ mod tests {
             false,
             CompactHover::default(),
             &SessionIndicator::default(),
+            None,
         );
         (output.parts, rendered, active)
     }

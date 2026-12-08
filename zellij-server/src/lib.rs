@@ -1442,6 +1442,11 @@ impl SessionMetaData {
                         .ai_notifications
                         .clone()
                         .unwrap_or_else(|| "all".to_owned()),
+                    tab_attention_style: new_config
+                        .options
+                        .tab_attention_style
+                        .clone()
+                        .unwrap_or_else(|| "blink".to_owned()),
                     notification_duration: new_config
                         .options
                         .notification_duration

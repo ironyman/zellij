@@ -1356,6 +1356,8 @@ pub struct ModeUpdatePayload {
     pub ai_notifications_focused_pane: ::core::option::Option<bool>,
     #[prost(bool, optional, tag="154")]
     pub sticky_pinned_panes: ::core::option::Option<bool>,
+    #[prost(string, optional, tag="155")]
+    pub tab_attention_style: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -2096,6 +2098,8 @@ pub enum ClickedTabAction {
     MoveLeft = 2,
     MoveRight = 3,
     Mute = 4,
+    ToggleSync = 120,
+    CloseOthers = 121,
 }
 impl ClickedTabAction {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -2109,6 +2113,8 @@ impl ClickedTabAction {
             ClickedTabAction::MoveLeft => "ClickedTabActionMoveLeft",
             ClickedTabAction::MoveRight => "ClickedTabActionMoveRight",
             ClickedTabAction::Mute => "ClickedTabActionMute",
+            ClickedTabAction::ToggleSync => "ClickedTabActionToggleSync",
+            ClickedTabAction::CloseOthers => "ClickedTabActionCloseOthers",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -2119,6 +2125,8 @@ impl ClickedTabAction {
             "ClickedTabActionMoveLeft" => Some(Self::MoveLeft),
             "ClickedTabActionMoveRight" => Some(Self::MoveRight),
             "ClickedTabActionMute" => Some(Self::Mute),
+            "ClickedTabActionToggleSync" => Some(Self::ToggleSync),
+            "ClickedTabActionCloseOthers" => Some(Self::CloseOthers),
             _ => None,
         }
     }

@@ -1,10 +1,11 @@
 ---
 source: default-plugins/bars/src/render_tests/compact_bar.rs
+assertion_line: 270
 expression: report.finish()
 ---
 == Rgb, simplified_ui false, dimmed false, tooltip closed
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                Ctrl y  Tooltip  │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiijjjjjjafggggggggghk│
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfggggggggh...............................................................iiiiiiafgggggggggh.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -14,13 +15,11 @@ e: fg=ribbon_selected.bg bg=text_unselected.bg bold
 f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-i: fg=text_unselected.bg bg=text_unselected.bg
-j: fg=text_unselected.e3 bg=text_unselected.bg bold
-k: bg=text_unselected.bg
+i: fg=text_unselected.e3 bg=text_unselected.bg bold
 
 == Rgb, simplified_ui false, dimmed false, tooltip open
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                Ctrl y  Tooltip  │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiijjjjjjacdddddddddek│
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfggggggggh...............................................................iiiiiiacddddddddde.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -30,13 +29,11 @@ e: fg=ribbon_selected.bg bg=text_unselected.bg bold
 f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-i: fg=text_unselected.bg bg=text_unselected.bg
-j: fg=text_unselected.e3 bg=text_unselected.bg bold
-k: bg=text_unselected.bg
+i: fg=text_unselected.e3 bg=text_unselected.bg bold
 
 == Rgb, simplified_ui false, dimmed false, tooltip pane without frame
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                Ctrl y  Tooltip  │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiijjjjjjafggggggggghk│
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfggggggggh...............................................................iiiiiiafgggggggggh.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -46,112 +43,98 @@ e: fg=ribbon_selected.bg bg=text_unselected.bg bold
 f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-i: fg=text_unselected.bg bg=text_unselected.bg
-j: fg=text_unselected.e3 bg=text_unselected.bg bold
-k: bg=text_unselected.bg
+i: fg=text_unselected.e3 bg=text_unselected.bg bold
 
 == Rgb, simplified_ui false, dimmed true, tooltip closed
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                  Ascend: <unbound>│
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffffffffffffffff│
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccd................................................................eeeeeeeeeeeeeeeeee│
 
 a: fg=text_unselected.base bg=text_unselected.bg italic
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
 d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-e: fg=text_unselected.bg bg=text_unselected.bg
-f: bg=text_unselected.bg dim italic
+e: bg=text_unselected.bg dim italic
 
 == Rgb, simplified_ui false, dimmed true, tooltip open
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                  Ascend: <unbound>│
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffffffffffffffff│
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccd................................................................eeeeeeeeeeeeeeeeee│
 
 a: fg=text_unselected.base bg=text_unselected.bg italic
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
 d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-e: fg=text_unselected.bg bg=text_unselected.bg
-f: bg=text_unselected.bg dim italic
+e: bg=text_unselected.bg dim italic
 
 == Rgb, simplified_ui false, dimmed true, tooltip pane without frame
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                  Ascend: <unbound>│
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffffffffffffffff│
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccd................................................................eeeeeeeeeeeeeeeeee│
 
 a: fg=text_unselected.base bg=text_unselected.bg italic
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
 d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-e: fg=text_unselected.bg bg=text_unselected.bg
-f: bg=text_unselected.bg dim italic
+e: bg=text_unselected.bg dim italic
 
 == Rgb, simplified_ui true, dimmed false, tooltip closed
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                      Ctrl y  Tooltip    │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffggggggaeeeeeeeeehhh│
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeee.....................................................................ffffffaeeeeeeeee...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
 c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
-f: fg=text_unselected.bg bg=text_unselected.bg
-g: fg=text_unselected.e3 bg=text_unselected.bg bold
-h: bg=text_unselected.bg
+f: fg=text_unselected.e3 bg=text_unselected.bg bold
 
 == Rgb, simplified_ui true, dimmed false, tooltip open
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                      Ctrl y  Tooltip    │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffggggggaccccccccchhh│
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeee.....................................................................ffffffaccccccccc...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
 c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
-f: fg=text_unselected.bg bg=text_unselected.bg
-g: fg=text_unselected.e3 bg=text_unselected.bg bold
-h: bg=text_unselected.bg
+f: fg=text_unselected.e3 bg=text_unselected.bg bold
 
 == Rgb, simplified_ui true, dimmed false, tooltip pane without frame
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                      Ctrl y  Tooltip    │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffggggggaeeeeeeeeehhh│
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeee.....................................................................ffffffaeeeeeeeee...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
 c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
-f: fg=text_unselected.bg bg=text_unselected.bg
-g: fg=text_unselected.e3 bg=text_unselected.bg bold
-h: bg=text_unselected.bg
+f: fg=text_unselected.e3 bg=text_unselected.bg bold
 
 == Rgb, simplified_ui true, dimmed true, tooltip closed
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                        Ascend: <unbound>│
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccdddddddddddddddddd│
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbb......................................................................cccccccccccccccccc│
 
 a: fg=text_unselected.base bg=text_unselected.bg italic
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
-c: fg=text_unselected.bg bg=text_unselected.bg
-d: bg=text_unselected.bg dim italic
+c: bg=text_unselected.bg dim italic
 
 == Rgb, simplified_ui true, dimmed true, tooltip open
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                        Ascend: <unbound>│
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccdddddddddddddddddd│
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbb......................................................................cccccccccccccccccc│
 
 a: fg=text_unselected.base bg=text_unselected.bg italic
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
-c: fg=text_unselected.bg bg=text_unselected.bg
-d: bg=text_unselected.bg dim italic
+c: bg=text_unselected.bg dim italic
 
 == Rgb, simplified_ui true, dimmed true, tooltip pane without frame
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                        Ascend: <unbound>│
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccdddddddddddddddddd│
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbb......................................................................cccccccccccccccccc│
 
 a: fg=text_unselected.base bg=text_unselected.bg italic
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
-c: fg=text_unselected.bg bg=text_unselected.bg
-d: bg=text_unselected.bg dim italic
+c: bg=text_unselected.bg dim italic
 
 == EightBit, simplified_ui false, dimmed false, tooltip closed
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                Ctrl y  Tooltip  │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiijjjjjjafggggggggghk│
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfggggggggh...............................................................iiiiiiafgggggggggh.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -161,13 +144,11 @@ e: fg=ribbon_selected.bg bg=text_unselected.bg bold
 f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-i: fg=text_unselected.bg bg=text_unselected.bg
-j: fg=text_unselected.e3 bg=text_unselected.bg bold
-k: bg=text_unselected.bg
+i: fg=text_unselected.e3 bg=text_unselected.bg bold
 
 == EightBit, simplified_ui false, dimmed false, tooltip open
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                Ctrl y  Tooltip  │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiijjjjjjacdddddddddek│
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfggggggggh...............................................................iiiiiiacddddddddde.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -177,13 +158,11 @@ e: fg=ribbon_selected.bg bg=text_unselected.bg bold
 f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-i: fg=text_unselected.bg bg=text_unselected.bg
-j: fg=text_unselected.e3 bg=text_unselected.bg bold
-k: bg=text_unselected.bg
+i: fg=text_unselected.e3 bg=text_unselected.bg bold
 
 == EightBit, simplified_ui false, dimmed false, tooltip pane without frame
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                Ctrl y  Tooltip  │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiijjjjjjafggggggggghk│
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfggggggggh...............................................................iiiiiiafgggggggggh.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -193,112 +172,98 @@ e: fg=ribbon_selected.bg bg=text_unselected.bg bold
 f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-i: fg=text_unselected.bg bg=text_unselected.bg
-j: fg=text_unselected.e3 bg=text_unselected.bg bold
-k: bg=text_unselected.bg
+i: fg=text_unselected.e3 bg=text_unselected.bg bold
 
 == EightBit, simplified_ui false, dimmed true, tooltip closed
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                  Ascend: <unbound>│
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffffffffffffffff│
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccd................................................................eeeeeeeeeeeeeeeeee│
 
 a: fg=text_unselected.base bg=text_unselected.bg italic
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
 d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-e: fg=text_unselected.bg bg=text_unselected.bg
-f: bg=text_unselected.bg dim italic
+e: bg=text_unselected.bg dim italic
 
 == EightBit, simplified_ui false, dimmed true, tooltip open
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                  Ascend: <unbound>│
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffffffffffffffff│
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccd................................................................eeeeeeeeeeeeeeeeee│
 
 a: fg=text_unselected.base bg=text_unselected.bg italic
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
 d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-e: fg=text_unselected.bg bg=text_unselected.bg
-f: bg=text_unselected.bg dim italic
+e: bg=text_unselected.bg dim italic
 
 == EightBit, simplified_ui false, dimmed true, tooltip pane without frame
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                  Ascend: <unbound>│
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffffffffffffffff│
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccd................................................................eeeeeeeeeeeeeeeeee│
 
 a: fg=text_unselected.base bg=text_unselected.bg italic
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
 d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-e: fg=text_unselected.bg bg=text_unselected.bg
-f: bg=text_unselected.bg dim italic
+e: bg=text_unselected.bg dim italic
 
 == EightBit, simplified_ui true, dimmed false, tooltip closed
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                      Ctrl y  Tooltip    │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffggggggaeeeeeeeeehhh│
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeee.....................................................................ffffffaeeeeeeeee...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
 c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
-f: fg=text_unselected.bg bg=text_unselected.bg
-g: fg=text_unselected.e3 bg=text_unselected.bg bold
-h: bg=text_unselected.bg
+f: fg=text_unselected.e3 bg=text_unselected.bg bold
 
 == EightBit, simplified_ui true, dimmed false, tooltip open
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                      Ctrl y  Tooltip    │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffggggggaccccccccchhh│
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeee.....................................................................ffffffaccccccccc...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
 c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
-f: fg=text_unselected.bg bg=text_unselected.bg
-g: fg=text_unselected.e3 bg=text_unselected.bg bold
-h: bg=text_unselected.bg
+f: fg=text_unselected.e3 bg=text_unselected.bg bold
 
 == EightBit, simplified_ui true, dimmed false, tooltip pane without frame
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                      Ctrl y  Tooltip    │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffggggggaeeeeeeeeehhh│
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeee.....................................................................ffffffaeeeeeeeee...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
 c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
-f: fg=text_unselected.bg bg=text_unselected.bg
-g: fg=text_unselected.e3 bg=text_unselected.bg bold
-h: bg=text_unselected.bg
+f: fg=text_unselected.e3 bg=text_unselected.bg bold
 
 == EightBit, simplified_ui true, dimmed true, tooltip closed
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                        Ascend: <unbound>│
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccdddddddddddddddddd│
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbb......................................................................cccccccccccccccccc│
 
 a: fg=text_unselected.base bg=text_unselected.bg italic
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
-c: fg=text_unselected.bg bg=text_unselected.bg
-d: bg=text_unselected.bg dim italic
+c: bg=text_unselected.bg dim italic
 
 == EightBit, simplified_ui true, dimmed true, tooltip open
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                        Ascend: <unbound>│
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccdddddddddddddddddd│
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbb......................................................................cccccccccccccccccc│
 
 a: fg=text_unselected.base bg=text_unselected.bg italic
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
-c: fg=text_unselected.bg bg=text_unselected.bg
-d: bg=text_unselected.bg dim italic
+c: bg=text_unselected.bg dim italic
 
 == EightBit, simplified_ui true, dimmed true, tooltip pane without frame
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                        Ascend: <unbound>│
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccdddddddddddddddddd│
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbb......................................................................cccccccccccccccccc│
 
 a: fg=text_unselected.base bg=text_unselected.bg italic
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
-c: fg=text_unselected.bg bg=text_unselected.bg
-d: bg=text_unselected.bg dim italic
+c: bg=text_unselected.bg dim italic
 
 == RgbWithHover, simplified_ui false, dimmed false, tooltip closed
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                Ctrl y  Tooltip  │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiijjjjjjafggggggggghk│
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfggggggggh...............................................................iiiiiiafgggggggggh.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -308,13 +273,11 @@ e: fg=ribbon_selected.bg bg=text_unselected.bg bold
 f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-i: fg=text_unselected.bg bg=text_unselected.bg
-j: fg=text_unselected.e3 bg=text_unselected.bg bold
-k: bg=text_unselected.bg
+i: fg=text_unselected.e3 bg=text_unselected.bg bold
 
 == RgbWithHover, simplified_ui false, dimmed false, tooltip open
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                Ctrl y  Tooltip  │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiijjjjjjacdddddddddek│
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfggggggggh...............................................................iiiiiiacddddddddde.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -324,13 +287,11 @@ e: fg=ribbon_selected.bg bg=text_unselected.bg bold
 f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-i: fg=text_unselected.bg bg=text_unselected.bg
-j: fg=text_unselected.e3 bg=text_unselected.bg bold
-k: bg=text_unselected.bg
+i: fg=text_unselected.e3 bg=text_unselected.bg bold
 
 == RgbWithHover, simplified_ui false, dimmed false, tooltip pane without frame
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                Ctrl y  Tooltip  │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiijjjjjjafggggggggghk│
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfggggggggh...............................................................iiiiiiafgggggggggh.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -340,113 +301,99 @@ e: fg=ribbon_selected.bg bg=text_unselected.bg bold
 f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-i: fg=text_unselected.bg bg=text_unselected.bg
-j: fg=text_unselected.e3 bg=text_unselected.bg bold
-k: bg=text_unselected.bg
+i: fg=text_unselected.e3 bg=text_unselected.bg bold
 
 == RgbWithHover, simplified_ui false, dimmed true, tooltip closed
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                  Ascend: <unbound>│
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffffffffffffffff│
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccd................................................................eeeeeeeeeeeeeeeeee│
 
 a: fg=text_unselected.base bg=text_unselected.bg italic
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
 d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-e: fg=text_unselected.bg bg=text_unselected.bg
-f: bg=text_unselected.bg dim italic
+e: bg=text_unselected.bg dim italic
 
 == RgbWithHover, simplified_ui false, dimmed true, tooltip open
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                  Ascend: <unbound>│
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffffffffffffffff│
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccd................................................................eeeeeeeeeeeeeeeeee│
 
 a: fg=text_unselected.base bg=text_unselected.bg italic
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
 d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-e: fg=text_unselected.bg bg=text_unselected.bg
-f: bg=text_unselected.bg dim italic
+e: bg=text_unselected.bg dim italic
 
 == RgbWithHover, simplified_ui false, dimmed true, tooltip pane without frame
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                  Ascend: <unbound>│
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffffffffffffffff│
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccd................................................................eeeeeeeeeeeeeeeeee│
 
 a: fg=text_unselected.base bg=text_unselected.bg italic
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
 d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-e: fg=text_unselected.bg bg=text_unselected.bg
-f: bg=text_unselected.bg dim italic
+e: bg=text_unselected.bg dim italic
 
 == RgbWithHover, simplified_ui true, dimmed false, tooltip closed
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                      Ctrl y  Tooltip    │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffggggggaeeeeeeeeehhh│
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeee.....................................................................ffffffaeeeeeeeee...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
 c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_hover.base bg=ribbon_hover.bg bold
 e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
-f: fg=text_unselected.bg bg=text_unselected.bg
-g: fg=text_unselected.e3 bg=text_unselected.bg bold
-h: bg=text_unselected.bg
+f: fg=text_unselected.e3 bg=text_unselected.bg bold
 
 == RgbWithHover, simplified_ui true, dimmed false, tooltip open
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                      Ctrl y  Tooltip    │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffggggggaccccccccchhh│
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeee.....................................................................ffffffaccccccccc...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
 c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_hover.base bg=ribbon_hover.bg bold
 e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
-f: fg=text_unselected.bg bg=text_unselected.bg
-g: fg=text_unselected.e3 bg=text_unselected.bg bold
-h: bg=text_unselected.bg
+f: fg=text_unselected.e3 bg=text_unselected.bg bold
 
 == RgbWithHover, simplified_ui true, dimmed false, tooltip pane without frame
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                      Ctrl y  Tooltip    │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffggggggaeeeeeeeeehhh│
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeee.....................................................................ffffffaeeeeeeeee...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
 c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_hover.base bg=ribbon_hover.bg bold
 e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
-f: fg=text_unselected.bg bg=text_unselected.bg
-g: fg=text_unselected.e3 bg=text_unselected.bg bold
-h: bg=text_unselected.bg
+f: fg=text_unselected.e3 bg=text_unselected.bg bold
 
 == RgbWithHover, simplified_ui true, dimmed true, tooltip closed
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                        Ascend: <unbound>│
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccdddddddddddddddddd│
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbb......................................................................cccccccccccccccccc│
 
 a: fg=text_unselected.base bg=text_unselected.bg italic
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
-c: fg=text_unselected.bg bg=text_unselected.bg
-d: bg=text_unselected.bg dim italic
+c: bg=text_unselected.bg dim italic
 
 == RgbWithHover, simplified_ui true, dimmed true, tooltip open
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                        Ascend: <unbound>│
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccdddddddddddddddddd│
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbb......................................................................cccccccccccccccccc│
 
 a: fg=text_unselected.base bg=text_unselected.bg italic
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
-c: fg=text_unselected.bg bg=text_unselected.bg
-d: bg=text_unselected.bg dim italic
+c: bg=text_unselected.bg dim italic
 
 == RgbWithHover, simplified_ui true, dimmed true, tooltip pane without frame
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                        Ascend: <unbound>│
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccdddddddddddddddddd│
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbb......................................................................cccccccccccccccccc│
 
 a: fg=text_unselected.base bg=text_unselected.bg italic
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
-c: fg=text_unselected.bg bg=text_unselected.bg
-d: bg=text_unselected.bg dim italic
+c: bg=text_unselected.bg dim italic
 
 == tooltip key and session indicator
 == width 160
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                     Ctrl y  Tooltip  [ 0 running ▾ ]│
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiijjjjjjafgggggggggh.klllllllllllllk│
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfggggggggh....................................................................iiiiiiafgggggggggh.jkkkkkkkkkkkkkj│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -456,14 +403,13 @@ e: fg=ribbon_selected.bg bg=text_unselected.bg bold
 f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-i: fg=text_unselected.bg bg=text_unselected.bg
-j: fg=text_unselected.e3 bg=text_unselected.bg bold
-k: fg=text_unselected.e2 bold
-l: fg=text_unselected.base bold
+i: fg=text_unselected.e3 bg=text_unselected.bg bold
+j: fg=text_unselected.e2 bold
+k: fg=text_unselected.base bold
 
 == width 80
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3    Ctrl y  Tooltip  │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiijjjjjjafggggggggghk│
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfggggggggh...iiiiiiafgggggggggh.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -473,13 +419,11 @@ e: fg=ribbon_selected.bg bg=text_unselected.bg bold
 f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-i: fg=text_unselected.bg bg=text_unselected.bg
-j: fg=text_unselected.e3 bg=text_unselected.bg bold
-k: bg=text_unselected.bg
+i: fg=text_unselected.e3 bg=text_unselected.bg bold
 
 == width 60
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3   │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghii│
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfggggggggh..│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -489,11 +433,10 @@ e: fg=ribbon_selected.bg bg=text_unselected.bg bold
 f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-i: bg=text_unselected.bg
 
 == width 50
  0 │ Zellij (my-session) NORMAL  Tab #1  +2 →     │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggghiiii│
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefggggggh....│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -503,24 +446,22 @@ e: fg=ribbon_selected.bg bg=text_unselected.bg bold
 f: fg=text_unselected.bg bg=text_selected.e0 bold
 g: fg=ribbon_unselected.base bg=text_selected.e0 bold
 h: fg=text_selected.e0 bg=text_unselected.bg bold
-i: bg=text_unselected.bg
 
 == width 44
  0 │ Zellij (my-session) NORMAL  Tab #1       │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddeffffff│
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddddde......│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
 c: fg=text_unselected.bg bg=ribbon_selected.bg bold
 d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 e: fg=ribbon_selected.bg bg=text_unselected.bg bold
-f: bg=text_unselected.bg
 
 
 == tooltip key and session indicator, hovering
 == hovering line 0 column 38
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                     Ctrl y  Tooltip  [ 0 running ▾ ]│
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghijjjjjjjjkllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllmmmmmmaijjjjjjjjjk.nooooooooooooon│
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghijjjjjjjjk....................................................................llllllaijjjjjjjjjk.mnnnnnnnnnnnnnm│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -533,14 +474,13 @@ h: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 j: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 k: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-l: fg=text_unselected.bg bg=text_unselected.bg
-m: fg=text_unselected.e3 bg=text_unselected.bg bold
-n: fg=text_unselected.e2 bold
-o: fg=text_unselected.base bold
+l: fg=text_unselected.e3 bg=text_unselected.bg bold
+m: fg=text_unselected.e2 bold
+n: fg=text_unselected.base bold
 
 == hovering line 0 column 48
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                     Ctrl y  Tooltip  [ 0 running ▾ ]│
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghijjjjjjjjkllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllmmmmmmafgggggggggh.nooooooooooooon│
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghijjjjjjjjk....................................................................llllllafgggggggggh.mnnnnnnnnnnnnnm│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -553,14 +493,13 @@ h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
 j: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 k: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
-l: fg=text_unselected.bg bg=text_unselected.bg
-m: fg=text_unselected.e3 bg=text_unselected.bg bold
-n: fg=text_unselected.e2 bold
-o: fg=text_unselected.base bold
+l: fg=text_unselected.e3 bg=text_unselected.bg bold
+m: fg=text_unselected.e2 bold
+n: fg=text_unselected.base bold
 
 == hovering line 0 column 145
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                     Ctrl y  Tooltip  [ 0 running ▾ ]│
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiijjjjjjafgggggggggh.klllllllllllllk│
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfggggggggh....................................................................iiiiiiafgggggggggh.jkkkkkkkkkkkkkj│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -570,21 +509,19 @@ e: fg=ribbon_selected.bg bg=text_unselected.bg bold
 f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-i: fg=text_unselected.bg bg=text_unselected.bg
-j: fg=text_unselected.e3 bg=text_unselected.bg bold
-k: fg=text_unselected.e2 bold
-l: fg=text_unselected.e3 bold
+i: fg=text_unselected.e3 bg=text_unselected.bg bold
+j: fg=text_unselected.e2 bold
+k: fg=text_unselected.e3 bold
 
 
 == session indicator with the manager open
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                      [ 0 running ^ ]│
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffghhhhhhhhhhhhhg│
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeee.....................................................fgggggggggggggf│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
 c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
-f: fg=text_unselected.bg bg=text_unselected.bg
-g: fg=text_unselected.e2 bold
-h: fg=text_unselected.base bold
+f: fg=text_unselected.e2 bold
+g: fg=text_unselected.base bold

@@ -1,6 +1,6 @@
 use crate::painting::{Ink, PaintStyle, PaintedLine};
 use std::collections::HashMap;
-use zellij_tile::prelude::actions::Action;
+use zellij_tile::prelude::actions::{Action, DetectedPathAction};
 use zellij_tile::prelude::*;
 
 use crate::click_actions::{actions_for_key, ClickRegion};
@@ -11,7 +11,7 @@ use crate::status_bar::second_line::{
     text_copied_hint,
 };
 use crate::status_bar::{
-    action_key, action_key_group, bars_hint, color_elements, MORE_MSG, TO_NORMAL,
+    action_key, action_key_group, bars_hint, color_elements, pipe_message_key, MORE_MSG, TO_NORMAL,
 };
 use crate::status_bar::{ColoredElements, LinePart};
 use zellij_tile::graphemes::display_width;
@@ -24,6 +24,7 @@ pub fn one_line_ui(
     base_mode_is_locked: bool,
     text_copied_to_clipboard_destination: Option<CopyDestination>,
     clipboard_failure: bool,
+    hide_secondary_info: bool,
 ) -> LinePart {
     if help.session_dimmed.unwrap_or(false) {
         return descended_into_nested_session_hint(help, max_len);
@@ -44,10 +45,11 @@ pub fn one_line_ui(
         line_part_to_render.append(&left);
         max_len = max_len.saturating_sub(left.len);
         match help.mode {
-            InputMode::Normal | InputMode::Locked if hide_secondary_info => {},
             InputMode::Normal | InputMode::Locked => {
                 if let Some(hint) = render_session_hint(help, max_len) {
                     line_part_to_render.append(&hint);
+                } else if hide_secondary_info {
+                    // (the system meters, or nothing with the "hidden" bottom bar style)
                 } else if let Some(secondary_info) = render_secondary_info(help, tab_info, max_len)
                 {
                     line_part_to_render.append(&secondary_info);
@@ -1521,15 +1523,13 @@ fn get_keys_and_hints(mi: &ModeInfo) -> Vec<(String, String, Vec<KeyWithModifier
             &[Action::MovePane{direction: Some(Dir::Up)}], &[Action::MovePane{direction: Some(Dir::Right)}]])),
         (s("When done"), s("Back"), to_basemode_key),
     ]} else if mi.mode == IM::Scroll { vec![
-        (s("Enter search term"), s("Search"),
+        (s("Search"), s("Search"),
             action_key(&km, &[A::SwitchToMode{input_mode: IM::EnterSearch}, A::SearchInput{input: vec![0]}])),
-        (s("Scroll"), s("Scroll"), action_key_group(&km, &[
-            &[Action::ScrollDown], &[Action::ScrollUp],
-            &[Action::PageScrollDown], &[Action::PageScrollUp],
-            &[Action::HalfPageScrollDown], &[Action::HalfPageScrollUp]])),
-        (s("Edit scrollback in default editor"), s("Edit"),
-            single_action_key(&km, &[Action::EditScrollback { ansi: false }, TO_NORMAL])),
-        (s("Select pane"), s("Select"), to_basemode_key),
+        (s("Help"), s("Help"), pipe_message_key(&km, "show_keybindings")),
+        (s("Previous/next path"), s("Path"), action_key_group(&km, &[
+            &[A::DetectedPath{action: DetectedPathAction::Previous}],
+            &[A::DetectedPath{action: DetectedPathAction::Next}]])),
+        (s("Path menu"), s("Menu"), action_key(&km, &[A::DetectedPath{action: DetectedPathAction::Choose}])),
         (s("Scroll commands"), s("Commands"),
             action_key_group(&km, &[&[Action::ScrollToPreviousPrompt], &[Action::ScrollToNextPrompt]])),
     ]} else if mi.mode == IM::EnterSearch { vec![
@@ -1537,7 +1537,7 @@ fn get_keys_and_hints(mi: &ModeInfo) -> Vec<(String, String, Vec<KeyWithModifier
         (s("Cancel"), s("Cancel"),
             action_key(&km, &[A::SearchInput{input: vec![27]}, A::SwitchToMode{input_mode: IM::Scroll}])),
     ]} else if mi.mode == IM::Search { vec![
-        (s("Enter Search term"), s("Search"),
+        (s("Search"), s("Search"),
             action_key(&km, &[A::SwitchToMode{input_mode: IM::EnterSearch}, A::SearchInput{input: vec![0]}])),
         (s("Scroll"), s("Scroll"),
             action_key_group(&km, &[&[Action::ScrollDown], &[Action::ScrollUp]])),
@@ -2027,7 +2027,7 @@ mod tests {
     fn render(mode_info: &ModeInfo, hovered: Option<Vec<Action>>) -> LinePart {
         let tab = tab_with_two_panes();
         with_hovered(hovered, || {
-            one_line_ui(mode_info, Some(&tab), 300, "", false, None, false)
+            one_line_ui(mode_info, Some(&tab), 300, "", false, None, false, false)
         })
     }
 
@@ -2208,8 +2208,8 @@ mod tests {
     fn padding_before_the_secondary_hints_moves_their_regions() {
         let mode_info = mode_info(InputMode::Normal, '+', '-');
         let tab = tab_with_two_panes();
-        let narrow = one_line_ui(&mode_info, Some(&tab), 200, "", false, None, false);
-        let wide = one_line_ui(&mode_info, Some(&tab), 260, "", false, None, false);
+        let narrow = one_line_ui(&mode_info, Some(&tab), 200, "", false, None, false, false);
+        let wide = one_line_ui(&mode_info, Some(&tab), 260, "", false, None, false, false);
         let floating = vec![Action::ToggleFloatingPanes];
         let narrow_start = region_for(&narrow, &floating).unwrap().start;
         let wide_start = region_for(&wide, &floating).unwrap().start;

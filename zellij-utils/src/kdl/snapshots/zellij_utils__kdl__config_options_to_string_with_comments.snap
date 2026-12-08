@@ -1,6 +1,5 @@
 ---
 source: zellij-utils/src/kdl/mod.rs
-assertion_line: 10638
 expression: fake_document.to_string()
 ---
  
@@ -111,6 +110,95 @@ pane_frames false
 //   - auto (the first one installed of btop, htop, bottom and top)
 //   - btop, htop, bottom or top
 // task_manager "auto"
+ 
+// The pager that opens the last command's output (OpenLastCommandOutput)
+// Options:
+//   - auto (the first one installed of more, nvim and edit)
+//   - more, nvim or edit
+//   - any other pager command, eg. "less -R"
+// command_output_pager "auto"
+ 
+// Where the command output pager (OpenLastCommandOutput) opens
+// Options:
+//   - pane (in place of the focused pane)
+//   - fullscreen (in place of the focused pane, made fullscreen until it closes)
+//   - floating (a floating pane over most of the tab, the focused pane stays as it is)
+// command_output_pager_placement "pane"
+ 
+// Whether to load Zellij's shell integration into PowerShell (pwsh and powershell) panes,
+// by appending shell_integration_args to the shell's command line. The default script
+// reports the working directory (OSC 7) at each prompt, so new panes and tabs open where the
+// shell is. Only interactive shells get it (no arguments other than eg. -NoLogo).
+// default is true
+// shell_integration true
+ 
+// Whether to record the git projects panes go to (the root of the repository their working
+// directory is in), to list them in the command palette ("Show git projects")
+// default is true
+// git_tracking true
+ 
+// Whether Ctrl b switches to tmux mode (as in tmux, for those used to it). When off, Ctrl b
+// reaches the terminal instead
+// default is false
+// tmux_keybind true
+ 
+// How the top bar shows that the session is locked while the bottom bar is hidden
+// (bottom_bar_style "hidden")
+// Options:
+//   - button (the new tab button turns red, default)
+//   - badge ("LOCKED" left of the tabs)
+// lock_indicator "badge"
+ 
+// Which AI work shows a system notification (eg. a Windows toast) when it finished
+// Options:
+//   - all (every Claude session the command palette tracks, default)
+//   - tasks (only the AI tasks run from the command palette)
+// ai_notifications "tasks"
+ 
+// How long system notifications (eg. Windows toasts) stay on screen
+// Options:
+//   - short (the system default, about 5 seconds on Windows)
+//   - long (about 25 seconds on Windows, default)
+//   - persistent (until dismissed)
+// notification_duration "persistent"
+ 
+// How the tab bar shows tabs that need attention
+// Options:
+//   - blink (default - the tab blinks orange until you switch to it)
+//   - markers (the markers of the attention system: working, done, failed, needs you)
+// tab_attention_style "markers"
+ 
+// Whether AI work in the pane you are in (focused in your active tab) shows a system
+// notification too. When off, only AI work in other panes does
+// default is true
+// ai_notifications_focused_pane false
+ 
+// Whether pinned floating panes are also sticky: shown in every tab, following you as
+// you switch tabs
+// default is false
+// sticky_pinned_panes true
+ 
+// Windows only: the console host panes run under (applies to new panes)
+// "openconsole" - the installed Windows Terminal's, which passes terminal queries (eg.
+//                 Sixel detection) through to Zellij
+// "conhost"     - the one built into Windows
+// "bundled" (builds with the bundled_conpty feature), or the path to an OpenConsole.exe
+// default is "auto" (bundled, then openconsole, then conhost)
+// windows_console_host "openconsole"
+ 
+// Detect the paths of files and folders that exist in the text of terminal panes
+// (relative ones in the working directory of the pane's shell), to jump to and open
+// them with the DetectedPath action (see the scroll mode keybindings)
+// Options:
+//   - scroll (default - while scrolled back or in scroll mode), off
+//   - buffer (always, also while not scrolled back)
+// path_detection "scroll"
+ 
+// The editor that opens detected files (folders open in yazi)
+// Options:
+//   - auto (the first one installed of nvim, edit and code)
+//   - any other editor command, eg. "vim", "zed", "hx"
+// path_editor "auto"
  
 // Set the style of the bottom bar
 // Options:
@@ -400,6 +488,15 @@ web_sharing "disabled"
 // default is true
 // focus_on_scroll true
  
+// What right clicking the text of a terminal pane does
+// Options:
+//   - copy-paste (copies the selected text, else shows the menu of the path under the pointer, else pastes, default)
+//   - copy-menu (copies the selected text, else the menu of the path, else the context menu)
+//   - menu (the menu of the path, else the context menu; copy-paste when context_menu_enabled is false)
+//   - menu-only (the menu of the path, else the context menu)
+//
+// pane_right_click "copy-paste"
+ 
 // Whether clicking a pane to focus it also sends the click into the pane
 // default is false
 // mouse_click_through false
@@ -462,6 +559,12 @@ web_sharing "disabled"
 //   - emoji (▣ ▤ ▮ ⇅)
 //   - none
 // system_meters_labels "ascii"
+ 
+// Which end of the system meters hides a meter at a time when the bar is too narrow
+// Options:
+//   - right (default - the last meters go first)
+//   - left (the first meters go first)
+// system_meters_hide_from "right"
 
 // Number of background threads used by `zellij attach <url>` when it connects
 // from a terminal to a session on another machine. One set of threads is made

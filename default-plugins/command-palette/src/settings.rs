@@ -241,6 +241,11 @@ const EXTRAS: &[Extra] = &[
         SettingKind::Text(None),
     ),
     both(
+        "tab_attention_style",
+        "Set how tabs that need attention show (blink or attention markers)",
+        SettingKind::Choice(opts::TAB_ATTENTION_STYLE_CHOICES),
+    ),
+    both(
         "pane_right_click",
         "Set what right clicking a pane does (copy/paste, path menu, context menu)",
         SettingKind::Choice(opts::PANE_RIGHT_CLICK_CHOICES),

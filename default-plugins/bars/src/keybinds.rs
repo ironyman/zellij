@@ -55,27 +55,6 @@ impl KeybindStore {
         }
     }
 
-    /// The first key of `client_id` that, in `mode`, switches to `target` (eg. Ctrl g, which
-    /// locks).
-    pub fn key_switching(
-        &self,
-        client_id: ClientId,
-        mode: InputMode,
-        target: InputMode,
-    ) -> Option<KeyWithModifier> {
-        let table = self.tables.get(self.clients.get(&client_id)?)?;
-        table
-            .iter()
-            .filter(|(table_mode, _)| *table_mode == mode)
-            .flat_map(|(_, keys)| keys)
-            .find(|(_, actions)| {
-                actions.iter().any(|action| {
-                    matches!(action, actions::Action::SwitchToMode { input_mode } if *input_mode == target)
-                })
-            })
-            .map(|(key, _)| key.clone())
-    }
-
     fn release(&mut self, table_id: TableId) {
         if !self.clients.values().any(|id| *id == table_id) {
             self.tables.remove(&table_id);

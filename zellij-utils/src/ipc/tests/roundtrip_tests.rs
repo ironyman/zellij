@@ -586,6 +586,7 @@ fn test_client_messages() {
                 lock_indicator: Some("badge".to_owned()),
                 ai_notifications: Some("tasks".to_owned()),
                 notification_duration: Some("short".to_owned()),
+                tab_attention_style: Some("markers".to_owned()),
                 ai_notifications_focused_pane: Some(false),
                 sticky_pinned_panes: Some(true),
                 windows_console_host: Some("openconsole".to_owned()),

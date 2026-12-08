@@ -1,10 +1,10 @@
 ---
 source: zellij-utils/src/kdl/mod.rs
-assertion_line: 9116
 expression: fake_config_stringified
 ---
 plugins {
     about location="zellij:about"
+    command-palette location="zellij:command-palette"
     compact-bar location="zellij:bars" {
         role "compact-bar"
     }
@@ -32,6 +32,7 @@ load_plugins {
     zellij:bars {
         role "link"
     }
+    zellij:command-palette
 }
 web_client {
     font "monospace"

@@ -91,12 +91,25 @@ context_menu {
         item "Move right" { MoveTabByTabId "right"; }
         item "Move to start" { MoveTabToPosition "start"; }
         item "Move to end" { MoveTabToPosition "end"; }
+        item "Sync panes" toggled_label="Stop syncing panes" { ToggleActiveSyncTabByTabId; }
         item "Mute tab" toggled_label="Unmute tab" { MuteTabByTabId; }
         separator
         item "Close tab" { CloseTabById; }
+        item "Close other tabs" { CloseOtherTabs; }
     }
     bar {
         item "New tab" { NewTab; }
+        item "Command palette" {
+            MessagePlugin "zellij:command-palette" {
+                name "open"
+            }
+        }
+        item "Show panes" {
+            MessagePlugin "zellij:command-palette" {
+                name "show_panes"
+            }
+        }
+        item "Lock" toggled_label="Unlock" { SwitchToMode "Locked"; }
         separator
         item "Rename session…" { SwitchToMode "RenameSession"; SessionNameInput 0; }
         item "Back to {}" { ToggleSession; }
@@ -110,8 +123,19 @@ context_menu {
         separator
         item "Hide {}" { HideBarByPaneId; }
         item "Hide all bars" { HideBars; }
+        item "Toggle bottom bar" {
+            MessagePlugin "zellij:command-palette" {
+                name "toggle_bottom_bar"
+            }
+        }
+        item "Toggle compact tabs" {
+            MessagePlugin "zellij:command-palette" {
+                name "toggle_compact_tabs"
+            }
+        }
         separator
         item "Detach" { Detach; }
+        item "Exit session" { Quit; }
     }
     common {
         item "Show bars" { ShowBars; }

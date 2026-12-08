@@ -3,7 +3,6 @@
 
 use std::collections::BTreeMap;
 use zellij_tile::prelude::*;
-use zellij_tile_utils::style;
 
 // disk throughput (where the server cannot tell how busy the disk is) is shown relative to a
 // recent peak, which decays so that a single burst does not flatten the meter for the rest of
@@ -277,13 +276,30 @@ struct Painter<'a> {
     palette: &'a Styling,
 }
 
+/// The SGR parameters that set `color` as the foreground (or the background).
+fn sgr_color(color: PaletteColor, foreground: bool) -> String {
+    let layer = if foreground { 38 } else { 48 };
+    match color {
+        PaletteColor::Rgb((r, g, b)) => format!("{};2;{};{};{}", layer, r, g, b),
+        PaletteColor::EightBit(index) => format!("{};5;{}", layer, index),
+    }
+}
+
+/// `text` in `foreground` on `background`, `attribute` being an SGR attribute (eg. 1 for bold).
+fn paint(text: &str, foreground: PaletteColor, background: PaletteColor, attribute: u8) -> String {
+    format!(
+        "\u{1b}[{};{};{}m{}\u{1b}[m",
+        attribute,
+        sgr_color(foreground, true),
+        sgr_color(background, false),
+        text
+    )
+}
+
 impl<'a> Painter<'a> {
     fn label(&self, text: &str) -> String {
         let colors = self.palette.text_unselected;
-        style!(colors.base, colors.background)
-            .dimmed()
-            .paint(text)
-            .to_string()
+        paint(text, colors.base, colors.background, 2)
     }
     fn level(&self, text: &str, percent: f64) -> String {
         let colors = self.palette.text_unselected;
@@ -294,10 +310,7 @@ impl<'a> Painter<'a> {
         } else {
             self.palette.exit_code_success.base
         };
-        style!(foreground, colors.background)
-            .bold()
-            .paint(text)
-            .to_string()
+        paint(text, foreground, colors.background, 1)
     }
 }
 

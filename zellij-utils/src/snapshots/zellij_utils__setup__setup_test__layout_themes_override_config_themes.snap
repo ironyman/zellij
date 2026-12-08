@@ -1,6 +1,5 @@
 ---
 source: zellij-utils/src/setup.rs
-assertion_line: 993
 expression: "format!(\"{:#?}\", config)"
 ---
 Config {
@@ -104,18 +103,6 @@ Config {
                 },
             }: [
                 NextSwapLayout,
-            ],
-            KeyWithModifier {
-                bare_key: Char(
-                    'b',
-                ),
-                key_modifiers: {
-                    Ctrl,
-                },
-            }: [
-                SwitchToMode {
-                    input_mode: Tmux,
-                },
             ],
             KeyWithModifier {
                 bare_key: Char(
@@ -239,6 +226,35 @@ Config {
                     'l',
                 ),
                 key_modifiers: {
+                    Ctrl,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
                     Alt,
                 },
             }: [
@@ -279,6 +295,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -303,6 +320,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -611,18 +629,6 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
-                    'b',
-                ),
-                key_modifiers: {
-                    Ctrl,
-                },
-            }: [
-                SwitchToMode {
-                    input_mode: Tmux,
-                },
-            ],
-            KeyWithModifier {
-                bare_key: Char(
                     'f',
                 ),
                 key_modifiers: {
@@ -795,6 +801,35 @@ Config {
                     'l',
                 ),
                 key_modifiers: {
+                    Ctrl,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
                     Alt,
                 },
             }: [
@@ -835,6 +870,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -859,6 +895,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -1094,18 +1131,6 @@ Config {
                 },
                 SwitchToMode {
                     input_mode: Normal,
-                },
-            ],
-            KeyWithModifier {
-                bare_key: Char(
-                    'b',
-                ),
-                key_modifiers: {
-                    Ctrl,
-                },
-            }: [
-                SwitchToMode {
-                    input_mode: Tmux,
                 },
             ],
             KeyWithModifier {
@@ -1359,6 +1384,35 @@ Config {
                     'l',
                 ),
                 key_modifiers: {
+                    Ctrl,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
                     Alt,
                 },
             }: [
@@ -1414,6 +1468,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -1446,6 +1501,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -1936,18 +1992,6 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
-                    'b',
-                ),
-                key_modifiers: {
-                    Ctrl,
-                },
-            }: [
-                SwitchToMode {
-                    input_mode: Tmux,
-                },
-            ],
-            KeyWithModifier {
-                bare_key: Char(
                     'f',
                 ),
                 key_modifiers: {
@@ -2100,6 +2144,35 @@ Config {
                     'l',
                 ),
                 key_modifiers: {
+                    Ctrl,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
                     Alt,
                 },
             }: [
@@ -2161,6 +2234,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -2185,6 +2259,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -2396,6 +2471,35 @@ Config {
                 },
             ],
             KeyWithModifier {
+                bare_key: F(
+                    1,
+                ),
+                key_modifiers: {},
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_keybindings",
+                    ),
+                    payload: Some(
+                        "scroll",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+            ],
+            KeyWithModifier {
                 bare_key: Char(
                     '+',
                 ),
@@ -2432,6 +2536,17 @@ Config {
                 Resize {
                     resize: Increase,
                     direction: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'P',
+                ),
+                key_modifiers: {},
+            }: [
+                OpenLastCommandOutput,
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {
@@ -2529,6 +2644,16 @@ Config {
                 bare_key: Char(
                     'f',
                 ),
+                key_modifiers: {},
+            }: [
+                DetectedPath {
+                    action: Hint,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'f',
+                ),
                 key_modifiers: {
                     Ctrl,
                 },
@@ -2544,6 +2669,19 @@ Config {
                 },
             }: [
                 ToggleFloatingPanes,
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'g',
+                ),
+                key_modifiers: {},
+            }: [
+                DetectedPath {
+                    action: Cd,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
             ],
             KeyWithModifier {
                 bare_key: Char(
@@ -2587,6 +2725,19 @@ Config {
             }: [
                 MoveFocusOrTab {
                     direction: Left,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'i',
+                ),
+                key_modifiers: {},
+            }: [
+                DetectedPath {
+                    action: Insert,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {
@@ -2669,6 +2820,18 @@ Config {
                     'k',
                 ),
                 key_modifiers: {
+                    Ctrl,
+                },
+            }: [
+                DetectedPath {
+                    action: Menu,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'k',
+                ),
+                key_modifiers: {
                     Alt,
                 },
             }: [
@@ -2689,6 +2852,35 @@ Config {
                     'l',
                 ),
                 key_modifiers: {
+                    Ctrl,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
                     Alt,
                 },
             }: [
@@ -2703,6 +2895,16 @@ Config {
                 key_modifiers: {},
             }: [
                 SelectCommandAtScrollPosition,
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'n',
+                ),
+                key_modifiers: {},
+            }: [
+                DetectedPath {
+                    action: Next,
+                },
             ],
             KeyWithModifier {
                 bare_key: Char(
@@ -2735,8 +2937,22 @@ Config {
                 bare_key: Char(
                     'o',
                 ),
+                key_modifiers: {},
+            }: [
+                DetectedPath {
+                    action: Open,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'o',
+                ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -2759,8 +2975,19 @@ Config {
                 bare_key: Char(
                     'p',
                 ),
+                key_modifiers: {},
+            }: [
+                DetectedPath {
+                    action: Previous,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'p',
+                ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -2845,6 +3072,19 @@ Config {
                 key_modifiers: {},
             }: [
                 HalfPageScrollUp,
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'y',
+                ),
+                key_modifiers: {},
+            }: [
+                DetectedPath {
+                    action: Copy,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
             ],
             KeyWithModifier {
                 bare_key: Esc,
@@ -2962,18 +3202,6 @@ Config {
                 },
             }: [
                 NextSwapLayout,
-            ],
-            KeyWithModifier {
-                bare_key: Char(
-                    'b',
-                ),
-                key_modifiers: {
-                    Ctrl,
-                },
-            }: [
-                SwitchToMode {
-                    input_mode: Tmux,
-                },
             ],
             KeyWithModifier {
                 bare_key: Char(
@@ -3109,6 +3337,35 @@ Config {
                     'l',
                 ),
                 key_modifiers: {
+                    Ctrl,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
                     Alt,
                 },
             }: [
@@ -3149,6 +3406,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -3173,6 +3431,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -3609,6 +3868,35 @@ Config {
                     'l',
                 ),
                 key_modifiers: {
+                    Ctrl,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
                     Alt,
                 },
             }: [
@@ -3677,6 +3965,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -3711,6 +4000,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -3910,18 +4200,6 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
-                    'b',
-                ),
-                key_modifiers: {
-                    Ctrl,
-                },
-            }: [
-                SwitchToMode {
-                    input_mode: Tmux,
-                },
-            ],
-            KeyWithModifier {
-                bare_key: Char(
                     'c',
                 ),
                 key_modifiers: {
@@ -4054,6 +4332,35 @@ Config {
                     'l',
                 ),
                 key_modifiers: {
+                    Ctrl,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
                     Alt,
                 },
             }: [
@@ -4094,6 +4401,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -4118,6 +4426,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -4300,18 +4609,6 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
-                    'b',
-                ),
-                key_modifiers: {
-                    Ctrl,
-                },
-            }: [
-                SwitchToMode {
-                    input_mode: Tmux,
-                },
-            ],
-            KeyWithModifier {
-                bare_key: Char(
                     'c',
                 ),
                 key_modifiers: {
@@ -4444,6 +4741,35 @@ Config {
                     'l',
                 ),
                 key_modifiers: {
+                    Ctrl,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
                     Alt,
                 },
             }: [
@@ -4484,6 +4810,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -4508,6 +4835,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -4762,18 +5090,6 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
-                    'b',
-                ),
-                key_modifiers: {
-                    Ctrl,
-                },
-            }: [
-                SwitchToMode {
-                    input_mode: Tmux,
-                },
-            ],
-            KeyWithModifier {
-                bare_key: Char(
                     'c',
                 ),
                 key_modifiers: {},
@@ -4986,6 +5302,35 @@ Config {
                     'l',
                 ),
                 key_modifiers: {
+                    Ctrl,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
                     Alt,
                 },
             }: [
@@ -5037,6 +5382,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -5091,6 +5437,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -5441,18 +5788,6 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
-                    'b',
-                ),
-                key_modifiers: {
-                    Ctrl,
-                },
-            }: [
-                SwitchToMode {
-                    input_mode: Tmux,
-                },
-            ],
-            KeyWithModifier {
-                bare_key: Char(
                     'f',
                 ),
                 key_modifiers: {
@@ -5621,6 +5956,35 @@ Config {
                     'l',
                 ),
                 key_modifiers: {
+                    Ctrl,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
                     Alt,
                 },
             }: [
@@ -5671,6 +6035,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -5703,6 +6068,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -5892,18 +6258,6 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
-                    'b',
-                ),
-                key_modifiers: {
-                    Ctrl,
-                },
-            }: [
-                SwitchToMode {
-                    input_mode: Tmux,
-                },
-            ],
-            KeyWithModifier {
-                bare_key: Char(
                     'f',
                 ),
                 key_modifiers: {
@@ -6024,6 +6378,35 @@ Config {
                     'l',
                 ),
                 key_modifiers: {
+                    Ctrl,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
                     Alt,
                 },
             }: [
@@ -6064,6 +6447,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -6088,6 +6472,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -6595,6 +6980,35 @@ Config {
                     'l',
                 ),
                 key_modifiers: {
+                    Ctrl,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
                     Alt,
                 },
             }: [
@@ -6654,6 +7068,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -6689,6 +7104,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -6892,18 +7308,6 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
-                    'b',
-                ),
-                key_modifiers: {
-                    Ctrl,
-                },
-            }: [
-                SwitchToMode {
-                    input_mode: Tmux,
-                },
-            ],
-            KeyWithModifier {
-                bare_key: Char(
                     'c',
                 ),
                 key_modifiers: {
@@ -7036,6 +7440,35 @@ Config {
                     'l',
                 ),
                 key_modifiers: {
+                    Ctrl,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
                     Alt,
                 },
             }: [
@@ -7049,6 +7482,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -7075,6 +7509,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -7099,6 +7534,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -7132,6 +7568,7 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
+                    Alt,
                 },
             }: [
                 Quit,
@@ -7202,6 +7639,21 @@ Config {
         top_bar_style: None,
         compact_tabs: None,
         task_manager: None,
+        command_output_pager: None,
+        command_output_pager_placement: None,
+        shell_integration: None,
+        shell_integration_args: None,
+        git_tracking: None,
+        tmux_keybind: None,
+        lock_indicator: None,
+        ai_notifications: None,
+        notification_duration: None,
+        tab_attention_style: None,
+        ai_notifications_focused_pane: None,
+        sticky_pinned_panes: None,
+        windows_console_host: None,
+        path_detection: None,
+        path_editor: None,
         bottom_bar_style: None,
         mirror_session: None,
         on_force_close: None,
@@ -7243,6 +7695,7 @@ Config {
         shorten_exe_path_titles: None,
         focus_follows_mouse: None,
         focus_on_scroll: None,
+        pane_right_click: None,
         mouse_click_through: None,
         context_menu_enabled: None,
         osc133_command_selection: None,
@@ -9062,6 +9515,18 @@ Config {
                 ),
                 initial_cwd: None,
             },
+            "command-palette": RunPlugin {
+                _allow_exec_host_cmd: false,
+                location: Zellij(
+                    PluginTag(
+                        "command-palette",
+                    ),
+                ),
+                configuration: PluginUserConfiguration(
+                    {},
+                ),
+                initial_cwd: None,
+            },
             "compact-bar": RunPlugin {
                 _allow_exec_host_cmd: false,
                 location: Zellij(
@@ -9254,6 +9719,20 @@ Config {
                     {
                         "role": "link",
                     },
+                ),
+                initial_cwd: None,
+            },
+        ),
+        RunPlugin(
+            RunPlugin {
+                _allow_exec_host_cmd: false,
+                location: Zellij(
+                    PluginTag(
+                        "command-palette",
+                    ),
+                ),
+                configuration: PluginUserConfiguration(
+                    {},
                 ),
                 initial_cwd: None,
             },
@@ -9461,6 +9940,17 @@ Config {
                 toggled_label: None,
             },
             Item {
+                label: "Sync panes",
+                actions: [
+                    ClickedTab(
+                        ToggleSync,
+                    ),
+                ],
+                toggled_label: Some(
+                    "Stop syncing panes",
+                ),
+            },
+            Item {
                 label: "Mute tab",
                 actions: [
                     ClickedTab(
@@ -9477,6 +9967,15 @@ Config {
                 actions: [
                     ClickedTab(
                         Close,
+                    ),
+                ],
+                toggled_label: None,
+            },
+            Item {
+                label: "Close other tabs",
+                actions: [
+                    ClickedTab(
+                        CloseOthers,
                     ),
                 ],
                 toggled_label: None,
@@ -9501,6 +10000,75 @@ Config {
                     ),
                 ],
                 toggled_label: None,
+            },
+            Item {
+                label: "Command palette",
+                actions: [
+                    Action(
+                        KeybindPipe {
+                            name: Some(
+                                "open",
+                            ),
+                            payload: None,
+                            args: None,
+                            plugin: Some(
+                                "zellij:command-palette",
+                            ),
+                            plugin_id: None,
+                            configuration: None,
+                            launch_new: false,
+                            skip_cache: false,
+                            floating: Some(
+                                false,
+                            ),
+                            in_place: None,
+                            cwd: None,
+                            pane_title: None,
+                        },
+                    ),
+                ],
+                toggled_label: None,
+            },
+            Item {
+                label: "Show panes",
+                actions: [
+                    Action(
+                        KeybindPipe {
+                            name: Some(
+                                "show_panes",
+                            ),
+                            payload: None,
+                            args: None,
+                            plugin: Some(
+                                "zellij:command-palette",
+                            ),
+                            plugin_id: None,
+                            configuration: None,
+                            launch_new: false,
+                            skip_cache: false,
+                            floating: Some(
+                                false,
+                            ),
+                            in_place: None,
+                            cwd: None,
+                            pane_title: None,
+                        },
+                    ),
+                ],
+                toggled_label: None,
+            },
+            Item {
+                label: "Lock",
+                actions: [
+                    Action(
+                        SwitchToMode {
+                            input_mode: Locked,
+                        },
+                    ),
+                ],
+                toggled_label: Some(
+                    "Unlock",
+                ),
             },
             Separator,
             Item {
@@ -9588,12 +10156,77 @@ Config {
                 ],
                 toggled_label: None,
             },
+            Item {
+                label: "Toggle bottom bar",
+                actions: [
+                    Action(
+                        KeybindPipe {
+                            name: Some(
+                                "toggle_bottom_bar",
+                            ),
+                            payload: None,
+                            args: None,
+                            plugin: Some(
+                                "zellij:command-palette",
+                            ),
+                            plugin_id: None,
+                            configuration: None,
+                            launch_new: false,
+                            skip_cache: false,
+                            floating: Some(
+                                false,
+                            ),
+                            in_place: None,
+                            cwd: None,
+                            pane_title: None,
+                        },
+                    ),
+                ],
+                toggled_label: None,
+            },
+            Item {
+                label: "Toggle compact tabs",
+                actions: [
+                    Action(
+                        KeybindPipe {
+                            name: Some(
+                                "toggle_compact_tabs",
+                            ),
+                            payload: None,
+                            args: None,
+                            plugin: Some(
+                                "zellij:command-palette",
+                            ),
+                            plugin_id: None,
+                            configuration: None,
+                            launch_new: false,
+                            skip_cache: false,
+                            floating: Some(
+                                false,
+                            ),
+                            in_place: None,
+                            cwd: None,
+                            pane_title: None,
+                        },
+                    ),
+                ],
+                toggled_label: None,
+            },
             Separator,
             Item {
                 label: "Detach",
                 actions: [
                     Action(
                         Detach,
+                    ),
+                ],
+                toggled_label: None,
+            },
+            Item {
+                label: "Exit session",
+                actions: [
+                    Action(
+                        Quit,
                     ),
                 ],
                 toggled_label: None,
@@ -9679,7 +10312,7 @@ Config {
                 path: None,
                 examples: [
                     (
-                        "{primary} p",
+                        "{primary} {secondary} p",
                         "to enter PANE mode",
                     ),
                     (
