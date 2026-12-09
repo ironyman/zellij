@@ -93,6 +93,9 @@ pub struct Session {
     // the first prompt (what the session is about) and the last one
     pub first_prompt: Option<String>,
     pub last_prompt: Option<String>,
+    // the title Claude Code gave the session (what it shows in the terminal's title), once it has
+    // one: from the hook of the last turn that ended
+    pub claude_title: Option<String>,
     // seconds since the epoch
     pub started: u64,
     pub updated: u64,
@@ -220,10 +223,11 @@ impl Session {
     pub fn is_live(&self) -> bool {
         !matches!(self.state, SessionState::Ended(_))
     }
-    /// What the session is about: its first prompt, on one line.
+    /// What the session is about: the title Claude Code gave it, or else (until it has one) its
+    /// first prompt, on one line.
     pub fn title(&self) -> String {
-        match &self.first_prompt {
-            Some(prompt) => one_line(prompt),
+        match self.claude_title.as_ref().or(self.first_prompt.as_ref()) {
+            Some(title) => one_line(title),
             None => "Claude session".to_owned(),
         }
     }
@@ -483,6 +487,7 @@ pub fn apply(sessions: &mut Vec<Session>, event: &HookEvent) -> bool {
                 activity: None,
                 first_prompt: None,
                 last_prompt: None,
+                claude_title: None,
                 started: seconds,
                 updated: seconds,
                 last_event: 0,
@@ -508,6 +513,9 @@ pub fn apply(sessions: &mut Vec<Session>, event: &HookEvent) -> bool {
     // (a resumed session runs in another process)
     if event.process.is_some() {
         session.process = event.process;
+    }
+    if let Some(title) = event.title.as_ref().filter(|t| !t.trim().is_empty()) {
+        session.claude_title = Some(title.clone());
     }
     if let Some(cwd) = &event.cwd {
         session.cwd = cwd.clone();
@@ -846,6 +854,9 @@ pub fn to_kdl(sessions: &[Session]) -> String {
         if let Some(prompt) = &s.last_prompt {
             kdl.push_str(&format!("    last_prompt {}\n", string(prompt)));
         }
+        if let Some(title) = &s.claude_title {
+            kdl.push_str(&format!("    claude_title {}\n", string(title)));
+        }
         kdl.push_str(&format!("    started {}\n", s.started));
         kdl.push_str(&format!("    updated {}\n", s.updated));
         kdl.push_str(&format!("    last_event {}\n", s.last_event));
@@ -905,6 +916,7 @@ pub fn from_kdl(kdl: &str) -> Result<Vec<Session>, String> {
             activity: text("activity"),
             first_prompt: text("first_prompt"),
             last_prompt: text("last_prompt"),
+            claude_title: text("claude_title"),
             started: number("started").unwrap_or(0),
             updated: number("updated").unwrap_or(0),
             last_event: number("last_event").unwrap_or(0),
@@ -1706,6 +1718,7 @@ mod tests {
             activity: None,
             first_prompt: Some("p".to_owned()),
             last_prompt: None,
+            claude_title: None,
             started: NOW,
             updated: NOW,
             last_event: NOW * NS,
@@ -1751,6 +1764,7 @@ mod tests {
             activity: Some("Bash".to_owned()),
             first_prompt: Some("p".to_owned()),
             last_prompt: None,
+            claude_title: None,
             started: NOW,
             updated: NOW,
             last_event: NOW * NS,
@@ -1857,9 +1871,21 @@ mod tests {
         );
         assert_eq!(sessions[0].title(), "fix the bug");
         assert_eq!(sessions[0].last_prompt.as_deref(), Some("and the tests"));
+        // once Claude Code gave the session a title (told when a turn ends), it is shown instead
         apply(
             &mut sessions,
-            &event(t + 10, "SessionEnd", r#","reason":"exit""#),
+            &HookEvent {
+                title: Some("Fix the login bug".to_owned()),
+                ..event(t + 10, "Stop", "")
+            },
+        );
+        assert_eq!(sessions[0].title(), "Fix the login bug");
+        // and kept when a turn ends without one
+        apply(&mut sessions, &event(t + 11, "Stop", ""));
+        assert_eq!(sessions[0].title(), "Fix the login bug");
+        apply(
+            &mut sessions,
+            &event(t + 12, "SessionEnd", r#","reason":"exit""#),
         );
         assert_eq!(sessions[0].transcript.as_deref(), Some("C:\\t.jsonl"));
         assert_eq!(

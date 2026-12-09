@@ -460,8 +460,12 @@ fn task_item(
         }
     }
     let more = vec![info.join(" · "), task.cwd.clone()];
+    // the title Claude Code gave the run, once it has one, else the prompt
+    let label = run
+        .and_then(|session| session.claude_title.as_deref())
+        .unwrap_or(&task.prompt);
     let item = Item {
-        label: task.prompt.split_whitespace().collect::<Vec<_>>().join(" "),
+        label: label.split_whitespace().collect::<Vec<_>>().join(" "),
         detail: String::new(),
         badge,
         target: Target::Task(task.id),
@@ -477,7 +481,8 @@ fn needs_input_badge(activity: Option<&str>) -> String {
     }
 }
 
-/// A Claude session, listed like a task: its first prompt, where it runs and what it does.
+/// A Claude session, listed like a task: its title (see `Session::title`), where it runs and what
+/// it does.
 fn session_task_item(
     session: &Session,
     current_session: Option<&str>,
@@ -723,6 +728,7 @@ mod tests {
             activity: None,
             first_prompt: Some(format!("prompt {}", id)),
             last_prompt: None,
+            claude_title: None,
             started: now - 100,
             updated: now - 60,
             last_event: 0,
@@ -746,6 +752,8 @@ mod tests {
                 activity: Some("permission for Bash".to_owned()),
                 // (told it is the run, though in another pane)
                 task_run: Some((1, now - 110)),
+                // (shown rather than the task's prompt)
+                claude_title: Some("Do the task".to_owned()),
                 ..session("run", SessionState::NeedsInput, Some(9))
             },
             session(
@@ -755,6 +763,8 @@ mod tests {
             ),
             Session {
                 last_prompt: Some("and  the tests".to_owned()),
+                // (the title Claude Code gave it is shown rather than its first prompt)
+                claude_title: Some("Fix the  tests".to_owned()),
                 ..session("here", SessionState::Idle, Some(6))
             },
             Session {
@@ -781,7 +791,7 @@ mod tests {
             [
                 (
                     TaskState::NeedsInput,
-                    "the task",
+                    "Do the task",
                     "needs permission for Bash",
                     vec!["claude", ""]
                 ),
@@ -793,7 +803,7 @@ mod tests {
                 ),
                 (
                     TaskState::Idle,
-                    "prompt here",
+                    "Fix the tests",
                     "done 1m ago",
                     vec![
                         "claude · this session",
