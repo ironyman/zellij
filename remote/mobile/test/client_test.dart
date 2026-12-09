@@ -266,6 +266,37 @@ void main() {
     client.dispose();
   });
 
+  test('an AI agent is opened in a new tab, in a folder or not', () async {
+    final (client, link) = await connected();
+    link.emit({'t': 'presence', 'online': true});
+    link.emit({'t': 'link', 'status': 'direct'});
+    await settle();
+    var sent = link.nextSent();
+    final opening = client.newAgentTab('main', 'codex', cwd: ' ~/src ');
+    var request = await sent;
+    expect(request['method'], 'zellij.new_agent_tab');
+    expect(request['params'], {'session': 'main', 'agent': 'codex', 'cwd': '~/src'});
+    link.emit({
+      't': 'res',
+      'id': request['id'],
+      'ok': true,
+      'result': {
+        'panes': [
+          {'id': 'terminal_9', 'kind': 'terminal', 'title': 'codex', 'tab_name': 'Codex', 'tab_position': 3},
+        ],
+      },
+    });
+    expect((await opening).single.tabName, 'Codex');
+    // (no folder: the focused pane's, on the computer)
+    sent = link.nextSent();
+    final again = client.newAgentTab('main', 'claude', cwd: '');
+    request = await sent;
+    expect(request['params'], {'session': 'main', 'agent': 'claude'});
+    link.emit({'t': 'res', 'id': request['id'], 'ok': true, 'result': {'panes': []}});
+    expect(await again, isEmpty);
+    client.dispose();
+  });
+
   test('files on the screen are found, and brought over a piece at a time', () async {
     final (client, link) = await connected();
     link.emit({'t': 'link', 'status': 'relay'});

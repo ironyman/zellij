@@ -15,6 +15,8 @@ const MAX_MESSAGE_CHARS: usize = 16_000;
 /// (generous: a busy session can take a few seconds to take a command, and a command that
 /// timed out may still have been carried out - typed twice, if it is sent again)
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(20);
+/// The AI agents Zellij can open in a tab (`zellij action new-agent-tab`)
+pub const AI_AGENTS: [&str; 4] = ["claude", "codex", "opencode", "antigravity"];
 
 #[derive(Clone)]
 pub struct Zellij {
@@ -187,12 +189,6 @@ impl Zellij {
                 bail!("invalid tab name or folder");
             }
         }
-        let before: Vec<Value> = self
-            .panes(session)
-            .await?
-            .into_iter()
-            .map(|p| p["id"].clone())
-            .collect();
         // (`--name=...`: a value that starts with a dash is not taken for an option)
         let mut args = vec!["action".to_owned(), "new-tab".to_owned()];
         if let Some(name) = name {
@@ -201,6 +197,48 @@ impl Zellij {
         if let Some(cwd) = cwd {
             args.push(format!("--cwd={}", cwd));
         }
+        self.open_tab(session, &args).await
+    }
+
+    /// Opens a new tab running an AI agent (`claude`, `codex`, `opencode` or `antigravity`, with
+    /// the command Zellij found for it), in a folder when given (else the focused pane's), and
+    /// returns its panes. None when the agent isn't installed: Zellij then opens nothing.
+    pub async fn new_agent_tab(
+        &self,
+        session: &str,
+        agent: &str,
+        cwd: Option<&str>,
+    ) -> Result<Vec<Value>> {
+        let session = check_session_name(session)?;
+        if !AI_AGENTS.contains(&agent) {
+            bail!("unknown AI agent");
+        }
+        if cwd.map_or(false, |cwd| cwd.chars().any(char::is_control)) {
+            bail!("invalid folder");
+        }
+        let mut args = vec![
+            "action".to_owned(),
+            "new-agent-tab".to_owned(),
+            agent.to_owned(),
+        ];
+        if let Some(cwd) = cwd {
+            args.push(format!("--cwd={}", cwd));
+        }
+        let panes = self.open_tab(session, &args).await?;
+        if panes.is_empty() {
+            bail!("{} isn't installed on this computer", agent);
+        }
+        Ok(panes)
+    }
+
+    /// Runs a command that opens a tab (`args`), and returns the panes that were not there before.
+    async fn open_tab(&self, session: &str, args: &[String]) -> Result<Vec<Value>> {
+        let before: Vec<Value> = self
+            .panes(session)
+            .await?
+            .into_iter()
+            .map(|p| p["id"].clone())
+            .collect();
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         self.run(Some(session), &args).await?;
         // (its panes may take a moment to be listed)

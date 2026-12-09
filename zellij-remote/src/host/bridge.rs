@@ -1461,7 +1461,13 @@ async fn handle(
 ) -> Result<Value> {
     let types_into_panes = matches!(
         method,
-        "task.send" | "session.send" | "pane.input" | "pane.keys" | "pane.focus" | "zellij.new_tab"
+        "task.send"
+            | "session.send"
+            | "pane.input"
+            | "pane.keys"
+            | "pane.focus"
+            | "zellij.new_tab"
+            | "zellij.new_agent_tab"
     );
     if types_into_panes && !shared.allow_pane_input {
         bail!("not allowed");
@@ -1545,7 +1551,7 @@ async fn handle(
         },
         "zellij.sessions" => Ok(json!({"sessions": zellij.sessions().await?})),
         "zellij.panes" => Ok(json!({"panes": zellij.panes(param(params, "session")?).await?})),
-        "zellij.new_tab" => {
+        "zellij.new_tab" | "zellij.new_agent_tab" => {
             let text = |key: &str| {
                 params[key]
                     .as_str()
@@ -1557,9 +1563,14 @@ async fn handle(
                 Some(rest) => format!("{}{}", shared.home, rest),
                 None => cwd.to_owned(),
             });
-            let panes = zellij
-                .new_tab(param(params, "session")?, text("name"), cwd.as_deref())
-                .await?;
+            let session = param(params, "session")?;
+            let panes = if method == "zellij.new_agent_tab" {
+                zellij
+                    .new_agent_tab(session, param(params, "agent")?, cwd.as_deref())
+                    .await?
+            } else {
+                zellij.new_tab(session, text("name"), cwd.as_deref()).await?
+            };
             Ok(json!({"panes": panes}))
         },
         "pane.input" => {

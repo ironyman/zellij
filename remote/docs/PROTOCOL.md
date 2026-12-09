@@ -152,6 +152,7 @@ Bridge -> device: `{t: "state", state}` on every change, `{t: "notify", notifica
 | `zellij.sessions` | - | `{sessions: [{name, current, exited}]}` |
 | `zellij.panes` | `{session}` | `{panes: [{id, kind, title, tab_name, tab_position, command, cwd, focused, floating, exited, rows, columns}]}` |
 | `zellij.new_tab` | `{session, name?, cwd?}` | `{panes}`: the new tab's panes, terminals first (`cwd` on the host, `~` its home folder) |
+| `zellij.new_agent_tab` | `{session, agent, cwd?}` | `{panes}`: a new tab running an AI agent (`claude`, `codex`, `opencode` or `antigravity`) in `cwd`, else the focused pane's folder; an error when it isn't installed |
 | `pane.attach` | `{session, pane, scrollback?, columns?, rows?}` | `{sub}`, then `stream` messages; with `columns` and `rows`, the pane's tab is fitted to that size, as for a terminal of that size |
 | `pane.resize` | `{sub, columns, rows}` | `{}` (a pane attached with a size, at another size) |
 | `pane.detach` | `{sub}` | `{}` |

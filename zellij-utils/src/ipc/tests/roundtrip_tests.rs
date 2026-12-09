@@ -3448,6 +3448,7 @@ fn test_client_messages() {
     test_client_roundtrip!(ClientToServerMsg::Action {
         action: Action::NewAgentTab {
             agent: "claude".to_owned(),
+            cwd: Some(PathBuf::from("/home/me/repo")),
         },
         terminal_id: Some(1),
         client_id: Some(100),

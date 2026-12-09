@@ -2382,6 +2382,9 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
     /// command of its option (eg. claude_command)
     NewAgentTab {
         agent: String,
+        /// The folder it runs in (by default, the focused pane's)
+        #[clap(short, long, value_parser)]
+        cwd: Option<PathBuf>,
     },
     /// Look again for the AI agents that are installed, and save their commands in the config
     RedetectAiAgents,

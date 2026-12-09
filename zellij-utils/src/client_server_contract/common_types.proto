@@ -495,6 +495,7 @@ message TogglePanePinnedAction {}
 message TogglePaneStickyAction {}
 message NewAgentTabAction {
   string agent = 1;
+  optional string cwd = 2;
 }
 message RedetectAiAgentsAction {}
 message TogglePaneInGroupAction {}

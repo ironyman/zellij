@@ -2518,22 +2518,24 @@ fn route_action_with_origin(
                 ))
                 .with_context(err_context)?;
         },
-        Action::NewAgentTab { agent } => {
+        Action::NewAgentTab { agent, cwd } => {
             match crate::ai_agents::command_for(&agent) {
                 Some(command) => {
                     let tab_name = zellij_utils::ai_agents::AiAgent::from_name(&agent)
                         .map(|agent| agent.label().to_owned());
-                    // like `zellij action new-tab -- <command>`, in the focused pane's folder
+                    // like `zellij action new-tab -- <command>`, in `cwd` or else the focused
+                    // pane's folder
                     let initial_panes = Some(vec![zellij_utils::data::CommandOrPlugin::Command(
                         RunCommandAction {
                             command: std::path::PathBuf::from(command),
+                            cwd: cwd.clone(),
                             hold_on_close: true,
                             ..Default::default()
                         },
                     )]);
                     senders
                         .send_to_screen(ScreenInstruction::NewTab(
-                            None,
+                            cwd,
                             default_shell.clone(),
                             None,
                             vec![],
@@ -2547,7 +2549,15 @@ fn route_action_with_origin(
                         ))
                         .with_context(err_context)?;
                 },
-                None => log::warn!("The AI agent '{}' isn't installed (see its *_command option)", agent),
+                None => {
+                    let message =
+                        format!("The AI agent '{}' isn't installed (see its *_command option)", agent);
+                    log::warn!("{}", message);
+                    // (done at once, with the reason: eg. `zellij action new-agent-tab` says it)
+                    let mut notification = NotificationEnd::new(completion_tx);
+                    notification.set_error_message(message);
+                    notification.set_exit_status(1);
+                },
             }
         },
         Action::RedetectAiAgents => {

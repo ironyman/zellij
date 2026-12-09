@@ -521,6 +521,20 @@ class RemoteClient extends ChangeNotifier {
     ];
   }
 
+  /// Opens a new tab running an AI agent ([agent] is `claude`, `codex`, `opencode` or
+  /// `antigravity`) in a Zellij session, in [cwd] when given (`~` is the home folder on the
+  /// host), else in the folder of the session's focused pane; returns its panes.
+  Future<List<ZellijPane>> newAgentTab(String session, String agent, {String? cwd}) async {
+    final result = await request('zellij.new_agent_tab', {
+      'session': session,
+      'agent': agent,
+      if (cwd != null && cwd.trim().isNotEmpty) 'cwd': cwd.trim(),
+    }) as Map;
+    return [
+      for (final p in result['panes'] as List? ?? const []) ZellijPane.fromJson(Map<String, dynamic>.from(p as Map)),
+    ];
+  }
+
   Future<void> paneInput(String session, String pane, String data) =>
       request('pane.input', {'session': session, 'pane': pane, 'data': data});
 

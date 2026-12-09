@@ -8490,6 +8490,7 @@ Config {
                     Action(
                         NewAgentTab {
                             agent: "claude",
+                            cwd: None,
                         },
                     ),
                 ],
@@ -8501,6 +8502,7 @@ Config {
                     Action(
                         NewAgentTab {
                             agent: "codex",
+                            cwd: None,
                         },
                     ),
                 ],
@@ -8512,6 +8514,7 @@ Config {
                     Action(
                         NewAgentTab {
                             agent: "opencode",
+                            cwd: None,
                         },
                     ),
                 ],
@@ -8523,6 +8526,7 @@ Config {
                     Action(
                         NewAgentTab {
                             agent: "antigravity",
+                            cwd: None,
                         },
                     ),
                 ],

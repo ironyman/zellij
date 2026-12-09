@@ -936,6 +936,8 @@ pub struct TogglePaneStickyAction {
 pub struct NewAgentTabAction {
     #[prost(string, tag="1")]
     pub agent: ::prost::alloc::string::String,
+    #[prost(string, optional, tag="2")]
+    pub cwd: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

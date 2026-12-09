@@ -36,7 +36,7 @@ pub fn entries_with_installed_agents(
         .into_iter()
         .filter(|entry| match entry {
             ContextMenuEntry::Item { actions, .. } => actions.iter().all(|action| match action {
-                ContextMenuAction::Action(Action::NewAgentTab { agent }) => is_installed(agent),
+                ContextMenuAction::Action(Action::NewAgentTab { agent, .. }) => is_installed(agent),
                 _ => true,
             }),
             ContextMenuEntry::Separator => true,
@@ -60,6 +60,7 @@ mod tests {
             label,
             vec![Action::NewAgentTab {
                 agent: agent.to_owned(),
+                cwd: None,
             }
             .into()],
         )

@@ -690,6 +690,7 @@ impl Action {
             },
             "NewAgentTab" => Ok(Action::NewAgentTab {
                 agent: string.to_owned(),
+                cwd: None,
             }),
             "Search" => {
                 let search_direction =
@@ -1510,7 +1511,8 @@ impl Action {
             },
             Action::TogglePanePinned => Some(KdlNode::new("TogglePanePinned")),
             Action::TogglePaneSticky => Some(KdlNode::new("TogglePaneSticky")),
-            Action::NewAgentTab { agent } => {
+            // (a folder is only given from the command line)
+            Action::NewAgentTab { agent, cwd: _ } => {
                 let mut node = KdlNode::new("NewAgentTab");
                 node.push(agent.clone());
                 Some(node)

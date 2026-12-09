@@ -723,9 +723,11 @@ pub enum Action {
     /// you switch tabs
     TogglePaneSticky,
     /// Open a new tab running an AI agent ("claude", "codex", "opencode" or "antigravity"):
-    /// the command of its option (eg. `claude_command`), in the focused pane's folder
+    /// the command of its option (eg. `claude_command`), in `cwd` or else the focused pane's
+    /// folder
     NewAgentTab {
         agent: String,
+        cwd: Option<PathBuf>,
     },
     /// Look again for the AI agents that are installed (see `NewAgentTab`), and save their
     /// commands in the config
@@ -2431,7 +2433,11 @@ impl Action {
             },
             CliAction::ToggleMirrorResize => Ok(vec![Action::ToggleMirrorResize]),
             CliAction::TogglePaneSticky => Ok(vec![Action::TogglePaneSticky]),
-            CliAction::NewAgentTab { agent } => Ok(vec![Action::NewAgentTab { agent }]),
+            CliAction::NewAgentTab { agent, cwd } => {
+                // (relative to the folder the command runs in, as for `new-tab --cwd`)
+                let cwd = cwd.map(|cwd| get_current_dir().join(cwd));
+                Ok(vec![Action::NewAgentTab { agent, cwd }])
+            },
             CliAction::RedetectAiAgents => Ok(vec![Action::RedetectAiAgents]),
             CliAction::StackPanes { pane_ids } => {
                 let mut malformed_ids = vec![];

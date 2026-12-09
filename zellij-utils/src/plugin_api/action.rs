@@ -1301,7 +1301,9 @@ impl TryFrom<ProtobufAction> for Action {
                 None => Ok(Action::TogglePanePinned),
             },
             Some(ProtobufActionName::NewAgentTab) => match protobuf_action.optional_payload {
-                Some(OptionalPayload::NewAgentTabPayload(agent)) => Ok(Action::NewAgentTab { agent }),
+                Some(OptionalPayload::NewAgentTabPayload(agent)) => {
+                    Ok(Action::NewAgentTab { agent, cwd: None })
+                },
                 _ => Err("Wrong payload for Action::NewAgentTab"),
             },
             Some(ProtobufActionName::RedetectAiAgents) => match protobuf_action.optional_payload {
@@ -2659,7 +2661,8 @@ impl TryFrom<Action> for ProtobufAction {
                 name: ProtobufActionName::TogglePanePinned as i32,
                 optional_payload: None,
             }),
-            Action::NewAgentTab { agent } => Ok(ProtobufAction {
+            // (plugins give no folder)
+            Action::NewAgentTab { agent, cwd: _ } => Ok(ProtobufAction {
                 name: ProtobufActionName::NewAgentTab as i32,
                 optional_payload: Some(OptionalPayload::NewAgentTabPayload(agent.clone())),
             }),

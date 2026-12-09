@@ -2654,8 +2654,11 @@ impl From<crate::input::actions::Action>
             crate::input::actions::Action::TogglePaneSticky => {
                 ActionType::TogglePaneSticky(TogglePaneStickyAction {})
             },
-            crate::input::actions::Action::NewAgentTab { agent } => {
-                ActionType::NewAgentTab(NewAgentTabAction { agent })
+            crate::input::actions::Action::NewAgentTab { agent, cwd } => {
+                ActionType::NewAgentTab(NewAgentTabAction {
+                    agent,
+                    cwd: cwd.map(|cwd| cwd.to_string_lossy().into_owned()),
+                })
             },
             crate::input::actions::Action::RedetectAiAgents => {
                 ActionType::RedetectAiAgents(RedetectAiAgentsAction {})
@@ -3800,6 +3803,7 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Action>
             ActionType::TogglePaneSticky(_) => Ok(crate::input::actions::Action::TogglePaneSticky),
             ActionType::NewAgentTab(new_agent_tab) => Ok(crate::input::actions::Action::NewAgentTab {
                 agent: new_agent_tab.agent,
+                cwd: new_agent_tab.cwd.map(PathBuf::from),
             }),
             ActionType::RedetectAiAgents(_) => Ok(crate::input::actions::Action::RedetectAiAgents),
             ActionType::StackPanes(stack_panes_action) => {

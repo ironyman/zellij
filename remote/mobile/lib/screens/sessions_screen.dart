@@ -36,7 +36,25 @@ class _SessionsScreenState extends State<SessionsScreen> {
             return (b.updated ?? DateTime(0)).compareTo(a.updated ?? DateTime(0));
           });
         final ended = state.sessions.where((s) => !s.isLive).length;
-        return Column(children: [
+        return Stack(children: [
+          _list(context, client, sessions, ended),
+          Positioned(
+            right: 16,
+            bottom: 16,
+            child: FloatingActionButton.extended(
+              heroTag: 'new-agent-session',
+              onPressed: () => openNewAgentSession(context, client),
+              icon: const Icon(Icons.add),
+              label: const Text('New session'),
+            ),
+          ),
+        ]);
+      },
+    );
+  }
+
+  Widget _list(BuildContext context, RemoteClient client, List<ClaudeSession> sessions, int ended) {
+    return Column(children: [
           if (ended > 0)
             SwitchListTile(
               dense: true,
@@ -51,6 +69,8 @@ class _SessionsScreenState extends State<SessionsScreen> {
                     text: 'No Claude sessions. Turn on "Track Claude sessions" in the command palette.',
                   )
                 : ListView.separated(
+                    // (room for the button)
+                    padding: const EdgeInsets.only(bottom: 88),
                     itemCount: sessions.length,
                     separatorBuilder: (_, _) => const Divider(height: 1),
                     itemBuilder: (context, index) {
@@ -83,9 +103,176 @@ class _SessionsScreenState extends State<SessionsScreen> {
                   ),
           ),
         ]);
-      },
+  }
+}
+
+/// The AI agents Zellij can open in a tab, as the bridge names them, and their labels.
+const _agents = [
+  ('claude', 'Claude'),
+  ('codex', 'Codex'),
+  ('opencode', 'OpenCode'),
+  ('antigravity', 'Antigravity'),
+];
+
+/// Asks for a Zellij session, an AI agent and a folder, opens the agent in a new tab there, and
+/// then its pane.
+Future<void> openNewAgentSession(BuildContext context, RemoteClient client) async {
+  // (recent folders first, to pick from)
+  final sessions = [...?client.state?.sessions]
+    ..sort((a, b) => (b.updated ?? DateTime(0)).compareTo(a.updated ?? DateTime(0)));
+  final folders = <String>{
+    for (final session in sessions)
+      if (session.cwd.isNotEmpty) session.cwd,
+  }.take(6).toList();
+  final asked = await showDialog<({String session, String agent, String cwd})>(
+    context: context,
+    builder: (_) => _NewAgentDialog(client: client, folders: folders),
+  );
+  if (asked == null || !context.mounted) return;
+  final messenger = ScaffoldMessenger.of(context);
+  final navigator = Navigator.of(context);
+  try {
+    final panes = await client.newAgentTab(asked.session, asked.agent, cwd: asked.cwd);
+    final pane = panes.where((p) => p.isTerminal).firstOrNull;
+    if (pane == null) {
+      messenger.showSnackBar(const SnackBar(content: Text('Opened a new tab')));
+      return;
+    }
+    navigator.push(MaterialPageRoute(
+      builder: (_) => TerminalScreen(
+        client: client,
+        session: asked.session,
+        paneId: pane.id,
+        title: pane.title,
+        columns: pane.columns,
+        rows: pane.rows,
+      ),
+    ));
+  } catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text('Could not start it: $e')));
+  }
+}
+
+class _NewAgentDialog extends StatefulWidget {
+  const _NewAgentDialog({required this.client, required this.folders});
+  final RemoteClient client;
+
+  /// Folders recent sessions ran in.
+  final List<String> folders;
+
+  @override
+  State<_NewAgentDialog> createState() => _NewAgentDialogState();
+}
+
+class _NewAgentDialogState extends State<_NewAgentDialog> {
+  late final Future<List<ZellijSession>> _sessions = widget.client.zellijSessions();
+  final _cwd = TextEditingController();
+  String? _session;
+  String _agent = 'claude';
+
+  @override
+  void initState() {
+    super.initState();
+    _session = _defaultSession(widget.client.lastSessions);
+    _sessions.then((sessions) {
+      final running = sessions.where((s) => !s.exited);
+      if (mounted && !running.any((s) => s.name == _session)) {
+        setState(() => _session = _defaultSession(sessions));
+      }
+    }, onError: (_) {});
+  }
+
+  /// The current session, else the first running one.
+  static String? _defaultSession(List<ZellijSession>? sessions) {
+    final running = (sessions ?? const <ZellijSession>[]).where((s) => !s.exited);
+    return (running.where((s) => s.current).firstOrNull ?? running.firstOrNull)?.name;
+  }
+
+  @override
+  void dispose() {
+    _cwd.dispose();
+    super.dispose();
+  }
+
+  void _open() {
+    final session = _session;
+    if (session == null) return;
+    Navigator.pop(context, (session: session, agent: _agent, cwd: _cwd.text.trim()));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('New session'),
+      content: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          FutureBuilder<List<ZellijSession>>(
+            future: _sessions,
+            initialData: widget.client.lastSessions,
+            builder: (context, snapshot) {
+              final running = (snapshot.data ?? const <ZellijSession>[]).where((s) => !s.exited).toList();
+              if (running.isEmpty) {
+                if (snapshot.connectionState != ConnectionState.done) return const LinearProgressIndicator();
+                return Text(snapshot.hasError ? '${snapshot.error}' : 'No running Zellij sessions.');
+              }
+              return DropdownButtonFormField<String>(
+                // (rebuilt with the default once the sessions are listed)
+                key: ValueKey(running.map((s) => s.name).join('/')),
+                initialValue: running.any((s) => s.name == _session) ? _session : null,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Zellij session'),
+                items: [
+                  for (final s in running)
+                    DropdownMenuItem(value: s.name, child: Text(s.name, overflow: TextOverflow.ellipsis)),
+                ],
+                onChanged: (value) => setState(() => _session = value),
+              );
+            },
+          ),
+          const SizedBox(height: 16),
+          Wrap(spacing: 8, runSpacing: 4, children: [
+            for (final (name, label) in _agents)
+              ChoiceChip(
+                label: Text(label),
+                selected: _agent == name,
+                onSelected: (_) => setState(() => _agent = name),
+              ),
+          ]),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _cwd,
+            decoration: const InputDecoration(
+              labelText: 'Folder (optional)',
+              helperText: 'On the computer; ~ is the home folder.\nBy default, the focused pane\'s.',
+              helperMaxLines: 2,
+            ),
+            onSubmitted: (_) => _open(),
+          ),
+          if (widget.folders.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(spacing: 6, runSpacing: 4, children: [
+              for (final folder in widget.folders)
+                ActionChip(
+                  label: Text(_shortFolder(folder), overflow: TextOverflow.ellipsis),
+                  tooltip: folder,
+                  onPressed: () => setState(() => _cwd.text = folder),
+                ),
+            ]),
+          ],
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: _session == null ? null : _open, child: const Text('Start')),
+      ],
     );
   }
+}
+
+/// A folder's last part (`repo` for `C:\src\repo`).
+String _shortFolder(String folder) {
+  final parts = folder.split(RegExp(r'[\\/]')).where((p) => p.isNotEmpty).toList();
+  return parts.isEmpty ? folder : parts.last;
 }
 
 class SessionScreen extends StatelessWidget {
