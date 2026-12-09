@@ -5926,6 +5926,46 @@ pub fn send_cli_go_to_tab_by_id_action() {
 }
 
 #[test]
+pub fn leaving_a_tab_rename_with_an_empty_name_keeps_the_old_name() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut screen = create_new_screen(size, true, true);
+    new_tab(&mut screen, 1, 0);
+    new_tab(&mut screen, 2, 1);
+    let client_id = 1;
+
+    // started by a double click on the tab: the name is empty while renaming
+    screen
+        .change_mode(InputMode::Normal, None, client_id)
+        .unwrap();
+    screen.start_rename_tab_with_tab_id(0, client_id);
+    screen
+        .change_mode(InputMode::RenameTab, None, client_id)
+        .unwrap();
+    assert_eq!(screen.get_tab_by_id(0).unwrap().name, "");
+    screen
+        .change_mode(InputMode::Normal, None, client_id)
+        .unwrap();
+    assert_eq!(screen.get_tab_by_id(0).unwrap().name, "Tab #1");
+    assert_eq!(screen.get_tab_by_id(1).unwrap().name, "Tab #2");
+
+    // a name that was typed is kept
+    screen.start_rename_tab_with_tab_id(0, client_id);
+    screen
+        .change_mode(InputMode::RenameTab, None, client_id)
+        .unwrap();
+    screen
+        .update_active_tab_name(b"logs".to_vec(), client_id)
+        .unwrap();
+    screen
+        .change_mode(InputMode::Normal, None, client_id)
+        .unwrap();
+    assert_eq!(screen.get_tab_by_id(0).unwrap().name, "logs");
+}
+
+#[test]
 pub fn rename_tab_by_id_verifies_screen_state() {
     let size = Size {
         cols: 121,

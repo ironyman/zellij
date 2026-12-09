@@ -8284,6 +8284,21 @@ impl Screen {
             active_tab!(self, client_id, |tab: &mut Tab| tab.clear_search(client_id));
         }
 
+        if previous_mode == InputMode::RenameTab && mode_info.mode != InputMode::RenameTab {
+            // renaming starts from an empty name: leaving it still empty (Esc that did not reach
+            // the undo, or Enter on nothing) keeps the old name instead of a blank tab
+            let target = self.rename_tab_targets.get(&client_id).copied();
+            let tab = match target {
+                Some(tab_id) => self.tabs.get_mut(&tab_id),
+                None => self.get_active_tab_mut(client_id).ok(),
+            };
+            if let Some(tab) = tab {
+                if tab.name.is_empty() && !tab.prev_name.is_empty() {
+                    tab.name = tab.prev_name.clone();
+                    self.log_and_report_session_state().non_fatal();
+                }
+            }
+        }
         if mode_info.mode != InputMode::RenameTab {
             self.rename_tab_targets.remove(&client_id);
         }
