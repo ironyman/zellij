@@ -209,6 +209,15 @@ class _ZellijRemoteAppState extends State<ZellijRemoteApp> with WidgetsBindingOb
         brightness: Brightness.dark,
         useMaterial3: true,
       ),
+      // Android draws the app edge to edge (always from Android 15, and
+      // after the terminal's full screen mode), so the navigation bar and
+      // display cutouts sit on top of it. Keep every screen out from under
+      // them, on whichever side they are in portrait or landscape; the
+      // status bar is left to the app bars, which already make room for it.
+      builder: (context, child) => ColoredBox(
+        color: Theme.of(context).colorScheme.surface,
+        child: SafeArea(top: false, child: child ?? const SizedBox.shrink()),
+      ),
       home: client == null
           ? PairScreen(
               platform: Platform.isIOS ? 'ios' : 'android',
