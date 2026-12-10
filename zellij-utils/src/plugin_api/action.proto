@@ -264,6 +264,7 @@ message Action {
     KeybindPipePayload keybind_pipe_payload = 185;
     string detected_path_payload = 186;
     string new_agent_tab_payload = 187;
+    string command_block_payload = 188;
   }
 }
 
@@ -633,6 +634,7 @@ enum ActionName {
     TogglePaneSticky = 240;
     NewAgentTab = 241;
     RedetectAiAgents = 242;
+    CommandBlock = 243;
 }
 
 message Position {

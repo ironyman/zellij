@@ -1527,6 +1527,11 @@ pub fn open_command(path: &DetectedPath) -> OpenCommand {
     open_command_with(path, &editor())
 }
 
+/// What opens the file `path` in the `path_editor` (never yazi).
+pub fn open_file_command(path: &DetectedPath) -> OpenCommand {
+    open_command_with(path, &editor())
+}
+
 /// What opens `path` with `program` (an editor command, or yazi), at the line and column of the
 /// path if it had them.
 pub fn open_command_with(path: &DetectedPath, program: &str) -> OpenCommand {

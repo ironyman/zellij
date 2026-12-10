@@ -474,6 +474,7 @@ pub enum ScreenContext {
     SearchToggleCaseSensitivity,
     SearchToggleWholeWord,
     DetectedPath,
+    CommandBlock,
     DetectedPathHintKey,
     SearchToggleWrap,
     AddRedPaneFrameColorOverride,

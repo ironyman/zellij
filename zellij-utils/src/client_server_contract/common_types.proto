@@ -367,6 +367,7 @@ message Action {
     TogglePaneStickyAction toggle_pane_sticky = 281;
     NewAgentTabAction new_agent_tab = 282;
     RedetectAiAgentsAction redetect_ai_agents = 283;
+    CommandBlockAction command_block = 284;
   }
 }
 
@@ -498,6 +499,12 @@ message NewAgentTabAction {
   optional string cwd = 2;
 }
 message RedetectAiAgentsAction {}
+message CommandBlockAction {
+  string action = 1;
+  optional PaneId pane_id = 2;
+  optional uint32 line = 3;
+  optional uint32 column = 4;
+}
 message TogglePaneInGroupAction {}
 message ToggleGroupMarkingAction {}
 

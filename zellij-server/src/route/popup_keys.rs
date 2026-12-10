@@ -64,6 +64,7 @@ pub(crate) fn popup_action_rule(action: &Action) -> PopupActionRule {
         | Action::ScrollToNextPrompt
         | Action::SelectCommandAtScrollPosition
         | Action::CopyLastCommandOutput
+        | Action::CommandBlock { pane_id: None, .. }
         | Action::ClearScreen
         | Action::Copy
         | Action::Paste { pane_id: None, .. }

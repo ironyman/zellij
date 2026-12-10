@@ -13856,6 +13856,8 @@ fn right_click_without_selection_pastes_the_clipboard() {
         pty_instruction_bus.pty_write_sender(),
     );
     pty_instruction_bus.start();
+    // (the default, copy-menu, opens the context menu instead)
+    tab.pane_right_click_override = Some(crate::tab::mouse_handler::PaneRightClick::CopyPaste);
     crate::tab::clipboard::TEST_CLIPBOARD
         .with(|clipboard| *clipboard.borrow_mut() = Some("echo one\r\necho two".to_owned()));
 

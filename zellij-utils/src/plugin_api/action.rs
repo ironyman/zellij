@@ -1310,6 +1310,15 @@ impl TryFrom<ProtobufAction> for Action {
                 Some(_) => Err("RedetectAiAgents should not have a payload"),
                 None => Ok(Action::RedetectAiAgents),
             },
+            Some(ProtobufActionName::CommandBlock) => match protobuf_action.optional_payload {
+                Some(OptionalPayload::CommandBlockPayload(action)) => Ok(Action::CommandBlock {
+                    action: crate::input::actions::CommandBlockAction::from_str(&action)
+                        .map_err(|_| "Malformed payload for Action::CommandBlock")?,
+                    pane_id: None,
+                    position: None,
+                }),
+                _ => Err("Wrong payload for Action::CommandBlock"),
+            },
             Some(ProtobufActionName::TogglePaneSticky) => match protobuf_action.optional_payload {
                 Some(_) => Err("TogglePaneSticky should not have a payload"),
                 None => Ok(Action::TogglePaneSticky),
@@ -2669,6 +2678,14 @@ impl TryFrom<Action> for ProtobufAction {
             Action::RedetectAiAgents => Ok(ProtobufAction {
                 name: ProtobufActionName::RedetectAiAgents as i32,
                 optional_payload: None,
+            }),
+            // (plugins act on the last command of the focused pane)
+            Action::CommandBlock { action, .. } => Ok(ProtobufAction {
+                name: ProtobufActionName::CommandBlock as i32,
+                optional_payload: Some(OptionalPayload::CommandBlockPayload(format!(
+                    "{:?}",
+                    action
+                ))),
             }),
             Action::TogglePaneSticky => Ok(ProtobufAction {
                 name: ProtobufActionName::TogglePaneSticky as i32,

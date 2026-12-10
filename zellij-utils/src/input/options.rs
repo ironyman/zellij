@@ -834,7 +834,7 @@ pub struct Options {
     /// same, but the context menu instead of pasting), "menu" (the menu of the path, else the
     /// context menu; as "copy-paste" when `context_menu_enabled` is false) or "menu-only" (the
     /// menu of the path, else the context menu)
-    /// default is "copy-paste"
+    /// default is "copy-menu"
     #[clap(long, value_parser)]
     #[serde(default)]
     pub pane_right_click: Option<String>,

@@ -28,7 +28,7 @@ use zellij_utils::data::{
     WebSharing,
 };
 use zellij_utils::errors::prelude::*;
-use zellij_utils::input::actions::SearchDirection;
+use zellij_utils::input::actions::{CommandBlockAction, SearchDirection};
 use zellij_utils::input::command::RunCommand;
 use zellij_utils::input::mouse::MouseEvent;
 use zellij_utils::input::mousebinds::Mousebinds;
@@ -434,6 +434,26 @@ enum BufferedTabInstruction {
     HoldPane(PaneId, Option<i32>, bool, RunCommand), // Option<i32> is the exit status, bool is is_first_run
 }
 
+/// What the screen does after `Tab::act_on_command_block`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum CommandBlockOutcome {
+    Done,
+    /// open this file (the output of the command) in the `path_editor`
+    OpenFile(PathBuf),
+    /// open a new tab in this folder
+    OpenFolder(PathBuf),
+}
+
+/// What can be done with the command at a point of a pane (see `CommandBlockAction`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CommandBlockMenuState {
+    pub has_command: bool,
+    pub can_run_again: bool,
+    pub has_output: bool,
+    pub has_previous: bool,
+    pub has_next: bool,
+}
+
 pub(crate) struct Tab {
     pub id: usize,
     pub position: usize,
@@ -665,6 +685,17 @@ pub trait Pane {
     fn scroll_to_previous_prompt(&mut self, _client_id: ClientId) {}
     fn scroll_to_next_prompt(&mut self, _client_id: ClientId) {}
     fn select_command_at_scroll_position(&mut self, _client_id: ClientId) {}
+    /// The command at `position` (relative to the pane's content), or the last one with output
+    fn command_blocks_around(
+        &self,
+        _position: Option<&Position>,
+    ) -> crate::panes::CommandBlocksAround {
+        Default::default()
+    }
+    /// Scrolls so that `line` (as in `command_blocks_around`) is at the top
+    fn scroll_line_to_top(&mut self, _line: isize) {}
+    fn select_range(&mut self, _start: Position, _end: Position) {}
+    fn flash_range(&mut self, _start: Position, _end: Position) {}
     fn last_command_output(&self) -> Option<String> {
         None
     }
@@ -7980,6 +8011,139 @@ impl Tab {
             .send_to_background_jobs(BackgroundJob::ClearCommandOutputFlash { pane_id })
             .with_context(err_context)?;
         Ok(())
+    }
+
+    /// Does `action` with the command at `position` (a point on screen) in `pane_id` (the
+    /// focused pane without it), or with the last command of the pane without a position.
+    /// What the screen has to do is returned: open a file or a folder.
+    pub fn act_on_command_block(
+        &mut self,
+        action: CommandBlockAction,
+        pane_id: Option<PaneId>,
+        position: Option<Position>,
+        client_id: ClientId,
+    ) -> Result<CommandBlockOutcome> {
+        let err_context = || format!("failed to act on a command for client {client_id}");
+        let pane_id = match pane_id {
+            Some(pane_id) => pane_id,
+            None => match self.get_active_pane_or_floating_pane_mut(client_id) {
+                Some(pane) => pane.pid(),
+                None => return Ok(CommandBlockOutcome::Done),
+            },
+        };
+        let PaneId::Terminal(terminal_id) = pane_id else {
+            return Ok(CommandBlockOutcome::Done);
+        };
+        let Some(pane) = self.get_pane_with_id_mut(pane_id) else {
+            return Ok(CommandBlockOutcome::Done);
+        };
+        let position = position.map(|position| pane.relative_position(&position));
+        let around = pane.command_blocks_around(position.as_ref());
+        let block = around.current;
+        match action {
+            CommandBlockAction::Previous | CommandBlockAction::Next if position.is_none() => {
+                // (from a key: as ScrollToPreviousPrompt and ScrollToNextPrompt)
+                if action == CommandBlockAction::Previous {
+                    pane.scroll_to_previous_prompt(client_id);
+                } else {
+                    pane.scroll_to_next_prompt(client_id);
+                }
+            },
+            CommandBlockAction::Previous | CommandBlockAction::Next => {
+                let line = if action == CommandBlockAction::Previous {
+                    around.previous_start
+                } else {
+                    around.next_start
+                };
+                if let Some(line) = line {
+                    pane.scroll_line_to_top(line);
+                }
+            },
+            CommandBlockAction::CopyOutput => {
+                let Some((output, start, end)) = block.and_then(|block| block.output) else {
+                    return Ok(CommandBlockOutcome::Done);
+                };
+                pane.flash_range(start, end);
+                self.copy_text_to_clipboard(&output)
+                    .with_context(err_context)?;
+                self.senders
+                    .send_to_background_jobs(BackgroundJob::ClearCommandOutputFlash { pane_id })
+                    .with_context(err_context)?;
+            },
+            CommandBlockAction::SelectOutput => {
+                if let Some((_, start, end)) = block.and_then(|block| block.output) {
+                    pane.select_range(start, end);
+                }
+            },
+            CommandBlockAction::OpenOutput => {
+                let Some((output, _, _)) = block.and_then(|block| block.output) else {
+                    return Ok(CommandBlockOutcome::Done);
+                };
+                let mut file = temp_dir();
+                file.push(format!("command-output-{}.txt", Uuid::new_v4()));
+                self.os_api
+                    .write_to_file(output, Some(file.to_string_lossy().to_string()))
+                    .with_context(err_context)?;
+                return Ok(CommandBlockOutcome::OpenFile(file));
+            },
+            CommandBlockAction::OpenFolder => {
+                // (without a folder from the shell: the folder the pane's shell is in now)
+                let folder = block
+                    .and_then(|block| block.cwd)
+                    .or_else(|| detected_paths::terminal_cwd(terminal_id));
+                if let Some(folder) = folder {
+                    return Ok(CommandBlockOutcome::OpenFolder(folder));
+                }
+            },
+            CommandBlockAction::RunAgain => {
+                let Some(command) = block.and_then(|block| block.command) else {
+                    return Ok(CommandBlockOutcome::Done);
+                };
+                // the command line is at the bottom
+                pane.clear_scroll();
+                self.write_to_pane_id(
+                    &None,
+                    format!("{}\r", command).into_bytes(),
+                    false,
+                    pane_id,
+                    Some(client_id),
+                    None,
+                )
+                .with_context(err_context)?;
+            },
+        }
+        Ok(CommandBlockOutcome::Done)
+    }
+
+    /// What can be done with the command at `position` (a point on screen) in `pane_id`, for
+    /// the context menu.
+    pub fn command_block_menu_state(
+        &self,
+        pane_id: PaneId,
+        position: Position,
+    ) -> CommandBlockMenuState {
+        let Some(pane) = self.get_pane_with_id(pane_id) else {
+            return CommandBlockMenuState::default();
+        };
+        if !matches!(pane_id, PaneId::Terminal(_)) || pane.is_alternate_mode_active() {
+            return CommandBlockMenuState::default();
+        }
+        let position = pane.relative_position(&position);
+        let around = pane.command_blocks_around(Some(&position));
+        let has_output = around
+            .current
+            .as_ref()
+            .map_or(false, |block| block.output.is_some());
+        CommandBlockMenuState {
+            has_command: around.current.is_some(),
+            can_run_again: around
+                .current
+                .as_ref()
+                .map_or(false, |block| block.command.is_some()),
+            has_output,
+            has_previous: around.previous_start.is_some(),
+            has_next: around.next_start.is_some(),
+        }
     }
 
     pub fn open_last_command_output(

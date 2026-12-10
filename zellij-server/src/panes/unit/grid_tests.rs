@@ -11905,3 +11905,127 @@ fn enter_marks_survive_resize_reflow() {
         Some("out")
     );
 }
+
+fn osc133_command(prompt: &str, command: &str, output: &str) -> String {
+    format!(
+        "\x1b]133;A\x07{}\x1b]133;B\x07{}\x1b]133;C\x07\r\n{}\x1b]133;D;0\x07",
+        prompt, command, output
+    )
+}
+
+fn block_at(grid: &Grid, line: i32, column: u16) -> crate::panes::CommandBlocksAround {
+    grid.command_block_at(Some(&Position::new(line, column)))
+}
+
+#[test]
+fn osc133_command_block_at_a_point_has_its_command_and_output() {
+    let content = format!(
+        "{}{}\x1b]133;A\x07$ ",
+        osc133_command("$ ", "echo one", "one\r\n"),
+        osc133_command("$ ", "echo two", "two\r\nlines\r\n"),
+    );
+    let grid = create_sized_grid_with_content(10, 40, &content);
+
+    // the output of the first command
+    let first = block_at(&grid, 1, 0);
+    let block = first.current.expect("a command");
+    assert_eq!(block.command.as_deref(), Some("echo one"));
+    assert_eq!(
+        block
+            .output
+            .map(|(output, _, _)| output.trim_end().to_owned()),
+        Some("one".to_owned())
+    );
+    assert_eq!(first.previous_start, None);
+    assert_eq!(first.next_start, Some(2));
+
+    // the command line of the second one
+    let second = block_at(&grid, 2, 3);
+    let block = second.current.expect("a command");
+    assert_eq!(block.command.as_deref(), Some("echo two"));
+    assert_eq!(
+        block
+            .output
+            .map(|(output, _, _)| output.trim_end().to_owned()),
+        Some("two\nlines".to_owned())
+    );
+    assert_eq!(second.previous_start, Some(0));
+    assert_eq!(second.next_start, Some(5));
+
+    // the prompt waiting for a command has no output
+    let prompt = block_at(&grid, 5, 1);
+    assert!(prompt.current.as_ref().unwrap().output.is_none());
+    assert_eq!(prompt.previous_start, Some(2));
+    assert_eq!(prompt.next_start, None);
+}
+
+#[test]
+fn without_a_point_the_command_block_is_the_last_one_with_output() {
+    let content = format!(
+        "{}{}\x1b]133;A\x07$ ",
+        osc133_command("$ ", "echo one", "one\r\n"),
+        osc133_command("$ ", "cd x", ""),
+    );
+    let grid = create_sized_grid_with_content(10, 40, &content);
+
+    let block = grid.command_block_at(None).current.expect("a command");
+    assert_eq!(block.command.as_deref(), Some("echo one"));
+}
+
+#[test]
+fn enter_mark_command_blocks_read_the_command_after_the_prompt() {
+    let mut grid = create_sized_grid_with_content(10, 40, "PS C:\\src> echo a");
+    grid.mark_command_entered();
+    feed(&mut grid, "\r\na\r\nb\r\nPS C:\\src> dir");
+    grid.mark_command_entered();
+    feed(&mut grid, "\r\nfile\r\nPS C:\\src> ");
+
+    let first = block_at(&grid, 1, 0);
+    let block = first.current.expect("a command");
+    assert_eq!(block.command.as_deref(), Some("echo a"));
+    assert_eq!(
+        block
+            .output
+            .map(|(output, _, _)| output.trim_end().to_owned()),
+        Some("a\nb".to_owned())
+    );
+    assert_eq!(first.next_start, Some(3));
+
+    // the current prompt is no command, but the one before it is reachable
+    let prompt = block_at(&grid, 5, 3);
+    assert!(prompt.current.is_none());
+    assert_eq!(prompt.previous_start, Some(3));
+}
+
+#[test]
+fn scrolling_a_command_line_to_the_top() {
+    let mut grid = create_sized_grid_with_content(4, 40, "PS> first");
+    grid.mark_command_entered();
+    feed(&mut grid, "\r\n1\r\n2\r\n3\r\n4\r\nPS> second");
+    grid.mark_command_entered();
+    feed(&mut grid, "\r\n5\r\n6\r\n7\r\n8\r\nPS> ");
+
+    let around = block_at(&grid, 3, 0);
+    let previous = around.previous_start.expect("a previous command");
+    assert!(grid.scroll_line_to_top(previous));
+    assert_eq!(top_row(&grid), "PS> second");
+}
+
+#[test]
+fn commands_are_read_after_the_usual_prompts() {
+    use crate::panes::grid::command_after_prompt;
+    assert_eq!(
+        command_after_prompt("PS C:\\Users\\me> git status").as_deref(),
+        Some("git status")
+    );
+    assert_eq!(
+        command_after_prompt("C:\\Users\\me>dir /b").as_deref(),
+        Some("dir /b")
+    );
+    assert_eq!(
+        command_after_prompt("me@host:~/src$ echo a > b").as_deref(),
+        Some("echo a > b")
+    );
+    assert_eq!(command_after_prompt("PS C:\\> "), None);
+    assert_eq!(command_after_prompt("no prompt here"), None);
+}

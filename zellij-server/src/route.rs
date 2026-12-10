@@ -1903,6 +1903,22 @@ fn route_action_with_origin(
                 ))
                 .with_context(err_context)?;
         },
+        Action::CommandBlock {
+            action,
+            pane_id,
+            position,
+        } => {
+            senders
+                .send_to_screen(ScreenInstruction::CommandBlock {
+                    action,
+                    pane_id: pane_id.map(|pane_id| pane_id.into()),
+                    position,
+                    default_shell: default_shell.clone(),
+                    client_id,
+                    completion_tx: Some(NotificationEnd::new(completion_tx)),
+                })
+                .with_context(err_context)?;
+        },
         Action::SearchToggleOption { option } => {
             let notification_end = Some(NotificationEnd::new(completion_tx));
 

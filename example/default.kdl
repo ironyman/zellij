@@ -59,6 +59,9 @@ load_plugins {
 // "new_tab_button" (the + of the tab bar)
 // "common" items are added to the end of every menu but the new tab button's
 // Actions ending in "ByPaneId"/"ById"/"ByTabId" apply to the clicked pane or tab when no id is given
+// CommandBlock items apply to the command where the pane was clicked (and are left out where
+// there is none): commands are found with OSC 133 shell integration, else by the lines Enter
+// was pressed on
 // Add clear-defaults=true to the block or to a section to replace the default items
 // Without clear-defaults, a section changes the default items:
 //   item "Label" { ... }                     replaces the item with that label, or adds it at the end
@@ -71,6 +74,15 @@ load_plugins {
 context_menu {
     pane {
         item "Paste" { PasteFromClipboardByPaneId; }
+        separator
+        item "Run again" { CommandBlock "RunAgain"; }
+        item "Copy output" { CommandBlock "CopyOutput"; }
+        item "Select output" { CommandBlock "SelectOutput"; }
+        item "Open output in editor" { CommandBlock "OpenOutput"; }
+        item "Open folder in new tab" { CommandBlock "OpenFolder"; }
+        separator
+        item "Previous command" { CommandBlock "Previous"; }
+        item "Next command" { CommandBlock "Next"; }
         separator
         item "New pane" { NewPane; }
         item "New floating pane" { NewFloatingPane; }

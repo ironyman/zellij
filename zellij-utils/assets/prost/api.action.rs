@@ -309,7 +309,7 @@ pub struct OverrideLayoutPayload {
 pub struct Action {
     #[prost(enumeration="ActionName", tag="1")]
     pub name: i32,
-    #[prost(oneof="action::OptionalPayload", tags="2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 185, 186, 187")]
+    #[prost(oneof="action::OptionalPayload", tags="2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 185, 186, 187, 188")]
     pub optional_payload: ::core::option::Option<action::OptionalPayload>,
 }
 /// Nested message and enum types in `Action`.
@@ -457,6 +457,8 @@ pub mod action {
         DetectedPathPayload(::prost::alloc::string::String),
         #[prost(string, tag="187")]
         NewAgentTabPayload(::prost::alloc::string::String),
+        #[prost(string, tag="188")]
+        CommandBlockPayload(::prost::alloc::string::String),
     }
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
@@ -1334,6 +1336,7 @@ pub enum ActionName {
     TogglePaneSticky = 240,
     NewAgentTab = 241,
     RedetectAiAgents = 242,
+    CommandBlock = 243,
 }
 impl ActionName {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -1502,6 +1505,7 @@ impl ActionName {
             ActionName::TogglePaneSticky => "TogglePaneSticky",
             ActionName::NewAgentTab => "NewAgentTab",
             ActionName::RedetectAiAgents => "RedetectAiAgents",
+            ActionName::CommandBlock => "CommandBlock",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -1667,6 +1671,7 @@ impl ActionName {
             "TogglePaneSticky" => Some(Self::TogglePaneSticky),
             "NewAgentTab" => Some(Self::NewAgentTab),
             "RedetectAiAgents" => Some(Self::RedetectAiAgents),
+            "CommandBlock" => Some(Self::CommandBlock),
             _ => None,
         }
     }

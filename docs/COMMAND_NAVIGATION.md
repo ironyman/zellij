@@ -43,6 +43,36 @@ The pager pane keeps its bottom row for a hint line ("LAST COMMAND OUTPUT" and t
 `Space`/`Enter`/`q` for more, `Space`/`b`/`/`/`q` for less, `Ctrl-d/u`, `/`, `:q` for nvim,
 `Ctrl-f`/`Ctrl-q` for edit). The hint line is shown whether or not pane frames are on.
 
+## The right-click menu
+
+Right clicking the text of a terminal pane (with nothing selected) opens the pane menu, which
+acts on the command under the pointer: its prompt, command line or output.
+
+| Item                     | What it does                                                    |
+|--------------------------|-----------------------------------------------------------------|
+| Run again                | Types the command into the command line again and runs it      |
+| Copy output              | Copies the command's output to the clipboard                    |
+| Select output            | Selects the command's output                                    |
+| Open output in editor    | Writes the output to a temporary file, opens it in `path_editor` |
+| Open folder in new tab   | Opens a new tab in the folder the command ran in               |
+| Previous command         | Scrolls so the command before it is at the top                 |
+| Next command             | Scrolls so the command after it is at the top                  |
+
+Items that can't be done there are left out, eg. the output items on a command with no output,
+or every command item where no command was detected. "Run again" with the Enter fallback needs
+a prompt it recognizes (PowerShell `PS C:\path> `, cmd `C:\path>`, or one ending in `$ `, `# `,
+`% `, `> `). "Open folder in new tab" uses the folder the shell reported (OSC 7) when the command
+started, else the folder the pane's shell is in now.
+
+The items are `CommandBlock "RunAgain"`, `"CopyOutput"`, `"SelectOutput"`, `"OpenOutput"`,
+`"OpenFolder"`, `"Previous"` and `"Next"` in the `context_menu` `pane` section. Bound to a key (or
+from the command palette), `CommandBlock` acts on the last command with output in the focused
+pane.
+
+Since right clicking without a selection opens the menu by default (`pane_right_click
+"copy-menu"`), "Paste" is the first item of the menu. Set `pane_right_click "copy-paste"` to
+paste on right click instead.
+
 ## Choosing the pager
 
 From the command palette, pick "Set command output pager" and choose `auto`, `more`, `nvim` or

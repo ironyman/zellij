@@ -222,6 +222,26 @@ const COMMANDS: &[(&str, &str, &str)] = &[
         "OpenLastCommandOutput",
     ),
     (
+        "Open last command output in editor",
+        "pane",
+        r#"CommandBlock "OpenOutput""#,
+    ),
+    (
+        "Select last command output",
+        "pane",
+        r#"CommandBlock "SelectOutput""#,
+    ),
+    (
+        "Run last command again",
+        "pane",
+        r#"CommandBlock "RunAgain""#,
+    ),
+    (
+        "Open folder of last command in new tab",
+        "pane",
+        r#"CommandBlock "OpenFolder""#,
+    ),
+    (
         "Search scrollback",
         "pane",
         r#"SwitchToMode "EnterSearch"; SearchInput 0"#,

@@ -202,6 +202,59 @@ impl Default for DetectedPathAction {
     }
 }
 
+/// What to do with a command run in a terminal pane and its output (see `Action::CommandBlock`).
+/// Commands are found with OSC 133 shell integration, or else by the lines Enter was pressed on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub enum CommandBlockAction {
+    /// Type the command into the pane's command line again and run it
+    RunAgain,
+    /// Open the output of the command in the `path_editor`
+    OpenOutput,
+    /// Copy the output of the command to the clipboard
+    CopyOutput,
+    /// Select the output of the command
+    SelectOutput,
+    /// Open a new tab in the folder the command ran in
+    OpenFolder,
+    /// Scroll so that the command before it is at the top
+    Previous,
+    /// Scroll so that the command after it is at the top
+    Next,
+}
+
+impl CommandBlockAction {
+    pub const ALL: [CommandBlockAction; 7] = [
+        CommandBlockAction::RunAgain,
+        CommandBlockAction::OpenOutput,
+        CommandBlockAction::CopyOutput,
+        CommandBlockAction::SelectOutput,
+        CommandBlockAction::OpenFolder,
+        CommandBlockAction::Previous,
+        CommandBlockAction::Next,
+    ];
+}
+
+impl Default for CommandBlockAction {
+    fn default() -> Self {
+        CommandBlockAction::CopyOutput
+    }
+}
+
+impl FromStr for CommandBlockAction {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        CommandBlockAction::ALL
+            .into_iter()
+            .find(|action| format!("{:?}", action).eq_ignore_ascii_case(s))
+            .ok_or_else(|| {
+                format!(
+                    "Failed to parse CommandBlockAction. Unknown CommandBlockAction: {}",
+                    s
+                )
+            })
+    }
+}
+
 // As these actions are bound to the default config, please
 // do take care when refactoring - or renaming.
 // They might need to be adjusted in the default config
@@ -558,6 +611,15 @@ pub enum Action {
     /// Act on the file paths detected in the focused pane
     DetectedPath {
         action: DetectedPathAction,
+    },
+    /// Act on a command run in a terminal pane (see `CommandBlockAction`): the command at
+    /// `position` (a line and column of the screen, eg. where the pane was right clicked) in
+    /// `pane_id`, or else the last command of the pane (the focused pane without `pane_id`).
+    /// In a context menu, the clicked pane and point are used
+    CommandBlock {
+        action: CommandBlockAction,
+        pane_id: Option<PaneId>,
+        position: Option<(usize, usize)>,
     },
     ToggleMouseMode,
     PreviousSwapLayout,
@@ -1031,6 +1093,19 @@ impl Action {
             Action::ApplyFloatingSwapLayoutByTabId { name, .. } => {
                 vec![Action::ApplyFloatingSwapLayout { name: name.clone() }]
             },
+            Action::CommandBlock {
+                action: CommandBlockAction::Previous,
+                ..
+            } => vec![Action::ScrollToPreviousPrompt],
+            Action::CommandBlock {
+                action: CommandBlockAction::Next,
+                ..
+            } => vec![Action::ScrollToNextPrompt],
+            Action::CommandBlock { action, .. } => vec![Action::CommandBlock {
+                action: *action,
+                pane_id: None,
+                position: None,
+            }],
             other => vec![other.clone()],
         }
     }

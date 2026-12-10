@@ -1604,7 +1604,7 @@ impl From<crate::input::actions::Action>
             DenyAction,
             DetachAction,
             DetectedPathAction,
-            NewAgentTabAction, RedetectAiAgentsAction,
+            NewAgentTabAction, RedetectAiAgentsAction, CommandBlockAction,
             DismissInfoPopupsAction,
             DumpDiagnosticsAction,
             DumpLayoutAction,
@@ -2663,6 +2663,16 @@ impl From<crate::input::actions::Action>
             crate::input::actions::Action::RedetectAiAgents => {
                 ActionType::RedetectAiAgents(RedetectAiAgentsAction {})
             },
+            crate::input::actions::Action::CommandBlock {
+                action,
+                pane_id,
+                position,
+            } => ActionType::CommandBlock(CommandBlockAction {
+                action: format!("{:?}", action),
+                pane_id: pane_id.map(|pane_id| pane_id.into()),
+                line: position.map(|(line, _)| line as u32),
+                column: position.map(|(_, column)| column as u32),
+            }),
             crate::input::actions::Action::StackPanes { pane_ids } => {
                 ActionType::StackPanes(StackPanesAction {
                     pane_ids: pane_ids.into_iter().map(|id| id.into()).collect(),
@@ -3806,6 +3816,22 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Action>
                 cwd: new_agent_tab.cwd.map(PathBuf::from),
             }),
             ActionType::RedetectAiAgents(_) => Ok(crate::input::actions::Action::RedetectAiAgents),
+            ActionType::CommandBlock(command_block) => {
+                Ok(crate::input::actions::Action::CommandBlock {
+                    action: crate::input::actions::CommandBlockAction::from_str(
+                        &command_block.action,
+                    )
+                    .map_err(|e| anyhow!(e))?,
+                    pane_id: command_block
+                        .pane_id
+                        .map(|pane_id| pane_id.try_into())
+                        .transpose()?,
+                    position: command_block
+                        .line
+                        .zip(command_block.column)
+                        .map(|(line, column)| (line as usize, column as usize)),
+                })
+            },
             ActionType::StackPanes(stack_panes_action) => {
                 Ok(crate::input::actions::Action::StackPanes {
                     pane_ids: stack_panes_action

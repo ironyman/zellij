@@ -900,6 +900,25 @@ impl Pane for TerminalPane {
             self.set_should_render(true);
         }
     }
+    fn command_blocks_around(
+        &self,
+        position: Option<&Position>,
+    ) -> crate::panes::CommandBlocksAround {
+        self.grid.command_block_at(position)
+    }
+    fn scroll_line_to_top(&mut self, line: isize) {
+        if self.grid.scroll_line_to_top(line) {
+            self.set_should_render(true);
+        }
+    }
+    fn select_range(&mut self, start: Position, end: Position) {
+        self.grid.select_range(start, end);
+        self.set_should_render(true);
+    }
+    fn flash_range(&mut self, start: Position, end: Position) {
+        self.grid.set_command_output_flash(start, end);
+        self.set_should_render(true);
+    }
     fn set_output_viewer(&mut self, pager: String) {
         self.output_viewer = Some(pager);
         self.reflow_lines();

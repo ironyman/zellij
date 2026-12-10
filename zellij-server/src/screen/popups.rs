@@ -3,7 +3,10 @@ use crate::background_jobs::BackgroundJob;
 use crate::panes::PaneId;
 use crate::plugins::{PluginInstruction, PopupRequest, PromptCaller, SERVER_NOTICE_CALLER_ID};
 use crate::route::PopupScroll;
-use crate::tab::{ContextMenuRequest, PopupBehavior, PopupMouseOutcome, PopupPlacement, Tab};
+use crate::tab::{
+    CommandBlockMenuState, ContextMenuRequest, PopupBehavior, PopupMouseOutcome, PopupPlacement,
+    Tab,
+};
 use crate::{ClientId, ServerInstruction};
 use std::collections::BTreeMap;
 
@@ -15,7 +18,7 @@ use zellij_utils::data::{
     PipePopupPlacement, PopupCorner, PopupOptions,
 };
 use zellij_utils::errors::prelude::*;
-use zellij_utils::input::actions::Action;
+use zellij_utils::input::actions::{Action, CommandBlockAction};
 use zellij_utils::input::context_menu::context_menu_shortcut;
 use zellij_utils::input::context_menu::ContextMenuConfig;
 use zellij_utils::input::layout::RunPluginOrAlias;
@@ -128,11 +131,55 @@ fn context_menu_item_action(
                 input_mode: InputMode::Normal,
             }]
         },
+        // the command where the pane was clicked
+        ContextMenuAction::Action(Action::CommandBlock {
+            action,
+            pane_id: None,
+            position: None,
+        }) => match (context.kind, context.target_pane_id()) {
+            (ContextMenuKind::Pane, Some(pane_id)) => vec![Action::CommandBlock {
+                action,
+                pane_id: Some(pane_id),
+                position: Some((context.line, context.column)),
+            }],
+            _ => vec![],
+        },
         action => action
             .into_action(context.target_pane_id(), context.target_tab_id())
             .into_iter()
             .collect(),
     }
+}
+
+/// The entries without the items for a command (see `Action::CommandBlock`) that can't be done
+/// with the command where the menu was opened (`state`; None where there is no command).
+pub fn entries_for_command_block(
+    entries: Vec<ContextMenuEntry>,
+    state: Option<CommandBlockMenuState>,
+) -> Vec<ContextMenuEntry> {
+    let state = state.unwrap_or_default();
+    entries
+        .into_iter()
+        .filter(|entry| match entry {
+            ContextMenuEntry::Separator => true,
+            ContextMenuEntry::Item { actions, .. } => actions.iter().all(|action| match action {
+                ContextMenuAction::Action(Action::CommandBlock {
+                    action,
+                    pane_id: None,
+                    ..
+                }) => match action {
+                    CommandBlockAction::RunAgain => state.can_run_again,
+                    CommandBlockAction::OpenOutput
+                    | CommandBlockAction::CopyOutput
+                    | CommandBlockAction::SelectOutput => state.has_output,
+                    CommandBlockAction::OpenFolder => state.has_command,
+                    CommandBlockAction::Previous => state.has_previous,
+                    CommandBlockAction::Next => state.has_next,
+                },
+                _ => true,
+            }),
+        })
+        .collect()
 }
 
 pub fn entries_available_to_plugins(entries: Vec<ContextMenuEntry>) -> Vec<ContextMenuEntry> {
@@ -576,7 +623,11 @@ impl Screen {
                 Err(_) => return,
             },
             ContextMenuTarget::NewTabButton => match self.get_active_tab(client_id) {
-                Ok(tab) => (ContextMenuKind::NewTabButton, Some(tab.position), Some(tab.id)),
+                Ok(tab) => (
+                    ContextMenuKind::NewTabButton,
+                    Some(tab.position),
+                    Some(tab.id),
+                ),
                 Err(_) => return,
             },
         };
@@ -620,6 +671,25 @@ impl Screen {
             None => (line, column),
         }
     }
+    /// What can be done with the command where the pane menu of `context` was opened.
+    fn command_block_menu_state(
+        &self,
+        context: &ContextMenuContext,
+    ) -> Option<CommandBlockMenuState> {
+        if context.kind != ContextMenuKind::Pane {
+            return None;
+        }
+        let pane_id: PaneId = context.target_pane_id()?.into();
+        let tab = self
+            .tabs
+            .values()
+            .find(|tab| tab.has_pane_with_pid(&pane_id))?;
+        let position = Position::new(
+            context.line as i32,
+            context.column.min(u16::MAX as usize) as u16,
+        );
+        Some(tab.command_block_menu_state(pane_id, position))
+    }
     fn open_context_menu(&mut self, mut context: ContextMenuContext, on_stack_titles: bool) {
         let client_id = context.client_id;
         context.paste_shortcut = self.client_paste_shortcut(client_id);
@@ -645,6 +715,7 @@ impl Screen {
             crate::desktop_app::can_open_window(),
             on_stack_titles,
         );
+        let entries = entries_for_command_block(entries, self.command_block_menu_state(&context));
         let entries = zellij_utils::input::context_menu::normalize_separators(entries);
         if entries.is_empty() {
             return;
@@ -1613,6 +1684,83 @@ mod tests {
                 "Paste".to_owned(),
                 "Open in a Zellij terminal".to_owned(),
                 "Detach".to_owned()
+            ]
+        );
+    }
+
+    #[test]
+    fn command_items_act_on_the_clicked_point_and_are_offered_where_they_work() {
+        let command = |action| Action::CommandBlock {
+            action,
+            pane_id: None,
+            position: None,
+        };
+        let context = |kind| ContextMenuContext {
+            kind,
+            pane_id: Some(zellij_utils::data::PaneId::Terminal(2)),
+            pane_is_floating: false,
+            tab_index: Some(0),
+            tab_id: Some(0),
+            tab_count: 1,
+            line: 7,
+            column: 3,
+            client_id: 1,
+            paste_shortcut: None,
+        };
+        assert_eq!(
+            context_menu_item_action(
+                command(CommandBlockAction::CopyOutput).into(),
+                &context(ContextMenuKind::Pane),
+                &[0],
+                None
+            ),
+            vec![Action::CommandBlock {
+                action: CommandBlockAction::CopyOutput,
+                pane_id: Some(zellij_utils::data::PaneId::Terminal(2)),
+                position: Some((7, 3)),
+            }]
+        );
+        // (on a frame there is no command)
+        assert!(context_menu_item_action(
+            command(CommandBlockAction::CopyOutput).into(),
+            &context(ContextMenuKind::PaneFrame),
+            &[0],
+            None
+        )
+        .is_empty());
+
+        let entries: Vec<ContextMenuEntry> = CommandBlockAction::ALL
+            .into_iter()
+            .map(|action| {
+                ContextMenuEntry::item(&format!("{:?}", action), vec![command(action).into()])
+            })
+            .chain([ContextMenuEntry::item(
+                "Detach",
+                vec![Action::Detach.into()],
+            )])
+            .collect();
+        let labels = |state| -> Vec<String> {
+            entries_for_command_block(entries.clone(), state)
+                .iter()
+                .filter_map(|entry| entry.label().map(|label| label.to_owned()))
+                .collect()
+        };
+        assert_eq!(labels(None), vec!["Detach".to_owned()]);
+        assert_eq!(
+            labels(Some(CommandBlockMenuState {
+                has_command: true,
+                can_run_again: false,
+                has_output: true,
+                has_previous: false,
+                has_next: true,
+            })),
+            vec![
+                "OpenOutput",
+                "CopyOutput",
+                "SelectOutput",
+                "OpenFolder",
+                "Next",
+                "Detach"
             ]
         );
     }

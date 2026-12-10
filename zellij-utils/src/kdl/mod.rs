@@ -54,7 +54,9 @@ use std::path::PathBuf;
 use std::str::FromStr;
 use std::time::Duration;
 
-use crate::input::actions::{Action, DetectedPathAction, SearchDirection, SearchOption};
+use crate::input::actions::{
+    Action, CommandBlockAction, DetectedPathAction, SearchDirection, SearchOption,
+};
 use crate::input::command::RunCommandAction;
 
 #[macro_export]
@@ -687,6 +689,20 @@ impl Action {
                     )
                 })?;
                 Ok(Action::DetectedPath { action })
+            },
+            "CommandBlock" => {
+                let action = CommandBlockAction::from_str(string.as_str()).map_err(|_| {
+                    ConfigError::new_kdl_error(
+                        format!("Invalid command block action: '{}'", string),
+                        action_node.span().offset(),
+                        action_node.span().len(),
+                    )
+                })?;
+                Ok(Action::CommandBlock {
+                    action,
+                    pane_id: None,
+                    position: None,
+                })
             },
             "NewAgentTab" => Ok(Action::NewAgentTab {
                 agent: string.to_owned(),
@@ -1416,6 +1432,12 @@ impl Action {
             },
             Action::DetectedPath { action } => {
                 let mut node = KdlNode::new("DetectedPath");
+                node.push(format!("{:?}", action));
+                Some(node)
+            },
+            // (the pane and the point come from where a context menu was opened)
+            Action::CommandBlock { action, .. } => {
+                let mut node = KdlNode::new("CommandBlock");
                 node.push(format!("{:?}", action));
                 Some(node)
             },
@@ -2415,6 +2437,11 @@ impl TryFrom<(&KdlNode, &Options)> for Action {
                 kdl_action
             ),
             "DetectedPath" => parse_kdl_action_char_or_string_arguments!(
+                action_name,
+                action_arguments,
+                kdl_action
+            ),
+            "CommandBlock" => parse_kdl_action_char_or_string_arguments!(
                 action_name,
                 action_arguments,
                 kdl_action
@@ -6344,8 +6371,8 @@ impl Options {
             " ",
             "// What right clicking the text of a terminal pane does",
             "// Options:",
-            "//   - copy-paste (copies the selected text, else shows the menu of the path under the pointer, else pastes, default)",
-            "//   - copy-menu (copies the selected text, else the menu of the path, else the context menu)",
+            "//   - copy-menu (copies the selected text, else the menu of the path, else the context menu, default)",
+            "//   - copy-paste (copies the selected text, else shows the menu of the path under the pointer, else pastes)",
             "//   - menu (the menu of the path, else the context menu; copy-paste when context_menu_enabled is false)",
             "//   - menu-only (the menu of the path, else the context menu)",
             "//",
@@ -6363,7 +6390,7 @@ impl Options {
             }
             Some(node)
         } else if add_comments {
-            let mut node = create_node("copy-paste");
+            let mut node = create_node("copy-menu");
             node.set_leading(format!("{}\n// ", comment_text));
             Some(node)
         } else {

@@ -160,6 +160,15 @@ const RESIZES: &[&str] = &[
 ];
 const SEARCH_DIRECTIONS: &[&str] = &["down", "up"];
 const SEARCH_OPTIONS: &[&str] = &["CaseSensitivity", "WholeWord", "Wrap"];
+const COMMAND_BLOCK_ACTIONS: &[&str] = &[
+    "RunAgain",
+    "CopyOutput",
+    "SelectOutput",
+    "OpenOutput",
+    "OpenFolder",
+    "Previous",
+    "Next",
+];
 const FRAME_STYLES: &[&str] = &["full", "titles", "none"];
 const PROMPT_DIRECTIONS: &[&str] = &["previous", "next"];
 const RESIZE_DIRECTIONS: &[&str] = &["increase", "decrease"];
@@ -319,6 +328,15 @@ pub const ACTION_SPECS: &[ActionSpec] = &[
     plain(
         "CopyLastCommandOutput",
         "Copy the output of the last command",
+    ),
+    with_args(
+        "CommandBlock",
+        "Act on a command and its output (in a right-click menu: the clicked one)",
+        &[positional(
+            "What",
+            ArgKind::Choice(COMMAND_BLOCK_ACTIONS),
+            true,
+        )],
     ),
     plain("EditScrollback", "Open the scrollback in an editor"),
     with_args(

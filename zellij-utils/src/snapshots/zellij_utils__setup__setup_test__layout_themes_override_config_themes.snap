@@ -9766,6 +9766,99 @@ Config {
             },
             Separator,
             Item {
+                label: "Run again",
+                actions: [
+                    Action(
+                        CommandBlock {
+                            action: RunAgain,
+                            pane_id: None,
+                            position: None,
+                        },
+                    ),
+                ],
+                toggled_label: None,
+            },
+            Item {
+                label: "Copy output",
+                actions: [
+                    Action(
+                        CommandBlock {
+                            action: CopyOutput,
+                            pane_id: None,
+                            position: None,
+                        },
+                    ),
+                ],
+                toggled_label: None,
+            },
+            Item {
+                label: "Select output",
+                actions: [
+                    Action(
+                        CommandBlock {
+                            action: SelectOutput,
+                            pane_id: None,
+                            position: None,
+                        },
+                    ),
+                ],
+                toggled_label: None,
+            },
+            Item {
+                label: "Open output in editor",
+                actions: [
+                    Action(
+                        CommandBlock {
+                            action: OpenOutput,
+                            pane_id: None,
+                            position: None,
+                        },
+                    ),
+                ],
+                toggled_label: None,
+            },
+            Item {
+                label: "Open folder in new tab",
+                actions: [
+                    Action(
+                        CommandBlock {
+                            action: OpenFolder,
+                            pane_id: None,
+                            position: None,
+                        },
+                    ),
+                ],
+                toggled_label: None,
+            },
+            Separator,
+            Item {
+                label: "Previous command",
+                actions: [
+                    Action(
+                        CommandBlock {
+                            action: Previous,
+                            pane_id: None,
+                            position: None,
+                        },
+                    ),
+                ],
+                toggled_label: None,
+            },
+            Item {
+                label: "Next command",
+                actions: [
+                    Action(
+                        CommandBlock {
+                            action: Next,
+                            pane_id: None,
+                            position: None,
+                        },
+                    ),
+                ],
+                toggled_label: None,
+            },
+            Separator,
+            Item {
                 label: "New pane",
                 actions: [
                     Action(

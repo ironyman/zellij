@@ -61,7 +61,9 @@ use zellij_utils::data::{
     ThemeHue, WebSharing,
 };
 use zellij_utils::errors::prelude::*;
-use zellij_utils::input::actions::{Action, DetectedPathAction, SearchDirection};
+use zellij_utils::input::actions::{
+    Action, CommandBlockAction, DetectedPathAction, SearchDirection,
+};
 use zellij_utils::input::command::RunCommand;
 use zellij_utils::input::config::Config;
 use zellij_utils::input::context_menu::ContextMenuConfig;
@@ -114,7 +116,10 @@ use crate::{
     },
     pty::{get_default_shell, ClientTabIndexOrPaneId, PtyInstruction, VteBytes},
     pty_writer::PtyWriteInstruction,
-    tab::{GuestChoiceIndicator, Pane, PaneLocation, PaneNotCreatedReason, SuppressedPanes, Tab},
+    tab::{
+        CommandBlockOutcome, GuestChoiceIndicator, Pane, PaneLocation, PaneNotCreatedReason,
+        SuppressedPanes, Tab,
+    },
     thread_bus::Bus,
     ui::loading_indication::LoadingIndication,
     ClientId, ServerInstruction,
@@ -707,6 +712,15 @@ pub enum ScreenInstruction {
     SearchToggleWholeWord(ClientId, Option<NotificationEnd>),
     SearchToggleWrap(ClientId, Option<NotificationEnd>),
     DetectedPath(DetectedPathAction, ClientId, Option<NotificationEnd>),
+    /// see `Action::CommandBlock` (with the shell of new tabs)
+    CommandBlock {
+        action: CommandBlockAction,
+        pane_id: Option<PaneId>,
+        position: Option<(usize, usize)>,
+        default_shell: Option<TerminalAction>,
+        client_id: ClientId,
+        completion_tx: Option<NotificationEnd>,
+    },
     /// a key typed while choosing a detected path by its tag (see `DetectedPathAction::Hint`)
     DetectedPathHintKey(KeyWithModifier, ClientId),
     AddRedPaneFrameColorOverride(Vec<PaneId>, Option<String>), // Option<String> => optional error text
@@ -1501,6 +1515,7 @@ impl From<&ScreenInstruction> for ScreenContext {
             ScreenInstruction::SearchToggleWholeWord(..) => ScreenContext::SearchToggleWholeWord,
             ScreenInstruction::SearchToggleWrap(..) => ScreenContext::SearchToggleWrap,
             ScreenInstruction::DetectedPath(..) => ScreenContext::DetectedPath,
+            ScreenInstruction::CommandBlock { .. } => ScreenContext::CommandBlock,
             ScreenInstruction::DetectedPathHintKey(..) => ScreenContext::DetectedPathHintKey,
             ScreenInstruction::AddRedPaneFrameColorOverride(..) => {
                 ScreenContext::AddRedPaneFrameColorOverride
@@ -8675,6 +8690,107 @@ impl Screen {
         Ok(())
     }
 
+    /// Runs `open_command` (an editor or yazi): in most of the tab of `client_id`, or in a
+    /// window of its own.
+    fn open_with(&mut self, open_command: OpenCommand, client_id: ClientId) -> Result<()> {
+        match open_command {
+            OpenCommand::Pane(run_command, title) => self
+                .bus
+                .senders
+                .send_to_pty(PtyInstruction::SpawnTerminal(
+                    Some(TerminalAction::RunCommand(run_command)),
+                    Some(title),
+                    // most of the tab, centered (a plain floating pane gets about half)
+                    NewPanePlacement::Floating(FloatingPaneCoordinates::new(
+                        Some("5%".to_owned()),
+                        Some("5%".to_owned()),
+                        Some("90%".to_owned()),
+                        Some("90%".to_owned()),
+                        None,
+                        None,
+                    )),
+                    false,
+                    ClientTabIndexOrPaneId::ClientId(client_id),
+                    None,
+                    false,
+                    None,
+                ))
+                .context("failed to open a path"),
+            OpenCommand::Detached(run_command) => {
+                detected_paths::spawn_detached(&run_command);
+                Ok(())
+            },
+        }
+    }
+
+    /// Does `action` with a command run in a terminal pane (see `Action::CommandBlock`).
+    fn act_on_command_block(
+        &mut self,
+        action: CommandBlockAction,
+        pane_id: Option<PaneId>,
+        position: Option<(usize, usize)>,
+        default_shell: Option<TerminalAction>,
+        client_id: ClientId,
+    ) -> Result<()> {
+        let err_context = || format!("failed to act on a command for client {client_id}");
+        // (a CLI client acts in the focused pane of the first client)
+        let client_id = if self.get_active_tab(client_id).is_ok() {
+            client_id
+        } else {
+            match self.get_first_client_id() {
+                Some(client_id) => client_id,
+                None => return Ok(()),
+            }
+        };
+        let tab = match pane_id {
+            Some(pane_id) => self
+                .tabs
+                .values_mut()
+                .find(|tab| tab.has_pane_with_pid(&pane_id)),
+            None => self.get_active_tab_mut(client_id).ok(),
+        };
+        let Some(tab) = tab else {
+            return Ok(());
+        };
+        let position = position
+            .map(|(line, column)| Position::new(line as i32, column.min(u16::MAX as usize) as u16));
+        match tab
+            .act_on_command_block(action, pane_id, position, client_id)
+            .with_context(err_context)?
+        {
+            CommandBlockOutcome::Done => {},
+            CommandBlockOutcome::OpenFile(file) => {
+                let path = detected_paths::DetectedPath {
+                    path: file,
+                    is_dir: false,
+                    line: None,
+                    column: None,
+                };
+                self.open_with(detected_paths::open_file_command(&path), client_id)
+                    .with_context(err_context)?;
+            },
+            CommandBlockOutcome::OpenFolder(folder) => {
+                self.bus
+                    .senders
+                    .send_to_screen(ScreenInstruction::NewTab(
+                        Some(folder),
+                        default_shell,
+                        None,
+                        vec![],
+                        None,
+                        (None, None),
+                        None,
+                        false,
+                        true,
+                        (client_id, false),
+                        None,
+                    ))
+                    .with_context(err_context)?;
+            },
+        }
+        Ok(())
+    }
+
     /// Acts on the paths detected in the focused pane of `client_id` (see the `path_detection`
     /// option).
     fn act_on_detected_path(
@@ -8705,34 +8821,8 @@ impl Screen {
                 let Some(path) = tab.detected_path(client_id) else {
                     return Ok(());
                 };
-                match detected_paths::open_command(&path) {
-                    OpenCommand::Pane(run_command, title) => {
-                        self.bus
-                            .senders
-                            .send_to_pty(PtyInstruction::SpawnTerminal(
-                                Some(TerminalAction::RunCommand(run_command)),
-                                Some(title),
-                                // most of the tab, centered (a plain floating pane gets about half)
-                                NewPanePlacement::Floating(FloatingPaneCoordinates::new(
-                                    Some("5%".to_owned()),
-                                    Some("5%".to_owned()),
-                                    Some("90%".to_owned()),
-                                    Some("90%".to_owned()),
-                                    None,
-                                    None,
-                                )),
-                                false,
-                                ClientTabIndexOrPaneId::ClientId(client_id),
-                                None,
-                                false,
-                                None,
-                            ))
-                            .with_context(err_context)?;
-                    },
-                    OpenCommand::Detached(run_command) => {
-                        detected_paths::spawn_detached(&run_command)
-                    },
-                }
+                self.open_with(detected_paths::open_command(&path), client_id)
+                    .with_context(err_context)?;
             },
             DetectedPathAction::Copy => {
                 if let Some(path) = tab.detected_path(client_id) {
@@ -14329,6 +14419,17 @@ pub(crate) fn screen_thread_main(
                                 // waiting for it
             ) => {
                 screen.act_on_detected_path(action, client_id)?;
+                screen.render(None)?;
+            },
+            ScreenInstruction::CommandBlock {
+                action,
+                pane_id,
+                position,
+                default_shell,
+                client_id,
+                completion_tx: _completion_tx,
+            } => {
+                screen.act_on_command_block(action, pane_id, position, default_shell, client_id)?;
                 screen.render(None)?;
             },
             ScreenInstruction::DetectedPathHintKey(key, client_id) => {

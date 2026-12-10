@@ -4169,10 +4169,10 @@ static PANE_RIGHT_CLICK: std::sync::atomic::AtomicU8 = std::sync::atomic::Atomic
 
 pub fn configure_pane_right_click(pane_right_click: Option<&str>) {
     let value = match pane_right_click {
-        Some("copy-menu") => 1,
+        Some("copy-paste") => 1,
         Some("menu") => 2,
         Some("menu-only") => 3,
-        // "copy-paste" is the default
+        // "copy-menu" is the default
         _ => 0,
     };
     PANE_RIGHT_CLICK.store(value, std::sync::atomic::Ordering::Relaxed);
@@ -4180,10 +4180,10 @@ pub fn configure_pane_right_click(pane_right_click: Option<&str>) {
 
 fn pane_right_click() -> PaneRightClick {
     match PANE_RIGHT_CLICK.load(std::sync::atomic::Ordering::Relaxed) {
-        1 => PaneRightClick::CopyMenu,
+        1 => PaneRightClick::CopyPaste,
         2 => PaneRightClick::Menu,
         3 => PaneRightClick::MenuOnly,
-        _ => PaneRightClick::CopyPaste,
+        _ => PaneRightClick::CopyMenu,
     }
 }
 

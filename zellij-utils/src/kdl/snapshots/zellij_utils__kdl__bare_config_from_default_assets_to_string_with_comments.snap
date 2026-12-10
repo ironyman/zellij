@@ -1,6 +1,6 @@
 ---
 source: zellij-utils/src/kdl/mod.rs
-assertion_line: 12111
+assertion_line: 12140
 expression: fake_config_stringified
 ---
 
@@ -553,12 +553,12 @@ web_client {
  
 // What right clicking the text of a terminal pane does
 // Options:
-//   - copy-paste (copies the selected text, else shows the menu of the path under the pointer, else pastes, default)
-//   - copy-menu (copies the selected text, else the menu of the path, else the context menu)
+//   - copy-menu (copies the selected text, else the menu of the path, else the context menu, default)
+//   - copy-paste (copies the selected text, else shows the menu of the path under the pointer, else pastes)
 //   - menu (the menu of the path, else the context menu; copy-paste when context_menu_enabled is false)
 //   - menu-only (the menu of the path, else the context menu)
 //
-// pane_right_click "copy-paste"
+// pane_right_click "copy-menu"
  
 // Whether clicking a pane to focus it also sends the click into the pane
 // default is false

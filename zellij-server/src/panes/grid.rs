@@ -4402,6 +4402,234 @@ impl Grid {
         None
     }
 
+    /// The commands run in the pane, in order: by their OSC 133 markers, or else by the lines
+    /// Enter was pressed on.
+    fn command_blocks(&self) -> Vec<RawCommandBlock> {
+        if self.osc133_markers_seen {
+            self.osc133_command_blocks()
+        } else if self.command_entered_markers_seen && self.alternate_screen_state.is_none() {
+            self.entered_command_blocks()
+        } else {
+            vec![]
+        }
+    }
+
+    fn osc133_command_blocks(&self) -> Vec<RawCommandBlock> {
+        let first_line = -(self.lines_above.len() as isize);
+        let last_line = (self.viewport.len() + self.lines_below.len()) as isize - 1;
+        let mut blocks: Vec<RawCommandBlock> = vec![];
+        for line in first_line..=last_line {
+            let Some(row) = self.row_at(line) else {
+                continue;
+            };
+            for marker in row.osc133_markers.iter() {
+                let position = Self::osc133_marker_position(line, marker.column);
+                let current = blocks.last();
+                let starts_a_block = match marker.kind {
+                    // (a prompt drawn again before anything was typed is the same command)
+                    Osc133MarkerKind::Prompt => current.map_or(true, |block| {
+                        block.input.is_some() || block.output.is_some() || block.end.is_some()
+                    }),
+                    Osc133MarkerKind::Input => current.map_or(true, |block| {
+                        block.input.is_some() || block.output.is_some() || block.end.is_some()
+                    }),
+                    Osc133MarkerKind::Output => {
+                        current.map_or(true, |block| block.output.is_some() || block.end.is_some())
+                    },
+                    Osc133MarkerKind::End(_) => false,
+                };
+                if starts_a_block {
+                    blocks.push(RawCommandBlock {
+                        start: position,
+                        input: None,
+                        output: None,
+                        end: None,
+                        cwd: None,
+                        command_line: None,
+                    });
+                }
+                let Some(block) = blocks.last_mut() else {
+                    continue;
+                };
+                match marker.kind {
+                    Osc133MarkerKind::Prompt => {},
+                    Osc133MarkerKind::Input => block.input = Some(position),
+                    Osc133MarkerKind::Output => block.output = Some(position),
+                    Osc133MarkerKind::End(_) => {
+                        if block.end.is_none() {
+                            block.end = Some(position);
+                        }
+                    },
+                }
+                // the folder when the command started, else when its prompt was drawn
+                if marker.cwd.is_some()
+                    && (block.cwd.is_none() || marker.kind == Osc133MarkerKind::Output)
+                {
+                    block.cwd = marker.cwd.clone();
+                }
+            }
+        }
+        blocks
+    }
+
+    fn entered_command_blocks(&self) -> Vec<RawCommandBlock> {
+        let first_line = -(self.lines_above.len() as isize);
+        // the cursor line is the prompt of the next command
+        let cursor_line = self.cursor_line();
+        let mut blocks: Vec<RawCommandBlock> = vec![];
+        for line in first_line..cursor_line {
+            let Some(row) = self.row_at(line) else {
+                continue;
+            };
+            if !row.command_entered {
+                continue;
+            }
+            // the wrapped rows of the command line itself
+            let mut output_start = line + 1;
+            while output_start < cursor_line
+                && self
+                    .row_at(output_start)
+                    .map(|r| !r.is_canonical)
+                    .unwrap_or(false)
+            {
+                output_start += 1;
+            }
+            if let Some(previous) = blocks.last_mut() {
+                previous.end = Some(Position::new(line as i32, 0));
+            }
+            blocks.push(RawCommandBlock {
+                start: Position::new(line as i32, 0),
+                input: None,
+                output: Some(Position::new(output_start as i32, 0)),
+                end: Some(Position::new(cursor_line as i32, 0)),
+                cwd: None,
+                command_line: Some((line, output_start)),
+            });
+        }
+        blocks
+    }
+
+    /// The command at `position` (or the last one with output, without a position), with where
+    /// the commands before and after it start.
+    pub fn command_block_at(&self, position: Option<&Position>) -> CommandBlocksAround {
+        let blocks = self.command_blocks();
+        let last_line = (self.viewport.len() + self.lines_below.len()) as isize;
+        let block_end = |index: usize| -> Position {
+            blocks
+                .get(index + 1)
+                .map(|next| next.start)
+                .unwrap_or_else(|| Position::new(last_line as i32, 0))
+        };
+        let index = match position {
+            Some(position) => blocks
+                .iter()
+                .enumerate()
+                .rev()
+                .find(|(_, block)| block.start <= *position)
+                .map(|(index, _)| index)
+                .filter(|index| {
+                    // (with the Enter fallback, the last command ends at the prompt)
+                    let end = blocks[*index].end.filter(|_| !self.osc133_markers_seen);
+                    *position < end.unwrap_or_else(|| block_end(*index))
+                }),
+            None => (0..blocks.len())
+                .rev()
+                .find(|index| self.block_output(&blocks, *index, last_line).is_some()),
+        };
+        let current = index.map(|index| {
+            let block = &blocks[index];
+            CommandBlock {
+                start_line: block.start.line.0,
+                command: self.block_command(block),
+                output: self.block_output(&blocks, index, last_line),
+                cwd: block.cwd.as_ref().map(|cwd| (**cwd).clone()),
+            }
+        });
+        let reference_line = match (index, position) {
+            (Some(index), _) => Some(blocks[index].start.line.0),
+            (None, Some(position)) => Some(position.line.0),
+            (None, None) => None,
+        };
+        let previous_start = match (index, reference_line) {
+            (Some(index), _) => index.checked_sub(1).map(|i| blocks[i].start.line.0),
+            (None, Some(line)) => blocks
+                .iter()
+                .rev()
+                .map(|block| block.start.line.0)
+                .find(|start| *start < line),
+            (None, None) => None,
+        };
+        let next_start = match (index, position) {
+            (Some(index), _) => blocks.get(index + 1).map(|block| block.start.line.0),
+            (None, Some(position)) => blocks
+                .iter()
+                .map(|block| block.start.line.0)
+                .find(|start| *start > position.line.0),
+            (None, None) => None,
+        };
+        CommandBlocksAround {
+            current,
+            previous_start,
+            next_start,
+        }
+    }
+
+    fn block_output(
+        &self,
+        blocks: &[RawCommandBlock],
+        index: usize,
+        last_line: isize,
+    ) -> Option<(String, Position, Position)> {
+        let block = &blocks[index];
+        let start = block.output?;
+        let end = block
+            .end
+            .or_else(|| blocks.get(index + 1).map(|next| next.start))
+            .unwrap_or_else(|| Position::new(last_line as i32, 0));
+        if start >= end {
+            return None;
+        }
+        let output = self.command_output_text(start, end)?;
+        Some((output, start, end))
+    }
+
+    fn block_command(&self, block: &RawCommandBlock) -> Option<String> {
+        if let Some((line, output_start)) = block.command_line {
+            let text = self.text_in_range(
+                Position::new(line as i32, 0),
+                Position::new(output_start as i32, 0),
+            )?;
+            return command_after_prompt(&text);
+        }
+        let start = block.input?;
+        let end = block.output?;
+        let text = self.text_in_range(start, end)?;
+        crate::attention::shell::clean_command_text(&text)
+    }
+
+    /// Scrolls so that `line` is at the top (as far as the scrollback goes).
+    pub fn scroll_line_to_top(&mut self, line: isize) -> bool {
+        if line < 0 {
+            self.move_viewport_up(line.unsigned_abs());
+            true
+        } else if line > 0 && !self.lines_below.is_empty() {
+            self.move_viewport_down((line as usize).min(self.lines_below.len()));
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Selects the text from `start` to `end`.
+    pub fn select_range(&mut self, start: Position, end: Position) {
+        let old_selection = self.selection;
+        self.selection.set_start_and_end_positions(start, end);
+        self.selection.finalize();
+        let current_selection = self.selection;
+        self.update_selected_lines(&old_selection, &current_selection);
+        self.mark_for_rerender();
+    }
+
     pub fn set_command_output_flash(&mut self, start: Position, end: Position) {
         let mut flash = Selection::default();
         flash.set_start_and_end_positions(start, end);
@@ -7128,6 +7356,59 @@ impl Osc133Markers {
     fn take_all(&mut self) -> Vec<Osc133Marker> {
         self.0.take().map(|markers| *markers).unwrap_or_default()
     }
+}
+
+/// A command run in a pane, as found on screen (see `Grid::command_block_at`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CommandBlock {
+    /// the line its prompt starts on
+    pub start_line: isize,
+    /// the command line, if it could be read
+    pub command: Option<String>,
+    /// its output, and where the output starts and ends
+    pub output: Option<(String, Position, Position)>,
+    /// the folder it ran in, if the shell reported it
+    pub cwd: Option<std::path::PathBuf>,
+}
+
+/// The command at a point of a pane, and the lines the commands before and after it start on.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CommandBlocksAround {
+    pub current: Option<CommandBlock>,
+    pub previous_start: Option<isize>,
+    pub next_start: Option<isize>,
+}
+
+struct RawCommandBlock {
+    start: Position,
+    input: Option<Position>,
+    output: Option<Position>,
+    end: Option<Position>,
+    cwd: Option<Rc<std::path::PathBuf>>,
+    // with the Enter fallback: the line of the command and the line its output starts on
+    command_line: Option<(isize, isize)>,
+}
+
+/// The command typed after the prompt on a line Enter was pressed on, eg. "dir" in
+/// "PS C:\> dir" or "C:\Users>dir" (None when the prompt is not recognized).
+pub(crate) fn command_after_prompt(line: &str) -> Option<String> {
+    let line = line.replace('\n', "");
+    let line = line.trim_start();
+    let command = if line.starts_with("PS ") {
+        // PowerShell: "PS C:\path> "
+        line.split_once("> ").map(|(_, command)| command)
+    } else if line.as_bytes().get(1) == Some(&b':') && line.contains('>') {
+        // cmd: "C:\path>"
+        line.split_once('>').map(|(_, command)| command)
+    } else {
+        // the first of the usual prompt endings
+        ["$ ", "# ", "% ", "> ", "\u{276f} ", "\u{279c} "]
+            .iter()
+            .filter_map(|ending| line.find(ending).map(|at| at + ending.len()))
+            .min()
+            .map(|at| &line[at..])
+    }?;
+    crate::attention::shell::clean_command_text(command)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

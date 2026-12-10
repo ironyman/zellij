@@ -2884,6 +2884,26 @@ fn test_client_messages() {
         is_cli_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::Action {
+        action: Action::CommandBlock {
+            action: crate::input::actions::CommandBlockAction::OpenFolder,
+            pane_id: Some(crate::data::PaneId::Terminal(3)),
+            position: Some((12, 4)),
+        },
+        terminal_id: Some(1),
+        client_id: Some(100),
+        is_cli_client: true,
+    });
+    test_client_roundtrip!(ClientToServerMsg::Action {
+        action: Action::CommandBlock {
+            action: crate::input::actions::CommandBlockAction::RunAgain,
+            pane_id: None,
+            position: None,
+        },
+        terminal_id: Some(1),
+        client_id: Some(100),
+        is_cli_client: true,
+    });
+    test_client_roundtrip!(ClientToServerMsg::Action {
         action: Action::DetectedPath {
             action: DetectedPathAction::Next,
         },

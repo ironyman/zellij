@@ -449,7 +449,7 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
             "Right click on a pane",
             "copy-paste: copy the selection, else the path menu, else paste; copy-menu: the same with the context menu instead of pasting; menu: the path menu, else the context menu; menu-only: the context menu",
             Choice(&["copy-paste", "copy-menu", "menu", "menu-only"]),
-            "copy-paste",
+            "copy-menu",
             Everyone,
         ),
         SettingKey::PathDetection => info(
