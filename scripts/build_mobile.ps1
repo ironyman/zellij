@@ -1,18 +1,23 @@
 <#
 .SYNOPSIS
     Builds the Zellij Remote mobile app (remote/mobile) for Android, and optionally installs and
-    starts it.
+    starts it, runs it with flutter run (-Run), or runs its tests (-Test). (scripts/build.ps1
+    builds zellij for the PC.)
 
 .DESCRIPTION
     Does what is needed, and skips what is up to date:
       1. the native library (remote/mobile/native: the zellij-remote device client, with the
          pinned root CA) for arm64-v8a, armeabi-v7a and x86_64, with cargo-ndk, when the Rust
          sources, the root CA or the Cargo files are newer than the built libraries
-      2. the xterm.dart submodule (remote/mobile/packages/xterm) when it is not checked out, the
-         fallback fonts (fetch-remote-fonts.ps1: downloaded once, cached), and flutter pub get,
-         when pubspec.yaml changed
-      3. the APK (flutter build apk)
-    then, when asked, installs it (-Install) and starts it (-Launch).
+      2. what the app needs that is not in the repository: the xterm.dart submodule
+         (remote/mobile/packages/xterm, the zellij branch of github.com/ironyman/xterm.dart) when
+         it is not checked out, and the fallback fonts in remote/mobile/assets/fonts (each
+         downloaded once, from a pinned release or commit, checked against its SHA-256, and kept
+         in %LOCALAPPDATA%\zellij-remote\fonts, or $env:ZELLIJ_REMOTE_FONT_CACHE)
+      3. flutter pub get, when pubspec.yaml changed
+      4. the APK (flutter build apk)
+    then, when asked, installs it (-Install) and starts it (-Launch). With -Run it does 1-3, then
+    flutter run instead; with -Test, 2 then flutter test.
 
     Without -Device it uses a connected phone (USB or wireless debugging). It uses an emulator only
     with -Emulator: a running one, else it boots one (-Avd).
@@ -23,6 +28,18 @@
 
 .PARAMETER Release
     Build the release APK instead of the debug one.
+
+.PARAMETER Run
+    Run the app with flutter run (hot reload) instead of building the APK: on -Device when given.
+
+.PARAMETER Test
+    Run the app's tests (flutter test) instead of building it.
+
+.PARAMETER Assets
+    Only get the submodule and the fonts (step 2): before using flutter by hand.
+
+.PARAMETER FlutterArgs
+    More arguments for flutter run or flutter test, eg. -FlutterArgs test\chat_test.dart
 
 .PARAMETER NoBuild
     Build nothing: install and start the APK that is there.
@@ -46,21 +63,25 @@
     Build the native library even if it looks up to date.
 
 .EXAMPLE
-    .\scripts\build-flutter.ps1
+    .\scripts\build_mobile.ps1
 
 .EXAMPLE
-    .\scripts\build-flutter.ps1 -Launch
+    .\scripts\build_mobile.ps1 -Launch
 
 .EXAMPLE
-    .\scripts\build-flutter.ps1 -Launch -Emulator
+    .\scripts\build_mobile.ps1 -Launch -Emulator
 
 .EXAMPLE
-    .\scripts\build-flutter.ps1 -NoBuild -Install
+    .\scripts\build_mobile.ps1 -NoBuild -Install
 #>
 [CmdletBinding()]
 param(
     [switch]$Release,
     [switch]$NoBuild,
+    [switch]$Run,
+    [switch]$Test,
+    [switch]$Assets,
+    [string[]]$FlutterArgs = @(),
     [switch]$Install,
     [switch]$Launch,
     [string]$Device,
@@ -104,6 +125,74 @@ $adb = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
 if (-not (Test-Path $adb)) { $adb = (Get-Command adb -ErrorAction SilentlyContinue).Source }
 $emulatorExe = Join-Path $env:ANDROID_HOME 'emulator\emulator.exe'
 
+# The app's fallback fonts (declared in remote/mobile/pubspec.yaml), downloaded rather than kept
+# in the repository. Licences: the Noto fonts are under the SIL Open Font License
+# (assets/fonts/OFL-Noto.txt), Symbols Nerd Font under assets/fonts/LICENSE-NerdFonts.txt.
+$notoFonts = 'https://raw.githubusercontent.com/notofonts/notofonts.github.io/e454dbec6cefaa8ecabfbab59881a68a1af43cb9/fonts'
+$fonts = @(
+    @{ Name = 'NotoSansSymbols2-Regular.ttf'
+       Url = "$notoFonts/NotoSansSymbols2/hinted/ttf/NotoSansSymbols2-Regular.ttf"
+       Sha256 = 'c4a0a80f0041ce4be81e2478faad22776d23edb98ae3f0d19bd37044820ecf9d' }
+    @{ Name = 'NotoSansSymbols-Regular.ttf'
+       Url = "$notoFonts/NotoSansSymbols/hinted/ttf/NotoSansSymbols-Regular.ttf"
+       Sha256 = 'd0e98e9a2c046594c5021437273943be7e79e0fd980fde125279e22302212595' }
+    @{ Name = 'NotoSansMath-Regular.ttf'
+       Url = "$notoFonts/NotoSansMath/hinted/ttf/NotoSansMath-Regular.ttf"
+       Sha256 = 'd51afd5739c7ba6c44fcab35a88160e25dfb69a2d4ad0bd99533f8d894af1f96' }
+    @{ Name = 'SymbolsNerdFontMono-Regular.ttf'
+       Url = 'https://raw.githubusercontent.com/ryanoasis/nerd-fonts/v3.5.1/patched-fonts/NerdFontsSymbolsOnly/SymbolsNerdFontMono-Regular.ttf'
+       Sha256 = 'fe471e538392f51910faab985fa8e192a39dd3426125edd15b71b3680df0e749' }
+)
+
+function Test-FontFile([string]$Path, [string]$Sha256) {
+    (Test-Path $Path) -and (Get-FileHash $Path -Algorithm SHA256).Hash -eq $Sha256
+}
+
+# What the app needs that is not in the repository: the xterm.dart submodule and the fonts.
+function Get-Assets {
+    if (-not (Test-Path (Join-Path $mobile 'packages\xterm\pubspec.yaml'))) {
+        Write-Host 'Getting the xterm.dart submodule...'
+        Invoke-Native 'git submodule update' git -C $repo submodule update --init remote/mobile/packages/xterm
+    }
+    $fontDir = Join-Path $mobile 'assets\fonts'
+    $cache = if ($env:ZELLIJ_REMOTE_FONT_CACHE) { $env:ZELLIJ_REMOTE_FONT_CACHE } else { Join-Path $env:LOCALAPPDATA 'zellij-remote\fonts' }
+    New-Item -ItemType Directory -Force $fontDir, $cache | Out-Null
+    foreach ($font in $fonts) {
+        $placed = Join-Path $fontDir $font.Name
+        if (Test-FontFile $placed $font.Sha256) { continue }
+        # (named by its hash, so that a font of another version is never taken for it)
+        $cached = Join-Path $cache "$($font.Sha256)-$($font.Name)"
+        if (-not (Test-FontFile $cached $font.Sha256)) {
+            Write-Host "Downloading $($font.Name)..."
+            $partial = "$cached.part"
+            Invoke-WebRequest -Uri $font.Url -OutFile $partial -UseBasicParsing
+            if (-not (Test-FontFile $partial $font.Sha256)) {
+                Remove-Item $partial -ErrorAction SilentlyContinue
+                throw "$($font.Name) from $($font.Url) is not the expected file (SHA-256 mismatch)"
+            }
+            Move-Item -Force $partial $cached
+        }
+        Copy-Item $cached $placed -Force
+    }
+}
+
+if ($Assets) {
+    Get-Assets
+    Write-Host 'The submodule and the fonts are in place.'
+    return
+}
+if ($Test) {
+    if (-not $flutter) { throw 'flutter is not on the PATH (https://docs.flutter.dev/get-started/install)' }
+    Get-Assets
+    Push-Location $mobile
+    try {
+        & $flutter test @FlutterArgs
+        exit $LASTEXITCODE
+    } finally {
+        Pop-Location
+    }
+}
+
 if (-not $NoBuild) {
     if (-not $flutter) { throw 'flutter is not on the PATH (https://docs.flutter.dev/get-started/install)' }
 
@@ -141,17 +230,12 @@ if (-not $NoBuild) {
         Write-Host 'The native library is up to date.'
     }
 
-    # the patched xterm.dart (a submodule) and the fallback fonts (downloaded, cached), which are
-    # not in the repository
-    if (-not (Test-Path (Join-Path $mobile 'packages\xterm\pubspec.yaml'))) {
-        Write-Host 'Getting the xterm.dart submodule...'
-        Invoke-Native 'git submodule update' git -C $repo submodule update --init remote/mobile/packages/xterm
-    }
-    & (Join-Path $PSScriptRoot 'fetch-remote-fonts.ps1')
+    # 2. the submodule and the fonts
+    Get-Assets
 
     Push-Location $mobile
     try {
-        # 2. the Dart packages, when the pubspec changed
+        # 3. the Dart packages, when the pubspec changed
         $config = Join-Path $mobile '.dart_tool\package_config.json'
         $pubspecs = Get-Item (Join-Path $mobile 'pubspec.yaml'), (Join-Path $mobile 'pubspec.lock') -ErrorAction SilentlyContinue
         if (-not (Test-Path $config) -or ($pubspecs | Where-Object { $_.LastWriteTimeUtc -gt (Get-Item $config).LastWriteTimeUtc })) {
@@ -159,7 +243,14 @@ if (-not $NoBuild) {
             Invoke-Native 'flutter pub get' $flutter pub get
         }
 
-        # 3. the APK (flutter and gradle skip what is up to date)
+        if ($Run) {
+            $runOn = if ($Device) { @('-d', $Device) } else { @() }
+            Write-Host "flutter run $(($runOn + $FlutterArgs) -join ' ')"
+            & $flutter run @runOn @FlutterArgs
+            exit $LASTEXITCODE
+        }
+
+        # 4. the APK (flutter and gradle skip what is up to date)
         Write-Host "Building the $flavor APK..."
         Invoke-Native 'flutter build apk' $flutter build apk "--$flavor"
     } finally {

@@ -73,7 +73,7 @@ flutter:
   uses-material-design: true
 
   # The terminal's fallback fonts, for the characters the system's fonts lack, downloaded by
-  # scripts/fetch-remote-fonts.ps1 (build-flutter.ps1 runs it) rather than kept here (see
+  # scripts/build_mobile.ps1 (-Assets alone) rather than kept here (see
   # TerminalFonts in lib/terminal/terminal_look.dart). Noto: SIL Open Font License
   # (assets/fonts/OFL-Noto.txt); Symbols Nerd Font: assets/fonts/LICENSE-NerdFonts.txt.
   fonts:

@@ -1,2 +1,2 @@
-# Downloaded by scripts/fetch-remote-fonts.ps1 (build-flutter.ps1 runs it), not kept here.
+# Downloaded by scripts/build_mobile.ps1 (-Assets alone), not kept here.
 *.ttf
