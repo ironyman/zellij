@@ -199,7 +199,10 @@ pub(crate) fn connect_ipc(
             Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => return Err(e),
             Err(e) => {
                 if let Some(limit) = give_up_after {
-                    if started.elapsed() >= limit {
+                    // No pipe of that name: the session is gone, and waiting won't bring it back
+                    // (as a missing socket on Unix). Without a limit the server may still be
+                    // starting, so its pipe is waited for.
+                    if e.kind() == std::io::ErrorKind::NotFound || started.elapsed() >= limit {
                         return Err(e);
                     }
                 }
@@ -210,6 +213,48 @@ pub(crate) fn connect_ipc(
     let sender = IpcSenderWithContext::new(socket);
     let receiver = IpcReceiverWithContext::new(reply_socket);
     Ok((sender, receiver))
+}
+
+#[cfg(test)]
+mod connect_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    fn unique_pipe(name: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!(
+            "zellij-connect-test-{}-{}-{}",
+            name,
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ))
+    }
+
+    #[test]
+    fn a_session_whose_pipe_is_gone_is_reported_at_once() {
+        let started = Instant::now();
+        let error = connect_ipc(&unique_pipe("gone"), Some(Duration::from_secs(30)))
+            .err()
+            .expect("there is nothing to connect to");
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert_eq!(
+            crate::connect_error_message(error),
+            "Error: the session is not running"
+        );
+    }
+
+    #[test]
+    fn a_server_that_is_listening_is_reached_within_the_limit() {
+        let path = unique_pipe("live");
+        let requests = zellij_utils::consts::ipc_bind(&path).unwrap();
+        let replies = zellij_utils::consts::ipc_bind_reply(&path).unwrap();
+        let _connections = zellij_utils::pipe_pairs::accept_pairs(requests, replies);
+        let connected = connect_ipc(&path, Some(Duration::from_secs(5)));
+        let _ = std::fs::remove_file(&path);
+        assert!(connected.is_ok());
+    }
 }
 
 /// Enable ENABLE_VIRTUAL_TERMINAL_PROCESSING on stdout so that ConPTY enters

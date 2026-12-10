@@ -17,11 +17,13 @@
 //! pid and start time), so that the palette can tell when a session went away without a
 //! `SessionEnd` (eg. its terminal was closed or it was killed), wherever it ran:
 //! `zellij --claude-session-processes` (`check_processes`) prints which of these are gone.
+//!
+//! It never runs longer than `MAX_RUNNING_TIME`: nothing else would stop it if it got stuck.
 
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use zellij_utils::data::PaneId;
@@ -37,12 +39,31 @@ const MAX_EVENT_BYTES: usize = 8192;
 const EVENT_MESSAGE: &str = "claude_session_event";
 /// The events the palette is not told about (it reads them on its next check).
 const QUIET_EVENTS: &[&str] = &["PreToolUse", "PostToolUse"];
+/// How long the hook may run before it gives up. Claude Code runs it asynchronously and never
+/// stops it, nor does Windows when Claude Code exits, so whatever it waits on (Claude Code's
+/// stdin, a session that does not answer) must not keep it running: it exits regardless. The
+/// event is saved well within this; only telling the session about it can be lost.
+const MAX_RUNNING_TIME: Duration = Duration::from_secs(10);
+
+/// Ends the process after `limit`, whatever it is doing then.
+fn exit_after(limit: Duration) {
+    let watchdog = std::thread::Builder::new()
+        .name("hook_watchdog".to_owned())
+        .spawn(move || {
+            std::thread::sleep(limit);
+            std::process::exit(0);
+        });
+    if let Err(e) = watchdog {
+        eprintln!("Failed to start the hook's time limit: {}", e);
+    }
+}
 
 pub fn run(args: &[String]) {
     let Some(cache_dir) = args.first() else {
         eprintln!("--claude-session-hook needs the palette's cache folder");
         std::process::exit(2);
     };
+    exit_after(MAX_RUNNING_TIME);
     let run = args.get(1).map(String::as_str).unwrap_or("");
     let mut input = vec![];
     // (all of it, so that Claude Code is never left writing to a closed pipe)
