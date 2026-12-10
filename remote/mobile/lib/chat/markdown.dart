@@ -4,6 +4,8 @@
 
 import 'package:flutter/material.dart';
 
+import '../terminal/terminal_look.dart';
+
 /// A block of a Markdown text.
 sealed class MdBlock {}
 
@@ -171,7 +173,7 @@ class MarkdownText extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final base = style ?? theme.textTheme.bodyMedium!;
-    final mono = base.copyWith(fontFamily: 'monospace', fontSize: (base.fontSize ?? 14) * 0.92);
+    final mono = base.copyWith(fontFamily: 'monospace', fontFamilyFallback: TerminalFonts.fallback, fontSize: (base.fontSize ?? 14) * 0.92);
     final code = mono.copyWith(backgroundColor: colors.surfaceContainerHighest);
     Widget rich(String text, [TextStyle? style]) => Text.rich(TextSpan(children: inlineSpans(text, code), style: style ?? base));
 

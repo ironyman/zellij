@@ -144,7 +144,11 @@ class ViewSettings extends ChangeNotifier {
   TerminalColors get colors => TerminalColors.byId(colorScheme);
 
   /// The text, as the terminal draws it (and measures its cells).
-  TerminalStyle get textStyle => TerminalStyle(fontSize: fontSize, height: lineHeight);
+  TerminalStyle get textStyle => TerminalStyle(
+        fontSize: fontSize,
+        height: lineHeight,
+        fontFamilyFallback: TerminalFonts.fallback,
+      );
 
   KeyBarStyle get keyBarStyle =>
       KeyBarStyle(rowHeight: keyHeight.pixels, repeatEvery: keyRepeat.every, haptics: haptics);

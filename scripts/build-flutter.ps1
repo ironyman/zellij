@@ -8,7 +8,9 @@
       1. the native library (remote/mobile/native: the zellij-remote device client, with the
          pinned root CA) for arm64-v8a, armeabi-v7a and x86_64, with cargo-ndk, when the Rust
          sources, the root CA or the Cargo files are newer than the built libraries
-      2. flutter pub get, when pubspec.yaml changed
+      2. the xterm.dart submodule (remote/mobile/packages/xterm) when it is not checked out, the
+         fallback fonts (fetch-remote-fonts.ps1: downloaded once, cached), and flutter pub get,
+         when pubspec.yaml changed
       3. the APK (flutter build apk)
     then, when asked, installs it (-Install) and starts it (-Launch).
 
@@ -138,6 +140,14 @@ if (-not $NoBuild) {
     } else {
         Write-Host 'The native library is up to date.'
     }
+
+    # the patched xterm.dart (a submodule) and the fallback fonts (downloaded, cached), which are
+    # not in the repository
+    if (-not (Test-Path (Join-Path $mobile 'packages\xterm\pubspec.yaml'))) {
+        Write-Host 'Getting the xterm.dart submodule...'
+        Invoke-Native 'git submodule update' git -C $repo submodule update --init remote/mobile/packages/xterm
+    }
+    & (Join-Path $PSScriptRoot 'fetch-remote-fonts.ps1')
 
     Push-Location $mobile
     try {

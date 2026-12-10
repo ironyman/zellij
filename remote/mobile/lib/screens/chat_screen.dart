@@ -18,6 +18,7 @@ import '../api/client.dart';
 import '../api/models.dart';
 import '../app_settings.dart';
 import '../chat/markdown.dart';
+import '../terminal/terminal_look.dart';
 import '../widgets.dart';
 import 'file_viewer_screen.dart';
 import 'sessions_screen.dart';
@@ -829,6 +830,7 @@ class _MessageViewState extends State<_MessageView> {
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: colors.onPrimaryContainer,
                     fontFamily: message.kind == 'command' ? 'monospace' : null,
+                    fontFamilyFallback: TerminalFonts.fallback,
                   ),
                 ),
                 _wholeButton(message),
@@ -896,7 +898,7 @@ class _MessageViewState extends State<_MessageView> {
     final colors = theme.colorScheme;
     final call = message.role == ChatRole.tool ? message : null;
     final result = call == null ? message : widget.result;
-    final mono = theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace', color: colors.onSurfaceVariant);
+    final mono = theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace', fontFamilyFallback: TerminalFonts.fallback, color: colors.onSurfaceVariant);
     final status = result == null
         ? Icon(Icons.more_horiz, size: 15, color: colors.outline)
         : result.error
@@ -993,6 +995,7 @@ class _MessageViewState extends State<_MessageView> {
       color: hidden ? colors.outline.withValues(alpha: 0.7) : colors.outline,
       fontStyle: message.kind == 'output' ? null : FontStyle.italic,
       fontFamily: message.kind == 'output' ? 'monospace' : null,
+      fontFamilyFallback: TerminalFonts.fallback,
     );
     final expandable = detail != null || message.text.length > 160 || message.text.contains('\n');
     return InkWell(
@@ -1100,7 +1103,7 @@ class _CodeBox extends StatelessWidget {
         scrollDirection: Axis.horizontal,
         child: Text(
           text.isEmpty ? '(nothing)' : text,
-          style: theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace', height: 1.35),
+          style: theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace', fontFamilyFallback: TerminalFonts.fallback, height: 1.35),
         ),
       ),
     );
@@ -1118,7 +1121,7 @@ class _DiffBox extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
-    final base = theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace', height: 1.35);
+    final base = theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace', fontFamilyFallback: TerminalFonts.fallback, height: 1.35);
     final added = dark ? const Color(0xFF1E3A24) : const Color(0xFFDDF4E0);
     final removed = dark ? const Color(0xFF45201F) : const Color(0xFFFBE0DE);
     final lines = diff.endsWith('\n') ? diff.substring(0, diff.length - 1).split('\n') : diff.split('\n');

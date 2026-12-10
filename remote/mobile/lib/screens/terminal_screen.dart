@@ -850,7 +850,7 @@ class _TerminalScreenState extends State<TerminalScreen> with WidgetsBindingObse
   }
 
   static TextStyle _mono(double size) =>
-      TextStyle(fontFamily: 'monospace', fontSize: size, color: TerminalLook.white, height: 1.25);
+      TextStyle(fontFamily: 'monospace', fontFamilyFallback: TerminalFonts.fallback, fontSize: size, color: TerminalLook.white, height: 1.25);
 
   @override
   Widget build(BuildContext context) {

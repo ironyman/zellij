@@ -1,0 +1,4 @@
+[submodule "remote/mobile/packages/xterm"]
+	path = remote/mobile/packages/xterm
+	url = https://github.com/ironyman/xterm.dart.git
+	branch = zellij

@@ -4,6 +4,23 @@
 import 'package:flutter/material.dart';
 import 'package:xterm/xterm.dart';
 
+/// The fonts monospace text falls back to, in the terminal and wherever the app shows terminal
+/// output, for the characters the system's fonts lack (eg. Claude Code's ⏵ ⏺ ✻, math, Nerd Font
+/// icons): bundled with the app (see pubspec.yaml), then the system's emoji and text.
+/// Characters meant to fill their cell (box drawing, blocks, braille, Powerline separators) are
+/// drawn as shapes by the terminal instead (see packages/xterm).
+class TerminalFonts {
+  static const fallback = [
+    'TerminalSymbols2',
+    'TerminalSymbols',
+    'TerminalMath',
+    'TerminalNerdSymbols',
+    'Noto Color Emoji',
+    'monospace',
+    'sans-serif',
+  ];
+}
+
 class TerminalLook {
   static const black = Color(0xFF000000);
   static const white = Color(0xFFFFFFFF);

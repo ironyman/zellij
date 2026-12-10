@@ -260,7 +260,7 @@ class _FileViewerScreenState extends State<FileViewerScreen> {
   }
 
   Widget _textView() {
-    const style = TextStyle(fontFamily: 'monospace', fontSize: 13, height: 1.3, color: Colors.white);
+    const style = TextStyle(fontFamily: 'monospace', fontFamilyFallback: TerminalFonts.fallback, fontSize: 13, height: 1.3, color: Colors.white);
     final text = SelectableText(_text!, style: style);
     final body = SingleChildScrollView(
       padding: const EdgeInsets.all(12),

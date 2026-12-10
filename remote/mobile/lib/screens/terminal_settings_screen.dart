@@ -232,7 +232,7 @@ class _PreviewState extends State<_Preview> {
     final s = ViewSettings.instance;
     final theme = s.colors.theme;
     final style = TextStyle(
-      fontFamily: 'monospace',
+      fontFamily: 'monospace', fontFamilyFallback: TerminalFonts.fallback,
       fontSize: s.fontSize.clamp(8, 18),
       height: s.lineHeight,
       color: theme.foreground,
@@ -354,7 +354,7 @@ class _SchemePicker extends StatelessWidget {
                     Text(scheme.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: scheme.foreground, fontFamily: 'monospace', fontSize: 12)),
+                        style: TextStyle(color: scheme.foreground, fontFamily: 'monospace', fontFamilyFallback: TerminalFonts.fallback, fontSize: 12)),
                     const Spacer(),
                     Row(children: [
                       for (final color in scheme.palette.sublist(1, 7))
@@ -650,7 +650,7 @@ class _KeyCatalog extends StatelessWidget {
                 Tooltip(
                   message: key.description,
                   child: ActionChip(
-                    label: Text(key.label, style: const TextStyle(fontFamily: 'monospace')),
+                    label: Text(key.label, style: const TextStyle(fontFamily: 'monospace', fontFamilyFallback: TerminalFonts.fallback)),
                     onPressed: enabled ? () => onPick(key) : null,
                   ),
                 ),
@@ -755,7 +755,7 @@ class _CustomKeyDialogState extends State<_CustomKeyDialog> {
             ),
             TextFormField(
               controller: _text,
-              style: const TextStyle(fontFamily: 'monospace'),
+              style: const TextStyle(fontFamily: 'monospace', fontFamilyFallback: TerminalFonts.fallback),
               decoration: const InputDecoration(
                 labelText: 'Sends',
                 hintText: r'git status\r',
