@@ -32,6 +32,10 @@ class AppSettings extends ChangeNotifier {
   /// attachments it adds to the context, and thinking it keeps only encrypted.
   bool chatEverything = false;
 
+  /// The home screen's tabs, in the order of the bottom bar and the sidebar (reordered there with
+  /// a long press): the names of HomeTab's values, unknown ones skipped and missing ones added.
+  List<String> tabOrder = [];
+
   bool _loaded = false;
 
   Future<void> load() async {
@@ -44,6 +48,7 @@ class AppSettings extends ChangeNotifier {
       hideSystemPanes = json['hideSystemPanes'] as bool? ?? hideSystemPanes;
       keepAlive = json['keepAlive'] as bool? ?? keepAlive;
       chatEverything = json['chatEverything'] as bool? ?? chatEverything;
+      tabOrder = [for (final tab in json['tabOrder'] as List? ?? const []) '$tab'];
       forwards = [
         for (final f in json['forwards'] as List? ?? const [])
           PortForward.fromJson(Map<String, dynamic>.from(f as Map)),
@@ -63,6 +68,7 @@ class AppSettings extends ChangeNotifier {
         'hideSystemPanes': hideSystemPanes,
         'keepAlive': keepAlive,
         'chatEverything': chatEverything,
+        'tabOrder': tabOrder,
         'forwards': [for (final forward in forwards) forward.toJson()],
       }),
     );

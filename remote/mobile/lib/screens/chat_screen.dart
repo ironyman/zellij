@@ -18,6 +18,8 @@ import '../api/client.dart';
 import '../api/models.dart';
 import '../app_settings.dart';
 import '../chat/markdown.dart';
+import '../chat/voice_input.dart';
+import '../chrome.dart';
 import '../terminal/terminal_look.dart';
 import '../widgets.dart';
 import 'file_viewer_screen.dart';
@@ -25,7 +27,15 @@ import 'sessions_screen.dart';
 import 'terminal_screen.dart';
 
 class ChatScreen extends StatefulWidget {
-  const ChatScreen({super.key, required this.client, required this.sessionId, this.agent, this.title});
+  const ChatScreen({
+    super.key,
+    required this.client,
+    required this.sessionId,
+    this.agent,
+    this.title,
+    this.onMenu,
+    this.menuDot = false,
+  });
 
   final RemoteClient client;
   final String sessionId;
@@ -33,6 +43,11 @@ class ChatScreen extends StatefulWidget {
   /// A sub agent of the session: its conversation, read only.
   final String? agent;
   final String? title;
+
+  /// In the home screen's Chat tab: opens the sidebar, from the button at the top left (instead
+  /// of going back), which has a dot when [menuDot] (another session waits for an answer).
+  final VoidCallback? onMenu;
+  final bool menuDot;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -81,6 +96,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   final _scroll = ScrollController();
   final _settings = AppSettings.instance;
   final _loadingWhole = <String>{};
+  late final _voice = VoiceInput(_input, onProblem: _onVoiceProblem)..addListener(() => setState(() {}));
+
+  /// Scrolled away from the end: the button back to it shows.
+  bool _awayFromEnd = false;
+
+  /// How much of the bottom the status line and the chat bar cover, floating over the conversation.
+  double _barHeight = 0;
   late final _actions = _Actions(
     openFile: (file) => openRemoteFile(context, client, file),
     openImage: _openImage,
@@ -135,6 +157,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _stopFollowing();
     client.removeListener(_onClient);
     WidgetsBinding.instance.removeObserver(this);
+    _voice.dispose();
     _input.dispose();
     _inputFocus.dispose();
     _scroll.dispose();
@@ -335,6 +358,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void _onScroll() {
     // (the list is upside down: its end is the conversation's beginning)
     if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 400) _loadEarlier();
+    final away = _scroll.position.pixels > 300;
+    if (away != _awayFromEnd) setState(() => _awayFromEnd = away);
+  }
+
+  void _onVoiceProblem(String problem) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(problem)));
   }
 
   void _setEverything(bool everything) {
@@ -485,77 +517,160 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   // the screen
 
+  void _about(ClaudeSession session) => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => SessionScreen(client: client, sessionId: session.id)),
+      );
+
+  /// The conversation fills the screen, under the buttons floating at its top; what Claude is
+  /// doing and the chat bar float at its bottom.
   @override
   Widget build(BuildContext context) {
     final session = this.session;
-    final theme = Theme.of(context);
+    final embedded = widget.onMenu != null;
+    final leading = embedded
+        ? RoundButton(tooltip: 'Menu', icon: Icons.menu, dot: widget.menuDot, onPressed: widget.onMenu)
+        : RoundButton(tooltip: 'Back', icon: Icons.arrow_back, onPressed: () => Navigator.maybePop(context));
     if (session == null) {
-      return Scaffold(appBar: AppBar(), body: const EmptyState(icon: Icons.help_outline, text: 'This session is gone.'));
+      return Scaffold(
+        body: SafeArea(
+          child: Column(children: [
+            FloatingHeader(leading: leading),
+            const Expanded(child: EmptyState(icon: Icons.help_outline, text: 'This session is gone.')),
+          ]),
+        ),
+      );
     }
     return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 0,
-        title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(_isAgent ? (widget.title ?? 'Sub agent') : session.name,
-              overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium),
-          Row(children: [
-            if (_isAgent)
-              Text('Sub agent of ${session.name}',
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.outline))
-            else
-              StateChip(session.state),
-            if (client.path == LinkPath.relay) ...[
-              const SizedBox(width: 8),
-              Text('relayed', style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.outline)),
-            ],
-          ]),
-        ]),
-        actions: [
-          if (session.canReceiveMessages && !_isAgent)
-            IconButton(tooltip: 'Open the pane', icon: const Icon(Icons.terminal), onPressed: () => _openPane(session)),
-          PopupMenuButton<String>(
-            onSelected: (choice) {
-              switch (choice) {
-                case 'everything':
-                  _setEverything(!_everything);
-                case 'about':
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => SessionScreen(client: client, sessionId: session.id)),
-                  );
-              }
-            },
-            itemBuilder: (context) => [
-              CheckedPopupMenuItem(
-                value: 'everything',
-                checked: _everything,
-                child: const Text('Show everything'),
+      // (in the home screen, whose own scaffold already makes room for the keyboard)
+      resizeToAvoidBottomInset: !embedded,
+      body: SafeArea(
+        bottom: false,
+        // (the bars float over the conversation, with nothing behind them but it)
+        child: Stack(children: [
+          Positioned.fill(child: FadeEdges(top: FloatingHeader.height, bottom: _barHeight, child: _conversation(session))),
+          Positioned(top: 0, left: 0, right: 0, child: _header(session, leading)),
+          if (_awayFromEnd)
+            Positioned(
+              bottom: _barHeight + 8,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: RoundButton(tooltip: 'To the end', icon: Icons.arrow_downward, onPressed: _scrollToEnd),
               ),
-              const PopupMenuItem(value: 'about', child: Text('About this session')),
-            ],
-          ),
-        ],
+            ),
+          if (!_isAgent)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: MeasureHeight(
+                onHeight: (height) {
+                  if (height != _barHeight) setState(() => _barHeight = height);
+                },
+                child: _composer(session),
+              ),
+            ),
+        ]),
       ),
-      body: Column(children: [
-        Expanded(child: _conversation()),
-        if (!_isAgent) _status(session),
-        if (!_isAgent && session.canReceiveMessages && _question != null)
-          _QuestionCard(
-            key: ValueKey(_question!.id),
-            message: _question!,
-            client: client,
-            sessionId: widget.sessionId,
-            onKey: _key,
-            // (typed into the field of the question's "Type something" row)
-            onType: _inputFocus.requestFocus,
+    );
+  }
+
+  Widget _header(ClaudeSession session, Widget leading) {
+    final look = stateLook(session.state, Theme.of(context).colorScheme);
+    return FloatingHeader(
+      leading: leading,
+      title: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(_isAgent ? Icons.account_tree_outlined : look.icon, size: 16, color: _isAgent ? null : look.color),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(_isAgent ? (widget.title ?? 'Sub agent of ${session.name}') : session.name,
+              overflow: TextOverflow.ellipsis),
+        ),
+      ]),
+      onTitle: () => _about(session),
+      actions: [
+        if (session.canReceiveMessages && !_isAgent)
+          IconButton(tooltip: 'Open the pane', icon: const Icon(Icons.terminal), onPressed: () => _openPane(session)),
+        PopupMenuButton<String>(
+          onSelected: (choice) {
+            switch (choice) {
+              case 'everything':
+                _setEverything(!_everything);
+              case 'about':
+                _about(session);
+            }
+          },
+          itemBuilder: (context) => [
+            CheckedPopupMenuItem(value: 'everything', checked: _everything, child: const Text('Show everything')),
+            const PopupMenuItem(value: 'about', child: Text('About this session')),
+          ],
+        ),
+      ],
+    );
+  }
+
+  /// What Claude waits for an answer to, at the end of the conversation: its question's options,
+  /// or the usual answers to a permission prompt.
+  Widget? _waitingFor(ClaudeSession session) {
+    if (_isAgent || !session.canReceiveMessages || session.state != 'needs_input') return null;
+    final question = _question;
+    if (question != null) {
+      return _QuestionCard(
+        key: ValueKey(question.id),
+        message: question,
+        client: client,
+        sessionId: widget.sessionId,
+        onKey: _key,
+        // (typed into the field of the question's "Type something" row)
+        onType: _inputFocus.requestFocus,
+      );
+    }
+    if (session.activity == 'question') return null;
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 14, bottom: 4),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (session.activity != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Text(session.activity!, style: theme.textTheme.bodyMedium),
           ),
-        if (!_isAgent) _composer(session),
+        for (final (label, icon, answer) in [
+          ('Yes', Icons.check, () => _answer('1')),
+          ('Yes, and don\'t ask again', Icons.done_all, () => _answer('2')),
+          ('No (Esc)', Icons.close, () => _key('Esc')),
+        ])
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: DashedBox(
+              onTap: answer,
+              child: Row(children: [
+                Icon(icon, size: 18, color: theme.colorScheme.onSurfaceVariant),
+                const SizedBox(width: 10),
+                Expanded(child: Text(label, style: theme.textTheme.bodyMedium)),
+              ]),
+            ),
+          ),
       ]),
     );
   }
 
-  Widget _conversation() {
+  Widget _conversation(ClaudeSession session) {
+    // (at the end of the conversation: what Claude waits for, or what it is doing)
+    final last = [?_waitingFor(session), ?_status(session)];
+    final list = _messageList(last);
+    if (list != null) return list;
+    // (even before its conversation is read)
+    return Column(children: [
+      Expanded(child: _noMessages()),
+      for (final item in last) Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: item),
+      SizedBox(height: _barHeight),
+    ]);
+  }
+
+  /// Instead of the messages: reading them, why they could not be read, or that there are none.
+  Widget _noMessages() {
     if (!_loaded) {
       if (_problem != null) {
         return Center(
@@ -571,9 +686,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       }
       return const Center(child: CircularProgressIndicator());
     }
-    if (_messages.isEmpty && _pending.isEmpty) {
-      return const EmptyState(icon: Icons.forum_outlined, text: 'Nothing said yet.');
-    }
+    return const EmptyState(icon: Icons.forum_outlined, text: 'Nothing said yet.');
+  }
+
+  /// The messages, newest at the bottom, and after them [last]; null while there are none.
+  Widget? _messageList(List<Widget> last) {
+    if (!_loaded || (_messages.isEmpty && _pending.isEmpty)) return null;
     // tool results go with their call (when it is here), and the rest in order
     final results = <String, ChatMessage>{};
     final calls = <String>{};
@@ -587,6 +705,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     ];
     // newest first, as the list is upside down (so that it starts, and stays, at the end)
     final items = <Widget>[
+      ...last.reversed,
       for (final pending in _pending.reversed) _PendingBubble(pending: pending, onRetry: () => _retry(pending)),
       for (var i = shown.length - 1; i >= 0; i--)
         _MessageView(
@@ -608,7 +727,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       child: ListView.builder(
         controller: _scroll,
         reverse: true,
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        // (the first messages clear the buttons at the top)
+        padding: EdgeInsets.fromLTRB(12, FloatingHeader.height + FadeEdges.fade, 12, _barHeight + 8),
         itemCount: items.length,
         itemBuilder: (context, index) => items[index],
       ),
@@ -617,113 +737,149 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   static ChatRole _speaker(ChatMessage message) => message.role == ChatRole.user ? ChatRole.user : ChatRole.assistant;
 
-  /// What Claude is doing or waits for, and the usual answers to a permission prompt.
-  Widget _status(ClaudeSession session) {
+  /// What Claude is doing, with Stop, in a line at the end of the conversation while it works.
+  /// (When it waits, what it waits for is there instead.)
+  Widget? _status(ClaudeSession session) {
+    if (_isAgent || session.state != 'working') return null;
     final theme = Theme.of(context);
-    final waiting = session.state == 'needs_input';
-    if (session.state != 'working' && !waiting) return const SizedBox.shrink();
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          if (!waiting)
-            const Padding(
-              padding: EdgeInsets.only(right: 8),
-              child: SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.5)),
-            )
-          else
-            Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: Icon(Icons.front_hand, size: 16, color: Colors.orange.shade400),
-            ),
-          Expanded(
-            child: Text(
-              session.activity ?? (waiting ? 'Waiting for you' : 'Working'),
-              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 10, 0, 0),
+      child: Row(children: [
+        const Padding(
+          padding: EdgeInsets.only(right: 8),
+          child: SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.5)),
+        ),
+        Expanded(
+          child: Text(
+            session.activity ?? 'Working',
+            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
-        ]),
-        if (waiting && session.canReceiveMessages && session.activity != 'question')
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.only(top: 6),
-            child: Row(children: [
-              ActionChip(
-                avatar: const Icon(Icons.check, size: 18),
-                label: const Text('Yes'),
-                onPressed: () => _answer('1'),
-              ),
-              const SizedBox(width: 8),
-              ActionChip(
-                avatar: const Icon(Icons.done_all, size: 18),
-                label: const Text('Yes, don\'t ask again'),
-                onPressed: () => _answer('2'),
-              ),
-              const SizedBox(width: 8),
-              ActionChip(
-                avatar: const Icon(Icons.close, size: 18),
-                label: const Text('No'),
-                onPressed: () => _key('Esc'),
-              ),
-            ]),
-          ),
+        ),
+        if (session.canReceiveMessages)
+          TextButton.icon(
+            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+            icon: const Icon(Icons.stop_rounded, size: 18),
+            label: const Text('Stop'),
+            onPressed: () => _key('Esc'),
+          )
+        else
+          const SizedBox(height: 40),
       ]),
     );
   }
 
-  /// The message box: a rounded field that grows with what is typed, and send (or stop, while
-  /// Claude works and nothing is typed).
+  /// The chat bar, floating at the bottom: more (keys, the pane), a field that grows with what is
+  /// typed, and the microphone (send, once something is typed).
   Widget _composer(ClaudeSession session) {
     final colors = Theme.of(context).colorScheme;
     final enabled = session.canReceiveMessages;
     final typed = _input.text.trim().isNotEmpty;
-    final working = session.state == 'working';
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Expanded(
-            child: TextField(
-              controller: _input,
-              focusNode: _inputFocus,
-              enabled: enabled,
-              minLines: 1,
-              maxLines: 6,
-              keyboardType: TextInputType.multiline,
-              textInputAction: TextInputAction.newline,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: InputDecoration(
-                hintText: enabled ? 'Message Claude' : 'This session is not running in Zellij',
-                filled: true,
-                fillColor: colors.surfaceContainerHighest,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
+    final listening = _voice.listening;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+      child: Material(
+        color: colors.surfaceContainerHigh,
+        elevation: 3,
+        shadowColor: Colors.black54,
+        borderRadius: BorderRadius.circular(28),
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            IconButton(
+              tooltip: 'More',
+              icon: const Icon(Icons.add),
+              onPressed: enabled ? () => _more(session) : null,
+            ),
+            Expanded(
+              child: TextField(
+                controller: _input,
+                focusNode: _inputFocus,
+                enabled: enabled,
+                minLines: 1,
+                maxLines: 6,
+                keyboardType: TextInputType.multiline,
+                textInputAction: TextInputAction.newline,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: InputDecoration(
+                  hintText: !enabled
+                      ? 'Not running in Zellij'
+                      : listening
+                          ? 'Listening…'
+                          : 'Message',
+                  border: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
+                ),
               ),
             ),
-          ),
-          const SizedBox(width: 8),
-          if (working && !typed && enabled)
-            IconButton.filledTonal(
-              tooltip: 'Stop (Esc)',
-              iconSize: 26,
-              padding: const EdgeInsets.all(12),
-              icon: const Icon(Icons.stop_rounded),
-              onPressed: () => _key('Esc'),
-            )
-          else
-            IconButton.filled(
-              tooltip: 'Send',
-              iconSize: 24,
-              padding: const EdgeInsets.all(12),
-              icon: const Icon(Icons.arrow_upward_rounded),
-              onPressed: enabled && typed ? _send : null,
-            ),
-        ]),
+            if (listening)
+              IconButton.filled(
+                tooltip: 'Stop listening',
+                style: IconButton.styleFrom(backgroundColor: colors.error, foregroundColor: colors.onError),
+                icon: const Icon(Icons.mic),
+                onPressed: _voice.stop,
+              )
+            else if (typed)
+              IconButton.filled(
+                tooltip: 'Send',
+                icon: const Icon(Icons.arrow_upward_rounded),
+                onPressed: enabled ? _send : null,
+              )
+            else
+              IconButton(
+                tooltip: 'Speak',
+                icon: const Icon(Icons.mic_none),
+                onPressed: enabled ? _voice.start : null,
+              ),
+          ]),
+        ),
       ),
+    );
+  }
+
+  /// The chat bar's "+": the keys a prompt needs, and the pane.
+  void _more(ClaudeSession session) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) {
+        void then(VoidCallback action) {
+          Navigator.pop(sheet);
+          action();
+        }
+
+        return SafeArea(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            ListTile(
+              leading: const Icon(Icons.stop_circle_outlined),
+              title: const Text('Esc'),
+              subtitle: const Text('Stops Claude, or dismisses what it asks'),
+              onTap: () => then(() => _key('Esc')),
+            ),
+            ListTile(
+              leading: const Icon(Icons.keyboard_return),
+              title: const Text('Enter'),
+              onTap: () => then(() => _key('Enter')),
+            ),
+            ListTile(
+              leading: const Icon(Icons.keyboard_tab),
+              title: const Text('Tab'),
+              onTap: () => then(() => _key('Tab')),
+            ),
+            ListTile(
+              leading: const Icon(Icons.terminal),
+              title: const Text('Open the pane'),
+              onTap: () => then(() => _openPane(session)),
+            ),
+            ListTile(
+              leading: const Icon(Icons.edit_square),
+              title: const Text('New session'),
+              onTap: () => then(() => openNewAgentSession(context, client)),
+            ),
+          ]),
+        );
+      },
     );
   }
 }
@@ -1406,39 +1562,29 @@ class _QuestionCardState extends State<_QuestionCard> {
         ]),
       ]);
     }
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.45),
-      child: Container(
-        width: double.infinity,
-        margin: const EdgeInsets.fromLTRB(8, 4, 8, 0),
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-        decoration: BoxDecoration(
-          color: colors.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.orange.shade400.withValues(alpha: 0.5)),
-        ),
-        child: SingleChildScrollView(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            body,
-            // the pane's own keys, for whatever the buttons do not get right
-            Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
-              for (final (key, icon) in const [
-                ('Up', Icons.keyboard_arrow_up),
-                ('Down', Icons.keyboard_arrow_down),
-                ('Tab', Icons.keyboard_tab),
-                ('Enter', Icons.keyboard_return),
-              ])
-                IconButton(
-                  tooltip: key,
-                  visualDensity: VisualDensity.compact,
-                  icon: Icon(icon, size: 20),
-                  onPressed: () => widget.onKey(key),
-                ),
-              TextButton(onPressed: () => widget.onKey('Esc'), child: const Text('Dismiss (Esc)')),
-            ]),
-          ]),
-        ),
-      ),
+    // (at the end of the conversation, as Claude's last word)
+    return Padding(
+      padding: const EdgeInsets.only(top: 14, bottom: 4),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        body,
+        // the pane's own keys, for whatever the buttons do not get right
+        Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+          for (final (key, icon) in const [
+            ('Up', Icons.keyboard_arrow_up),
+            ('Down', Icons.keyboard_arrow_down),
+            ('Tab', Icons.keyboard_tab),
+            ('Enter', Icons.keyboard_return),
+          ])
+            IconButton(
+              tooltip: key,
+              visualDensity: VisualDensity.compact,
+              color: colors.outline,
+              icon: Icon(icon, size: 20),
+              onPressed: () => widget.onKey(key),
+            ),
+          TextButton(onPressed: () => widget.onKey('Esc'), child: const Text('Dismiss (Esc)')),
+        ]),
+      ]),
     );
   }
 }
@@ -1465,30 +1611,23 @@ class _OptionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return Material(
-      color: picked ? colors.primaryContainer : colors.surfaceContainerLowest,
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Row(children: [
-            if (multiple)
-              Icon(picked ? Icons.check_box : Icons.check_box_outline_blank, size: 20, color: colors.primary)
-            else
-              Text('$number.', style: theme.textTheme.labelLarge?.copyWith(color: colors.outline)),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(label, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
-                if (description.isNotEmpty)
-                  Text(description, style: theme.textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant)),
-              ]),
-            ),
+    return DashedBox(
+      selected: picked,
+      onTap: onTap,
+      child: Row(children: [
+        if (multiple)
+          Icon(picked ? Icons.check_box : Icons.check_box_outline_blank, size: 20, color: colors.primary)
+        else
+          Text('$number.', style: theme.textTheme.labelLarge?.copyWith(color: colors.outline)),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label, style: theme.textTheme.bodyMedium),
+            if (description.isNotEmpty)
+              Text(description, style: theme.textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant)),
           ]),
         ),
-      ),
+      ]),
     );
   }
 }

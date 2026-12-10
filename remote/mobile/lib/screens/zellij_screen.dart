@@ -24,7 +24,8 @@ class _ZellijScreenState extends State<ZellijScreen> {
   void initState() {
     super.initState();
     widget.client.addListener(_loadOnceOnline);
-    _loadOnceOnline();
+    // (connected already: listed at once, without a rebuild - there is no build yet)
+    if (_online) _sessions = _list();
   }
 
   @override
@@ -35,21 +36,28 @@ class _ZellijScreenState extends State<ZellijScreen> {
 
   /// Loads the sessions once the link is up (and again once it is back, after a failure).
   void _loadOnceOnline() {
-    final client = widget.client;
-    if (!client.hostOnline || client.status != LinkStatus.connected) return;
-    if (_sessions == null || _failed) _reload();
+    if (_online && (_sessions == null || _failed)) _reload();
   }
+
+  bool get _online => widget.client.hostOnline && widget.client.status == LinkStatus.connected;
 
   bool _failed = false;
 
   void _reload() {
+    final sessions = _list();
+    setState(() {
+      _sessions = sessions;
+    });
+  }
+
+  Future<List<ZellijSession>> _list() {
     _failed = false;
     final sessions = widget.client.zellijSessions();
     sessions.catchError((Object _) {
       _failed = true;
       return <ZellijSession>[];
     });
-    setState(() => _sessions = sessions);
+    return sessions;
   }
 
   @override

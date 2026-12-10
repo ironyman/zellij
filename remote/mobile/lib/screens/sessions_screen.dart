@@ -11,8 +11,11 @@ import 'terminal_screen.dart';
 const _stateOrder = ['needs_input', 'working', 'idle', 'ended'];
 
 class SessionsScreen extends StatefulWidget {
-  const SessionsScreen({super.key, required this.client});
+  const SessionsScreen({super.key, required this.client, this.onOpen});
   final RemoteClient client;
+
+  /// Opens a session's chat (in the home screen's Chat tab); by default, on top of this screen.
+  final void Function(ClaudeSession session)? onOpen;
 
   @override
   State<SessionsScreen> createState() => _SessionsScreenState();
@@ -94,10 +97,12 @@ class _SessionsScreenState extends State<SessionsScreen> {
                             ),
                           ]),
                         ),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(builder: (_) => ChatScreen(client: client, sessionId: session.id)),
-                        ),
+                        onTap: () => widget.onOpen != null
+                            ? widget.onOpen!(session)
+                            : Navigator.push(
+                                context,
+                                MaterialPageRoute(builder: (_) => ChatScreen(client: client, sessionId: session.id)),
+                              ),
                       );
                     },
                   ),
