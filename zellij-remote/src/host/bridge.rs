@@ -83,15 +83,20 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 /// it knew of the path may still arrive. After that, one means the device has no direct path.
 const RELAY_AFTER_DIRECT_GRACE: Duration = Duration::from_secs(10);
 
-/// The connected devices, as `status` shows them.
-fn devices_json(peers: &HashMap<String, Peer>) -> Value {
+/// The connected devices, as `status` shows them, with what each forwards (see`Bridge::forwards`).
+fn devices_json(peers: &HashMap<String, Peer>, forwards: &HashMap<String, Value>) -> Value {
     let devices: serde_json::Map<String, Value> = peers
         .iter()
         .filter(|(_, peer)| peer.confirmed)
         .map(|(id, peer)| {
             (
                 id.clone(),
-                json!({"name": peer.device.name, "path": peer.path(), "since": peer.since}),
+                json!({
+                    "name": peer.device.name,
+                    "path": peer.path(),
+                    "since": peer.since,
+                    "forwards": forwards.get(id).cloned().unwrap_or_else(|| json!([])),
+                }),
             )
         })
         .collect();
@@ -103,6 +108,7 @@ fn status_answer(
     config: &Config,
     connected: bool,
     peers: &HashMap<String, Peer>,
+    forwards: &HashMap<String, Value>,
     extra: Value,
 ) -> Value {
     let mut answer = json!({
@@ -112,7 +118,7 @@ fn status_answer(
         "version": env!("CARGO_PKG_VERSION"),
         "connected": connected,
         "error": last_error(),
-        "devices": devices_json(peers),
+        "devices": devices_json(peers, forwards),
     });
     if let (Some(answer), Value::Object(extra)) = (answer.as_object_mut(), extra) {
         answer.extend(extra);
@@ -127,13 +133,19 @@ fn answer_unconnected(config: &Config, request: rpc::Request, phase: Value) -> b
         "status" => {
             let _ = request
                 .reply
-                .send(status_answer(config, false, &HashMap::new(), phase));
+                .send(status_answer(config, false, &HashMap::new(), &HashMap::new(), phase));
             false
         },
         "stop" => {
             log!("stopping, as asked");
             let _ = request.reply.send(json!({"stopping": true}));
             true
+        },
+        command if command.starts_with("disconnect ") => {
+            let _ = request
+                .reply
+                .send(json!({"error": "no device is connected: the bridge is not connected to the server"}));
+            false
         },
         other => {
             let _ = request
@@ -362,7 +374,7 @@ fn remember(history: &mut VecDeque<Value>, notification: &Notification) {
 
 /// How the devices are connected, for `status` and the palette.
 fn write_status(files: &Files, config: &Config, connected: bool, peers: &HashMap<String, Peer>) {
-    let devices = devices_json(peers);
+    let devices = devices_json(peers, &HashMap::new());
     let owner = OWNER.lock().ok().and_then(|owner| owner.clone());
     let error = last_error();
     let status = json!({
@@ -511,6 +523,8 @@ struct Bridge<'a> {
     paths: HashMap<u64, String>,
     /// each device's forwarded connections (see `forward`)
     tunnels: HashMap<String, Tunnels>,
+    /// where each of them goes (`host:port`), by device and connection id
+    forward_targets: HashMap<String, HashMap<u64, String>>,
 }
 
 impl<'a> Bridge<'a> {
@@ -545,6 +559,7 @@ impl<'a> Bridge<'a> {
             next_path: 0,
             paths: HashMap::new(),
             tunnels: HashMap::new(),
+            forward_targets: HashMap::new(),
         }
     }
 
@@ -635,7 +650,7 @@ impl<'a> Bridge<'a> {
                         );
                         set_last_error(Some(error.clone()));
                         for (_, _, reply) in probes.drain(..) {
-                            let _ = reply.send(status_answer(self.config, false, &HashMap::new(), json!({"phase": "connection lost"})));
+                            let _ = reply.send(status_answer(self.config, false, &HashMap::new(), &HashMap::new(), json!({"phase": "connection lost"})));
                         }
                         bail!("{}", error);
                     }
@@ -661,6 +676,11 @@ impl<'a> Bridge<'a> {
                         log!("stopping, as asked");
                         let _ = request.reply.send(json!({"stopping": true}));
                         return Ok(Stop::Asked);
+                    },
+                    command if command.starts_with("disconnect ") => {
+                        let device = command["disconnect ".len()..].trim().to_owned();
+                        let answer = self.disconnect(&mut sink, &device).await;
+                        let _ = request.reply.send(answer);
                     },
                     other => {
                         let _ = request.reply.send(json!({"error": format!("unknown command {}", other)}));
@@ -703,7 +723,8 @@ impl<'a> Bridge<'a> {
                         Some(Ok(Message::Pong(payload))) => {
                             if let Some(index) = probes.iter().position(|(sent, _, _)| sent.as_slice() == payload.as_ref()) {
                                 let (_, sent, reply) = probes.remove(index);
-                                let _ = reply.send(status_answer(self.config, true, &self.peers, json!({
+                                let forwards = self.forwards();
+                                let _ = reply.send(status_answer(self.config, true, &self.peers, &forwards, json!({
                                     "phase": "connected",
                                     "ping_ms": sent.elapsed().as_millis() as u64,
                                     "connected_since": connected_at,
@@ -774,6 +795,52 @@ impl<'a> Bridge<'a> {
             .map_or_else(|| device.to_owned(), |peer| peer.device.name.clone())
     }
 
+    /// What each device forwards now: its open connections, counted by where they go, as
+    /// `[{"target": "localhost:3000", "connections": 2}]`.
+    fn forwards(&mut self) -> HashMap<String, Value> {
+        let mut all = HashMap::new();
+        for (device, tunnels) in self.tunnels.iter_mut() {
+            tunnels.reap();
+            let Some(targets) = self.forward_targets.get_mut(device) else {
+                continue;
+            };
+            targets.retain(|id, _| tunnels.contains(*id));
+            let mut counts: std::collections::BTreeMap<&str, usize> = Default::default();
+            for target in targets.values() {
+                *counts.entry(target).or_default() += 1;
+            }
+            let list: Vec<Value> = counts
+                .into_iter()
+                .map(|(target, connections)| json!({"target": target, "connections": connections}))
+                .collect();
+            all.insert(device.clone(), Value::Array(list));
+        }
+        all
+    }
+
+    /// Ends a device's session, as asked (`disconnect <device id>`): it is told why first, and
+    /// stays disconnected until it reconnects (its app's Reconnect).
+    async fn disconnect<S>(&mut self, sink: &mut S, device: &str) -> Value
+    where
+        S: SinkExt<Message> + Unpin,
+        S::Error: std::error::Error + Send + Sync + 'static,
+    {
+        if !self.peers.contains_key(device) {
+            return json!({"error": format!("{} is not connected", device)});
+        }
+        let name = self.name(device);
+        let bye = json!({"t": "bye", "reason": "disconnected by the computer"});
+        if let Err(e) = self.send(sink, device, &bye).await {
+            log!("{}: could not say goodbye: {:#}", name, e);
+        }
+        self.peers.remove(device);
+        self.paths.retain(|_, of| of != device);
+        self.end_subscriptions(device);
+        log!("{} was disconnected, as asked", name);
+        write_status(self.files, self.config, true, &self.peers);
+        json!({"disconnected": device, "name": name})
+    }
+
     fn confirmed(&self) -> Vec<String> {
         self.peers
             .iter()
@@ -785,6 +852,7 @@ impl<'a> Bridge<'a> {
     /// Ends what a device had going (its session is over): attached panes, forwarded connections.
     fn end_subscriptions(&mut self, device: &str) {
         self.tunnels.remove(device);
+        self.forward_targets.remove(device);
         self.subscriptions.retain(|_, subscription| {
             let keep = subscription.device != device;
             if !keep {
@@ -1120,6 +1188,16 @@ impl<'a> Bridge<'a> {
             .trim_start_matches('[')
             .trim_end_matches(']')
             .to_owned();
+        let target = if host.contains(':') {
+            format!("[{}]:{}", host, port)
+        } else {
+            format!("{}:{}", host, port)
+        };
+        self.forward_targets
+            .entry(device.to_owned())
+            .or_default()
+            .insert(id, target);
+        let tunnels = self.tunnels.entry(device.to_owned()).or_default();
         tunnels.start(
             id,
             0,

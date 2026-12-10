@@ -411,7 +411,7 @@ pub fn all() -> Vec<Command> {
             RemoteCommand::Setup,
         ),
         ("Zellij Remote: Pair a device", RemoteCommand::Pair),
-        ("Zellij Remote: Status and devices", RemoteCommand::Status),
+        ("Zellij Remote: Bridge, devices and settings", RemoteCommand::Status),
         ("Zellij Remote: Start bridge", RemoteCommand::Start),
         ("Zellij Remote: Stop bridge", RemoteCommand::Stop),
     ] {

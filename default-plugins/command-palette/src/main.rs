@@ -1,3 +1,4 @@
+mod bridge_panel;
 mod claude_sessions;
 mod commands;
 mod detected_paths;
@@ -36,6 +37,8 @@ const MIN_ROWS: usize = 14;
 // how often AI tasks are checked (whether one is due, or the usage one waits for is available),
 // in seconds
 const TASK_CHECK_INTERVAL: f64 = 10.0;
+/// How often the Zellij Remote panel reads the bridge's status again, while it is open.
+const BRIDGE_PANEL_INTERVAL: f64 = 4.0;
 // how often the local offset from UTC is checked again (eg. for daylight saving time), in checks
 const OFFSET_CHECK_EVERY: u64 = 240;
 // how often the processes of the live Claude sessions are checked (whether they are still
@@ -82,6 +85,8 @@ enum View {
     Details { of: Target, selected: usize },
     // the secondary menu of an entry (Ctrl k): more that can be done with it
     Menu(Menu),
+    // the Zellij Remote panel: the bridge's control panel (see `bridge_panel`)
+    Bridge,
 }
 
 /// The secondary menu of an entry, and the page it was opened from (to go back to it as it was).
@@ -184,6 +189,8 @@ struct Panel {
     // what was typed into the commands and the one selected, while on another page, to go back
     // to them as they were (see `set_view`)
     palette_back: Option<(String, usize)>,
+    // the Zellij Remote panel's sections and focus (`View::Bridge`)
+    bridge: bridge_panel::BridgePanel,
 }
 
 /// The rows of the pane an entry of a list was rendered on.
@@ -225,6 +232,7 @@ impl Default for Panel {
             return_mode: None,
             hits: vec![],
             palette_back: None,
+            bridge: bridge_panel::BridgePanel::default(),
         }
     }
 }
@@ -334,6 +342,12 @@ struct State {
     projects: Vec<zellij_utils::git_projects::GitProject>,
     // what is known about projects, by path, from when their details were shown
     project_stats: BTreeMap<String, projects::Stats>,
+    // what the Zellij Remote panels show of the bridge (see `bridge_panel`)
+    bridge: bridge_panel::BridgeInfo,
+    // its status is being read
+    bridge_reading: bool,
+    // the bridge is being restarted: started once it stopped
+    bridge_restart: bool,
 }
 
 /// A run of an AI task started from this session: its tab, then (once it shows up) its pane.
@@ -412,6 +426,9 @@ impl Default for State {
             session_stats: BTreeMap::new(),
             projects: vec![],
             project_stats: BTreeMap::new(),
+            bridge: bridge_panel::BridgeInfo::default(),
+            bridge_reading: false,
+            bridge_restart: false,
         }
     }
 }
@@ -582,7 +599,8 @@ impl State {
         } else if pipe_message.name == commands::OPEN_NVIM_MESSAGE {
             self.open_nvim(None);
         } else if pipe_message.name == commands::BRIDGE_STATUS_MESSAGE {
-            self.run_remote(remote::RemoteCommand::Status);
+            self.read_bridge_status();
+            return self.open_from_mode(View::Bridge, None, Some(self.input_mode));
         } else if pipe_message.name == commands::START_BRIDGE_MESSAGE {
             self.run_remote(remote::RemoteCommand::Start);
         } else if pipe_message.name == commands::STOP_BRIDGE_MESSAGE {
@@ -715,8 +733,22 @@ impl State {
                 if notify::handle_result(exit_code, &context) {
                     return RenderResponse::Nothing;
                 }
+                if let Some(read) = remote::handle_status_result(exit_code, &stdout, &stderr, &context) {
+                    self.bridge_reading = false;
+                    match read {
+                        Ok(status) => {
+                            self.bridge.status = Some(status);
+                            self.bridge.error = None;
+                        },
+                        Err(error) => self.bridge.error = Some(error),
+                    }
+                    return self.render_bridge_panels();
+                }
                 if let Some(outcome) = remote::handle_result(exit_code, &stdout, &stderr, &context)
                 {
+                    if self.bridge_outcome(remote::command_of(&context), &outcome) {
+                        return self.render_bridge_panels();
+                    }
                     match outcome {
                         remote::Outcome::Open(command) => self.open_remote_pane(command),
                         remote::Outcome::Done(message) => self.status = Some(Status::Done(message)),
@@ -928,7 +960,13 @@ impl State {
                 None => RenderResponse::Nothing,
             },
             Event::Timer(_) => {
-                set_timeout(TASK_CHECK_INTERVAL);
+                // (sooner while the Zellij Remote panel is open, which shows the bridge as it is)
+                if self.bridge_panel_open() {
+                    set_timeout(BRIDGE_PANEL_INTERVAL);
+                    self.read_bridge_status();
+                } else {
+                    set_timeout(TASK_CHECK_INTERVAL);
+                }
                 self.check_tasks()
             },
             Event::SessionUpdate(sessions, resurrectable_sessions) => {
@@ -1144,6 +1182,11 @@ impl State {
     /// Clicking an entry of a list selects it, clicking the selected one runs it (like Enter),
     /// and the wheel moves the selection (like the arrows).
     fn handle_mouse(&mut self, slot_id: SlotId, panel: &mut Panel, mouse: Mouse) -> bool {
+        if panel.view == View::Bridge {
+            let action = panel.bridge.handle_mouse(mouse, &self.bridge);
+            self.do_bridge_action(slot_id, panel, action);
+            return true;
+        }
         let is_list = !panel.hits.is_empty() || panel.keys_shown.is_some();
         match mouse {
             Mouse::LeftClick(line, _column) => match panel.entry_at(line) {
@@ -1185,6 +1228,11 @@ impl State {
             && !matches!(panel.view, View::CaptureKey(_))
         {
             panel.keys_shown = Some(0);
+            return true;
+        }
+        if panel.view == View::Bridge {
+            let action = panel.bridge.handle_key(&key, &self.bridge);
+            self.do_bridge_action(slot_id, panel, action);
             return true;
         }
         if panel.view == View::Meters {
@@ -1338,6 +1386,7 @@ impl State {
             | View::TaskForm(_)
             | View::SettingEditor(_)
             | View::Details { .. }
+            | View::Bridge
             | View::Menu(_) => 0,
             View::Meters => MeterRow::COUNT,
             View::Pick(picker) => self.picker_matches(*picker, panel).len(),
@@ -1436,6 +1485,12 @@ impl State {
                         let client_id = panel.client_id;
                         close(slot_id);
                         self.open_lazygit(client_id);
+                        return;
+                    },
+                    CommandKind::Remote(remote::RemoteCommand::Status) => {
+                        self.read_bridge_status();
+                        set_view(slot_id, panel, View::Bridge);
+                        panel.close_on_back = true;
                         return;
                     },
                     CommandKind::Remote(command) => {
@@ -1573,6 +1628,7 @@ impl State {
             },
             View::CaptureKey(_)
             | View::Meters
+            | View::Bridge
             | View::TaskForm(_)
             | View::SettingEditor(_)
             | View::Details { .. }
@@ -2025,6 +2081,134 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         self.open_in_large_pane("lazygit", args, cwd);
     }
     /// A "Zellij Remote" item: in a pane when it talks with the user, else in the background.
+    fn bridge_panel_open(&self) -> bool {
+        self.panels.values().any(|panel| panel.view == View::Bridge)
+    }
+    fn render_bridge_panels(&self) -> RenderResponse {
+        let slots: Vec<SlotId> = self
+            .panels
+            .iter()
+            .filter(|(_, panel)| panel.view == View::Bridge)
+            .map(|(slot_id, _)| *slot_id)
+            .collect();
+        if slots.is_empty() {
+            RenderResponse::Nothing
+        } else {
+            RenderResponse::Slots(slots)
+        }
+    }
+    /// Reads the bridge's status for the Zellij Remote panel (once at a time).
+    fn read_bridge_status(&mut self) {
+        if self.bridge_reading {
+            return;
+        }
+        match &self.host_cache_dir {
+            Some(cache_dir) => {
+                self.bridge_reading = true;
+                remote::read_status(cache_dir);
+            },
+            None => {
+                self.bridge.error = Some("not ready yet, a moment".to_owned());
+            },
+        }
+    }
+    /// Does what the Zellij Remote panel asks.
+    fn do_bridge_action(
+        &mut self,
+        slot_id: SlotId,
+        panel: &mut Panel,
+        action: Option<bridge_panel::Action>,
+    ) {
+        use bridge_panel::Action;
+        let Some(action) = action else {
+            return;
+        };
+        if action == Action::Close {
+            if panel.close_on_back {
+                self.close_panel(slot_id, panel);
+            } else {
+                set_view(slot_id, panel, View::Palette);
+            }
+            return;
+        }
+        let Some(cache_dir) = self.host_cache_dir.clone() else {
+            self.bridge.notice = Some(("Zellij Remote: not ready yet, try again in a moment".to_owned(), true));
+            return;
+        };
+        self.bridge.notice = None;
+        let session = self.session_name.clone();
+        match action {
+            Action::Start => {
+                self.bridge.busy = Some("Starting the bridge…".to_owned());
+                remote::run_in_background(&cache_dir, remote::RemoteCommand::Start, session.as_deref());
+            },
+            Action::Stop => {
+                self.bridge.busy = Some("Stopping the bridge…".to_owned());
+                remote::run_in_background(&cache_dir, remote::RemoteCommand::Stop, None);
+            },
+            Action::Restart => {
+                self.bridge.busy = Some("Restarting the bridge…".to_owned());
+                self.bridge_restart = true;
+                remote::run_in_background(&cache_dir, remote::RemoteCommand::Stop, None);
+            },
+            Action::Refresh => self.read_bridge_status(),
+            Action::Setup => self.run_remote(remote::RemoteCommand::Setup),
+            Action::Pair => self.run_remote(remote::RemoteCommand::Pair),
+            Action::Disconnect(id) => {
+                self.bridge.busy = Some("Disconnecting…".to_owned());
+                remote::run_on_device(&cache_dir, "disconnect", &id);
+            },
+            Action::Unpair(id) => {
+                self.bridge.busy = Some("Unpairing…".to_owned());
+                remote::run_on_device(&cache_dir, "revoke", &id);
+            },
+            Action::Toggle(setting) => match remote::toggle_setting(setting) {
+                Ok(value) => {
+                    let name = setting.name().trim_start_matches("Zellij Remote: ");
+                    self.bridge.notice = Some((format!("{}: {}", name, value), false));
+                    if setting.needs_restart() && self.bridge.running() {
+                        self.bridge.restart_needed = true;
+                    }
+                },
+                Err(error) => self.bridge.notice = Some((error, true)),
+            },
+            Action::Close => {},
+        }
+    }
+    /// What a bridge command came to, for the Zellij Remote panel; returns whether it was one the
+    /// panel ran (then it alone tells, rather than the palette's status line or a status pane).
+    fn bridge_outcome(&mut self, command: Option<&str>, outcome: &remote::Outcome) -> bool {
+        if self.bridge.busy.is_none() {
+            return false;
+        }
+        let command = command.unwrap_or("");
+        if !matches!(command, "start" | "stop" | "disconnect" | "revoke") {
+            return false;
+        }
+        if self.bridge_restart && command == "stop" {
+            self.bridge_restart = false;
+            if let Some(cache_dir) = self.host_cache_dir.clone() {
+                remote::run_in_background(
+                    &cache_dir,
+                    remote::RemoteCommand::Start,
+                    self.session_name.as_deref(),
+                );
+                return true;
+            }
+        }
+        self.bridge_restart = false;
+        self.bridge.busy = None;
+        self.bridge.notice = Some(match outcome {
+            remote::Outcome::Done(message) => (message.lines().last().unwrap_or("").to_owned(), false),
+            remote::Outcome::Failed(error) => (error.clone(), true),
+            remote::Outcome::Open(_) => return false,
+        });
+        if command == "start" {
+            self.bridge.restart_needed = false;
+        }
+        self.read_bridge_status();
+        true
+    }
     fn run_remote(&mut self, command: remote::RemoteCommand) {
         let Some(cache_dir) = self.host_cache_dir.clone() else {
             self.status = Some(Status::Error(
@@ -2507,6 +2691,10 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             render_page_keys(panel, rows, cols);
             return;
         }
+        if panel.view == View::Bridge {
+            panel.bridge.render(&self.bridge, rows, cols);
+            return;
+        }
         if panel.view == View::Meters {
             self.render_meters(panel, cols);
             self.render_footer(panel, rows, cols);
@@ -2552,6 +2740,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             View::Pick(picker) => self.render_picker(panel, picker, list_height, cols),
             View::CaptureKey(_)
             | View::Meters
+            | View::Bridge
             | View::TaskForm(_)
             | View::SettingEditor(_)
             | View::Details { .. }
@@ -5493,6 +5682,8 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
             keys.push(("<Esc>", "back".to_owned()));
             keys.push(("<Ctrl c>", "close".to_owned()));
         },
+        // (the panel draws its own keys)
+        View::Bridge => {},
         View::Meters => {
             keys.push(("<↑↓>", "move".to_owned()));
             keys.push(("<Space>", "show or hide the meter".to_owned()));
@@ -5824,6 +6015,7 @@ fn title_of(view: &View) -> &'static str {
             ..
         } => "Git project",
         View::TaskForm(_) | View::Details { .. } => "AI task",
+        View::Bridge => "Zellij Remote",
         _ => "Command Palette",
     }
 }

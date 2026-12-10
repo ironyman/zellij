@@ -333,20 +333,31 @@ enum Outcome {
 }
 
 /// Passes on a message from the bridge: to its tunnel when it is about one, else to the app.
+/// Gives a message from the bridge to the app (or to the forwarded connection it is for). Returns
+/// why the bridge ended the session, if that is what it says (`bye`: disconnected on the computer).
 fn deliver(
     message: Value,
     tunnels: &mut Tunnels,
     listeners: &mut Listeners,
     events: &mpsc::UnboundedSender<Value>,
-) {
+) -> Option<String> {
+    if message["t"] == "bye" {
+        return Some(
+            message["reason"]
+                .as_str()
+                .unwrap_or("the computer ended the session")
+                .to_owned(),
+        );
+    }
     let noted = listeners.note(tunnels, &message);
     if tunnels.handle(&message) {
         if noted || message["t"] == "fwd.close" {
             let _ = events.send(listeners.status(Some(tunnels)));
         }
-        return;
+        return None;
     }
     let _ = events.send(message);
+    None
 }
 
 /// One connection to the server, for as long as it lasts.
@@ -409,6 +420,8 @@ async fn connect_once(
                 }
             }
         }
+        // (the bridge ended the session: see after the select)
+        let mut bye: Option<String> = None;
         tokio::select! {
             message = stream.next() => {
                 let text = match message {
@@ -468,7 +481,7 @@ async fn connect_once(
                             }
                         } else if let Some(data) = message["d"].as_str() {
                             for message in state.open(Path::Relay, &decode(data)?) {
-                                deliver(message, &mut tunnels, listeners, events);
+                                bye = bye.or(deliver(message, &mut tunnels, listeners, events));
                             }
                         }
                     },
@@ -507,7 +520,7 @@ async fn connect_once(
                 Some(frame) => {
                     if state.direct.as_ref().map(|d| d.id) == Some(path_id) {
                         for message in state.open(Path::Direct, &frame) {
-                            deliver(message, &mut tunnels, listeners, events);
+                            bye = bye.or(deliver(message, &mut tunnels, listeners, events));
                         }
                     }
                 },
@@ -608,6 +621,18 @@ async fn connect_once(
                     }
                 },
             },
+        }
+        // disconnected on the computer: no session until the app reconnects (or the bridge comes
+        // back, which the server says)
+        if let Some(reason) = bye {
+            state.reset();
+            ready = false;
+            tunnels.close_all();
+            punch_tasks.drain(..).for_each(|task| task.abort());
+            punch_at = None;
+            punch_deadline = None;
+            let _ = events.send(listeners.status(Some(&tunnels)));
+            let _ = events.send(link_event("offline", Some(&reason)));
         }
     }
 }

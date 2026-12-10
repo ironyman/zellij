@@ -9,7 +9,8 @@
 //! - `run [--owned] [--session <name>]`: the bridge itself (one at a time: a lock file sees to
 //!   it). With `--owned`, it belongs to the session that ran it (see `owned`).
 //! - `start` / `stop`: starts it in the background (if it is not running) / stops it.
-//! - `status`, `devices`, `revoke <device id>`.
+//! - `status` (`--json`: for the palette's Zellij Remote panel), `devices`, `disconnect <device id>`,
+//!   `revoke <device id>`.
 
 pub mod bridge;
 pub mod config;
@@ -69,7 +70,7 @@ pub fn timestamp() -> String {
 /// Runs a command; returns the exit code.
 pub fn main(args: &[String]) -> i32 {
     let (Some(cache_dir), command) = (args.first(), args.get(1).map(String::as_str)) else {
-        eprintln!("usage: zellij --remote <palette cache folder> setup|pair|run|start|stop|status|devices|revoke <id> [--session <name>]");
+        eprintln!("usage: zellij --remote <palette cache folder> setup|pair|run|start|stop|status [--json]|devices|disconnect <id>|revoke <id> [--session <name>]");
         return 2;
     };
     let files = Files {
@@ -88,6 +89,7 @@ pub fn main(args: &[String]) -> i32 {
             start(&files, starting_session(&args[2..])).map(|message| println!("{}", message))
         },
         "stop" => stop(&files),
+        "status" if args[2..].iter().any(|a| a == "--json") => status_json(&files),
         "status" => status(&files),
         // (the palette asks this first, to know that the zellij it runs has Zellij Remote)
         "check" => {
@@ -95,13 +97,18 @@ pub fn main(args: &[String]) -> i32 {
             Ok(())
         },
         "devices" => devices(&files),
+        "disconnect" => match args.get(2) {
+            Some(id) => disconnect(&files, id),
+            None => Err(anyhow!("disconnect needs a device id (see `devices`)")),
+        },
         "revoke" => match args.get(2) {
             Some(id) => revoke(&files, id),
             None => Err(anyhow!("revoke needs a device id (see `devices`)")),
         },
         other => Err(anyhow!("unknown command {}", other)),
     };
-    let interactive = matches!(command, Some("setup" | "pair" | "status"));
+    let interactive = matches!(command, Some("setup" | "pair" | "status"))
+        && !args[2..].iter().any(|a| a == "--json");
     let code = match result {
         Ok(()) => 0,
         Err(e) => {
@@ -758,6 +765,70 @@ fn status(files: &Files) -> Result<()> {
     Ok(())
 }
 
+/// Everything `status` says, as JSON (for the palette's Zellij Remote panel): the settings, the
+/// bridge's state and its one-line summary, and the paired devices with how each is connected and
+/// what it forwards. Not set up, it says only that.
+fn status_json(files: &Files) -> Result<()> {
+    println!("{}", status_value(files));
+    Ok(())
+}
+
+fn status_value(files: &Files) -> Value {
+    let Ok(config) = files.load_config() else {
+        return json!({"set_up": false});
+    };
+    let state = match bridge_state(files) {
+        Ok(state) => state,
+        Err(e) => BridgeState::Unresponsive {
+            pid: None,
+            why: format!("{:#}", e),
+        },
+    };
+    let (bridge, live) = match &state {
+        BridgeState::NotRunning => (json!({"state": "stopped"}), Value::Null),
+        BridgeState::Running(status) => (
+            json!({"state": "running", "status": status}),
+            status["devices"].clone(),
+        ),
+        BridgeState::Unresponsive { pid, why } => (
+            json!({"state": "not responding", "pid": pid, "why": why}),
+            Value::Null,
+        ),
+    };
+    let devices: Vec<Value> = files
+        .load_devices()
+        .into_iter()
+        .map(|device| {
+            json!({
+                "id": device.id,
+                "name": device.name,
+                "platform": device.platform,
+                "paired": device.paired,
+                "connected": live.get(&device.id).cloned().unwrap_or(Value::Null),
+            })
+        })
+        .collect();
+    json!({
+        "set_up": true,
+        "server": config.server,
+        "name": config.name,
+        "summary": summary(&state),
+        "bridge": bridge,
+        "devices": devices,
+    })
+}
+
+/// Ends a connected device's session (it stays paired, and connects again from its app).
+fn disconnect(files: &Files, id: &str) -> Result<()> {
+    let answer = rpc::ask(files, &format!("disconnect {}", id))
+        .map_err(|e| anyhow!("the bridge did not disconnect it: {:#}", e))?;
+    println!(
+        "Disconnected {}.",
+        answer["name"].as_str().unwrap_or(id)
+    );
+    Ok(())
+}
+
 fn devices(files: &Files) -> Result<()> {
     for device in files.load_devices() {
         println!("{}  {:<8} {}", device.id, device.platform, device.name);
@@ -774,6 +845,8 @@ fn revoke(files: &Files, id: &str) -> Result<()> {
             .header("authorization", &format!("Bearer {}", config.token))
             .call(),
     );
+    // (a connected one is disconnected too: its session would otherwise go on until it ends)
+    let _ = rpc::ask(files, &format!("disconnect {}", id));
     match (known, result) {
         (_, Ok(_)) | (true, Err(_)) => {
             println!("Unpaired {}.", id);

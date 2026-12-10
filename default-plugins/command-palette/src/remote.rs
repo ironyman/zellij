@@ -15,6 +15,8 @@ const CONTEXT_KEY: &str = "command_palette_remote";
 const THEN_KEY: &str = "command_palette_remote_then";
 /// Set on a start or stop the user asked for: once it is done, the status opens in a pane.
 const SHOW_STATUS_KEY: &str = "command_palette_remote_show_status";
+/// The status the Zellij Remote panel reads (`status --json`), see `read_status`.
+const PANEL_STATUS_KEY: &str = "command_palette_remote_panel_status";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RemoteCommand {
@@ -307,6 +309,58 @@ fn start_owned_bridge(cache_dir: &HostCacheDir, session: Option<&str>, show_stat
     run_command(&full, context);
 }
 
+/// Reads the bridge's status for the Zellij Remote panel (`status --json`); the result should be
+/// passed to `handle_status_result`.
+pub fn read_status(cache_dir: &HostCacheDir) {
+    let mut full = vec!["zellij".to_owned()];
+    full.extend(args(cache_dir, RemoteCommand::Status));
+    full.push("--json".to_owned());
+    let full: Vec<&str> = full.iter().map(String::as_str).collect();
+    let mut context = BTreeMap::new();
+    context.insert(PANEL_STATUS_KEY.to_owned(), "1".to_owned());
+    run_command(&full, context);
+}
+
+/// The status `read_status` read (or why it could not), if this result is its.
+pub fn handle_status_result(
+    exit_code: Option<i32>,
+    stdout: &[u8],
+    stderr: &[u8],
+    context: &BTreeMap<String, String>,
+) -> Option<Result<serde_json::Value, String>> {
+    context.get(PANEL_STATUS_KEY)?;
+    if exit_code != Some(0) {
+        let error = String::from_utf8_lossy(stderr).trim().to_owned();
+        let error = error.strip_prefix("Error: ").unwrap_or(&error).to_owned();
+        return Some(Err(if error.contains("'--remote'") || error.contains("'--json'") {
+            "the zellij on your PATH is an older build, install this one (scripts\\install.ps1)".to_owned()
+        } else if error.is_empty() {
+            "zellij could not be run".to_owned()
+        } else {
+            error
+        }));
+    }
+    Some(serde_json::from_slice(stdout).map_err(|e| format!("unreadable status: {}", e)))
+}
+
+/// Disconnects (`disconnect`) or unpairs (`revoke`) a device, in the background; the result
+/// comes to `handle_result` as a `Done` with what the bridge said.
+pub fn run_on_device(cache_dir: &HostCacheDir, command: &str, device: &str) {
+    let mut full = vec!["zellij".to_owned()];
+    full.extend(args(cache_dir, RemoteCommand::Stop).into_iter().take(2));
+    full.push(command.to_owned());
+    full.push(device.to_owned());
+    let full: Vec<&str> = full.iter().map(String::as_str).collect();
+    let mut context = BTreeMap::new();
+    context.insert(CONTEXT_KEY.to_owned(), command.to_owned());
+    run_command(&full, context);
+}
+
+/// The command a result is of (`start`, `stop`, `disconnect`...), if it is one of these.
+pub fn command_of(context: &BTreeMap<String, String>) -> Option<&str> {
+    context.get(CONTEXT_KEY).map(String::as_str)
+}
+
 /// Checks that the `zellij` on the PATH has Zellij Remote; `handle_result` then says to open
 /// `then` in a pane.
 pub fn check_then(cache_dir: &HostCacheDir, then: RemoteCommand) {
@@ -440,6 +494,21 @@ mod tests {
             &context,
         );
         assert!(matches!(old, Some(Outcome::Failed(message)) if message.contains("older build")));
+    }
+
+    #[test]
+    fn the_panel_reads_the_status_as_json() {
+        let mut context = BTreeMap::new();
+        assert_eq!(handle_status_result(Some(0), b"{}", b"", &context), None);
+        context.insert(PANEL_STATUS_KEY.to_owned(), "1".to_owned());
+        assert_eq!(
+            handle_status_result(Some(0), br#"{"set_up": false}"#, b"", &context),
+            Some(Ok(serde_json::json!({"set_up": false})))
+        );
+        let old = handle_status_result(Some(2), b"", b"error: unexpected argument '--json' found", &context);
+        assert!(matches!(old, Some(Err(message)) if message.contains("older build")));
+        // (not taken for another command's result)
+        assert_eq!(handle_result(Some(0), b"{}", b"", &context), None);
     }
 
     #[test]
