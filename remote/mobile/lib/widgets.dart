@@ -20,6 +20,22 @@ import 'api/client.dart';
   };
 }
 
+/// The copy / select all menu of a SelectionArea around a lazy list, hidden while the
+/// selection is scrolled out of view.
+///
+/// Once a selected item scrolls away the list disposes it, and the selection has no start
+/// or end point. Flutter's default menu then fails a null check as it rebuilds during the
+/// scroll (a red error frame in a debug build). The menu comes back with the item.
+Widget lazyListSelectionMenu(BuildContext context, SelectableRegionState region) {
+  final TextSelectionToolbarAnchors anchors;
+  try {
+    anchors = region.contextMenuAnchors;
+  } on TypeError {
+    return const SizedBox.shrink();
+  }
+  return AdaptiveTextSelectionToolbar.buttonItems(anchors: anchors, buttonItems: region.contextMenuButtonItems);
+}
+
 class StateChip extends StatelessWidget {
   const StateChip(this.state, {super.key});
   final String state;

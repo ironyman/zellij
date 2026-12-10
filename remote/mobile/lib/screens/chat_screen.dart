@@ -604,6 +604,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         ),
     ];
     return SelectionArea(
+      contextMenuBuilder: lazyListSelectionMenu,
       child: ListView.builder(
         controller: _scroll,
         reverse: true,
@@ -1160,14 +1161,13 @@ class _FileButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: file.path,
-      child: ActionChip(
-        avatar: Icon(remoteFileIcon(file.kind), size: 18),
-        label: Text('${file.name} · ${formatBytes(file.size)}', overflow: TextOverflow.ellipsis),
-        visualDensity: VisualDensity.compact,
-        onPressed: onTap,
-      ),
+    // (no Tooltip with the path: it popped up by itself while the transcript streamed,
+    // as chips moved under a resting pointer or finger; the file viewer shows the path)
+    return ActionChip(
+      avatar: Icon(remoteFileIcon(file.kind), size: 18),
+      label: Text('${file.name} · ${formatBytes(file.size)}', overflow: TextOverflow.ellipsis),
+      visualDensity: VisualDensity.compact,
+      onPressed: onTap,
     );
   }
 }
