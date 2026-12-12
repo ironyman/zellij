@@ -1,3 +1,4 @@
+mod agents;
 mod bridge_panel;
 mod claude_sessions;
 mod commands;
@@ -87,6 +88,26 @@ enum View {
     Menu(Menu),
     // the Zellij Remote panel: the bridge's control panel (see `bridge_panel`)
     Bridge,
+    // a conversation with an AI agent, read-only (from the Agents page)
+    AgentPreview(AgentPreview),
+}
+
+/// The preview of a conversation (see `agents`), and the Agents page as it was, to go back to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct AgentPreview {
+    agent: String,
+    id: String,
+    // the first row shown, once known (it starts at the message that matched the search, or at
+    // the end)
+    scroll: Option<usize>,
+    // the message to start at (its line in the conversation's text)
+    start_at: Option<usize>,
+    // the words of the search, to highlight
+    words: Vec<String>,
+    back_input: String,
+    back_selected: usize,
+    // the rows there were when last shown, to scroll by pages and to the matches
+    rows_shown: usize,
 }
 
 /// The secondary menu of an entry, and the page it was opened from (to go back to it as it was).
@@ -191,6 +212,8 @@ struct Panel {
     palette_back: Option<(String, usize)>,
     // the Zellij Remote panel's sections and focus (`View::Bridge`)
     bridge: bridge_panel::BridgePanel,
+    // the conversations shown on the Agents page
+    agent_filter: agents::Filter,
 }
 
 /// The rows of the pane an entry of a list was rendered on.
@@ -233,6 +256,7 @@ impl Default for Panel {
             hits: vec![],
             palette_back: None,
             bridge: bridge_panel::BridgePanel::default(),
+            agent_filter: agents::Filter::default(),
         }
     }
 }
@@ -348,6 +372,27 @@ struct State {
     bridge_reading: bool,
     // the bridge is being restarted: started once it stopped
     bridge_restart: bool,
+    // the AI tasks and the Agents page list one row per entry, without the details under it
+    compact_lists: bool,
+    // the conversations with AI agents (see `agents`), as last read from the index
+    agent_conversations: Vec<agents::Conversation>,
+    // the Claude Code processes running now, as last read
+    agent_processes: Vec<agents::LiveProcess>,
+    // the last search and what it found
+    agent_search: Option<(String, Result<Vec<agents::SearchResult>, String>)>,
+    // the search running, and the one to run once it is done (what was typed since)
+    agent_search_running: Option<String>,
+    agent_search_next: Option<String>,
+    // the index is being brought up to date, when it last was, and why that failed
+    agent_indexing: bool,
+    agent_indexed_at: Option<u64>,
+    agent_index_error: Option<String>,
+    // the live processes are being read, and when they last were
+    agent_live_reading: bool,
+    agent_live_read_at: u64,
+    // the messages of the conversation previewed, by (agent, id, when it was updated, how many
+    // messages it had), read from the index
+    agent_messages: Option<((String, String, u64, u64), Vec<agents::Message>)>,
 }
 
 /// A run of an AI task started from this session: its tab, then (once it shows up) its pane.
@@ -429,6 +474,18 @@ impl Default for State {
             bridge: bridge_panel::BridgeInfo::default(),
             bridge_reading: false,
             bridge_restart: false,
+            compact_lists: false,
+            agent_conversations: vec![],
+            agent_processes: vec![],
+            agent_search: None,
+            agent_search_running: None,
+            agent_search_next: None,
+            agent_indexing: false,
+            agent_indexed_at: None,
+            agent_index_error: None,
+            agent_live_reading: false,
+            agent_live_read_at: 0,
+            agent_messages: None,
         }
     }
 }
@@ -498,6 +555,7 @@ impl ZellijSharedPlugin for State {
             // what the worker read, see `LoadWorker`
             EventType::CustomMessage,
         ]);
+        self.compact_lists = agents::load_compact();
         settings::start_detection();
         tasks::start_offset_detection();
         tasks::start_cache_dir_detection();
@@ -551,6 +609,16 @@ impl ZellijSharedPlugin for State {
         if panel.view == View::Pick(Picker::Projects) {
             // (the sessions record projects as their panes go to them)
             self.projects = projects::load();
+        }
+        if matches!(
+            panel.view,
+            View::Pick(Picker::Agents) | View::AgentPreview(_)
+        ) {
+            self.refresh_agents();
+        }
+        if let View::AgentPreview(preview) = &panel.view {
+            let preview = preview.clone();
+            self.load_preview_messages(&preview);
         }
         panel.client_id = Some(client_id);
         self.render_panel(&mut panel, rows, cols);
@@ -671,7 +739,12 @@ impl State {
             },
             Event::Key(key) => match context.slot_id {
                 Some(slot_id) => self.with_panel(slot_id, |state, panel| {
-                    state.handle_key(slot_id, panel, key)
+                    let typed = panel.input.clone();
+                    let should_render = state.handle_key(slot_id, panel, key);
+                    if panel.view == View::Pick(Picker::Agents) && panel.input != typed {
+                        state.request_agent_search(&panel.input);
+                    }
+                    should_render
                 }),
                 None => RenderResponse::Nothing,
             },
@@ -733,7 +806,13 @@ impl State {
                 if notify::handle_result(exit_code, &context) {
                     return RenderResponse::Nothing;
                 }
-                if let Some(read) = remote::handle_status_result(exit_code, &stdout, &stderr, &context) {
+                if let Some(outcome) = agents::handle_result(exit_code, &stdout, &stderr, &context)
+                {
+                    return self.handle_agents_outcome(outcome);
+                }
+                if let Some(read) =
+                    remote::handle_status_result(exit_code, &stdout, &stderr, &context)
+                {
                     self.bridge_reading = false;
                     match read {
                         Ok(status) => {
@@ -956,7 +1035,13 @@ impl State {
                 self.render_picking(&[Picker::Panes, Picker::TabPanes])
             },
             Event::PastedText(text) => match context.slot_id {
-                Some(slot_id) => self.with_panel(slot_id, |_, panel| paste(panel, &text)),
+                Some(slot_id) => self.with_panel(slot_id, |state, panel| {
+                    let pasted = paste(panel, &text);
+                    if panel.view == View::Pick(Picker::Agents) {
+                        state.request_agent_search(&panel.input);
+                    }
+                    pasted
+                }),
                 None => RenderResponse::Nothing,
             },
             Event::Timer(_) => {
@@ -966,6 +1051,9 @@ impl State {
                     self.read_bridge_status();
                 } else {
                     set_timeout(TASK_CHECK_INTERVAL);
+                }
+                if self.agents_page_open() {
+                    self.refresh_agents();
                 }
                 self.check_tasks()
             },
@@ -1187,7 +1275,9 @@ impl State {
             self.do_bridge_action(slot_id, panel, action);
             return true;
         }
-        let is_list = !panel.hits.is_empty() || panel.keys_shown.is_some();
+        let is_list = !panel.hits.is_empty()
+            || panel.keys_shown.is_some()
+            || matches!(panel.view, View::AgentPreview(_));
         match mouse {
             Mouse::LeftClick(line, _column) => match panel.entry_at(line) {
                 Some(index) if index == panel.selected => {
@@ -1248,6 +1338,47 @@ impl State {
         }
         if let View::Menu(menu) = panel.view.clone() {
             return self.handle_menu_key(slot_id, panel, menu, &key);
+        }
+        if matches!(panel.view, View::AgentPreview(_)) {
+            return self.handle_agent_preview_key(slot_id, panel, &key);
+        }
+        if matches!(
+            panel.view,
+            View::Pick(Picker::Agents) | View::Pick(Picker::Tasks)
+        ) && key.bare_key == BareKey::Char('d')
+            && alt
+            && !ctrl
+        {
+            self.compact_lists = !self.compact_lists;
+            agents::save_compact(self.compact_lists);
+            panel.scroll_offset = 0;
+            return true;
+        }
+        if panel.view == View::Pick(Picker::Agents) {
+            match key.bare_key {
+                BareKey::Tab
+                    if key.has_no_modifiers() || key.has_modifiers(&[KeyModifier::Shift]) =>
+                {
+                    let step = if key.has_no_modifiers() { 1 } else { -1 };
+                    self.cycle_agent_filter(panel, step);
+                    return true;
+                },
+                BareKey::Enter if alt => {
+                    if let Some(entry) = self.selected_agent_entry(panel) {
+                        close(slot_id);
+                        self.do_agent_action(&entry, panel.client_id);
+                    }
+                    return true;
+                },
+                BareKey::Char('r') if ctrl => {
+                    if let Some(entry) = self.selected_agent_entry(panel) {
+                        close(slot_id);
+                        self.resume_agent(&entry, panel.client_id);
+                    }
+                    return true;
+                },
+                _ => {},
+            }
         }
         if let View::Details { of, selected } = panel.view.clone() {
             match key.bare_key {
@@ -1387,6 +1518,7 @@ impl State {
             | View::SettingEditor(_)
             | View::Details { .. }
             | View::Bridge
+            | View::AgentPreview(_)
             | View::Menu(_) => 0,
             View::Meters => MeterRow::COUNT,
             View::Pick(picker) => self.picker_matches(*picker, panel).len(),
@@ -1614,6 +1746,11 @@ impl State {
                         self.open_claude_session(&id, new_tab);
                     },
                     Target::InstallClaudeHooks => self.change_claude_hooks(SettingsOp::Install),
+                    Target::Agent { .. } => {
+                        if let Some(entry) = self.selected_agent_entry(panel) {
+                            self.open_agent_preview(slot_id, panel, &entry);
+                        }
+                    },
                     Target::Project(path) => {
                         close(slot_id);
                         open_project(&path, ProjectApp::Tab);
@@ -1632,6 +1769,7 @@ impl State {
             | View::TaskForm(_)
             | View::SettingEditor(_)
             | View::Details { .. }
+            | View::AgentPreview(_)
             | View::Menu(_) => return,
         };
         // close first so that actions apply to the pane that was focused before we opened (and
@@ -2132,7 +2270,10 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             return;
         }
         let Some(cache_dir) = self.host_cache_dir.clone() else {
-            self.bridge.notice = Some(("Zellij Remote: not ready yet, try again in a moment".to_owned(), true));
+            self.bridge.notice = Some((
+                "Zellij Remote: not ready yet, try again in a moment".to_owned(),
+                true,
+            ));
             return;
         };
         self.bridge.notice = None;
@@ -2140,7 +2281,11 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         match action {
             Action::Start => {
                 self.bridge.busy = Some("Starting the bridge…".to_owned());
-                remote::run_in_background(&cache_dir, remote::RemoteCommand::Start, session.as_deref());
+                remote::run_in_background(
+                    &cache_dir,
+                    remote::RemoteCommand::Start,
+                    session.as_deref(),
+                );
             },
             Action::Stop => {
                 self.bridge.busy = Some("Stopping the bridge…".to_owned());
@@ -2163,9 +2308,8 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 remote::run_on_device(&cache_dir, "revoke", &id);
             },
             Action::Toggle(setting) => match remote::toggle_setting(setting) {
-                Ok(value) => {
-                    let name = setting.name().trim_start_matches("Zellij Remote: ");
-                    self.bridge.notice = Some((format!("{}: {}", name, value), false));
+                // (no notice: the toggle itself shows its new value)
+                Ok(_) => {
                     if setting.needs_restart() && self.bridge.running() {
                         self.bridge.restart_needed = true;
                     }
@@ -2199,7 +2343,9 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         self.bridge_restart = false;
         self.bridge.busy = None;
         self.bridge.notice = Some(match outcome {
-            remote::Outcome::Done(message) => (message.lines().last().unwrap_or("").to_owned(), false),
+            remote::Outcome::Done(message) => {
+                (message.lines().last().unwrap_or("").to_owned(), false)
+            },
             remote::Outcome::Failed(error) => (error.clone(), true),
             remote::Outcome::Open(_) => return false,
         });
@@ -2720,6 +2866,11 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             self.render_footer(panel, rows, cols);
             return;
         }
+        if let View::AgentPreview(_) = &panel.view {
+            self.render_agent_preview(panel, rows, cols);
+            self.render_footer(panel, rows, cols);
+            return;
+        }
         self.render_header(panel, cols);
         render_input(panel, cols);
         let list_height = rows.saturating_sub(4);
@@ -2737,6 +2888,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 .dim_all();
                 print_text_with_coordinates(text, 0, 2, Some(cols), None);
             },
+            View::Pick(Picker::Agents) => self.render_agents(panel, list_height, cols),
             View::Pick(picker) => self.render_picker(panel, picker, list_height, cols),
             View::CaptureKey(_)
             | View::Meters
@@ -2744,6 +2896,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             | View::TaskForm(_)
             | View::SettingEditor(_)
             | View::Details { .. }
+            | View::AgentPreview(_)
             | View::Menu(_) => {},
         }
         self.render_footer(panel, rows, cols);
@@ -2759,6 +2912,10 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         }
         if panel.view == View::Pick(Picker::Projects) {
             self.render_projects_header(panel, cols);
+            return;
+        }
+        if panel.view == View::Pick(Picker::Agents) {
+            self.render_agents_header(panel, cols);
             return;
         }
         if let View::Pick(picker) = panel.view {
@@ -3263,7 +3420,24 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             Some(status) => status,
             None => {
                 let pick_hints;
+                let preview_hints;
                 let line = match panel.view {
+                    View::AgentPreview(ref preview) => {
+                        let action = self
+                            .agent_entry(&preview.agent, &preview.id)
+                            .map_or(AgentAction::Resume, |entry| self.agent_action(&entry));
+                        let resume = if action == AgentAction::Resume {
+                            "resume"
+                        } else {
+                            "fork"
+                        };
+                        preview_hints = format!(
+                            "<↑↓> <PgUp/PgDn> scroll  <Enter> {}  <n/N> next/prev match  <Ctrl r> {}  <Esc> back",
+                            action.label(),
+                            resume
+                        );
+                        preview_hints.as_str()
+                    },
                     View::Pick(picker) => {
                         pick_hints = format!(
                             "<↑↓> select  <Enter> {}{}{}  <Esc> {}",
@@ -3271,7 +3445,9 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                             if picker.can_peek() {
                                 "  <Tab> peek"
                             } else if picker == Picker::Tasks {
-                                "  <Ctrl d> details  <Tab> filter  <Ctrl r> run again/resume  <Ctrl e> edit"
+                                "  <Ctrl d> details  <Tab> filter  <Ctrl r> run again/resume  <Ctrl e> edit  <Alt d> compact/detailed"
+                            } else if picker == Picker::Agents {
+                                "  <Alt Enter> go to/resume  <Tab> filter  <Ctrl r> resume/fork  <Alt d> compact/detailed"
                             } else if picker == Picker::Projects {
                                 "  <Tab> sort  <Ctrl k> open with…  <Ctrl d> details"
                             } else {
@@ -3349,6 +3525,10 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                     .color_substring(3, "<Bksp>")
                     .color_substring(3, "<r>")
                     .color_substring(3, "<Ctrl d>")
+                    .color_substring(3, "<Alt Enter>")
+                    .color_substring(3, "<Alt d>")
+                    .color_substring(3, "<n/N>")
+                    .color_substring(3, "<PgUp/PgDn>")
                     .color_substring(3, "<Ctrl y>")
                     .color_substring(3, "<Shift Tab>")
                     .color_substring(3, "<Ctrl u>")
@@ -3621,11 +3801,25 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 .map(|(_, item)| item)
                 .collect(),
             Picker::Projects => projects::items(&self.projects, panel.project_sort, tasks::now()),
+            Picker::Agents => self.agent_items(panel),
         }
     }
     /// The items of a picker that match what was typed, best matches first.
     fn picker_matches(&self, picker: Picker, panel: &Panel) -> Vec<Item> {
-        let items = self.picker_items(picker, panel);
+        // (searched by Zellij, see `agent_entries`)
+        if picker == Picker::Agents {
+            return self.agent_items(panel);
+        }
+        let mut items = self.picker_items(picker, panel);
+        // compact: the first row under each one next to it instead
+        if picker == Picker::Tasks && self.compact_lists {
+            for item in items.iter_mut() {
+                if item.detail.is_empty() && !item.more.is_empty() {
+                    item.detail = item.more.remove(0);
+                }
+                item.more.clear();
+            }
+        }
         let words = query_words(&panel.input);
         let mut matches: Vec<Item> = items
             .iter()
@@ -3760,6 +3954,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             Target::NewSession(_)
             | Target::Layout(_)
             | Target::NewTask(_)
+            | Target::Agent { .. }
             | Target::InstallClaudeHooks => return,
         };
         if let Err(e) = result {
@@ -3793,7 +3988,12 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 format!(" {}", truncate(&item.label, room))
             } else {
                 let label = truncate(&item.label, label_width);
-                format!(" {:<label_width$}  {}", label, item.detail)
+                let left = format!(" {:<label_width$}  {}", label, item.detail);
+                // (the detail is cut rather than the badge left out)
+                match item.badge.chars().count() {
+                    0 => left,
+                    badge_len => truncate(&left, cols.saturating_sub(badge_len + 3)),
+                }
             };
             let left_len = left.chars().count();
             let badge_len = item.badge.chars().count();
@@ -5442,6 +5642,794 @@ dd bs=1 count=1 >/dev/null 2>&1"#
 }
 
 /// The "Notify" row: when to be told about a run (see `Task::notify_every_turn`).
+// The Agents page (see `agents`)
+
+/// What Enter (Alt Enter on the list) does with a conversation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AgentAction {
+    // it runs in a pane Zellij can reach
+    GoTo,
+    // it runs elsewhere: a fork of it in a new tab
+    Fork,
+    Resume,
+}
+
+impl AgentAction {
+    fn label(self) -> &'static str {
+        match self {
+            AgentAction::GoTo => "go to",
+            AgentAction::Fork => "fork",
+            AgentAction::Resume => "resume",
+        }
+    }
+}
+
+/// A row of the preview of a conversation.
+enum PreviewRow {
+    // the start of a message: who said it, when, whether it matches
+    Header {
+        user: bool,
+        time: u64,
+        matches: bool,
+    },
+    Text(String),
+    Blank,
+}
+
+impl State {
+    fn agents_page_open(&self) -> bool {
+        self.panels.values().any(|panel| {
+            matches!(
+                panel.view,
+                View::Pick(Picker::Agents) | View::AgentPreview(_)
+            )
+        })
+    }
+    fn render_agent_views(&self) -> RenderResponse {
+        let slots: Vec<SlotId> = self
+            .panels
+            .iter()
+            .filter(|(_, panel)| {
+                matches!(
+                    panel.view,
+                    View::Pick(Picker::Agents) | View::AgentPreview(_)
+                )
+            })
+            .map(|(slot_id, _)| *slot_id)
+            .collect();
+        if slots.is_empty() {
+            RenderResponse::Nothing
+        } else {
+            RenderResponse::Slots(slots)
+        }
+    }
+    /// While the Agents page is open: brings the index up to date (every `INDEX_INTERVAL`) and
+    /// reads which Claude Code processes run (on every check).
+    fn refresh_agents(&mut self) {
+        let Some(cache_dir) = self.host_cache_dir.clone() else {
+            return;
+        };
+        if self.agent_conversations.is_empty() && self.agent_indexed_at.is_none() {
+            // (what an earlier index read, until this one is done)
+            self.agent_conversations = agents::load_conversations();
+        }
+        let now = tasks::now();
+        let index_due = self
+            .agent_indexed_at
+            .map_or(true, |at| now >= at + agents::INDEX_INTERVAL);
+        if !self.agent_indexing && index_due {
+            self.agent_indexing = true;
+            agents::start(&cache_dir, agents::Job::Index, "");
+        }
+        if !self.agent_live_reading && now >= self.agent_live_read_at + 5 {
+            self.agent_live_reading = true;
+            agents::start(&cache_dir, agents::Job::Live, "");
+        }
+    }
+    /// Searches the conversations for what was typed: right away, or once the search running is
+    /// done (so that typing does not start a search per key).
+    fn request_agent_search(&mut self, query: &str) {
+        let query = query.trim().to_owned();
+        if query.is_empty() {
+            self.agent_search_next = None;
+            return;
+        }
+        if self.agent_search_running.is_some() {
+            self.agent_search_next = Some(query);
+            return;
+        }
+        if self
+            .agent_search
+            .as_ref()
+            .map_or(false, |(q, _)| *q == query)
+        {
+            return;
+        }
+        let Some(cache_dir) = &self.host_cache_dir else {
+            return;
+        };
+        agents::start(cache_dir, agents::Job::Search, &query);
+        self.agent_search_running = Some(query);
+    }
+    fn handle_agents_outcome(&mut self, outcome: agents::Outcome) -> RenderResponse {
+        let now = tasks::now();
+        match outcome {
+            agents::Outcome::Indexed(result) => {
+                self.agent_indexing = false;
+                self.agent_indexed_at = Some(now);
+                match result {
+                    Ok(()) => {
+                        self.agent_index_error = None;
+                        self.agent_conversations = agents::load_conversations();
+                        // (what was added may match too)
+                        if let Some((query, _)) = self.agent_search.take() {
+                            self.request_agent_search(&query);
+                        }
+                    },
+                    Err(e) => self.agent_index_error = Some(e),
+                }
+            },
+            agents::Outcome::Live(processes) => {
+                self.agent_live_reading = false;
+                self.agent_live_read_at = now;
+                if processes == self.agent_processes {
+                    return RenderResponse::Nothing;
+                }
+                self.agent_processes = processes;
+            },
+            agents::Outcome::Searched(query, results) => {
+                self.agent_search_running = None;
+                self.agent_search = Some((query.clone(), results));
+                if let Some(next) = self.agent_search_next.take() {
+                    if next != query {
+                        self.request_agent_search(&next);
+                    }
+                }
+            },
+        }
+        self.render_agent_views()
+    }
+    /// Every conversation, the ones that run first.
+    fn all_agent_entries(&self) -> Vec<agents::Entry> {
+        agents::entries(
+            &self.agent_conversations,
+            &self.claude_sessions,
+            &self.agent_processes,
+        )
+    }
+    /// The conversations the Agents page shows: those that match what was typed (as the search
+    /// found them, or by their title until it is done) and the filter.
+    fn agent_entries(&self, panel: &Panel) -> Vec<agents::Entry> {
+        let all = self.all_agent_entries();
+        let query = panel.input.trim();
+        let shown = if query.is_empty() {
+            all
+        } else {
+            match &self.agent_search {
+                Some((_, Ok(results))) => agents::search_entries(&all, results),
+                _ => {
+                    let words = agents::query_words(query);
+                    all.into_iter()
+                        .filter(|e| {
+                            let title = e.title.to_lowercase();
+                            words.iter().all(|w| title.contains(w.as_str()))
+                        })
+                        .collect()
+                },
+            }
+        };
+        shown
+            .into_iter()
+            .filter(|e| panel.agent_filter.keeps(e))
+            .collect()
+    }
+    fn agent_items(&self, panel: &Panel) -> Vec<Item> {
+        let now = tasks::now();
+        self.agent_entries(panel)
+            .into_iter()
+            .map(|entry| Item {
+                label: entry.title.clone(),
+                detail: String::new(),
+                badge: entry.badge(now),
+                target: Target::Agent {
+                    agent: entry.agent.clone(),
+                    id: entry.id.clone(),
+                },
+                more: vec![],
+            })
+            .collect()
+    }
+    fn selected_agent_entry(&self, panel: &Panel) -> Option<agents::Entry> {
+        self.agent_entries(panel).into_iter().nth(panel.selected)
+    }
+    fn agent_entry(&self, agent: &str, id: &str) -> Option<agents::Entry> {
+        self.all_agent_entries()
+            .into_iter()
+            .find(|e| e.agent == agent && e.id == id)
+    }
+    fn cycle_agent_filter(&self, panel: &mut Panel, step: isize) {
+        let filters: Vec<agents::Filter> = agents::filters(&self.all_agent_entries())
+            .into_iter()
+            .map(|(filter, _)| filter)
+            .collect();
+        let index = filters
+            .iter()
+            .position(|filter| *filter == panel.agent_filter)
+            .unwrap_or(0) as isize;
+        panel.agent_filter =
+            filters[(index + step).rem_euclid(filters.len() as isize) as usize].clone();
+        panel.selected = 0;
+        panel.scroll_offset = 0;
+    }
+    /// What Enter does with a conversation: goes to it if it runs in a pane Zellij can reach,
+    /// else continues it in a new tab (as a fork if it runs elsewhere).
+    fn agent_action(&self, entry: &agents::Entry) -> AgentAction {
+        if entry.live.is_none() {
+            return AgentAction::Resume;
+        }
+        let reachable = match (&entry.zellij_session, entry.pane) {
+            (Some(name), Some(pane)) if Some(name) == self.session_name.as_ref() => {
+                self.terminal_pane(pane).map_or(false, |p| !p.exited)
+            },
+            (Some(name), Some(_)) => self.sessions.iter().any(|s| &s.name == name),
+            _ => false,
+        };
+        if reachable {
+            AgentAction::GoTo
+        } else {
+            AgentAction::Fork
+        }
+    }
+    fn do_agent_action(&mut self, entry: &agents::Entry, client_id: Option<ClientId>) {
+        match self.agent_action(entry) {
+            // (which also goes to it in another Zellij session)
+            AgentAction::GoTo => {
+                let new_tab = false;
+                self.open_claude_session(&entry.id, new_tab);
+            },
+            AgentAction::Fork | AgentAction::Resume => self.resume_agent(entry, client_id),
+        }
+    }
+    /// Continues a conversation in a new tab (as a fork if it runs now).
+    fn resume_agent(&mut self, entry: &agents::Entry, client_id: Option<ClientId>) {
+        let Some((program, args)) = agents::resume_command(entry) else {
+            self.status = Some(Status::Error(format!(
+                "cannot continue {} conversations",
+                entry.agent
+            )));
+            return;
+        };
+        let cwd = entry
+            .cwd
+            .clone()
+            .unwrap_or_else(|| self.default_task_cwd(client_id));
+        let should_change_focus_to_new_tab = true;
+        run_in_new_tab(
+            program,
+            args,
+            &cwd,
+            tasks::tab_name_for(&entry.title),
+            should_change_focus_to_new_tab,
+        );
+    }
+    fn open_agent_preview(&mut self, slot_id: SlotId, panel: &mut Panel, entry: &agents::Entry) {
+        let preview = AgentPreview {
+            agent: entry.agent.clone(),
+            id: entry.id.clone(),
+            scroll: None,
+            start_at: entry.hits.first().map(|hit| hit.line),
+            words: agents::query_words(&panel.input),
+            back_input: panel.input.clone(),
+            back_selected: panel.selected,
+            rows_shown: 0,
+        };
+        set_view(slot_id, panel, View::AgentPreview(preview));
+    }
+    /// Reads the messages of the conversation a preview shows, unless they were read already
+    /// (and it did not change since).
+    fn load_preview_messages(&mut self, preview: &AgentPreview) {
+        let Some(conversation) = self
+            .agent_conversations
+            .iter()
+            .find(|c| c.agent == preview.agent && c.id == preview.id)
+        else {
+            self.agent_messages = None;
+            return;
+        };
+        let key = (
+            conversation.agent.clone(),
+            conversation.id.clone(),
+            conversation.updated,
+            conversation.messages,
+        );
+        if self.agent_messages.as_ref().map(|(k, _)| k) == Some(&key) {
+            return;
+        }
+        let messages = agents::load_messages(conversation);
+        self.agent_messages = Some((key, messages));
+    }
+    fn handle_agent_preview_key(
+        &mut self,
+        slot_id: SlotId,
+        panel: &mut Panel,
+        key: &KeyWithModifier,
+    ) -> bool {
+        let View::AgentPreview(preview) = &mut panel.view else {
+            return false;
+        };
+        let ctrl = key.has_modifiers(&[KeyModifier::Ctrl]);
+        let page = preview.rows_shown.saturating_sub(1).max(1);
+        let scroll = preview.scroll.unwrap_or(0);
+        match key.bare_key {
+            BareKey::Up if key.has_no_modifiers() => {
+                preview.scroll = Some(scroll.saturating_sub(1))
+            },
+            BareKey::Down if key.has_no_modifiers() => preview.scroll = Some(scroll + 1),
+            BareKey::Char('k') if key.has_no_modifiers() => {
+                preview.scroll = Some(scroll.saturating_sub(1))
+            },
+            BareKey::Char('j') if key.has_no_modifiers() => preview.scroll = Some(scroll + 1),
+            BareKey::PageUp | BareKey::Char('b') if key.has_no_modifiers() => {
+                preview.scroll = Some(scroll.saturating_sub(page))
+            },
+            BareKey::PageDown | BareKey::Char(' ') if key.has_no_modifiers() => {
+                preview.scroll = Some(scroll + page)
+            },
+            BareKey::Home | BareKey::Char('g') if key.has_no_modifiers() => {
+                preview.scroll = Some(0)
+            },
+            BareKey::End | BareKey::Char('G')
+                if key.has_no_modifiers() || key.has_modifiers(&[KeyModifier::Shift]) =>
+            {
+                preview.scroll = Some(usize::MAX)
+            },
+            // the next or previous message that matches the search (found when it is shown)
+            BareKey::Char('n') if key.has_no_modifiers() => preview.start_at = Some(usize::MAX),
+            BareKey::Char('N') => preview.start_at = Some(usize::MAX - 1),
+            BareKey::Char('n') if key.has_modifiers(&[KeyModifier::Shift]) => {
+                preview.start_at = Some(usize::MAX - 1)
+            },
+            BareKey::Esc => {
+                let (input, selected) = (preview.back_input.clone(), preview.back_selected);
+                set_view(slot_id, panel, View::Pick(Picker::Agents));
+                panel.input = input;
+                panel.selected = selected;
+            },
+            BareKey::Char('c') if ctrl => close(slot_id),
+            BareKey::Enter if key.has_no_modifiers() => {
+                let (agent, id) = (preview.agent.clone(), preview.id.clone());
+                if let Some(entry) = self.agent_entry(&agent, &id) {
+                    close(slot_id);
+                    self.do_agent_action(&entry, panel.client_id);
+                }
+            },
+            BareKey::Char('r') if ctrl => {
+                let (agent, id) = (preview.agent.clone(), preview.id.clone());
+                if let Some(entry) = self.agent_entry(&agent, &id) {
+                    close(slot_id);
+                    self.resume_agent(&entry, panel.client_id);
+                }
+            },
+            _ => return false,
+        }
+        true
+    }
+    /// The filters of the Agents page (<Tab> goes through them), and what it is doing. (The
+    /// title is in the pane frame already.)
+    fn render_agents_header(&self, panel: &Panel, cols: usize) {
+        let filters = agents::filters(&self.all_agent_entries());
+        let mut line = String::new();
+        let mut selected = 0..0;
+        for (filter, count) in filters {
+            if count == 0 && filter != agents::Filter::All && filter != panel.agent_filter {
+                continue;
+            }
+            let tab = format!(" {} {} ", filter.label(), count);
+            if filter == panel.agent_filter {
+                selected = line.chars().count()..line.chars().count() + tab.chars().count();
+            }
+            line.push_str(&tab);
+        }
+        let query = panel.input.trim();
+        let status = if self.agent_search_running.is_some() && !query.is_empty() {
+            "searching…".to_owned()
+        } else if !query.is_empty() {
+            match &self.agent_search {
+                Some((_, Err(e))) => format!("search failed: {}", e),
+                Some((_, Ok(results))) => format!("{} found", results.len()),
+                None => String::new(),
+            }
+        } else if let Some(e) = &self.agent_index_error {
+            format!("index failed: {}", e)
+        } else if self.agent_indexing {
+            "reading…".to_owned()
+        } else {
+            "<Tab> filter".to_owned()
+        };
+        let used = line.chars().count();
+        let status_len = status.chars().count();
+        if used + status_len + 2 <= cols {
+            line.push_str(&" ".repeat(cols - used - status_len - 1));
+            line.push_str(&status);
+        }
+        let text = Text::from(truncate(&line, cols))
+            .dim_range(0..selected.start)
+            .dim_range(selected.end..)
+            .color_range(3, selected);
+        let text = if status.starts_with("<Tab>") {
+            text.color_substring(3, "<Tab>")
+        } else {
+            text
+        };
+        print_text_with_coordinates(text, 0, 0, Some(cols), None);
+    }
+    /// The conversations: a row each (compact), or with what it is and the messages that match
+    /// under it (detailed).
+    fn render_agents(&self, panel: &mut Panel, height: usize, cols: usize) {
+        let entries = self.agent_entries(panel);
+        if entries.is_empty() {
+            let message = if panel.input.trim().is_empty() {
+                if let Some(e) = &self.agent_index_error {
+                    format!(" Could not read the conversations: {}", e)
+                } else if self.agent_indexing || self.agent_indexed_at.is_none() {
+                    " Reading the agents' conversations… (the first time takes a while)".to_owned()
+                } else {
+                    " No conversations".to_owned()
+                }
+            } else if self.agent_search_running.is_some() {
+                " Searching…".to_owned()
+            } else {
+                " No conversation has all of these words".to_owned()
+            };
+            let text = Text::from(truncate(&message, cols)).dim_all();
+            print_text_with_coordinates(text, 0, 2, Some(cols), None);
+            return;
+        }
+        let now = tasks::now();
+        let words = agents::query_words(&panel.input);
+        let current_session = self.session_name.as_deref();
+        let compact = self.compact_lists;
+        // the rows under each entry (detailed)
+        let details: Vec<Vec<(String, bool)>> = entries
+            .iter()
+            .map(|entry| {
+                if compact {
+                    return vec![];
+                }
+                let mut rows = vec![(entry.summary(current_session), false)];
+                if entry.hits.is_empty() {
+                    if let Some(last) = &entry.last_prompt {
+                        rows.push((format!("last: {}", last), false));
+                    }
+                } else {
+                    for hit in entry.hits.iter().take(2) {
+                        let who = if hit.role == "user" {
+                            "you"
+                        } else {
+                            agents::agent_label(&entry.agent)
+                        };
+                        let snippet = agents::focus_snippet(&hit.snippet, &words, 16);
+                        rows.push((format!("{}: {}", who, snippet), true));
+                    }
+                }
+                rows
+            })
+            .collect();
+        let heights: Vec<usize> = details.iter().map(|rows| 1 + rows.len()).collect();
+        clamp_scroll_rows(panel, &heights, height);
+        // (compact rows line their details up after the longest title, up to half the width - less
+        // while searching, to leave room for what matched)
+        let max_title_width = if words.is_empty() {
+            cols / 2
+        } else {
+            cols * 2 / 5
+        };
+        let title_width = entries
+            .iter()
+            .map(|e| e.title.chars().count())
+            .max()
+            .unwrap_or(0)
+            .min(max_title_width);
+        let mut y = 0;
+        for (index, entry) in entries.iter().enumerate().skip(panel.scroll_offset) {
+            if y >= height {
+                break;
+            }
+            let selected = index == panel.selected;
+            let badge = entry.badge(now);
+            let badge_len = badge.chars().count();
+            let mark = match entry.live {
+                Some(_) => "● ",
+                None => "  ",
+            };
+            let room = cols.saturating_sub(badge_len + 3 + mark.chars().count());
+            let left = if compact {
+                let detail = match entry.hits.first() {
+                    Some(hit) => agents::focus_snippet(&hit.snippet, &words, 6),
+                    None => entry.short_summary(),
+                };
+                format!(
+                    "{}{:<title_width$}  {}",
+                    mark,
+                    truncate(&entry.title, title_width),
+                    detail
+                )
+            } else {
+                format!("{}{}", mark, entry.title)
+            };
+            let left = truncate(&left, room);
+            let left_len = left.chars().count();
+            let line = format!(
+                " {}{}{} ",
+                left,
+                " ".repeat(cols.saturating_sub(left_len + badge_len + 2)),
+                badge
+            );
+            let badge_start = line.chars().count() - badge_len - 1;
+            let mut text = Text::from(line.as_str());
+            if compact {
+                let detail_start = 1 + mark.chars().count() + title_width + 2;
+                if detail_start < badge_start {
+                    text = text.dim_range(detail_start..badge_start);
+                    for range in agents::word_ranges(&line, &words) {
+                        let range = char_range(&line, range);
+                        if range.start >= detail_start && range.end <= badge_start {
+                            text = text.color_range(3, range);
+                        }
+                    }
+                }
+            }
+            text = match entry.live {
+                Some((agents::LiveState::NeedsInput, _)) => text
+                    .error_color_range(1..2)
+                    .error_color_range(badge_start..badge_start + badge_len),
+                Some((agents::LiveState::Running, _)) => text
+                    .success_color_range(1..2)
+                    .success_color_range(badge_start..badge_start + badge_len),
+                Some((agents::LiveState::Idle, _)) => text
+                    .color_range(1, 1..2)
+                    .color_range(1, badge_start..badge_start + badge_len),
+                None => text.dim_range(badge_start..badge_start + badge_len),
+            };
+            if selected {
+                text = text.selected();
+            }
+            print_text_with_coordinates(text, 0, 2 + y, Some(cols), None);
+            let first_row = y;
+            y += 1;
+            for (row, is_hit) in &details[index] {
+                if y >= height {
+                    break;
+                }
+                let line = format!("{:<cols$}", truncate(&format!("    {}", row), cols));
+                let mut text = Text::from(line.as_str()).dim_all();
+                if *is_hit {
+                    for range in agents::word_ranges(&line, &words) {
+                        text = text.color_range(3, char_range(&line, range));
+                    }
+                }
+                if selected {
+                    text = text.selected();
+                }
+                print_text_with_coordinates(text, 0, 2 + y, Some(cols), None);
+                y += 1;
+            }
+            panel.add_hit(2 + first_row, y - first_row, index);
+        }
+    }
+    /// A conversation, read-only: its title and state, what it is, then its messages (scrolled
+    /// to the one that matched the search, or to the end).
+    fn render_agent_preview(&self, panel: &mut Panel, rows: usize, cols: usize) {
+        let View::AgentPreview(preview) = &mut panel.view else {
+            return;
+        };
+        let now = tasks::now();
+        let Some(entry) = self.agent_entry(&preview.agent, &preview.id) else {
+            let text =
+                Text::from(truncate(" This conversation is gone from the index", cols)).dim_all();
+            print_text_with_coordinates(text, 0, 0, Some(cols), None);
+            return;
+        };
+        // its title and state
+        let badge = entry.badge(now);
+        let badge_len = badge.chars().count();
+        let title = truncate(&entry.title, cols.saturating_sub(badge_len + 4));
+        let title_len = title.chars().count();
+        let line = format!(
+            " {}{}{} ",
+            title,
+            " ".repeat(cols.saturating_sub(title_len + badge_len + 2)),
+            badge
+        );
+        let badge_start = line.chars().count().saturating_sub(badge_len + 1);
+        let badge_range = badge_start..badge_start + badge_len;
+        let mut text = Text::from(line.as_str()).color_range(2, 1..1 + title_len);
+        text = match entry.live {
+            Some((agents::LiveState::NeedsInput, _)) => text.error_color_range(badge_range),
+            Some((agents::LiveState::Running, _)) => text.success_color_range(badge_range),
+            Some(_) => text.color_range(1, badge_range),
+            None => text.dim_range(badge_range),
+        };
+        print_text_with_coordinates(text, 0, 0, Some(cols), None);
+        // what it is
+        let mut about = entry.summary(self.session_name.as_deref());
+        if entry.started > 0 {
+            about.push_str(&format!(
+                " · started {} ago",
+                tasks::format_duration(now.saturating_sub(entry.started))
+            ));
+        }
+        // (with how far down it is at the end, once known)
+        let position_room = 6;
+        let text = Text::from(truncate(
+            &format!(" {}", about),
+            cols.saturating_sub(position_room),
+        ))
+        .dim_all();
+        print_text_with_coordinates(text, 0, 1, Some(cols), None);
+        // its messages
+        let height = rows.saturating_sub(3);
+        preview.rows_shown = height;
+        let messages: &[agents::Message] = match &self.agent_messages {
+            Some(((agent, id, _, _), messages)) if *agent == entry.agent && *id == entry.id => {
+                messages
+            },
+            _ => &[],
+        };
+        if messages.is_empty() {
+            let message = if entry.indexed {
+                " No messages"
+            } else {
+                " Not read yet: it shows up once the index has it (within a minute)"
+            };
+            let text = Text::from(truncate(message, cols)).dim_all();
+            print_text_with_coordinates(text, 0, 2, Some(cols), None);
+            return;
+        }
+        let width = cols.saturating_sub(4).max(10);
+        let mut lines: Vec<PreviewRow> = vec![];
+        // the row each message starts on, and which match the search
+        let mut starts = vec![];
+        let mut matching_rows = vec![];
+        for message in messages {
+            let matches = !preview.words.is_empty() && {
+                let lower = message.text.to_lowercase();
+                preview.words.iter().any(|w| lower.contains(w.as_str()))
+            };
+            starts.push(lines.len());
+            if matches {
+                matching_rows.push(lines.len());
+            }
+            lines.push(PreviewRow::Header {
+                user: message.user,
+                time: message.time,
+                matches,
+            });
+            for paragraph in message.text.lines() {
+                if paragraph.trim().is_empty() {
+                    lines.push(PreviewRow::Text(String::new()));
+                    continue;
+                }
+                for row in wrap_words(paragraph, width) {
+                    lines.push(PreviewRow::Text(row));
+                }
+            }
+            lines.push(PreviewRow::Blank);
+        }
+        let last_scroll = lines.len().saturating_sub(height);
+        let current = preview.scroll.unwrap_or(0).min(last_scroll);
+        // where to start: the message that matched the search, the next or previous one that
+        // matches (`n`, `N`), or the end
+        let scroll = match preview.start_at.take() {
+            Some(usize::MAX) => matching_rows
+                .iter()
+                .copied()
+                .find(|row| *row > current)
+                .unwrap_or(current),
+            Some(at) if at == usize::MAX - 1 => matching_rows
+                .iter()
+                .copied()
+                .rev()
+                .find(|row| *row < current)
+                .unwrap_or(current),
+            Some(line) => starts.get(line).copied().unwrap_or(last_scroll),
+            None => preview.scroll.unwrap_or(last_scroll),
+        }
+        .min(last_scroll);
+        preview.scroll = Some(scroll);
+        let agent = agents::agent_label(&entry.agent);
+        for (y, row) in lines.iter().skip(scroll).take(height).enumerate() {
+            let text = match row {
+                PreviewRow::Header {
+                    user,
+                    time,
+                    matches,
+                } => {
+                    let who = if *user { "you" } else { agent };
+                    let line = format!(
+                        " {} · {} ago{}",
+                        who,
+                        tasks::format_duration(now.saturating_sub(*time)),
+                        if *matches { "  ◆ match" } else { "" }
+                    );
+                    let who_len = who.chars().count();
+                    let mut text = Text::from(truncate(&line, cols))
+                        .color_range(if *user { 2 } else { 1 }, 1..1 + who_len)
+                        .dim_range(1 + who_len..);
+                    if *matches {
+                        text = text.color_substring(3, "◆ match");
+                    }
+                    text
+                },
+                PreviewRow::Text(row) => {
+                    let line = truncate(&format!("   {}", row), cols);
+                    let mut text = Text::from(line.as_str());
+                    for range in agents::word_ranges(&line, &preview.words) {
+                        text = text.color_range(3, char_range(&line, range));
+                    }
+                    text
+                },
+                PreviewRow::Blank => Text::from(""),
+            };
+            print_text_with_coordinates(text, 0, 2 + y, Some(cols), None);
+        }
+        // how far down it is
+        if lines.len() > height {
+            let position = format!(
+                "{:>4}% ",
+                (scroll + height).min(lines.len()) * 100 / lines.len()
+            );
+            let x = cols.saturating_sub(position.chars().count());
+            print_text_with_coordinates(Text::from(position).dim_all(), x, 1, None, None);
+        }
+    }
+}
+
+/// A byte range of a line as a range of its characters (what `Text` ranges are in).
+fn char_range(line: &str, range: std::ops::Range<usize>) -> std::ops::Range<usize> {
+    let start = line[..range.start].chars().count();
+    start..start + line[range].chars().count()
+}
+
+/// Wraps a paragraph to `width` columns at spaces (words longer than that are cut).
+fn wrap_words(paragraph: &str, width: usize) -> Vec<String> {
+    let mut rows = vec![];
+    let mut row = String::new();
+    let mut row_len = 0;
+    for word in paragraph.split(' ') {
+        let word_len = word.chars().count();
+        if row_len > 0 && row_len + 1 + word_len > width {
+            rows.push(std::mem::take(&mut row));
+            row_len = 0;
+        }
+        if row_len > 0 {
+            row.push(' ');
+            row_len += 1;
+        }
+        if word_len > width {
+            // (cut into pieces)
+            let mut chars = word.chars().peekable();
+            while chars.peek().is_some() {
+                let room = width - row_len;
+                let piece: String = chars.by_ref().take(room).collect();
+                row_len += piece.chars().count();
+                row.push_str(&piece);
+                if row_len >= width {
+                    rows.push(std::mem::take(&mut row));
+                    row_len = 0;
+                }
+            }
+            continue;
+        }
+        row.push_str(word);
+        row_len += word_len;
+    }
+    if row_len > 0 || rows.is_empty() {
+        rows.push(row);
+    }
+    rows
+}
+
 fn render_notify_field(form: &TaskForm, x: usize, y: usize, cols: usize) {
     let width = cols.saturating_sub(x + 1);
     let focused = form.field == Field::Notify;
@@ -5618,6 +6606,7 @@ fn go_to(target: Target) {
         | Target::NewTask(_)
         | Target::ClaudeSession(_)
         | Target::InstallClaudeHooks
+        | Target::Agent { .. }
         | Target::Project(_) => {},
     }
 }
@@ -5700,6 +6689,11 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
                     "<type>",
                     "search tasks, or the prompt of a new one".to_owned(),
                 ));
+            } else if *picker == Picker::Agents {
+                keys.push((
+                    "<type>",
+                    "search what was said in every conversation".to_owned(),
+                ));
             } else {
                 keys.push(typing(picker.noun()));
             }
@@ -5723,6 +6717,21 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
                     "<Ctrl x>",
                     "delete the task / forget the session".to_owned(),
                 ));
+                keys.push(("<Alt d>", "compact / detailed rows".to_owned()));
+            } else if *picker == Picker::Agents {
+                keys.push((
+                    "<Alt Enter>",
+                    "go to it if it runs in a pane, else continue it in a new tab".to_owned(),
+                ));
+                keys.push((
+                    "<Ctrl r>",
+                    "continue it in a new tab (a fork, if it runs now)".to_owned(),
+                ));
+                keys.push((
+                    "<Tab> <Shift Tab>",
+                    "filter: all, live, by agent".to_owned(),
+                ));
+                keys.push(("<Alt d>", "compact / detailed rows".to_owned()));
             } else if *picker == Picker::Projects {
                 keys.push(("<Tab>", "sort by recently opened / name".to_owned()));
                 keys.push(("<Ctrl k>", "open with… (VS Code, nvim, yazi)".to_owned()));
@@ -5787,6 +6796,21 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
             keys.push(("<Ctrl k>", "open with… (VS Code, nvim, yazi)".to_owned()));
             keys.extend(project_keys());
             keys.push(("<r>", "read the stats again".to_owned()));
+            keys.push(("<Esc>", "back to the list".to_owned()));
+            keys.push(("<Ctrl c>", "close".to_owned()));
+        },
+        View::AgentPreview(_) => {
+            keys.push(("<↑↓> <PgUp> <PgDn>", "scroll".to_owned()));
+            keys.push(("<Home> <End>", "the start / the end".to_owned()));
+            keys.push(("<n> <N>", "next / previous message that matches".to_owned()));
+            keys.push((
+                "<Enter>",
+                "go to it if it runs in a pane, else continue it in a new tab".to_owned(),
+            ));
+            keys.push((
+                "<Ctrl r>",
+                "continue it in a new tab (a fork, if it runs now)".to_owned(),
+            ));
             keys.push(("<Esc>", "back to the list".to_owned()));
             keys.push(("<Ctrl c>", "close".to_owned()));
         },
@@ -6016,6 +7040,7 @@ fn title_of(view: &View) -> &'static str {
         } => "Git project",
         View::TaskForm(_) | View::Details { .. } => "AI task",
         View::Bridge => "Zellij Remote",
+        View::AgentPreview(_) => "Agents",
         _ => "Command Palette",
     }
 }
@@ -6037,6 +7062,7 @@ fn render_input(panel: &Panel, cols: usize) {
         View::Pick(Picker::Tabs) => "type to search tabs",
         View::Pick(Picker::Layouts) => "type to search layouts",
         View::Pick(Picker::Tasks) => "type to search tasks, or the prompt of a new one",
+        View::Pick(Picker::Agents) => "type to search what was said in every conversation",
         View::Pick(_) => "type to search panes",
         _ => "type to search commands",
     };

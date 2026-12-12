@@ -375,12 +375,13 @@ pub fn all() -> Vec<Command> {
             Picker::Layouts => "New tab from layout",
             Picker::Tasks => "Show AI tasks",
             Picker::Projects => "Show git projects",
+            Picker::Agents => "Show agents (search all AI conversations)",
         },
         category: match picker {
             Picker::Tabs | Picker::Layouts => "tab",
             Picker::Panes | Picker::TabPanes => "pane",
             Picker::Sessions => "session",
-            Picker::Tasks => "ai",
+            Picker::Tasks | Picker::Agents => "ai",
             Picker::Projects => "git",
         },
         kind: CommandKind::Pick(*picker),
@@ -411,7 +412,10 @@ pub fn all() -> Vec<Command> {
             RemoteCommand::Setup,
         ),
         ("Zellij Remote: Pair a device", RemoteCommand::Pair),
-        ("Zellij Remote: Bridge, devices and settings", RemoteCommand::Status),
+        (
+            "Zellij Remote: Bridge, devices and settings",
+            RemoteCommand::Status,
+        ),
         ("Zellij Remote: Start bridge", RemoteCommand::Start),
         ("Zellij Remote: Stop bridge", RemoteCommand::Stop),
     ] {

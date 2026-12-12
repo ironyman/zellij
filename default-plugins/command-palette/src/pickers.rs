@@ -20,16 +20,19 @@ pub enum Picker {
     Tasks,
     // the git projects panes went to, see `projects`
     Projects,
+    // the conversations of the AI agents on this machine, see `agents`
+    Agents,
 }
 
 impl Picker {
-    pub const ALL: [Picker; 7] = [
+    pub const ALL: [Picker; 8] = [
         Picker::Tabs,
         Picker::Panes,
         Picker::TabPanes,
         Picker::Sessions,
         Picker::Layouts,
         Picker::Tasks,
+        Picker::Agents,
         Picker::Projects,
     ];
     pub fn title(self) -> &'static str {
@@ -41,6 +44,7 @@ impl Picker {
             Picker::Layouts => "Layouts",
             Picker::Tasks => "AI tasks",
             Picker::Projects => "Git projects",
+            Picker::Agents => "Agents",
         }
     }
     /// The name of the message that opens the palette on this page, so that it can be bound to a
@@ -54,6 +58,7 @@ impl Picker {
             Picker::Layouts => "show_layouts",
             Picker::Tasks => "show_ai_tasks",
             Picker::Projects => "show_git_projects",
+            Picker::Agents => "show_agents",
         }
     }
     pub fn from_message(name: &str) -> Option<Picker> {
@@ -67,6 +72,7 @@ impl Picker {
             Picker::Layouts => "layouts",
             Picker::Tasks => "tasks",
             Picker::Projects => "projects",
+            Picker::Agents => "conversations",
         }
     }
     pub fn enter_hint(self) -> &'static str {
@@ -76,6 +82,7 @@ impl Picker {
             Picker::Layouts => "open in new tab",
             Picker::Tasks => "open/run/resume",
             Picker::Projects => "new tab",
+            Picker::Agents => "preview",
         }
     }
     /// Whether Tab goes to the selected item while keeping the palette open.
@@ -90,6 +97,7 @@ impl Picker {
             Picker::Layouts => None,
             Picker::Tasks => Some("delete"),
             Picker::Projects => Some("forget"),
+            Picker::Agents => None,
         }
     }
 }
@@ -112,6 +120,8 @@ pub enum Target {
     InstallClaudeHooks,
     // a git project, by path
     Project(String),
+    // a conversation with an AI agent, see `agents`
+    Agent { agent: String, id: String },
 }
 
 #[derive(Debug, Clone)]

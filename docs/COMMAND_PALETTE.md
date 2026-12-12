@@ -150,7 +150,9 @@ again, <Ctrl e> edits it, <Ctrl x> deletes it. Typing searches the list; the las
 task with what was typed as its prompt.
 
 Each entry takes several rows: the prompt and where it is at, then (dimmed) the agent and when it
-runs, or where its session is, the full directory and, for a session, its last prompt.
+runs, or where its session is, the full directory and, for a session, its last prompt. <Alt d>
+switches to one row per entry (the first of those rows next to the prompt) and back; the choice is
+kept, and the Agents page shares it.
 
 <Ctrl d> shows the details of a task or session: all of the above, its Claude session (id, where it
 runs, when it started, its transcript) and what that session used and changed - tokens by model,
@@ -158,6 +160,45 @@ what they cost at API prices and the lines added and removed. These are added up
 session's transcript (and its subagents' transcripts) when the details are shown, by a script in
 the palette's cache folder (`zellij_claude_session_stats.ps1`, or `.sh`): `<r>` adds them up again,
 <Enter> goes to (or runs, or continues) it, <Esc> goes back to the list.
+
+Agents:
+"Show agents" (its message is `show_agents`) lists every conversation with an AI agent on this
+machine - Claude Code and Codex, in Zellij or not, now or months ago - and searches what was said
+in them. It is apart from the AI tasks, which are prompts to run.
+- The header filters the list (<Tab> / <Shift Tab>): all, live (running now), or one agent, with how
+  many each has. On the right it says what it is doing (reading the conversations, searching, how
+  many were found). The page's title is the pane's.
+- Conversations that run now come first, marked `●` and with their state on the right (needs
+  input, with what for, red; running, with the tool, green; idle), then the others, latest first,
+  with how long ago they were last active.
+- Typing searches the text of every message (and the titles and folders): a conversation matches
+  when it has all the words, those with a message that has all of them first. Each one shows the
+  messages that match best, with the words highlighted.
+- Detailed (the default), an entry is its title and state, then the agent, where it runs, how many
+  messages it has and its folder, then the messages that match (or the last prompt). Compact
+  (<Alt d>), it is one row: the title, then what matched (or the agent and folder) and the state.
+- <Enter> opens a preview: the conversation's title and state, what it is, then its messages,
+  read-only, scrolled to the message that matched (or to the end), the words highlighted.
+  <↑↓> <PgUp> <PgDn> <Home> <End> scroll (also <j k space b g G>), <n> / <N> go to the next or
+  previous message that matches, <Esc> goes back to the list as it was.
+- <Enter> in the preview, or <Alt Enter> on the list, goes to the conversation if it runs in a
+  pane Zellij can reach (in this session or another one), and otherwise continues it in a new tab
+  (`claude --resume <id>`, `codex resume <id>`) - as a fork (`--fork-session`) if it runs
+  elsewhere, so that two agents never write to one conversation. <Ctrl r> always continues it in
+  a new tab.
+
+The palette cannot read the agents' files, so `zellij --agents <cache folder> index` (which the
+page runs when it opens, then every minute while it is open) keeps an index of them in the
+palette's cache folder (`agent_index`): what each conversation is (`conversations.json`) and its
+messages as text, a file each (`text/`). Only the text the user and the agent wrote is kept, not
+tool calls, their output or thinking. Transcripts only grow, so only what was added since is read:
+the first index reads everything (it can take a minute), later ones a fraction of a second. A
+conversation whose transcript was removed (eg. by Claude Code's `cleanupPeriodDays`) is removed
+from the index too. Searching runs `zellij --agents <cache folder> search <words>`; which Claude
+Code processes run now comes from Claude Code's own files (`sessions/` in its config folder), read
+by `zellij --agents <cache folder> live` every few seconds, and what they do and where they run
+from the hooks of "Track Claude sessions" (below), when they are installed. They are read from
+`$CLAUDE_CONFIG_DIR` (or `~/.claude`) and `$CODEX_HOME` (or `~/.codex`).
 
 Tracking Claude sessions:
 "Track Claude sessions (install hooks)" (or the last entry of the task list, while they are not

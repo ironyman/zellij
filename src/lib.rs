@@ -1,3 +1,4 @@
+mod agent_history;
 mod claude_session_hook;
 pub mod commands;
 mod double_click;
@@ -94,6 +95,9 @@ fn main() {
     }
     if let Some(transcripts) = &opts.claude_session_interrupts {
         claude_session_hook::check_interrupts(transcripts);
+    }
+    if let Some(args) = &opts.agents {
+        std::process::exit(agent_history::main(args));
     }
     if let Some(args) = &opts.remote {
         std::process::exit(zellij_remote::host::main(args));

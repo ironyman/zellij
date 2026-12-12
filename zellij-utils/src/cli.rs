@@ -124,6 +124,11 @@ pub struct CliArgs {
     #[clap(long, hide = true, num_args = 0.., value_names = ["TRANSCRIPT"])]
     pub claude_session_interrupts: Option<Vec<String>>,
 
+    /// The conversations of the AI agents on this machine, for the command palette's Agents page:
+    /// `--agents <CACHE_DIR> index|search <QUERY>|live` (see `agent_history`)
+    #[clap(long, hide = true, num_args = 1.., allow_hyphen_values = true, value_names = ["CACHE_DIR", "COMMAND"])]
+    pub agents: Option<Vec<String>>,
+
     /// Zellij Remote (the mobile and Pebble apps): `--remote <CACHE_DIR> setup|pair|run|start|stop|
     /// status|devices|revoke <id>`, with the command palette's cache folder (what the palette's
     /// "Zellij Remote" items run)
