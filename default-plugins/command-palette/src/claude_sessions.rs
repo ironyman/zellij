@@ -177,6 +177,8 @@ fn model_prices(model: &str) -> Option<(f64, f64, f64)> {
         ("claude-sonnet-5", (2.0, 10.0, 0.2)),
         ("claude-sonnet-4", (3.0, 15.0, 0.3)),
         ("claude-haiku-4-5", (1.0, 5.0, 0.1)),
+        // (Codex: OpenAI's prices for GPT-5, an estimate for the models after it)
+        ("gpt-5", (1.25, 10.0, 0.125)),
     ];
     // the longest id that starts it, so that "claude-opus-5-5" is not taken for "claude-opus-5"
     PRICES
@@ -1923,7 +1925,9 @@ mod tests {
         assert_eq!(tokens("claude-opus-5").cost(), Some(46.75));
         assert_eq!(tokens("claude-opus-4-1-20250805").cost(), Some(140.25));
         assert_eq!(tokens("claude-sonnet-4-5-20250929").cost(), Some(28.05));
-        assert_eq!(tokens("gpt-5").cost(), None);
+        // (Codex: GPT-5's prices) 1.25 + 1.5625 + 2.5 + 0.125 + 10
+        assert_eq!(tokens("gpt-5.3-codex").cost(), Some(15.4375));
+        assert_eq!(tokens("gemini-3").cost(), None);
         let stats = SessionStats {
             models: vec![tokens("claude-haiku-4-5"), tokens("unknown")],
             lines_added: 1,

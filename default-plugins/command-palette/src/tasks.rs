@@ -1161,6 +1161,17 @@ pub fn format_time(at: u64, now: u64, offset: i32) -> String {
     )
 }
 
+/// The local day of a time: "today", "yesterday", "Mon 10-19" or, in another year, "2025-01-04"
+/// (nothing for no time).
+pub fn format_date(at: u64, now: u64, offset: i32) -> String {
+    if at == 0 {
+        return String::new();
+    }
+    let (day, _) = local_day_and_minute(at, offset);
+    let (today, _) = local_day_and_minute(now, offset);
+    format_day(day, today)
+}
+
 /// A local day (since 1970-01-01): "today", "tomorrow", "Mon 10-19" or, in another year,
 /// "2027-01-04".
 pub fn format_day(day: i64, today: i64) -> String {

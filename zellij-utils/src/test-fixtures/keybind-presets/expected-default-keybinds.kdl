@@ -269,6 +269,22 @@ keybinds {
             };
             SwitchToMode "Normal"
         }
+        bind "Alt m" {
+            MessagePlugin "session-manager" {
+                floating true
+                name "show_page"
+                payload "sessions"
+            };
+            SwitchToMode "Normal"
+        }
+        bind "Alt b" {
+            MessagePlugin "session-manager" {
+                floating true
+                name "show_page"
+                payload "inbox"
+            };
+            SwitchToMode "Normal"
+        }
     }
     shared_except "normal" "locked" {
         bind "Enter" "Esc" { SwitchToMode "Normal"; }

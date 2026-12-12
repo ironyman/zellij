@@ -83,13 +83,38 @@ enum View {
     SettingEditor(SettingEditor),
     // all about an AI task or a Claude session, and what its session used (from the task list,
     // where it was at `selected`)
-    Details { of: Target, selected: usize },
+    Details {
+        of: Target,
+        selected: usize,
+    },
     // the secondary menu of an entry (Ctrl k): more that can be done with it
     Menu(Menu),
     // the Zellij Remote panel: the bridge's control panel (see `bridge_panel`)
     Bridge,
     // a conversation with an AI agent, read-only (from the Agents page)
     AgentPreview(AgentPreview),
+    // what the Agents page shows and how it searches (<Tab> there): the row selected, and the
+    // conversation that was selected, to go back to
+    AgentFilters {
+        row: usize,
+        back_selected: usize,
+        // the column the cursor is on, in the row of columns
+        column: usize,
+    },
+    // what is known about a conversation (<Ctrl d> on the Agents page): the conversation, and
+    // the one that was selected, to go back to
+    AgentDetails {
+        agent: String,
+        id: String,
+        back_input: String,
+        back_selected: usize,
+    },
+    // whether to delete these conversations (agent, id, title): <y> deletes them
+    AgentDelete {
+        conversations: Vec<(String, String, String)>,
+        back_input: String,
+        back_selected: usize,
+    },
 }
 
 /// The preview of a conversation (see `agents`), and the Agents page as it was, to go back to.
@@ -102,8 +127,14 @@ struct AgentPreview {
     scroll: Option<usize>,
     // the message to start at (its line in the conversation's text)
     start_at: Option<usize>,
+    // the row of the match last gone to (`n` and `N` go on from it, also where the end of the
+    // conversation keeps it from the top)
+    match_row: Option<usize>,
     // the words of the search, to highlight
     words: Vec<String>,
+    // the words a message must all have to match the search (`n`, `N`), if they were searched
+    // apart (else it is one that has any of `words`: what was typed together, or close words)
+    all_of: Vec<String>,
     back_input: String,
     back_selected: usize,
     // the rows there were when last shown, to scroll by pages and to the matches
@@ -137,6 +168,17 @@ enum MenuAction {
     ProjectDetails,
     ForgetProject,
     Path(PathAction),
+    // on a conversation of the Agents page
+    AgentPreview,
+    AgentMain,
+    AgentResume,
+    AgentOnlyAgent,
+    AgentOnlyFolder,
+    AgentDetails,
+    AgentOpenFolder,
+    AgentOpenTranscriptFolder,
+    AgentDelete,
+    AgentDeleteShown,
 }
 
 /// Editing the value of a `SettingKind::TextWithDefault` setting.
@@ -185,6 +227,9 @@ struct HelpRow {
 struct Panel {
     view: View,
     input: String,
+    // where the cursor is in `input`: how many characters are after it (so that it stays at the end
+    // when the input is set)
+    input_after: usize,
     selected: usize,
     scroll_offset: usize,
     // the key pressed while in `View::CaptureKey`, waiting to be confirmed
@@ -213,7 +258,10 @@ struct Panel {
     // the Zellij Remote panel's sections and focus (`View::Bridge`)
     bridge: bridge_panel::BridgePanel,
     // the conversations shown on the Agents page
-    agent_filter: agents::Filter,
+    agent_filters: agents::Filters,
+    // the working directory of the focused pane, when the filter view last opened (the "current"
+    // folder)
+    agent_folder_here: Option<String>,
 }
 
 /// The rows of the pane an entry of a list was rendered on.
@@ -243,6 +291,7 @@ impl Default for Panel {
         Panel {
             view: View::Palette,
             input: String::new(),
+            input_after: 0,
             selected: 0,
             scroll_offset: 0,
             captured_key: None,
@@ -256,7 +305,8 @@ impl Default for Panel {
             hits: vec![],
             palette_back: None,
             bridge: bridge_panel::BridgePanel::default(),
-            agent_filter: agents::Filter::default(),
+            agent_filters: agents::Filters::default(),
+            agent_folder_here: None,
         }
     }
 }
@@ -383,6 +433,16 @@ struct State {
     // the search running, and the one to run once it is done (what was typed since)
     agent_search_running: Option<String>,
     agent_search_next: Option<String>,
+    // what was typed for the last search asked for (to search again once the index changed)
+    agent_search_input: String,
+    // titles or full text, fuzzy or not
+    agent_settings: agents::SearchSettings,
+    // whether yazi is installed (to open folders with it), once known, and whether that is being
+    // found out
+    yazi: Option<bool>,
+    yazi_probing: bool,
+    // the conversation to continue once its transcript is back from the archive
+    agent_pending_resume: Option<(agents::Entry, Option<ClientId>)>,
     // the index is being brought up to date, when it last was, and why that failed
     agent_indexing: bool,
     agent_indexed_at: Option<u64>,
@@ -480,6 +540,11 @@ impl Default for State {
             agent_search: None,
             agent_search_running: None,
             agent_search_next: None,
+            agent_search_input: String::new(),
+            agent_settings: agents::SearchSettings::default(),
+            yazi: None,
+            yazi_probing: false,
+            agent_pending_resume: None,
             agent_indexing: false,
             agent_indexed_at: None,
             agent_index_error: None,
@@ -534,6 +599,8 @@ impl<'de> ZellijWorker<'de> for LoadWorker {
 
 impl ZellijSharedPlugin for State {
     fn load(&mut self, _configuration: BTreeMap<String, String>) {
+        // (what panicked and where, in Zellij's log: its own hook does not get the message)
+        std::panic::set_hook(Box::new(|info| eprintln!("command-palette: {}", info)));
         subscribe(&[
             EventType::Key,
             EventType::Mouse,
@@ -556,6 +623,7 @@ impl ZellijSharedPlugin for State {
             EventType::CustomMessage,
         ]);
         self.compact_lists = agents::load_compact();
+        self.agent_settings = agents::SearchSettings::load();
         settings::start_detection();
         tasks::start_offset_detection();
         tasks::start_cache_dir_detection();
@@ -612,7 +680,11 @@ impl ZellijSharedPlugin for State {
         }
         if matches!(
             panel.view,
-            View::Pick(Picker::Agents) | View::AgentPreview(_)
+            View::Pick(Picker::Agents)
+                | View::AgentPreview(_)
+                | View::AgentFilters { .. }
+                | View::AgentDetails { .. }
+                | View::AgentDelete { .. }
         ) {
             self.refresh_agents();
         }
@@ -1342,6 +1414,63 @@ impl State {
         if matches!(panel.view, View::AgentPreview(_)) {
             return self.handle_agent_preview_key(slot_id, panel, &key);
         }
+        if let View::AgentFilters {
+            row, back_selected, ..
+        } = panel.view
+        {
+            return self.handle_agent_filters_key(slot_id, panel, row, back_selected, &key);
+        }
+        if let View::AgentDetails {
+            agent,
+            id,
+            back_input,
+            back_selected,
+        } = panel.view.clone()
+        {
+            return self.handle_agent_details_key(
+                slot_id,
+                panel,
+                &agent,
+                &id,
+                back_input,
+                back_selected,
+                &key,
+            );
+        }
+        if let View::AgentDelete {
+            conversations,
+            back_input,
+            back_selected,
+        } = panel.view.clone()
+        {
+            let back = |panel: &mut Panel| {
+                set_view(slot_id, panel, View::Pick(Picker::Agents));
+                panel.input = back_input.clone();
+                panel.input_after = 0;
+                panel.selected = back_selected;
+            };
+            match key.bare_key {
+                BareKey::Char('y') if key.has_no_modifiers() => {
+                    if let Some(cache_dir) = &self.host_cache_dir {
+                        let list: Vec<(String, String)> = conversations
+                            .iter()
+                            .map(|(agent, id, _)| (agent.clone(), id.clone()))
+                            .collect();
+                        agents::start_delete(cache_dir, &list);
+                        self.status = Some(Status::Saving(format!(
+                            "deleting {} conversation{}…",
+                            list.len(),
+                            if list.len() == 1 { "" } else { "s" }
+                        )));
+                    }
+                    back(panel);
+                },
+                BareKey::Esc | BareKey::Char('n') if key.has_no_modifiers() => back(panel),
+                BareKey::Char('c') if key.has_modifiers(&[KeyModifier::Ctrl]) => close(slot_id),
+                _ => return false,
+            }
+            return true;
+        }
         if matches!(
             panel.view,
             View::Pick(Picker::Agents) | View::Pick(Picker::Tasks)
@@ -1356,14 +1485,23 @@ impl State {
         }
         if panel.view == View::Pick(Picker::Agents) {
             match key.bare_key {
-                BareKey::Tab
-                    if key.has_no_modifiers() || key.has_modifiers(&[KeyModifier::Shift]) =>
-                {
-                    let step = if key.has_no_modifiers() { 1 } else { -1 };
-                    self.cycle_agent_filter(panel, step);
+                BareKey::Tab if key.has_no_modifiers() => {
+                    self.open_agent_filters(slot_id, panel);
                     return true;
                 },
-                BareKey::Enter if alt => {
+                BareKey::Char('a') if alt && !ctrl => {
+                    if let Some(entry) = self.selected_agent_entry(panel) {
+                        self.toggle_agent_filter(panel, &entry, MenuAction::AgentOnlyAgent);
+                    }
+                    return true;
+                },
+                BareKey::Char('d') if ctrl && !alt => {
+                    if let Some(entry) = self.selected_agent_entry(panel) {
+                        self.open_agent_details(slot_id, panel, &entry);
+                    }
+                    return true;
+                },
+                BareKey::Enter if ctrl => {
                     if let Some(entry) = self.selected_agent_entry(panel) {
                         close(slot_id);
                         self.do_agent_action(&entry, panel.client_id);
@@ -1374,6 +1512,24 @@ impl State {
                     if let Some(entry) = self.selected_agent_entry(panel) {
                         close(slot_id);
                         self.resume_agent(&entry, panel.client_id);
+                    }
+                    return true;
+                },
+                BareKey::Char('s') if alt && !ctrl => {
+                    self.change_agent_settings(panel, |s| s.titles_only = !s.titles_only);
+                    return true;
+                },
+                BareKey::Char('z') if alt && !ctrl => {
+                    self.change_agent_settings(panel, |s| s.fuzzy = !s.fuzzy);
+                    return true;
+                },
+                // only the conversations in the folder of the one selected (again: all of them)
+                BareKey::Char('w') if alt && !ctrl => {
+                    match self.selected_agent_entry(panel) {
+                        Some(entry) => {
+                            self.toggle_agent_filter(panel, &entry, MenuAction::AgentOnlyFolder)
+                        },
+                        None => panel.agent_filters.folder = agents::FolderFilter::All,
                     }
                     return true;
                 },
@@ -1470,6 +1626,7 @@ impl State {
                         .get(panel.selected)
                     {
                         panel.input = suggestion.value.clone();
+                        panel.input_after = 0;
                         panel.selected = 0;
                     }
                 },
@@ -1486,22 +1643,29 @@ impl State {
             BareKey::Char('n') if ctrl => self.move_selection(panel, 1),
             BareKey::PageUp if key.has_no_modifiers() => self.move_selection(panel, -10),
             BareKey::PageDown if key.has_no_modifiers() => self.move_selection(panel, 10),
-            BareKey::Backspace if key.has_no_modifiers() => {
-                panel.input.pop();
-                panel.selected = 0;
-            },
+            BareKey::Backspace if key.has_no_modifiers() => edit_input(panel, TextEdit::backspace),
+            BareKey::Delete if key.has_no_modifiers() => edit_input(panel, TextEdit::delete),
             BareKey::Char('u') if ctrl => {
                 panel.input.clear();
+                panel.input_after = 0;
                 panel.selected = 0;
             },
             // (Ctrl Backspace too, which some terminals send as Ctrl h)
-            BareKey::Char('w') | BareKey::Char('h') if ctrl => delete_word(panel),
-            BareKey::Backspace if ctrl || alt => delete_word(panel),
+            BareKey::Char('w') | BareKey::Char('h') if ctrl => {
+                edit_input(panel, TextEdit::delete_word)
+            },
+            BareKey::Backspace if ctrl || alt => edit_input(panel, TextEdit::delete_word),
+            // the cursor: by a character, a word (Ctrl or Alt), to the start or the end
+            BareKey::Left if ctrl || alt => edit_input(panel, TextEdit::word_left),
+            BareKey::Right if ctrl || alt => edit_input(panel, TextEdit::word_right),
+            BareKey::Left if key.has_no_modifiers() => edit_input(panel, TextEdit::left),
+            BareKey::Right if key.has_no_modifiers() => edit_input(panel, TextEdit::right),
+            BareKey::Home if key.has_no_modifiers() => edit_input(panel, TextEdit::to_start),
+            BareKey::End if key.has_no_modifiers() => edit_input(panel, |e| e.end()),
             BareKey::Char(c)
                 if key.has_no_modifiers() || key.has_modifiers(&[KeyModifier::Shift]) =>
             {
-                panel.input.push(c);
-                panel.selected = 0;
+                edit_input(panel, |e| e.insert(c))
             },
             _ => return false,
         }
@@ -1519,6 +1683,9 @@ impl State {
             | View::Details { .. }
             | View::Bridge
             | View::AgentPreview(_)
+            | View::AgentFilters { .. }
+            | View::AgentDetails { .. }
+            | View::AgentDelete { .. }
             | View::Menu(_) => 0,
             View::Meters => MeterRow::COUNT,
             View::Pick(picker) => self.picker_matches(*picker, panel).len(),
@@ -1678,6 +1845,7 @@ impl State {
                         set_view(slot_id, panel, View::RenameSession);
                         // start on the current name, like renaming a tab starts on its name
                         panel.input = self.session_name.clone().unwrap_or_default();
+                        panel.input_after = 0;
                         return;
                     },
                     CommandKind::ChangePaletteHotkey => {
@@ -1770,6 +1938,9 @@ impl State {
             | View::SettingEditor(_)
             | View::Details { .. }
             | View::AgentPreview(_)
+            | View::AgentFilters { .. }
+            | View::AgentDetails { .. }
+            | View::AgentDelete { .. }
             | View::Menu(_) => return,
         };
         // close first so that actions apply to the pane that was focused before we opened (and
@@ -1848,6 +2019,9 @@ impl State {
                 ("Details", "Ctrl d", MenuAction::ProjectDetails),
                 ("Forget", "Ctrl x", MenuAction::ForgetProject),
             ],
+            MenuOf::Item(Target::Agent { agent, id }) => {
+                return self.agent_menu_entries(agent, id);
+            },
             MenuOf::Item(_) => vec![],
         };
         entries
@@ -1859,6 +2033,7 @@ impl State {
     fn leave_menu(&self, slot_id: SlotId, panel: &mut Panel, menu: &Menu) {
         set_view(slot_id, panel, (*menu.back).clone());
         panel.input = menu.back_input.clone();
+        panel.input_after = 0;
         panel.selected = menu.back_selected;
     }
     fn handle_menu_key(
@@ -1920,6 +2095,48 @@ impl State {
             MenuOf::Item(Target::Project(path)) => Some(path.clone()),
             _ => None,
         };
+        if let MenuOf::Item(Target::Agent { agent, id }) = &menu.of {
+            let Some(entry) = self.agent_entry(agent, id) else {
+                return;
+            };
+            self.leave_menu(slot_id, panel, &menu);
+            match action {
+                MenuAction::AgentPreview => self.open_agent_preview(slot_id, panel, &entry),
+                MenuAction::AgentDetails => self.open_agent_details(slot_id, panel, &entry),
+                MenuAction::AgentOpenFolder => {
+                    if let Some(cwd) = entry.cwd.clone() {
+                        close(slot_id);
+                        self.open_folder(&cwd);
+                    }
+                },
+                MenuAction::AgentOpenTranscriptFolder => {
+                    if let Some(folder) = entry.transcript_folder() {
+                        close(slot_id);
+                        self.open_folder(&folder);
+                    }
+                },
+                MenuAction::AgentDelete => {
+                    self.ask_to_delete_agents(slot_id, panel, std::slice::from_ref(&entry))
+                },
+                MenuAction::AgentDeleteShown => {
+                    let shown = self.agent_entries(panel);
+                    self.ask_to_delete_agents(slot_id, panel, &shown);
+                },
+                MenuAction::AgentMain => {
+                    close(slot_id);
+                    self.do_agent_action(&entry, panel.client_id);
+                },
+                MenuAction::AgentResume => {
+                    close(slot_id);
+                    self.resume_agent(&entry, panel.client_id);
+                },
+                MenuAction::AgentOnlyAgent | MenuAction::AgentOnlyFolder => {
+                    self.toggle_agent_filter(panel, &entry, action)
+                },
+                _ => {},
+            }
+            return;
+        }
         if let (MenuAction::Path(action), MenuOf::Path(path_menu)) = (action, &menu.of) {
             // (the mode stays the base mode, like after the keys of scroll mode that do these)
             close(slot_id);
@@ -1968,6 +2185,10 @@ impl State {
                 .find(|p| &p.path == path)
                 .map(|p| p.name().to_owned())
                 .unwrap_or_else(|| path.clone()),
+            MenuOf::Item(Target::Agent { agent, id }) => self
+                .agent_entry(agent, id)
+                .map(|e| e.title)
+                .unwrap_or_default(),
             MenuOf::Item(_) => String::new(),
             MenuOf::Path(path_menu) => path_menu.name(),
         };
@@ -2871,6 +3092,21 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             self.render_footer(panel, rows, cols);
             return;
         }
+        if let View::AgentFilters { row, .. } = panel.view {
+            self.render_agent_filters(panel, row, rows, cols);
+            self.render_footer(panel, rows, cols);
+            return;
+        }
+        if let View::AgentDetails { agent, id, .. } = panel.view.clone() {
+            self.render_agent_details(&agent, &id, rows, cols);
+            self.render_footer(panel, rows, cols);
+            return;
+        }
+        if let View::AgentDelete { conversations, .. } = panel.view.clone() {
+            self.render_agent_delete(&conversations, rows, cols);
+            self.render_footer(panel, rows, cols);
+            return;
+        }
         self.render_header(panel, cols);
         render_input(panel, cols);
         let list_height = rows.saturating_sub(4);
@@ -2897,6 +3133,9 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             | View::SettingEditor(_)
             | View::Details { .. }
             | View::AgentPreview(_)
+            | View::AgentFilters { .. }
+            | View::AgentDetails { .. }
+            | View::AgentDelete { .. }
             | View::Menu(_) => {},
         }
         self.render_footer(panel, rows, cols);
@@ -3447,7 +3686,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                             } else if picker == Picker::Tasks {
                                 "  <Ctrl d> details  <Tab> filter  <Ctrl r> run again/resume  <Ctrl e> edit  <Alt d> compact/detailed"
                             } else if picker == Picker::Agents {
-                                "  <Alt Enter> go to/resume  <Tab> filter  <Ctrl r> resume/fork  <Alt d> compact/detailed"
+                                "  <Ctrl Enter> go to/resume  <Tab> filters  <Ctrl d> details  <Ctrl k> more  <Alt a> this agent  <Alt w> this folder  <Alt s> titles/text  <Alt z> fuzzy  <Ctrl r> resume/fork  <Alt d> compact/detailed"
                             } else if picker == Picker::Projects {
                                 "  <Tab> sort  <Ctrl k> open with…  <Ctrl d> details"
                             } else {
@@ -3460,6 +3699,13 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                             if panel.close_on_back { "close" } else { "back" }
                         );
                         pick_hints.as_str()
+                    },
+                    View::AgentFilters { .. } => {
+                        "<↑↓> select  <←→> change  <Space> on/off (columns)  <Enter> back  <Esc> back"
+                    },
+                    View::AgentDelete { .. } => "<y> delete  <Esc> cancel",
+                    View::AgentDetails { .. } => {
+                        "<Enter> preview  <Ctrl Enter> go to/resume  <Ctrl r> resume/fork  <Esc> back"
                     },
                     View::SettingValue(index) if SETTINGS[index].accepts_free_text() => {
                         "<↑↓> select  <Tab> edit  <Enter> save to config  <Esc> back"
@@ -3525,8 +3771,12 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                     .color_substring(3, "<Bksp>")
                     .color_substring(3, "<r>")
                     .color_substring(3, "<Ctrl d>")
-                    .color_substring(3, "<Alt Enter>")
+                    .color_substring(3, "<Ctrl Enter>")
                     .color_substring(3, "<Alt d>")
+                    .color_substring(3, "<Alt s>")
+                    .color_substring(3, "<Alt z>")
+                    .color_substring(3, "<Alt w>")
+                    .color_substring(3, "<Alt a>")
                     .color_substring(3, "<n/N>")
                     .color_substring(3, "<PgUp/PgDn>")
                     .color_substring(3, "<Ctrl y>")
@@ -5644,7 +5894,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
 /// The "Notify" row: when to be told about a run (see `Task::notify_every_turn`).
 // The Agents page (see `agents`)
 
-/// What Enter (Alt Enter on the list) does with a conversation.
+/// What Enter (Ctrl Enter on the list) does with a conversation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AgentAction {
     // it runs in a pane Zellij can reach
@@ -5672,7 +5922,8 @@ enum PreviewRow {
         time: u64,
         matches: bool,
     },
-    Text(String),
+    // a row of text, and where the search's words are in it (byte ranges)
+    Text(String, Vec<std::ops::Range<usize>>),
     Blank,
 }
 
@@ -5681,7 +5932,11 @@ impl State {
         self.panels.values().any(|panel| {
             matches!(
                 panel.view,
-                View::Pick(Picker::Agents) | View::AgentPreview(_)
+                View::Pick(Picker::Agents)
+                    | View::AgentPreview(_)
+                    | View::AgentFilters { .. }
+                    | View::AgentDetails { .. }
+                    | View::AgentDelete { .. }
             )
         })
     }
@@ -5692,7 +5947,11 @@ impl State {
             .filter(|(_, panel)| {
                 matches!(
                     panel.view,
-                    View::Pick(Picker::Agents) | View::AgentPreview(_)
+                    View::Pick(Picker::Agents)
+                        | View::AgentPreview(_)
+                        | View::AgentFilters { .. }
+                        | View::AgentDetails { .. }
+                        | View::AgentDelete { .. }
                 )
             })
             .map(|(slot_id, _)| *slot_id)
@@ -5719,37 +5978,46 @@ impl State {
             .map_or(true, |at| now >= at + agents::INDEX_INTERVAL);
         if !self.agent_indexing && index_due {
             self.agent_indexing = true;
-            agents::start(&cache_dir, agents::Job::Index, "");
+            agents::start_index(&cache_dir, self.agent_settings.archive_after);
+        }
+        if self.yazi.is_none() && !self.yazi_probing {
+            self.yazi_probing = true;
+            agents::probe_yazi();
         }
         if !self.agent_live_reading && now >= self.agent_live_read_at + 5 {
             self.agent_live_reading = true;
-            agents::start(&cache_dir, agents::Job::Live, "");
+            agents::start(
+                &cache_dir,
+                agents::Job::Live,
+                &agents::Query::default(),
+                false,
+            );
         }
     }
-    /// Searches the conversations for what was typed: right away, or once the search running is
-    /// done (so that typing does not start a search per key).
-    fn request_agent_search(&mut self, query: &str) {
-        let query = query.trim().to_owned();
-        if query.is_empty() {
+    /// Searches what was said in the conversations for what was typed: right away, or once the
+    /// search running is done (so that typing does not start a search per key). Titles are
+    /// searched as the page is drawn, without this.
+    fn request_agent_search(&mut self, input: &str) {
+        let query = agents::Query::parse(input);
+        if query.words.is_empty() || self.agent_settings.titles_only {
             self.agent_search_next = None;
             return;
         }
         if self.agent_search_running.is_some() {
-            self.agent_search_next = Some(query);
+            self.agent_search_next = Some(input.to_owned());
             return;
         }
-        if self
-            .agent_search
-            .as_ref()
-            .map_or(false, |(q, _)| *q == query)
-        {
+        let fuzzy = self.agent_settings.fuzzy;
+        let key = query.key(fuzzy);
+        if self.agent_search.as_ref().map_or(false, |(k, _)| *k == key) {
             return;
         }
         let Some(cache_dir) = &self.host_cache_dir else {
             return;
         };
-        agents::start(cache_dir, agents::Job::Search, &query);
-        self.agent_search_running = Some(query);
+        agents::start(cache_dir, agents::Job::Search, &query, fuzzy);
+        self.agent_search_running = Some(key);
+        self.agent_search_input = input.to_owned();
     }
     fn handle_agents_outcome(&mut self, outcome: agents::Outcome) -> RenderResponse {
         let now = tasks::now();
@@ -5762,8 +6030,9 @@ impl State {
                         self.agent_index_error = None;
                         self.agent_conversations = agents::load_conversations();
                         // (what was added may match too)
-                        if let Some((query, _)) = self.agent_search.take() {
-                            self.request_agent_search(&query);
+                        if self.agent_search.take().is_some() {
+                            let input = self.agent_search_input.clone();
+                            self.request_agent_search(&input);
                         }
                     },
                     Err(e) => self.agent_index_error = Some(e),
@@ -5777,13 +6046,53 @@ impl State {
                 }
                 self.agent_processes = processes;
             },
+            agents::Outcome::Restored(agent, id, result) => {
+                let pending = self.agent_pending_resume.take();
+                match (result, pending) {
+                    (Ok(()), Some((entry, client_id)))
+                        if entry.agent == agent && entry.id == id =>
+                    {
+                        self.status = None;
+                        self.launch_resume(&entry, client_id);
+                    },
+                    (Err(e), _) => {
+                        self.status = Some(Status::Error(format!(
+                            "could not move it back from the archive: {}",
+                            e
+                        )))
+                    },
+                    _ => {},
+                }
+                // (the index has its transcript where it is now)
+                self.agent_indexed_at = None;
+                self.refresh_agents();
+            },
+            agents::Outcome::Deleted(result) => {
+                self.status = Some(match result {
+                    Ok(count) => Status::Done(format!(
+                        "deleted {} conversation{}",
+                        count,
+                        if count == 1 { "" } else { "s" }
+                    )),
+                    Err(e) => Status::Error(format!("could not delete: {}", e)),
+                });
+                self.agent_conversations = agents::load_conversations();
+                if self.agent_search.take().is_some() {
+                    let input = self.agent_search_input.clone();
+                    self.request_agent_search(&input);
+                }
+            },
+            agents::Outcome::Yazi(installed) => {
+                self.yazi_probing = false;
+                self.yazi = Some(installed);
+                return RenderResponse::Nothing;
+            },
             agents::Outcome::Searched(query, results) => {
                 self.agent_search_running = None;
-                self.agent_search = Some((query.clone(), results));
+                self.agent_search = Some((query, results));
+                // (which does nothing if it is the search just done)
                 if let Some(next) = self.agent_search_next.take() {
-                    if next != query {
-                        self.request_agent_search(&next);
-                    }
+                    self.request_agent_search(&next);
                 }
             },
         }
@@ -5797,31 +6106,87 @@ impl State {
             &self.agent_processes,
         )
     }
-    /// The conversations the Agents page shows: those that match what was typed (as the search
-    /// found them, or by their title until it is done) and the filter.
+    /// The conversations the Agents page shows: those in the folders typed (`in:<path>`) that
+    /// match the words typed - by their title, or by what was said as the search found it (by
+    /// their title until it is done) - and the filter.
     fn agent_entries(&self, panel: &Panel) -> Vec<agents::Entry> {
-        let all = self.all_agent_entries();
-        let query = panel.input.trim();
-        let shown = if query.is_empty() {
-            all
-        } else {
-            match &self.agent_search {
-                Some((_, Ok(results))) => agents::search_entries(&all, results),
-                _ => {
-                    let words = agents::query_words(query);
-                    all.into_iter()
-                        .filter(|e| {
-                            let title = e.title.to_lowercase();
-                            words.iter().all(|w| title.contains(w.as_str()))
-                        })
-                        .collect()
-                },
-            }
-        };
-        shown
+        let query = agents::Query::parse(&panel.input);
+        let all: Vec<agents::Entry> = self
+            .all_agent_entries()
             .into_iter()
-            .filter(|e| panel.agent_filter.keeps(e))
-            .collect()
+            .filter(|e| agents::in_folders(e.cwd.as_deref(), &query.folders))
+            .filter(|e| {
+                panel
+                    .agent_filters
+                    .keeps(e, panel.agent_folder_here.as_deref())
+            })
+            .collect();
+        let mut shown = self.matching_agent_entries(&query, all);
+        panel.agent_filters.sort(&mut shown);
+        shown
+    }
+    /// Of `all`, those that match the words of `query`, the best first if fuzzy or found by the
+    /// search.
+    fn matching_agent_entries(
+        &self,
+        query: &agents::Query,
+        all: Vec<agents::Entry>,
+    ) -> Vec<agents::Entry> {
+        let settings = self.agent_settings;
+        if query.words.is_empty() {
+            return all;
+        }
+        // titles: those with the words (and the text in quotes), the ones with all that was typed
+        // together first, then the best match if fuzzy
+        let sentence = query.sentence();
+        let phrases: Vec<String> = query
+            .phrases
+            .iter()
+            .map(|p| agents::phrase_key(p))
+            .collect();
+        let by_title = |fuzzy: bool| {
+            let mut scored: Vec<(bool, i64, agents::Entry)> = all
+                .iter()
+                .filter_map(|e| {
+                    let key = agents::phrase_key(&e.title);
+                    if !phrases.iter().all(|p| key.contains(p.as_str())) {
+                        return None;
+                    }
+                    let whole = sentence
+                        .as_ref()
+                        .map_or(false, |s| key.contains(s.as_str()));
+                    agents::title_match(&e.title, &query.words, fuzzy)
+                        .map(|(score, _)| (whole, score, e.clone()))
+                })
+                .collect();
+            scored.sort_by_key(|(whole, score, _)| {
+                (
+                    std::cmp::Reverse(*whole),
+                    std::cmp::Reverse(if fuzzy { *score } else { 0 }),
+                )
+            });
+            scored.into_iter().map(|(_, _, e)| e).collect::<Vec<_>>()
+        };
+        if settings.titles_only {
+            return by_title(settings.fuzzy);
+        }
+        match &self.agent_search {
+            Some((_, Ok(results))) => agents::search_entries(&all, results),
+            _ => by_title(false),
+        }
+    }
+    /// Changes how the Agents page searches, and searches again that way.
+    fn change_agent_settings(
+        &mut self,
+        panel: &mut Panel,
+        change: impl FnOnce(&mut agents::SearchSettings),
+    ) {
+        change(&mut self.agent_settings);
+        self.agent_settings.save();
+        panel.selected = 0;
+        panel.scroll_offset = 0;
+        let input = panel.input.clone();
+        self.request_agent_search(&input);
     }
     fn agent_items(&self, panel: &Panel) -> Vec<Item> {
         let now = tasks::now();
@@ -5847,19 +6212,548 @@ impl State {
             .into_iter()
             .find(|e| e.agent == agent && e.id == id)
     }
-    fn cycle_agent_filter(&self, panel: &mut Panel, step: isize) {
-        let filters: Vec<agents::Filter> = agents::filters(&self.all_agent_entries())
-            .into_iter()
-            .map(|(filter, _)| filter)
-            .collect();
-        let index = filters
-            .iter()
-            .position(|filter| *filter == panel.agent_filter)
-            .unwrap_or(0) as isize;
-        panel.agent_filter =
-            filters[(index + step).rem_euclid(filters.len() as isize) as usize].clone();
-        panel.selected = 0;
+    /// <Tab> on the Agents page: the filter view.
+    fn open_agent_filters(&mut self, slot_id: SlotId, panel: &mut Panel) {
+        let here = self.default_task_cwd(panel.client_id);
+        let trimmed = here.trim_end_matches(['/', '\\']);
+        // (but a root, eg. `C:\` or `/`, as it is)
+        let here = if trimmed.is_empty() || trimmed.ends_with(':') {
+            here.clone()
+        } else {
+            trimmed.to_owned()
+        };
+        panel.agent_folder_here = Some(here);
+        let back_selected = panel.selected;
+        set_view(
+            slot_id,
+            panel,
+            View::AgentFilters {
+                row: 0,
+                back_selected,
+                column: 0,
+            },
+        );
         panel.scroll_offset = 0;
+    }
+    /// The choices of a row of the filter view that has some (`<←→>`), and which is chosen.
+    fn agent_filter_choices(
+        &self,
+        panel: &Panel,
+        row: &agents::FilterRow,
+        all: &[agents::Entry],
+    ) -> (Vec<String>, usize) {
+        use agents::FilterRow;
+        let filters = &panel.agent_filters;
+        let settings = self.agent_settings;
+        match row {
+            FilterRow::SearchIn => (
+                vec!["Entire conversation".to_owned(), "Titles".to_owned()],
+                usize::from(settings.titles_only),
+            ),
+            FilterRow::Fuzzy => (
+                vec!["Off".to_owned(), "On".to_owned()],
+                usize::from(settings.fuzzy),
+            ),
+            FilterRow::Sort => (
+                agents::Sort::ALL
+                    .iter()
+                    .map(|s| s.label().to_owned())
+                    .collect(),
+                agents::Sort::ALL
+                    .iter()
+                    .position(|s| *s == filters.sort)
+                    .unwrap_or(0),
+            ),
+            FilterRow::Agent => {
+                let counts = agents::agent_counts(all);
+                let mut choices = vec![format!("All {}", all.len())];
+                choices.extend(
+                    counts
+                        .iter()
+                        .map(|(agent, count)| format!("{} {}", agents::agent_label(agent), count)),
+                );
+                let chosen = filters
+                    .agent
+                    .as_ref()
+                    .and_then(|a| counts.iter().position(|(agent, _)| agent == a))
+                    .map_or(0, |i| i + 1);
+                (choices, chosen)
+            },
+            FilterRow::Show => (
+                vec![
+                    format!("All {}", all.len()),
+                    format!("Live {}", all.iter().filter(|e| e.live.is_some()).count()),
+                ],
+                usize::from(filters.live_only),
+            ),
+            FilterRow::Archive => (
+                agents::ARCHIVE_AFTER
+                    .iter()
+                    .map(|days| match days {
+                        0 => "Never".to_owned(),
+                        7 => "After a week".to_owned(),
+                        days => format!("After {} weeks", days / 7),
+                    })
+                    .collect(),
+                agents::ARCHIVE_AFTER
+                    .iter()
+                    .position(|days| *days == settings.archive_after)
+                    .unwrap_or(0),
+            ),
+            FilterRow::Columns => {
+                let cursor = match panel.view {
+                    View::AgentFilters { column, row, .. }
+                        if agents::FILTER_ROWS.get(row) == Some(&FilterRow::Columns) =>
+                    {
+                        column
+                    },
+                    _ => usize::MAX,
+                };
+                (
+                    agents::Columns::NAMES
+                        .iter()
+                        .enumerate()
+                        .map(|(i, name)| {
+                            let mark = if settings.columns.get(i) {
+                                "■"
+                            } else {
+                                "□"
+                            };
+                            format!("{} {}", mark, name)
+                        })
+                        .collect(),
+                    cursor,
+                )
+            },
+            FilterRow::Folder => {
+                let here = panel
+                    .agent_folder_here
+                    .as_deref()
+                    .map(agents::home_as_tilde)
+                    .unwrap_or_else(|| "?".to_owned());
+                let (other, chosen) = match &filters.folder {
+                    agents::FolderFilter::All => ("in: (type)".to_owned(), 0),
+                    agents::FolderFilter::Current => ("in: (type)".to_owned(), 1),
+                    agents::FolderFilter::Path(path) => (agents::home_as_tilde(path), 2),
+                    agents::FolderFilter::Typed(text) => (format!("in: {}_", text), 2),
+                };
+                (
+                    vec!["All folders".to_owned(), format!("Current {}", here), other],
+                    chosen,
+                )
+            },
+        }
+    }
+    /// Chooses the `choice`th choice of a row of the filter view (a folder row: that folder).
+    fn choose_agent_filter(&mut self, panel: &mut Panel, row: &agents::FilterRow, choice: usize) {
+        use agents::FilterRow;
+        match row {
+            FilterRow::SearchIn => {
+                self.change_agent_settings(panel, |s| s.titles_only = choice == 1)
+            },
+            FilterRow::Fuzzy => self.change_agent_settings(panel, |s| s.fuzzy = choice == 1),
+            FilterRow::Sort => {
+                panel.agent_filters.sort = agents::Sort::ALL[choice % agents::Sort::ALL.len()]
+            },
+            FilterRow::Agent => {
+                let counts = agents::agent_counts(&self.all_agent_entries());
+                panel.agent_filters.agent = choice
+                    .checked_sub(1)
+                    .and_then(|i| counts.get(i))
+                    .map(|(agent, _)| agent.clone());
+            },
+            FilterRow::Show => panel.agent_filters.live_only = choice == 1,
+            FilterRow::Archive => {
+                self.agent_settings.archive_after =
+                    agents::ARCHIVE_AFTER[choice % agents::ARCHIVE_AFTER.len()];
+                self.agent_settings.save();
+                // (moved at the next index, soon)
+                self.agent_indexed_at = None;
+            },
+            // (moves the cursor: <Space> turns the column on or off)
+            FilterRow::Columns => {
+                if let View::AgentFilters { column, .. } = &mut panel.view {
+                    *column = choice % agents::Columns::NAMES.len();
+                }
+            },
+            FilterRow::Folder => {
+                let folder = &mut panel.agent_filters.folder;
+                *folder = match choice {
+                    0 => agents::FolderFilter::All,
+                    1 => agents::FolderFilter::Current,
+                    // (what was there, else something to type)
+                    _ => match folder {
+                        agents::FolderFilter::Path(_) | agents::FolderFilter::Typed(_) => {
+                            folder.clone()
+                        },
+                        _ => agents::FolderFilter::Typed(String::new()),
+                    },
+                };
+            },
+        }
+    }
+    fn handle_agent_filters_key(
+        &mut self,
+        slot_id: SlotId,
+        panel: &mut Panel,
+        row: usize,
+        back_selected: usize,
+        key: &KeyWithModifier,
+    ) -> bool {
+        let ctrl = key.has_modifiers(&[KeyModifier::Ctrl]);
+        let rows = agents::FILTER_ROWS;
+        let row = row.min(rows.len() - 1);
+        let current = rows[row];
+        let back = |panel: &mut Panel| {
+            set_view(slot_id, panel, View::Pick(Picker::Agents));
+            panel.selected = back_selected;
+            panel.scroll_offset = 0;
+        };
+        let last = rows.len().saturating_sub(1) as isize;
+        let column = match panel.view {
+            View::AgentFilters { column, .. } => column,
+            _ => 0,
+        };
+        let go = |panel: &mut Panel, delta: isize| {
+            panel.view = View::AgentFilters {
+                row: (row as isize + delta).clamp(0, last) as usize,
+                back_selected,
+                column,
+            };
+        };
+        let all = self.all_agent_entries();
+        let (choices, chosen) = self.agent_filter_choices(panel, &current, &all);
+        let plain = key.has_no_modifiers();
+        // on the folder row, what is typed is a folder (part of its path)
+        if current == agents::FilterRow::Folder {
+            let typed = match &panel.agent_filters.folder {
+                agents::FolderFilter::Typed(text) => Some(text.clone()),
+                _ => None,
+            };
+            let shift = key.has_modifiers(&[KeyModifier::Shift]);
+            let edited = match key.bare_key {
+                BareKey::Char(c) if plain || shift => {
+                    Some(format!("{}{}", typed.unwrap_or_default(), c))
+                },
+                BareKey::Backspace if plain => typed.map(|mut text| {
+                    text.pop();
+                    text
+                }),
+                BareKey::Char('u') if ctrl => Some(String::new()),
+                _ => None,
+            };
+            if let Some(text) = edited {
+                panel.agent_filters.folder = agents::FolderFilter::Typed(text);
+                return true;
+            }
+        }
+        if current == agents::FilterRow::Columns && key.bare_key == BareKey::Char(' ') && plain {
+            self.agent_settings.columns.toggle(column);
+            self.agent_settings.save();
+            return true;
+        }
+        match key.bare_key {
+            BareKey::Esc | BareKey::Tab if plain => back(panel),
+            BareKey::Char('c') if ctrl => self.close_panel(slot_id, panel),
+            BareKey::Up | BareKey::Char('k') if plain => go(panel, -1),
+            BareKey::Char('p') if ctrl => go(panel, -1),
+            BareKey::Down | BareKey::Char('j') if plain => go(panel, 1),
+            BareKey::Char('n') if ctrl => go(panel, 1),
+            BareKey::PageUp if plain => go(panel, -10),
+            BareKey::PageDown if plain => go(panel, 10),
+            BareKey::Home if plain => go(panel, -last - 1),
+            BareKey::End if plain => go(panel, last + 1),
+            BareKey::Char(c) if plain && c.is_ascii_digit() => {
+                let n = c.to_digit(10).unwrap_or(0) as usize;
+                if n >= 1 && n <= rows.len() {
+                    go(panel, n as isize - 1 - row as isize);
+                }
+            },
+            BareKey::Left | BareKey::Char('h') if plain && !choices.is_empty() => {
+                let choice = (chosen + choices.len() - 1) % choices.len();
+                self.choose_agent_filter(panel, &current, choice);
+            },
+            BareKey::Right | BareKey::Char('l') if plain && !choices.is_empty() => {
+                self.choose_agent_filter(panel, &current, (chosen + 1) % choices.len());
+            },
+            BareKey::Char(' ') if plain && !choices.is_empty() => {
+                self.choose_agent_filter(panel, &current, (chosen + 1) % choices.len());
+            },
+            BareKey::Enter if plain => back(panel),
+            _ => return false,
+        }
+        true
+    }
+    /// The secondary menu (<Ctrl k>) of a conversation of the Agents page.
+    fn agent_menu_entries(&self, agent: &str, id: &str) -> Vec<(String, &'static str, MenuAction)> {
+        let Some(entry) = self.agent_entry(agent, id) else {
+            return vec![];
+        };
+        let main = match self.agent_action(&entry) {
+            AgentAction::GoTo => "Go to it",
+            AgentAction::Fork => "Fork it in a new tab",
+            AgentAction::Resume => "Continue it in a new tab",
+        };
+        let resume = if entry.live.is_some() {
+            "Fork it in a new tab"
+        } else {
+            "Continue it in a new tab"
+        };
+        let mut entries = vec![
+            ("Preview".to_owned(), "Enter", MenuAction::AgentPreview),
+            (
+                "Details: tokens, cost, dates".to_owned(),
+                "Ctrl d",
+                MenuAction::AgentDetails,
+            ),
+            (main.to_owned(), "Ctrl Enter", MenuAction::AgentMain),
+        ];
+        if main != resume {
+            entries.push((resume.to_owned(), "Ctrl r", MenuAction::AgentResume));
+        }
+        entries.push((
+            format!(
+                "Show only {} conversations",
+                agents::agent_label(&entry.agent)
+            ),
+            "Alt a",
+            MenuAction::AgentOnlyAgent,
+        ));
+        if let Some(cwd) = &entry.cwd {
+            entries.push((
+                format!("Show only conversations in {}", agents::home_as_tilde(cwd)),
+                "Alt w",
+                MenuAction::AgentOnlyFolder,
+            ));
+        }
+        let opener = if self.yazi == Some(true) {
+            "yazi"
+        } else {
+            "a new pane"
+        };
+        if entry.cwd.is_some() {
+            entries.push((
+                format!("Open its folder in {}", opener),
+                "",
+                MenuAction::AgentOpenFolder,
+            ));
+        }
+        if entry.transcript.is_some() && !entry.transcript_gone {
+            entries.push((
+                if entry.archived() {
+                    format!("Open the archive (its transcript) in {}", opener)
+                } else {
+                    format!("Open its transcript's folder in {}", opener)
+                },
+                "",
+                MenuAction::AgentOpenTranscriptFolder,
+            ));
+        }
+        if entry.live.is_none() && entry.indexed {
+            entries.push((
+                "Delete this conversation".to_owned(),
+                "",
+                MenuAction::AgentDelete,
+            ));
+        }
+        entries.push((
+            "Delete all the conversations shown…".to_owned(),
+            "",
+            MenuAction::AgentDeleteShown,
+        ));
+        entries
+    }
+    /// Opens a folder of the host: in yazi, if it is installed, else in a new terminal pane.
+    fn open_folder(&mut self, folder: &str) {
+        if self.yazi == Some(true) {
+            self.open_in_large_pane("yazi", vec![folder.to_owned()], PathBuf::from(folder));
+        } else {
+            open_terminal(PathBuf::from(folder));
+        }
+    }
+    /// Asks whether to delete these conversations (but those that run, which are left out).
+    fn ask_to_delete_agents(
+        &mut self,
+        slot_id: SlotId,
+        panel: &mut Panel,
+        entries: &[agents::Entry],
+    ) {
+        let conversations: Vec<(String, String, String)> = entries
+            .iter()
+            .filter(|e| e.live.is_none() && e.indexed)
+            .map(|e| (e.agent.clone(), e.id.clone(), e.title.clone()))
+            .collect();
+        if conversations.is_empty() {
+            self.status = Some(Status::Error(
+                "nothing to delete (those that run are not)".to_owned(),
+            ));
+            return;
+        }
+        let (back_input, back_selected) = (panel.input.clone(), panel.selected);
+        set_view(
+            slot_id,
+            panel,
+            View::AgentDelete {
+                conversations,
+                back_input,
+                back_selected,
+            },
+        );
+    }
+    fn render_agent_delete(
+        &self,
+        conversations: &[(String, String, String)],
+        rows: usize,
+        cols: usize,
+    ) {
+        let count = conversations.len();
+        let title = format!(
+            " Delete {} conversation{}?",
+            count,
+            if count == 1 { "" } else { "s" }
+        );
+        let text = Text::from(truncate(&title, cols)).error_color_range(1..title.chars().count());
+        print_text_with_coordinates(text, 0, 0, Some(cols), None);
+        let mut lines = vec![
+            " Their transcripts are deleted from disk, for good.".to_owned(),
+            " Those that run are left out.".to_owned(),
+            String::new(),
+        ];
+        let room = rows.saturating_sub(7);
+        for (agent, _, title) in conversations.iter().take(room) {
+            lines.push(format!("   {}  {}", title, agents::agent_label(agent)));
+        }
+        if count > room {
+            lines.push(format!("   … and {} more", count - room));
+        }
+        for (index, line) in lines.iter().enumerate() {
+            let y = 2 + index;
+            if y + 1 >= rows {
+                break;
+            }
+            let text = Text::from(truncate(line, cols));
+            let text = if index < 2 { text.dim_all() } else { text };
+            print_text_with_coordinates(text, 0, y, Some(cols), None);
+        }
+    }
+    /// Only the conversations of the agent (`AgentOnlyAgent`) or in the folder (`AgentOnlyFolder`)
+    /// of `entry` - or all of them again, if they are the only ones shown already.
+    fn toggle_agent_filter(
+        &mut self,
+        panel: &mut Panel,
+        entry: &agents::Entry,
+        action: MenuAction,
+    ) {
+        let filters = &mut panel.agent_filters;
+        match action {
+            MenuAction::AgentOnlyAgent => {
+                filters.agent = if filters.agent.as_ref() == Some(&entry.agent) {
+                    None
+                } else {
+                    Some(entry.agent.clone())
+                };
+            },
+            MenuAction::AgentOnlyFolder => {
+                let Some(cwd) = &entry.cwd else {
+                    self.status = Some(Status::Error("its folder is not known".to_owned()));
+                    return;
+                };
+                let same = match &filters.folder {
+                    agents::FolderFilter::Path(path) => {
+                        agents::under_folder(Some(cwd), path)
+                            && agents::under_folder(Some(path), cwd)
+                    },
+                    _ => false,
+                };
+                filters.folder = if same {
+                    agents::FolderFilter::All
+                } else {
+                    agents::FolderFilter::Path(cwd.clone())
+                };
+            },
+            _ => return,
+        }
+        // (the same conversation stays selected, if it is still shown)
+        let shown = self.agent_entries(panel);
+        panel.selected = shown
+            .iter()
+            .position(|e| e.agent == entry.agent && e.id == entry.id)
+            .unwrap_or(0);
+        panel.scroll_offset = 0;
+    }
+    /// The filter view: how to search and what to show, a row each, then the folders to choose
+    /// from.
+    fn render_agent_filters(&self, panel: &mut Panel, row: usize, rows: usize, cols: usize) {
+        use agents::FilterRow;
+        let title = " Filters";
+        let right = format!("{} shown ", self.agent_entries(panel).len());
+        let line = format!(
+            "{}{}{}",
+            title,
+            " ".repeat(cols.saturating_sub(title.len() + right.len())),
+            right
+        );
+        let text = Text::from(truncate(&line, cols))
+            .color_range(2, 0..title.len())
+            .dim_range(title.len()..);
+        print_text_with_coordinates(text, 0, 0, Some(cols), None);
+        let all = self.all_agent_entries();
+        let row = row.min(agents::FILTER_ROWS.len() - 1);
+        const LABEL: usize = 12;
+        for (index, filter_row) in agents::FILTER_ROWS.iter().enumerate() {
+            let y = 2 + index;
+            if y + 1 >= rows {
+                break;
+            }
+            let label = match filter_row {
+                FilterRow::SearchIn => "Search in",
+                FilterRow::Fuzzy => "Fuzzy",
+                FilterRow::Sort => "Sort",
+                FilterRow::Agent => "Agent",
+                FilterRow::Show => "Show",
+                FilterRow::Folder => "Folder",
+                FilterRow::Columns => "Columns",
+                FilterRow::Archive => "Archive",
+            };
+            let mut line = format!(" {:<LABEL$}", label);
+            // the choice chosen (colored) and the parts that are dim
+            let mut chosen_range = None;
+            let mut dim_ranges = vec![];
+            match filter_row {
+                _ => {
+                    let (choices, chosen) = self.agent_filter_choices(panel, filter_row, &all);
+                    for (n, choice) in choices.iter().enumerate() {
+                        let start = line.chars().count();
+                        let shown = if n == chosen {
+                            format!("[{}]", choice)
+                        } else {
+                            format!(" {} ", choice)
+                        };
+                        let len = shown.chars().count();
+                        line.push_str(&shown);
+                        line.push(' ');
+                        if n == chosen {
+                            chosen_range = Some(start..start + len);
+                        } else {
+                            dim_ranges.push(start..start + len);
+                        }
+                    }
+                },
+            }
+            let line = format!("{:<cols$}", truncate(&line, cols));
+            let mut text = Text::from(line.as_str()).dim_range(0..(1 + LABEL).min(cols));
+            for range in dim_ranges.into_iter().filter(|r| r.end <= cols) {
+                text = text.dim_range(range);
+            }
+            if let Some(range) = chosen_range.filter(|r| r.end <= cols) {
+                text = text.color_range(3, range);
+            }
+            if index == row {
+                text = text.selected();
+            }
+            print_text_with_coordinates(text, 0, y, Some(cols), None);
+            panel.add_hit(y, 1, index);
+        }
     }
     /// What Enter does with a conversation: goes to it if it runs in a pane Zellij can reach,
     /// else continues it in a new tab (as a fork if it runs elsewhere).
@@ -5892,11 +6786,26 @@ impl State {
     }
     /// Continues a conversation in a new tab (as a fork if it runs now).
     fn resume_agent(&mut self, entry: &agents::Entry, client_id: Option<ClientId>) {
+        // (Claude Code finds the transcript only where it keeps them: moved back first)
+        if entry.archived() && entry.live.is_none() {
+            if let Some(cache_dir) = &self.host_cache_dir {
+                agents::start_restore(cache_dir, &entry.agent, &entry.id);
+                self.agent_pending_resume = Some((entry.clone(), client_id));
+                self.status = Some(Status::Saving(
+                    "moving it back from the archive…".to_owned(),
+                ));
+                return;
+            }
+        }
+        self.launch_resume(entry, client_id);
+    }
+    fn launch_resume(&mut self, entry: &agents::Entry, client_id: Option<ClientId>) {
         let Some((program, args)) = agents::resume_command(entry) else {
-            self.status = Some(Status::Error(format!(
-                "cannot continue {} conversations",
-                entry.agent
-            )));
+            self.status = Some(Status::Error(if entry.transcript_gone {
+                "its transcript was deleted, so it cannot be continued".to_owned()
+            } else {
+                format!("cannot continue {} conversations", entry.agent)
+            }));
             return;
         };
         let cwd = entry
@@ -5912,13 +6821,242 @@ impl State {
             should_change_focus_to_new_tab,
         );
     }
+    /// The details of a conversation: when, where, its transcript, and the tokens it used and
+    /// what they would cost.
+    fn open_agent_details(&mut self, slot_id: SlotId, panel: &mut Panel, entry: &agents::Entry) {
+        let (back_input, back_selected) = (panel.input.clone(), panel.selected);
+        set_view(
+            slot_id,
+            panel,
+            View::AgentDetails {
+                agent: entry.agent.clone(),
+                id: entry.id.clone(),
+                back_input,
+                back_selected,
+            },
+        );
+    }
+    fn handle_agent_details_key(
+        &mut self,
+        slot_id: SlotId,
+        panel: &mut Panel,
+        agent: &str,
+        id: &str,
+        back_input: String,
+        back_selected: usize,
+        key: &KeyWithModifier,
+    ) -> bool {
+        let ctrl = key.has_modifiers(&[KeyModifier::Ctrl]);
+        let back = |panel: &mut Panel| {
+            set_view(slot_id, panel, View::Pick(Picker::Agents));
+            panel.input = back_input.clone();
+            panel.input_after = 0;
+            panel.selected = back_selected;
+        };
+        let entry = self.agent_entry(agent, id);
+        match key.bare_key {
+            BareKey::Esc | BareKey::Backspace if key.has_no_modifiers() => back(panel),
+            BareKey::Char('c') if ctrl => close(slot_id),
+            BareKey::Enter if key.has_no_modifiers() => {
+                if let Some(entry) = entry {
+                    // (the preview goes back to the list, as it was)
+                    back(panel);
+                    self.open_agent_preview(slot_id, panel, &entry);
+                }
+            },
+            BareKey::Enter if ctrl => {
+                if let Some(entry) = entry {
+                    close(slot_id);
+                    self.do_agent_action(&entry, panel.client_id);
+                }
+            },
+            BareKey::Char('r') if ctrl => {
+                if let Some(entry) = entry {
+                    if agents::resume_command(&entry).is_some() {
+                        close(slot_id);
+                    }
+                    self.resume_agent(&entry, panel.client_id);
+                }
+            },
+            _ => return false,
+        }
+        true
+    }
+    fn render_agent_details(&self, agent: &str, id: &str, rows: usize, cols: usize) {
+        let Some(entry) = self.agent_entry(agent, id) else {
+            let text =
+                Text::from(truncate(" This conversation is gone from the index", cols)).dim_all();
+            print_text_with_coordinates(text, 0, 0, Some(cols), None);
+            return;
+        };
+        let now = tasks::now();
+        let offset = self.utc_offset();
+        // its title and state
+        let badge = entry.badge(now);
+        let badge_len = badge.chars().count();
+        let title = truncate(&entry.title, cols.saturating_sub(badge_len + 4));
+        let title_len = title.chars().count();
+        let line = format!(
+            " {}{}{} ",
+            title,
+            " ".repeat(cols.saturating_sub(title_len + badge_len + 2)),
+            badge
+        );
+        let text = Text::from(line.as_str())
+            .color_range(2, 1..1 + title_len)
+            .dim_range(1 + title_len..);
+        print_text_with_coordinates(text, 0, 0, Some(cols), None);
+        // (a time, and how long ago)
+        let when = |at: u64| {
+            if at == 0 {
+                "not known".to_owned()
+            } else {
+                format!(
+                    "{} ({} ago)",
+                    tasks::format_time(at, now, offset),
+                    tasks::format_duration(now.saturating_sub(at))
+                )
+            }
+        };
+        const LABEL: usize = 13;
+        let mut lines: Vec<(String, String)> = vec![];
+        let mut field = |label: &str, value: String| lines.push((label.to_owned(), value));
+        field("Agent", entry.agent.clone());
+        field(
+            "State",
+            match (&entry.live, &entry.zellij_session) {
+                (Some(_), Some(session)) => format!("running in session {}", session),
+                (Some(_), None) => "running".to_owned(),
+                (None, _) => "not running".to_owned(),
+            },
+        );
+        field(
+            "Folder",
+            entry
+                .cwd
+                .as_deref()
+                .map(agents::home_as_tilde)
+                .unwrap_or_else(|| "not known".to_owned()),
+        );
+        field("Created", when(entry.started));
+        field("Last active", when(entry.updated));
+        if entry.messages > 0 {
+            field("Messages", entry.messages.to_string());
+        }
+        field("Id", entry.id.clone());
+        field(
+            "Transcript",
+            match (&entry.transcript, entry.transcript_gone) {
+                (_, true) => "deleted (by the agent) - the index keeps what it read".to_owned(),
+                (Some(path), false) if entry.archived() => {
+                    format!("archived: {}", agents::home_as_tilde(path))
+                },
+                (Some(path), false) => agents::home_as_tilde(path),
+                (None, false) => "not indexed yet".to_owned(),
+            },
+        );
+        lines.push((String::new(), String::new()));
+        // the tokens, and what they would cost at API prices
+        let stats = entry.stats();
+        let count = claude_sessions::format_count;
+        if stats.models.is_empty() {
+            lines.push((
+                "Tokens".to_owned(),
+                if entry.indexed {
+                    "none counted".to_owned()
+                } else {
+                    "not counted yet (the index has not read it)".to_owned()
+                },
+            ));
+        } else {
+            let read: u64 = stats.models.iter().map(|m| m.cache_read).sum();
+            let written: u64 = stats
+                .models
+                .iter()
+                .map(|m| m.cache_write_5m + m.cache_write_1h)
+                .sum();
+            lines.push((
+                "Tokens".to_owned(),
+                format!(
+                    "{} in ({} read from the cache, {} written to it) · {} out",
+                    count(stats.tokens_in()),
+                    count(read),
+                    count(written),
+                    count(stats.tokens_out())
+                ),
+            ));
+            let (cost, all_known) = stats.cost();
+            let codex = stats.models.iter().any(|m| m.model.starts_with("gpt-"));
+            lines.push((
+                "Cost".to_owned(),
+                format!(
+                    "≈ ${:.2} at API prices{}{}",
+                    cost,
+                    if codex { " (GPT-5's, an estimate)" } else { "" },
+                    if all_known {
+                        ""
+                    } else {
+                        " - without the models whose prices are not known"
+                    }
+                ),
+            ));
+            // by model
+            lines.push((String::new(), String::new()));
+            let width = stats
+                .models
+                .iter()
+                .map(|m| m.model.chars().count())
+                .max()
+                .unwrap_or(0)
+                .max(5);
+            lines.push((
+                "By model".to_owned(),
+                format!(
+                    "{:<width$}  {:>7}  {:>7}  {:>7}  {:>7}  {:>9}",
+                    "", "input", "written", "read", "output", "cost"
+                ),
+            ));
+            for model in &stats.models {
+                lines.push((
+                    String::new(),
+                    format!(
+                        "{:<width$}  {:>7}  {:>7}  {:>7}  {:>7}  {:>9}",
+                        model.model,
+                        count(model.input),
+                        count(model.cache_write_5m + model.cache_write_1h),
+                        count(model.cache_read),
+                        count(model.output),
+                        model
+                            .cost()
+                            .map_or("?".to_owned(), |cost| format!("${:.2}", cost))
+                    ),
+                ));
+            }
+        }
+        for (index, (label, value)) in lines.iter().enumerate() {
+            let y = 2 + index;
+            if y + 1 >= rows {
+                break;
+            }
+            let line = format!(" {:<LABEL$}{}", label, value);
+            let label_len = 1 + LABEL.max(label.chars().count());
+            let text = Text::from(truncate(&line, cols)).dim_range(0..label_len.min(cols));
+            print_text_with_coordinates(text, 0, y, Some(cols), None);
+        }
+    }
     fn open_agent_preview(&mut self, slot_id: SlotId, panel: &mut Panel, entry: &agents::Entry) {
         let preview = AgentPreview {
             agent: entry.agent.clone(),
             id: entry.id.clone(),
             scroll: None,
             start_at: entry.hits.first().map(|hit| hit.line),
-            words: agents::query_words(&panel.input),
+            match_row: None,
+            words: agents::highlight_words(&agents::Query::parse(&panel.input), entry),
+            all_of: if entry.whole || !entry.terms.is_empty() {
+                vec![]
+            } else {
+                agents::Query::parse(&panel.input).words
+            },
             back_input: panel.input.clone(),
             back_selected: panel.selected,
             rows_shown: 0,
@@ -5993,6 +7131,7 @@ impl State {
                 let (input, selected) = (preview.back_input.clone(), preview.back_selected);
                 set_view(slot_id, panel, View::Pick(Picker::Agents));
                 panel.input = input;
+                panel.input_after = 0;
                 panel.selected = selected;
             },
             BareKey::Char('c') if ctrl => close(slot_id),
@@ -6017,36 +7156,60 @@ impl State {
     /// The filters of the Agents page (<Tab> goes through them), and what it is doing. (The
     /// title is in the pane frame already.)
     fn render_agents_header(&self, panel: &Panel, cols: usize) {
-        let filters = agents::filters(&self.all_agent_entries());
-        let mut line = String::new();
-        let mut selected = 0..0;
-        for (filter, count) in filters {
-            if count == 0 && filter != agents::Filter::All && filter != panel.agent_filter {
-                continue;
-            }
-            let tab = format!(" {} {} ", filter.label(), count);
-            if filter == panel.agent_filter {
-                selected = line.chars().count()..line.chars().count() + tab.chars().count();
-            }
-            line.push_str(&tab);
+        // what is shown: the filters that are on (or all), and <Tab> to change them
+        let mut labels = panel
+            .agent_filters
+            .labels(panel.agent_folder_here.as_deref());
+        if labels.is_empty() {
+            labels.push("All conversations".to_owned());
         }
-        let query = panel.input.trim();
-        let status = if self.agent_search_running.is_some() && !query.is_empty() {
-            "searching…".to_owned()
-        } else if !query.is_empty() {
-            match &self.agent_search {
-                Some((_, Err(e))) => format!("search failed: {}", e),
-                Some((_, Ok(results))) => format!("{} found", results.len()),
-                None => String::new(),
+        let mut line = format!(" {}  ", labels.join(" · "));
+        let filters_end = line.chars().count().saturating_sub(2);
+        line.push_str("<Tab> filters");
+        let selected = 1..filters_end;
+        let query = agents::Query::parse(&panel.input);
+        let settings = self.agent_settings;
+        let searching_text = !query.words.is_empty() && !settings.titles_only;
+        let found = if searching_text {
+            if self.agent_search_running.is_some() {
+                "searching…".to_owned()
+            } else {
+                match &self.agent_search {
+                    Some((_, Err(e))) => format!("search failed: {}", e),
+                    Some((_, Ok(results))) => {
+                        let count = self.agent_entries(panel).len();
+                        // (no conversation has all of it together: those with all the words)
+                        if query.sentence().is_some() && !results.iter().any(|r| r.whole) {
+                            format!("{} found (words apart)", count)
+                        } else {
+                            format!("{} found", count)
+                        }
+                    },
+                    None => String::new(),
+                }
             }
+        } else if !query.is_empty() {
+            format!("{} found", self.agent_entries(panel).len())
         } else if let Some(e) = &self.agent_index_error {
             format!("index failed: {}", e)
         } else if self.agent_indexing {
             "reading…".to_owned()
         } else {
-            "<Tab> filter".to_owned()
+            String::new()
+        };
+        // (how it searches, always: <Alt s> and <Alt z> change it)
+        let status = if found.is_empty() {
+            settings.label()
+        } else {
+            format!("{}  {}", found, settings.label())
         };
         let used = line.chars().count();
+        // (what was found, without how it searches, if both do not fit)
+        let status = if used + status.chars().count() + 2 > cols && !found.is_empty() {
+            found.clone()
+        } else {
+            status
+        };
         let status_len = status.chars().count();
         if used + status_len + 2 <= cols {
             line.push_str(&" ".repeat(cols - used - status_len - 1));
@@ -6056,11 +7219,6 @@ impl State {
             .dim_range(0..selected.start)
             .dim_range(selected.end..)
             .color_range(3, selected);
-        let text = if status.starts_with("<Tab>") {
-            text.color_substring(3, "<Tab>")
-        } else {
-            text
-        };
         print_text_with_coordinates(text, 0, 0, Some(cols), None);
     }
     /// The conversations: a row each (compact), or with what it is and the messages that match
@@ -6068,7 +7226,8 @@ impl State {
     fn render_agents(&self, panel: &mut Panel, height: usize, cols: usize) {
         let entries = self.agent_entries(panel);
         if entries.is_empty() {
-            let message = if panel.input.trim().is_empty() {
+            let query = agents::Query::parse(&panel.input);
+            let message = if query.is_empty() {
                 if let Some(e) = &self.agent_index_error {
                     format!(" Could not read the conversations: {}", e)
                 } else if self.agent_indexing || self.agent_indexed_at.is_none() {
@@ -6076,8 +7235,15 @@ impl State {
                 } else {
                     " No conversations".to_owned()
                 }
+            } else if query.words.is_empty() {
+                " No conversations in this folder (<Alt w> or deleting in: shows them all)"
+                    .to_owned()
+            } else if self.agent_settings.titles_only {
+                " No title has these words (<Alt s> searches what was said)".to_owned()
             } else if self.agent_search_running.is_some() {
                 " Searching…".to_owned()
+            } else if !self.agent_settings.fuzzy {
+                " No conversation has all of these words (<Alt z> finds close words too)".to_owned()
             } else {
                 " No conversation has all of these words".to_owned()
             };
@@ -6086,17 +7252,74 @@ impl State {
             return;
         }
         let now = tasks::now();
-        let words = agents::query_words(&panel.input);
+        let offset = self.utc_offset();
+        let columns = self.agent_settings.columns;
+        let created: Vec<String> = entries
+            .iter()
+            .map(|e| tasks::format_date(e.started, now, offset))
+            .collect();
+        // (compact rows line the columns up: each as wide as its widest value, the folder's name
+        // at most 16)
+        let column_values: Vec<Vec<String>> = entries
+            .iter()
+            .zip(&created)
+            .map(|(e, created)| e.column_values(&columns, created))
+            .collect();
+        let column_widths: Vec<usize> = (0..column_values.first().map_or(0, Vec::len))
+            .map(|i| {
+                column_values
+                    .iter()
+                    .map(|values| values[i].chars().count())
+                    .max()
+                    .unwrap_or(0)
+                    .min(16)
+            })
+            .collect();
+        // (the state is as wide as the widest, so that the columns line up)
+        let badge_width = entries
+            .iter()
+            .filter(|e| e.live.is_some() || columns.updated)
+            .map(|e| e.badge(now).chars().count())
+            .max()
+            .unwrap_or(0)
+            .min(14);
+        // (and when the title would have too little room the widest column is narrowed, to 8 at
+        // least, then the last is not shown)
+        let mut column_widths = column_widths;
+        let right_width =
+            |widths: &[usize]| widths.iter().map(|w| w + 2).sum::<usize>() + badge_width + 2;
+        const MIN_TITLE: usize = 30;
+        while !column_widths.is_empty() && cols < right_width(&column_widths) + MIN_TITLE {
+            let over = right_width(&column_widths) + MIN_TITLE - cols;
+            match column_widths.iter_mut().filter(|w| **w > 8).max() {
+                Some(widest) => *widest = widest.saturating_sub(over).max(8),
+                None => {
+                    column_widths.pop();
+                },
+            }
+        }
+        let query = agents::Query::parse(&panel.input);
+        let words = query.words.clone();
+        let titles_only = self.agent_settings.titles_only;
+        let fuzzy = self.agent_settings.fuzzy;
+        // (the words to highlight in each: those searched for, and those a fuzzy search found)
+        let entry_words: Vec<Vec<String>> = entries
+            .iter()
+            .map(|e| agents::highlight_words(&query, e))
+            .collect();
         let current_session = self.session_name.as_deref();
         let compact = self.compact_lists;
         // the rows under each entry (detailed)
         let details: Vec<Vec<(String, bool)>> = entries
             .iter()
-            .map(|entry| {
+            .enumerate()
+            .zip(&entry_words)
+            .map(|((index, entry), words)| {
                 if compact {
                     return vec![];
                 }
-                let mut rows = vec![(entry.summary(current_session), false)];
+                let summary = entry.summary(current_session, &columns, &created[index]);
+                let mut rows = vec![(summary, false)];
                 if entry.hits.is_empty() {
                     if let Some(last) = &entry.last_prompt {
                         rows.push((format!("last: {}", last), false));
@@ -6108,7 +7331,7 @@ impl State {
                         } else {
                             agents::agent_label(&entry.agent)
                         };
-                        let snippet = agents::focus_snippet(&hit.snippet, &words, 16);
+                        let snippet = agents::focus_snippet(&hit.snippet, words, 16);
                         rows.push((format!("{}: {}", who, snippet), true));
                     }
                 }
@@ -6135,43 +7358,101 @@ impl State {
             if y >= height {
                 break;
             }
+            let words = &entry_words[index];
             let selected = index == panel.selected;
-            let badge = entry.badge(now);
-            let badge_len = badge.chars().count();
+            // (what it does if it runs, else how long ago it was active, if that column is on)
+            let badge = if entry.live.is_some() || columns.updated {
+                entry.badge(now)
+            } else {
+                String::new()
+            };
             let mark = match entry.live {
                 Some(_) => "● ",
                 None => "  ",
             };
-            let room = cols.saturating_sub(badge_len + 3 + mark.chars().count());
+            // the columns, on the right before the state (compact)
+            let columns_text = if compact {
+                column_values[index]
+                    .iter()
+                    .zip(&column_widths)
+                    .map(|(value, width)| format!("{:<width$}", truncate(value, *width)))
+                    .collect::<Vec<_>>()
+                    .join("  ")
+            } else {
+                String::new()
+            };
+            // (right-aligned in its width)
+            let badge = if compact && badge_width > 0 {
+                format!("{:>badge_width$}", truncate(&badge, badge_width))
+            } else {
+                badge
+            };
+            let badge_len = badge.chars().count();
+            let columns_len = columns_text.chars().count();
+            let columns_room = if columns_len > 0 { columns_len + 2 } else { 0 };
+            let room = cols.saturating_sub(badge_len + 3 + mark.chars().count() + columns_room);
             let left = if compact {
-                let detail = match entry.hits.first() {
-                    Some(hit) => agents::focus_snippet(&hit.snippet, &words, 6),
-                    None => entry.short_summary(),
-                };
-                format!(
-                    "{}{:<title_width$}  {}",
-                    mark,
-                    truncate(&entry.title, title_width),
-                    detail
-                )
+                match entry.hits.first() {
+                    Some(hit) => format!(
+                        "{}{:<title_width$}  {}",
+                        mark,
+                        truncate(&entry.title, title_width),
+                        agents::focus_snippet(&hit.snippet, words, 6)
+                    ),
+                    // (the title has all the room)
+                    None => format!("{}{}", mark, entry.title),
+                }
             } else {
                 format!("{}{}", mark, entry.title)
             };
             let left = truncate(&left, room);
             let left_len = left.chars().count();
+            let right = match (columns_len, badge_len) {
+                (0, _) => badge.clone(),
+                (_, 0) => columns_text.clone(),
+                _ => format!("{}  {}", columns_text, badge),
+            };
+            let right_len = right.chars().count();
             let line = format!(
                 " {}{}{} ",
                 left,
-                " ".repeat(cols.saturating_sub(left_len + badge_len + 2)),
-                badge
+                " ".repeat(cols.saturating_sub(left_len + right_len + 2)),
+                right
             );
             let badge_start = line.chars().count() - badge_len - 1;
             let mut text = Text::from(line.as_str());
+            // the words in the title (its letters, if fuzzy)
+            let title_start = 1 + mark.chars().count();
+            let title_shown = if compact {
+                title_width
+            } else {
+                room.saturating_sub(mark.chars().count())
+            };
+            let title_shown = if entry.title.chars().count() > title_shown {
+                title_shown.saturating_sub(1)
+            } else {
+                title_shown
+            };
+            let title_positions = if words.is_empty() {
+                vec![]
+            } else if titles_only {
+                agents::title_match(&entry.title, words, fuzzy)
+                    .map(|(_, positions)| positions)
+                    .unwrap_or_default()
+            } else {
+                agents::word_ranges(&entry.title, words)
+                    .into_iter()
+                    .flat_map(|range| char_range(&entry.title, range))
+                    .collect()
+            };
+            for position in title_positions.into_iter().filter(|p| *p < title_shown) {
+                text = text.color_range(3, title_start + position..title_start + position + 1);
+            }
             if compact {
                 let detail_start = 1 + mark.chars().count() + title_width + 2;
                 if detail_start < badge_start {
                     text = text.dim_range(detail_start..badge_start);
-                    for range in agents::word_ranges(&line, &words) {
+                    for range in agents::word_ranges(&line, words) {
                         let range = char_range(&line, range);
                         if range.start >= detail_start && range.end <= badge_start {
                             text = text.color_range(3, range);
@@ -6204,7 +7485,7 @@ impl State {
                 let line = format!("{:<cols$}", truncate(&format!("    {}", row), cols));
                 let mut text = Text::from(line.as_str()).dim_all();
                 if *is_hit {
-                    for range in agents::word_ranges(&line, &words) {
+                    for range in agents::word_ranges(&line, words) {
                         text = text.color_range(3, char_range(&line, range));
                     }
                 }
@@ -6252,7 +7533,11 @@ impl State {
         };
         print_text_with_coordinates(text, 0, 0, Some(cols), None);
         // what it is
-        let mut about = entry.summary(self.session_name.as_deref());
+        let mut about = entry.summary(
+            self.session_name.as_deref(),
+            &agents::Columns::default(),
+            "",
+        );
         if entry.started > 0 {
             about.push_str(&format!(
                 " · started {} ago",
@@ -6292,9 +7577,13 @@ impl State {
         let mut starts = vec![];
         let mut matching_rows = vec![];
         for message in messages {
-            let matches = !preview.words.is_empty() && {
-                let lower = message.text.to_lowercase();
-                preview.words.iter().any(|w| lower.contains(w.as_str()))
+            let matches = if preview.all_of.is_empty() {
+                !preview.words.is_empty()
+                    && !agents::word_ranges(&message.text, &preview.words).is_empty()
+            } else {
+                preview.all_of.iter().all(|word| {
+                    !agents::word_ranges(&message.text, std::slice::from_ref(word)).is_empty()
+                })
             };
             starts.push(lines.len());
             if matches {
@@ -6307,11 +7596,11 @@ impl State {
             });
             for paragraph in message.text.lines() {
                 if paragraph.trim().is_empty() {
-                    lines.push(PreviewRow::Text(String::new()));
+                    lines.push(PreviewRow::Text(String::new(), vec![]));
                     continue;
                 }
-                for row in wrap_words(paragraph, width) {
-                    lines.push(PreviewRow::Text(row));
+                for (row, ranges) in wrap_with_words(paragraph, width, &preview.words) {
+                    lines.push(PreviewRow::Text(row, ranges));
                 }
             }
             lines.push(PreviewRow::Blank);
@@ -6321,23 +7610,39 @@ impl State {
         // where to start: the message that matched the search, the next or previous one that
         // matches (`n`, `N`), or the end
         let scroll = match preview.start_at.take() {
-            Some(usize::MAX) => matching_rows
-                .iter()
-                .copied()
-                .find(|row| *row > current)
-                .unwrap_or(current),
-            Some(at) if at == usize::MAX - 1 => matching_rows
-                .iter()
-                .copied()
-                .rev()
-                .find(|row| *row < current)
-                .unwrap_or(current),
-            Some(line) => starts.get(line).copied().unwrap_or(last_scroll),
+            // (after the last, the first again; before the first, the last)
+            Some(usize::MAX) => {
+                let from = preview.match_row.unwrap_or(current);
+                let row = matching_rows
+                    .iter()
+                    .copied()
+                    .find(|row| *row > from)
+                    .or_else(|| matching_rows.first().copied());
+                preview.match_row = row.or(preview.match_row);
+                row.unwrap_or(current)
+            },
+            Some(at) if at == usize::MAX - 1 => {
+                let from = preview.match_row.unwrap_or(current);
+                let row = matching_rows
+                    .iter()
+                    .copied()
+                    .rev()
+                    .find(|row| *row < from)
+                    .or_else(|| matching_rows.last().copied());
+                preview.match_row = row.or(preview.match_row);
+                row.unwrap_or(current)
+            },
+            Some(line) => {
+                let row = starts.get(line).copied();
+                preview.match_row = row;
+                row.unwrap_or(last_scroll)
+            },
             None => preview.scroll.unwrap_or(last_scroll),
         }
         .min(last_scroll);
         preview.scroll = Some(scroll);
         let agent = agents::agent_label(&entry.agent);
+        let match_row = preview.match_row;
         for (y, row) in lines.iter().skip(scroll).take(height).enumerate() {
             let text = match row {
                 PreviewRow::Header {
@@ -6350,22 +7655,32 @@ impl State {
                         " {} · {} ago{}",
                         who,
                         tasks::format_duration(now.saturating_sub(*time)),
-                        if *matches { "  ◆ match" } else { "" }
+                        match (*matches, match_row == Some(scroll + y)) {
+                            (true, true) => "  ◆ match ◀",
+                            (true, false) => "  ◆ match",
+                            _ => "",
+                        }
                     );
                     let who_len = who.chars().count();
                     let mut text = Text::from(truncate(&line, cols))
                         .color_range(if *user { 2 } else { 1 }, 1..1 + who_len)
                         .dim_range(1 + who_len..);
                     if *matches {
-                        text = text.color_substring(3, "◆ match");
+                        text = text.color_substring(3, "◆ match").color_substring(3, "◀");
                     }
                     text
                 },
-                PreviewRow::Text(row) => {
+                PreviewRow::Text(row, ranges) => {
                     let line = truncate(&format!("   {}", row), cols);
                     let mut text = Text::from(line.as_str());
-                    for range in agents::word_ranges(&line, &preview.words) {
-                        text = text.color_range(3, char_range(&line, range));
+                    for range in ranges {
+                        let (start, end) = (range.start + 3, range.end + 3);
+                        if end <= line.len()
+                            && line.is_char_boundary(start)
+                            && line.is_char_boundary(end)
+                        {
+                            text = text.color_range(3, char_range(&line, start..end));
+                        }
                     }
                     text
                 },
@@ -6389,6 +7704,37 @@ impl State {
 fn char_range(line: &str, range: std::ops::Range<usize>) -> std::ops::Range<usize> {
     let start = line[..range.start].chars().count();
     start..start + line[range].chars().count()
+}
+
+/// Wraps a paragraph to `width` columns, with where the words are in each row - found in the
+/// whole paragraph, so that a phrase wrapped on two rows is too.
+fn wrap_with_words(
+    paragraph: &str,
+    width: usize,
+    words: &[String],
+) -> Vec<(String, Vec<std::ops::Range<usize>>)> {
+    let found = agents::word_ranges(paragraph, words);
+    let mut from = 0;
+    wrap_words(paragraph, width)
+        .into_iter()
+        .map(|row| {
+            let ranges = match paragraph[from..].find(row.as_str()) {
+                Some(at) => {
+                    let start = from + at;
+                    let end = start + row.len();
+                    from = end;
+                    found
+                        .iter()
+                        .filter(|r| r.start < end && r.end > start)
+                        .map(|r| r.start.max(start) - start..r.end.min(end) - start)
+                        .collect()
+                },
+                // (not as it is in the paragraph: eg. a word cut)
+                None => agents::word_ranges(&row, words),
+            };
+            (row, ranges)
+        })
+        .collect()
 }
 
 /// Wraps a paragraph to `width` columns at spaces (words longer than that are cut).
@@ -6477,10 +7823,11 @@ fn paste(panel: &mut Panel, text: &str) -> bool {
             }
         },
         View::CaptureKey(_) | View::Meters => return false,
-        _ => {
-            panel.input.extend(text.chars().filter(|c| !c.is_control()));
-            panel.selected = 0;
-        },
+        _ => edit_input(panel, |edit| {
+            for c in text.chars().filter(|c| !c.is_control()) {
+                edit.insert(c);
+            }
+        }),
     }
     true
 }
@@ -6692,7 +8039,12 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
             } else if *picker == Picker::Agents {
                 keys.push((
                     "<type>",
-                    "search what was said in every conversation".to_owned(),
+                    "search what was said in every conversation (or their titles)".to_owned(),
+                ));
+                keys.push((
+                    "in:<path>",
+                    "only the conversations in a folder whose path has this (eg. in:repos/zellij)"
+                        .to_owned(),
                 ));
             } else {
                 keys.push(typing(picker.noun()));
@@ -6720,7 +8072,7 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
                 keys.push(("<Alt d>", "compact / detailed rows".to_owned()));
             } else if *picker == Picker::Agents {
                 keys.push((
-                    "<Alt Enter>",
+                    "<Ctrl Enter>",
                     "go to it if it runs in a pane, else continue it in a new tab".to_owned(),
                 ));
                 keys.push((
@@ -6728,8 +8080,32 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
                     "continue it in a new tab (a fork, if it runs now)".to_owned(),
                 ));
                 keys.push((
-                    "<Tab> <Shift Tab>",
-                    "filter: all, live, by agent".to_owned(),
+                    "<Tab>",
+                    "filters: search in, fuzzy, sort, agent, live, folder".to_owned(),
+                ));
+                keys.push((
+                    "<Ctrl d>",
+                    "details: dates, folder, transcript, tokens and their cost".to_owned(),
+                ));
+                keys.push((
+                    "<Ctrl k>",
+                    "more: preview, details, go to, continue, show only ones like it".to_owned(),
+                ));
+                keys.push((
+                    "<Alt a>",
+                    "only the conversations of the selected one's agent (again: all)".to_owned(),
+                ));
+                keys.push((
+                    "<Alt s>",
+                    "search titles only / what was said (full text)".to_owned(),
+                ));
+                keys.push((
+                    "<Alt z>",
+                    "fuzzy: close words too (typos; in titles, the letters in order)".to_owned(),
+                ));
+                keys.push((
+                    "<Alt w>",
+                    "only the conversations in the selected one's folder (again: all)".to_owned(),
                 ));
                 keys.push(("<Alt d>", "compact / detailed rows".to_owned()));
             } else if *picker == Picker::Projects {
@@ -6797,6 +8173,30 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
             keys.extend(project_keys());
             keys.push(("<r>", "read the stats again".to_owned()));
             keys.push(("<Esc>", "back to the list".to_owned()));
+            keys.push(("<Ctrl c>", "close".to_owned()));
+        },
+        View::AgentDelete { .. } => {
+            keys.push(("<y>", "delete them, for good".to_owned()));
+            keys.push(("<Esc>", "back to the list, without deleting".to_owned()));
+        },
+        View::AgentDetails { .. } => {
+            keys.push(("<Enter>", "preview the conversation".to_owned()));
+            keys.push((
+                "<Ctrl Enter>",
+                "go to it if it runs in a pane, else continue it in a new tab".to_owned(),
+            ));
+            keys.push((
+                "<Ctrl r>",
+                "continue it in a new tab (a fork, if it runs)".to_owned(),
+            ));
+            keys.push(("<Esc>", "back to the list".to_owned()));
+            keys.push(("<Ctrl c>", "close".to_owned()));
+        },
+        View::AgentFilters { .. } => {
+            keys.push(("<↑↓>", "select a row".to_owned()));
+            keys.push(("<←→> <Space>", "change it / choose the folder".to_owned()));
+            keys.push(("<Enter>", "choose the folder, back to the list".to_owned()));
+            keys.push(("<Esc> <Tab>", "back to the list".to_owned()));
             keys.push(("<Ctrl c>", "close".to_owned()));
         },
         View::AgentPreview(_) => {
@@ -6875,13 +8275,18 @@ fn render_page_keys(panel: &mut Panel, rows: usize, cols: usize) {
     print_text_with_coordinates(text, 0, rows.saturating_sub(1), Some(cols), None);
 }
 
-/// Deletes the last word of what is typed into the palette (Ctrl w).
-fn delete_word(panel: &mut Panel) {
-    let trimmed = panel.input.trim_end().len();
-    panel.input.truncate(trimmed);
-    let word_start = panel.input.rfind(' ').map(|i| i + 1).unwrap_or(0);
-    panel.input.truncate(word_start);
-    panel.selected = 0;
+/// Edits what is typed into the palette at its cursor (moves the cursor, types, deletes): the
+/// selection goes back to the first match if the text changed.
+fn edit_input(panel: &mut Panel, edit: impl FnOnce(&mut TextEdit)) {
+    let len = panel.input.chars().count();
+    let mut text = TextEdit::with_cursor(&panel.input, len.saturating_sub(panel.input_after));
+    edit(&mut text);
+    let changed = text.chars().len() != len || text.text() != panel.input;
+    panel.input_after = text.chars().len() - text.cursor();
+    if changed {
+        panel.input = text.text();
+        panel.selected = 0;
+    }
 }
 
 fn set_view(slot_id: SlotId, panel: &mut Panel, view: View) {
@@ -6894,10 +8299,12 @@ fn set_view(slot_id: SlotId, panel: &mut Panel, view: View) {
     }
     panel.view = view;
     panel.input.clear();
+    panel.input_after = 0;
     panel.selected = 0;
     if back_to_palette {
         if let Some((input, selected)) = panel.palette_back.take() {
             panel.input = input;
+            panel.input_after = 0;
             panel.selected = selected;
         }
     }
@@ -7040,7 +8447,10 @@ fn title_of(view: &View) -> &'static str {
         } => "Git project",
         View::TaskForm(_) | View::Details { .. } => "AI task",
         View::Bridge => "Zellij Remote",
-        View::AgentPreview(_) => "Agents",
+        View::AgentPreview(_)
+        | View::AgentFilters { .. }
+        | View::AgentDetails { .. }
+        | View::AgentDelete { .. } => "Agents",
         _ => "Command Palette",
     }
 }
@@ -7062,7 +8472,7 @@ fn render_input(panel: &Panel, cols: usize) {
         View::Pick(Picker::Tabs) => "type to search tabs",
         View::Pick(Picker::Layouts) => "type to search layouts",
         View::Pick(Picker::Tasks) => "type to search tasks, or the prompt of a new one",
-        View::Pick(Picker::Agents) => "type to search what was said in every conversation",
+        View::Pick(Picker::Agents) => "type to search conversations (in:<path> for a folder)",
         View::Pick(_) => "type to search panes",
         _ => "type to search commands",
     };
@@ -7071,11 +8481,21 @@ fn render_input(panel: &Panel, cols: usize) {
             .color_range(3, 0..prompt.len())
             .dim_range(prompt.len()..)
     } else {
-        let line = format!("{}{}_", prompt, panel.input);
-        let len = line.chars().count();
-        Text::from(truncate_start(&line, cols))
-            .color_range(3, 0..prompt.len())
-            .color_range(0, len.saturating_sub(1)..)
+        // (scrolled sideways to keep the cursor in view, the end of the text shown if it can be)
+        let line: Vec<char> = format!("{}{} ", prompt, panel.input).chars().collect();
+        let len = line.len();
+        let cursor = len - 1 - panel.input_after.min(len - 1 - prompt.len());
+        let start = len.saturating_sub(cols).min(cursor);
+        let shown: String = line[start..].iter().take(cols).collect();
+        let text = Text::from(shown).color_range(0, prompt.len().saturating_sub(start)..);
+        let text = if start < prompt.len() {
+            text.color_range(3, 0..prompt.len() - start)
+        } else {
+            text
+        };
+        print_text_with_coordinates(text, 0, 1, Some(cols), None);
+        print_cursor(line[cursor], cursor - start, 1);
+        return;
     };
     print_text_with_coordinates(text, 0, 1, Some(cols), None);
 }
@@ -7282,6 +8702,64 @@ fn plan_rebind(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn what_is_typed_is_edited_at_the_cursor() {
+        use super::{edit_input, Panel, TextEdit};
+        let mut panel = Panel::default();
+        for c in "ctrl entr".chars() {
+            edit_input(&mut panel, |e| e.insert(c));
+        }
+        // back to the start of "entr", then on to fix the typo
+        edit_input(&mut panel, TextEdit::word_left);
+        edit_input(&mut panel, TextEdit::right);
+        edit_input(&mut panel, TextEdit::right);
+        edit_input(&mut panel, TextEdit::right);
+        panel.selected = 3;
+        edit_input(&mut panel, |e| e.insert('e'));
+        assert_eq!(panel.input, "ctrl enter");
+        assert_eq!(panel.input_after, 1);
+        assert_eq!(panel.selected, 0);
+        // moving does not change the selection; Home, Delete, End
+        panel.selected = 2;
+        edit_input(&mut panel, TextEdit::to_start);
+        assert_eq!((panel.input_after, panel.selected), (10, 2));
+        edit_input(&mut panel, TextEdit::delete);
+        assert_eq!(panel.input, "trl enter");
+        edit_input(&mut panel, |e| e.end());
+        edit_input(&mut panel, TextEdit::delete_word);
+        assert_eq!((panel.input.as_str(), panel.input_after), ("trl ", 0));
+    }
+
+    #[test]
+    #[ignore]
+    fn real_preview_rows() {
+        let path = std::env::var("PREVIEW_TEXT").unwrap();
+        let text = std::fs::read_to_string(path).unwrap();
+        let words = vec!["ctrl enter repla".to_owned()];
+        for line in text.lines() {
+            let Some(message) = agents::parse_message(line) else {
+                continue;
+            };
+            let _ = agents::word_ranges(&message.text, &words);
+            for paragraph in message.text.lines() {
+                for width in [40, 58, 90] {
+                    for (row, ranges) in super::wrap_with_words(paragraph, width, &words) {
+                        let line = format!("   {}", row);
+                        for r in ranges {
+                            let (a, b) = (r.start + 3, r.end + 3);
+                            if b <= line.len()
+                                && line.is_char_boundary(a)
+                                && line.is_char_boundary(b)
+                            {
+                                let _ = super::char_range(&line, a..b);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     use super::*;
 
     #[test]

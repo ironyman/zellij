@@ -15,12 +15,13 @@ use std::fs;
 use serde::Deserialize;
 use zellij_tile::prelude::run_command_with_env_variables_and_cwd;
 
-use crate::claude_sessions::{Session, SessionState};
+use crate::claude_sessions::{self, Session, SessionState};
 use crate::tasks::{self, HostCacheDir};
 
 const INDEX_DIR: &str = "/cache/agent_index";
 const CONVERSATIONS_FILE: &str = "/cache/agent_index/conversations.json";
 const DENSITY_FILE: &str = "/cache/list_density";
+const SEARCH_FILE: &str = "/cache/agent_search";
 const CONTEXT_KEY: &str = "command_palette_agents";
 /// The index is brought up to date this often while the page is open.
 pub const INDEX_INTERVAL: u64 = 60;
@@ -45,6 +46,42 @@ pub struct Conversation {
     pub messages: u64,
     #[serde(default)]
     pub text: String,
+    #[serde(default)]
+    pub transcript: String,
+    #[serde(default)]
+    pub transcript_gone: bool,
+    #[serde(default)]
+    pub usage: Vec<ModelUsage>,
+}
+
+/// The tokens a conversation used with a model (as `zellij --agents index` counts them).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct ModelUsage {
+    pub model: String,
+    #[serde(default)]
+    pub input: u64,
+    #[serde(default)]
+    pub cache_write_5m: u64,
+    #[serde(default)]
+    pub cache_write_1h: u64,
+    #[serde(default)]
+    pub cache_read: u64,
+    #[serde(default)]
+    pub output: u64,
+}
+
+impl ModelUsage {
+    /// As the stats of Claude sessions count tokens (to price them the same way).
+    pub fn tokens(&self) -> claude_sessions::ModelTokens {
+        claude_sessions::ModelTokens {
+            model: self.model.clone(),
+            input: self.input,
+            cache_write_5m: self.cache_write_5m,
+            cache_write_1h: self.cache_write_1h,
+            cache_read: self.cache_read,
+            output: self.output,
+        }
+    }
 }
 
 /// A Claude Code process running now, as `zellij --agents live` says.
@@ -73,6 +110,12 @@ pub struct SearchResult {
     pub matches: usize,
     #[serde(default)]
     pub hits: Vec<Hit>,
+    // the words a fuzzy search matched (besides the words searched for)
+    #[serde(default)]
+    pub terms: Vec<String>,
+    // it has all that was typed, together (else all the words: no conversation has it together)
+    #[serde(default)]
+    pub whole: bool,
 }
 
 /// A message of a conversation that matches a search.
@@ -115,7 +158,7 @@ pub fn load_messages(conversation: &Conversation) -> Vec<Message> {
     text.lines().filter_map(parse_message).collect()
 }
 
-fn parse_message(line: &str) -> Option<Message> {
+pub fn parse_message(line: &str) -> Option<Message> {
     let mut parts = line.splitn(3, '\t');
     let role = parts.next()?;
     let time = parts.next()?.parse().ok()?;
@@ -161,7 +204,6 @@ pub fn save_compact(compact: bool) {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Job {
-    Index,
     Live,
     Search,
 }
@@ -169,21 +211,32 @@ pub enum Job {
 impl Job {
     fn name(self) -> &'static str {
         match self {
-            Job::Index => "index",
             Job::Live => "live",
             Job::Search => "search",
         }
     }
 }
 
-pub fn start(cache_dir: &HostCacheDir, job: Job, query: &str) {
+/// Runs a job; a search is for `query` (with `fuzzy`), which `Outcome::Searched` gives back as its
+/// `key`.
+pub fn start(cache_dir: &HostCacheDir, job: Job, query: &Query, fuzzy: bool) {
     let mut command = vec!["zellij", "--agents", cache_dir.path.as_str(), job.name()];
     if job == Job::Search {
-        command.extend(query.split_whitespace());
+        if fuzzy {
+            command.push("--fuzzy");
+        }
+        for folder in &query.folders {
+            command.extend(["--in", folder.as_str()]);
+        }
+        for phrase in &query.phrases {
+            command.extend(["--phrase", phrase.as_str()]);
+        }
+        command.push("--");
+        command.extend(query.typed.iter().map(String::as_str));
     }
     let mut context = BTreeMap::new();
     context.insert(CONTEXT_KEY.to_owned(), job.name().to_owned());
-    context.insert("query".to_owned(), query.to_owned());
+    context.insert("query".to_owned(), query.key(fuzzy));
     run_command_with_env_variables_and_cwd(
         &command,
         BTreeMap::new(),
@@ -192,11 +245,78 @@ pub fn start(cache_dir: &HostCacheDir, job: Job, query: &str) {
     );
 }
 
+/// Brings the index up to date, moving the Claude transcripts not active for `archive_after`
+/// days (unless 0) to the archive first.
+pub fn start_index(cache_dir: &HostCacheDir, archive_after: u32) {
+    let days = archive_after.to_string();
+    let mut command = vec!["zellij", "--agents", cache_dir.path.as_str(), "index"];
+    if archive_after > 0 {
+        command.extend(["--archive-after", days.as_str()]);
+    }
+    run(&command, &[(CONTEXT_KEY, "index")]);
+}
+
+/// Moves an archived transcript back, to continue the conversation (`Outcome::Restored`).
+pub fn start_restore(cache_dir: &HostCacheDir, agent: &str, id: &str) {
+    run(
+        &[
+            "zellij",
+            "--agents",
+            cache_dir.path.as_str(),
+            "restore",
+            agent,
+            id,
+        ],
+        &[(CONTEXT_KEY, "restore"), ("agent", agent), ("id", id)],
+    );
+}
+
+/// Deletes these conversations (`(agent, id)`): their transcripts and what the index has of them
+/// (`Outcome::Deleted`).
+pub fn start_delete(cache_dir: &HostCacheDir, conversations: &[(String, String)]) {
+    let list: String = conversations
+        .iter()
+        .map(|(agent, id)| format!("{}\t{}\n", agent, id))
+        .collect();
+    if let Err(e) = fs::write(DELETE_FILE, list) {
+        eprintln!("Failed to write {}: {}", DELETE_FILE, e);
+        return;
+    }
+    run(
+        &["zellij", "--agents", cache_dir.path.as_str(), "delete"],
+        &[(CONTEXT_KEY, "delete")],
+    );
+}
+
+/// Whether yazi is installed (`Outcome::Yazi`): to open folders with it.
+pub fn probe_yazi() {
+    run(&["yazi", "--version"], &[(CONTEXT_KEY, "yazi")]);
+}
+
+fn run(command: &[&str], context: &[(&str, &str)]) {
+    run_command_with_env_variables_and_cwd(
+        command,
+        BTreeMap::new(),
+        std::path::PathBuf::from("/cache"),
+        context
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect(),
+    );
+}
+
+const DELETE_FILE: &str = "/cache/agent_delete";
+
 #[derive(Debug)]
 pub enum Outcome {
     Indexed(Result<(), String>),
     Live(Vec<LiveProcess>),
     Searched(String, Result<Vec<SearchResult>, String>),
+    // (agent, id)
+    Restored(String, String, Result<(), String>),
+    // how many
+    Deleted(Result<usize, String>),
+    Yazi(bool),
 }
 
 /// What a command started by `start` came to, if this result is one's.
@@ -248,8 +368,364 @@ pub fn handle_result(
             };
             Outcome::Searched(query, results)
         },
+        "restore" => Outcome::Restored(
+            context.get("agent").cloned().unwrap_or_default(),
+            context.get("id").cloned().unwrap_or_default(),
+            if ok { Ok(()) } else { Err(error()) },
+        ),
+        "delete" => Outcome::Deleted(if ok {
+            Ok(String::from_utf8_lossy(stdout).trim().parse().unwrap_or(0))
+        } else {
+            Err(error())
+        }),
+        "yazi" => Outcome::Yazi(ok),
         _ => return None,
     })
+}
+
+// What is searched
+
+/// How the page searches: what was said in the conversations or only their titles, and whether
+/// close words match too. Kept in `/cache/agent_search`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SearchSettings {
+    pub titles_only: bool,
+    pub fuzzy: bool,
+    // what the rows show besides the title (kept with these)
+    pub columns: Columns,
+    // the Claude transcripts not active for so many days are moved to the archive (0: never)
+    pub archive_after: u32,
+}
+
+/// The choices of how old a transcript is moved to the archive, in days (0: never).
+pub const ARCHIVE_AFTER: [u32; 4] = [0, 7, 14, 28];
+
+/// What the rows of the page show besides the title and the state: the agent, the folder, when
+/// the conversation was created and how long ago it was last active.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Columns {
+    pub agent: bool,
+    pub folder: bool,
+    pub created: bool,
+    pub updated: bool,
+}
+
+impl Default for Columns {
+    fn default() -> Self {
+        Columns {
+            agent: true,
+            folder: true,
+            created: false,
+            updated: true,
+        }
+    }
+}
+
+impl Columns {
+    pub const NAMES: [&'static str; 4] = ["Agent", "Folder", "Created", "Updated"];
+    pub fn get(&self, index: usize) -> bool {
+        match index {
+            0 => self.agent,
+            1 => self.folder,
+            2 => self.created,
+            _ => self.updated,
+        }
+    }
+    pub fn toggle(&mut self, index: usize) {
+        match index {
+            0 => self.agent = !self.agent,
+            1 => self.folder = !self.folder,
+            2 => self.created = !self.created,
+            _ => self.updated = !self.updated,
+        }
+    }
+}
+
+impl SearchSettings {
+    pub fn load() -> Self {
+        let text = std::fs::read_to_string(SEARCH_FILE).unwrap_or_default();
+        let columns = text
+            .split_whitespace()
+            .find_map(|w| w.strip_prefix("columns="))
+            .map(|names| {
+                let has = |name: &str| names.split(',').any(|n| n == name);
+                Columns {
+                    agent: has("agent"),
+                    folder: has("folder"),
+                    created: has("created"),
+                    updated: has("updated"),
+                }
+            })
+            .unwrap_or_default();
+        SearchSettings {
+            titles_only: text.split_whitespace().any(|w| w == "titles"),
+            fuzzy: text.split_whitespace().any(|w| w == "fuzzy"),
+            columns,
+            archive_after: text
+                .split_whitespace()
+                .find_map(|w| w.strip_prefix("archive="))
+                .and_then(|days| days.parse().ok())
+                .unwrap_or(0),
+        }
+    }
+    pub fn save(self) {
+        let mut words = vec![if self.titles_only { "titles" } else { "text" }.to_owned()];
+        if self.fuzzy {
+            words.push("fuzzy".to_owned());
+        }
+        let columns: Vec<String> = Columns::NAMES
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| self.columns.get(*i))
+            .map(|(_, name)| name.to_lowercase())
+            .collect();
+        words.push(format!("columns={}", columns.join(",")));
+        if self.archive_after > 0 {
+            words.push(format!("archive={}", self.archive_after));
+        }
+        let _ = std::fs::write(SEARCH_FILE, words.join(" "));
+    }
+    /// What the header says about it: "full text", "titles · fuzzy".
+    pub fn label(self) -> String {
+        format!(
+            "{}{}",
+            if self.titles_only {
+                "titles"
+            } else {
+                "full text"
+            },
+            if self.fuzzy { " · fuzzy" } else { "" }
+        )
+    }
+}
+
+/// What was typed: the words to search for, the text in quotes that must be there as it is, and
+/// the folders (`in:<path>`) the conversations must be in.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Query {
+    // lowercase, without the punctuation around them (see `words_of`); those in quotes too
+    pub words: Vec<String>,
+    // as typed (eg. `~/source/repos`, `zellij`)
+    pub folders: Vec<String>,
+    // what was typed in quotes
+    pub phrases: Vec<String>,
+    // the rest, as typed (the search puts the conversations that have all of it first)
+    pub typed: Vec<String>,
+}
+
+pub const FOLDER_PREFIX: &str = "in:";
+
+impl Query {
+    /// Reads `in:<path>` (`in:"<path with spaces>"`) as a folder, `"<text>"` as a phrase, the
+    /// rest as words.
+    pub fn parse(input: &str) -> Query {
+        let mut query = Query::default();
+        let mut rest = input.trim_start();
+        while !rest.is_empty() {
+            if let Some(quoted) = rest.strip_prefix('"') {
+                let (phrase, after) = match quoted.find('"') {
+                    Some(end) => (&quoted[..end], &quoted[end + 1..]),
+                    // (still being typed)
+                    None => (quoted, ""),
+                };
+                if !phrase_key(phrase).is_empty() {
+                    query.words.extend(words_of(phrase));
+                    query.phrases.push(phrase.trim().to_owned());
+                }
+                rest = after.trim_start();
+                continue;
+            }
+            let (token, after) = if let Some(path) = rest.strip_prefix("in:\"") {
+                match path.find('"') {
+                    Some(end) => (&rest[..end + 5], &path[end + 1..]),
+                    None => (rest, ""),
+                }
+            } else {
+                let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+                (&rest[..end], &rest[end..])
+            };
+            match token.strip_prefix(FOLDER_PREFIX) {
+                Some(folder) => {
+                    let folder = folder.trim_matches('"').trim();
+                    if !folder.is_empty() {
+                        query.folders.push(folder.to_owned());
+                    }
+                },
+                None => {
+                    let words = words_of(token);
+                    if !words.is_empty() {
+                        query.words.extend(words);
+                        query.typed.push(token.to_owned());
+                    }
+                },
+            }
+            rest = after.trim_start();
+        }
+        query
+    }
+    /// The words typed (not in quotes) together, as `phrase_key` gives it, if there are several.
+    pub fn sentence(&self) -> Option<String> {
+        let sentence = phrase_key(&self.typed.join(" "));
+        (sentence.split(' ').count() > 1).then_some(sentence)
+    }
+    pub fn is_empty(&self) -> bool {
+        self.words.is_empty() && self.folders.is_empty()
+    }
+    /// Says which search this is (to tell whether a result is still the one wanted).
+    pub fn key(&self, fuzzy: bool) -> String {
+        format!(
+            "{}|{}|{}|{}",
+            fuzzy,
+            self.folders.join("\u{1f}"),
+            self.phrases.join("\u{1f}"),
+            self.typed.join(" ")
+        )
+    }
+}
+
+/// The words to look for in text: lowercase, without the punctuation around them (`word,` is
+/// `word`; `it's`, `c++`, `--resume` stay as they are). As `zellij --agents search` reads them.
+pub fn words_of(text: &str) -> Vec<String> {
+    text.split_whitespace()
+        .map(|word| word.trim_matches(is_edge_punctuation).to_lowercase())
+        .filter(|word| !word.is_empty())
+        .collect()
+}
+
+fn is_edge_punctuation(c: char) -> bool {
+    matches!(
+        c,
+        ',' | '.'
+            | ';'
+            | ':'
+            | '!'
+            | '?'
+            | '('
+            | ')'
+            | '['
+            | ']'
+            | '{'
+            | '}'
+            | '"'
+            | '\''
+            | '`'
+            | '“'
+            | '”'
+            | '‘'
+            | '’'
+            | '…'
+    )
+}
+
+/// Text as phrases are compared: its words (`words_of`) with a space between them.
+pub fn phrase_key(text: &str) -> String {
+    words_of(text).join(" ")
+}
+
+/// A path as folders are compared: lowercase, with `/` between its parts and none at the end.
+fn folder_key(path: &str) -> String {
+    let path = path.trim().replace('\\', "/").to_lowercase();
+    path.trim_end_matches('/').to_owned()
+}
+
+/// Whether a conversation's folder is one of `folders`: its path has one of them in it, as it is
+/// or written from `~` (as `zellij --agents search --in` matches them too).
+pub fn in_folders(cwd: Option<&str>, folders: &[String]) -> bool {
+    if folders.is_empty() {
+        return true;
+    }
+    let Some(cwd) = cwd else {
+        return false;
+    };
+    let path = folder_key(cwd);
+    let from_home = folder_key(&home_as_tilde(cwd));
+    folders
+        .iter()
+        .map(|f| folder_key(f))
+        .any(|folder| path.contains(folder.as_str()) || from_home.contains(folder.as_str()))
+}
+
+/// The shortest a word is for fuzzy matching (in titles; `zellij --agents search` has its own).
+const FUZZY_MIN_CHARS: usize = 2;
+
+/// Where the words of a search are in a title (character indices, to highlight) and how well it
+/// matches, if it has them all: as they are, or (fuzzy) their letters in order, best close
+/// together and at the start of words.
+pub fn title_match(title: &str, words: &[String], fuzzy: bool) -> Option<(i64, Vec<usize>)> {
+    let chars: Vec<char> = title.to_lowercase().chars().collect();
+    // (lowercasing can change the number of characters: then positions are not shown)
+    let same_length = chars.len() == title.chars().count();
+    let mut score = 0;
+    let mut positions = vec![];
+    for word in words {
+        let word: Vec<char> = word.chars().collect();
+        let exact = find_chars(&chars, &word).map(|at| {
+            let start_bonus = if at == 0 || !chars[at - 1].is_alphanumeric() {
+                20
+            } else {
+                0
+            };
+            (100 + start_bonus, (at..at + word.len()).collect::<Vec<_>>())
+        });
+        let found = match exact {
+            Some(found) => Some(found),
+            None if fuzzy && word.len() >= FUZZY_MIN_CHARS => subsequence(&chars, &word),
+            None => None,
+        };
+        let (word_score, word_positions) = found?;
+        score += word_score;
+        positions.extend(word_positions);
+    }
+    if !same_length {
+        positions.clear();
+    }
+    positions.sort_unstable();
+    positions.dedup();
+    Some((score, positions))
+}
+
+fn find_chars(haystack: &[char], needle: &[char]) -> Option<usize> {
+    if needle.is_empty() || needle.len() > haystack.len() {
+        return None;
+    }
+    (0..=haystack.len() - needle.len()).find(|&at| haystack[at..at + needle.len()] == *needle)
+}
+
+/// The best place for the letters of `word` in order in `text`: from each place its first letter
+/// is, taking each next letter as soon as it comes. Letters next to each other and at the start
+/// of words score; gaps cost.
+fn subsequence(text: &[char], word: &[char]) -> Option<(i64, Vec<usize>)> {
+    let mut best: Option<(i64, Vec<usize>)> = None;
+    for start in (0..text.len()).filter(|&i| text[i] == word[0]) {
+        let mut positions = vec![start];
+        let mut at = start + 1;
+        for letter in &word[1..] {
+            match text[at..].iter().position(|c| c == letter) {
+                Some(offset) => {
+                    positions.push(at + offset);
+                    at += offset + 1;
+                },
+                None => break,
+            }
+        }
+        if positions.len() < word.len() {
+            break;
+        }
+        let mut score = 0i64;
+        for (n, &p) in positions.iter().enumerate() {
+            if p == 0 || !text[p - 1].is_alphanumeric() {
+                score += 8;
+            }
+            if n > 0 {
+                let gap = (p - positions[n - 1] - 1) as i64;
+                score += if gap == 0 { 6 } else { -gap.min(10) };
+            }
+        }
+        if best.as_ref().map_or(true, |(b, _)| score > *b) {
+            best = Some((score, positions));
+        }
+    }
+    best
 }
 
 // The entries of the page
@@ -273,7 +749,7 @@ impl LiveState {
 }
 
 /// A conversation as the page lists it: from the index, what runs now, or both.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Entry {
     pub agent: String,
     pub id: String,
@@ -288,12 +764,19 @@ pub struct Entry {
     // the Zellij session and pane it runs in, if it does
     pub zellij_session: Option<String>,
     pub pane: Option<u32>,
-    // the messages that match the search
+    // the messages that match the search, and the words a fuzzy search matched in them
     pub hits: Vec<Hit>,
+    pub terms: Vec<String>,
     // it is in the index (so it can be shown)
     pub indexed: bool,
     // the hooks of Claude sessions told where it runs (else that is not known)
     pub tracked: bool,
+    // a search found all that was typed in it, together
+    pub whole: bool,
+    // its transcript, and whether it is gone (then it cannot be continued)
+    pub transcript: Option<String>,
+    pub transcript_gone: bool,
+    pub usage: Vec<ModelUsage>,
 }
 
 impl Entry {
@@ -310,8 +793,18 @@ impl Entry {
         }
     }
     /// What the entry is, on one line: agent, folder, how many messages, where it runs.
-    pub fn summary(&self, current_session: Option<&str>) -> String {
-        let mut parts = vec![self.agent.clone()];
+    /// What the entry is, on one line: the agent, where it runs, how many messages, when it was
+    /// created and its folder - those of `columns` (`created` is the date).
+    pub fn summary(
+        &self,
+        current_session: Option<&str>,
+        columns: &Columns,
+        created: &str,
+    ) -> String {
+        let mut parts = vec![];
+        if columns.agent {
+            parts.push(self.agent.clone());
+        }
         // (where it runs first: the folder may be cut off)
         if self.live.is_some() {
             parts.push(match (&self.zellij_session, self.pane) {
@@ -330,16 +823,57 @@ impl Entry {
                 if self.messages == 1 { "" } else { "s" }
             ));
         }
-        if let Some(cwd) = &self.cwd {
-            parts.push(home_as_tilde(cwd));
+        if columns.created && !created.is_empty() {
+            parts.push(format!("created {}", created));
+        }
+        if self.transcript_gone {
+            parts.push("transcript deleted".to_owned());
+        }
+        if columns.folder {
+            if let Some(cwd) = &self.cwd {
+                parts.push(home_as_tilde(cwd));
+            }
         }
         parts.join(" · ")
     }
-    /// The agent and the folder's name, short.
-    pub fn short_summary(&self) -> String {
-        match self.cwd.as_deref().and_then(folder_name) {
-            Some(folder) => format!("{} · {}", self.agent, folder),
-            None => self.agent.clone(),
+    /// The values of the columns a compact row shows (but the last activity, on the right):
+    /// the agent, the folder's name, the date it was created.
+    pub fn column_values(&self, columns: &Columns, created: &str) -> Vec<String> {
+        let mut values = vec![];
+        if columns.agent {
+            values.push(self.agent.clone());
+        }
+        if columns.folder {
+            values.push(
+                self.cwd
+                    .as_deref()
+                    .and_then(folder_name)
+                    .unwrap_or("")
+                    .to_owned(),
+            );
+        }
+        if columns.created {
+            values.push(created.to_owned());
+        }
+        values
+    }
+    /// Whether its transcript was moved to the archive (it is moved back to continue it).
+    pub fn archived(&self) -> bool {
+        self.transcript
+            .as_deref()
+            .map_or(false, |t| t.contains("agent_archive"))
+    }
+    /// The folder its transcript is in (a path of the host).
+    pub fn transcript_folder(&self) -> Option<String> {
+        let transcript = self.transcript.as_deref()?;
+        let at = transcript.rfind(['/', '\\'])?;
+        Some(transcript[..at].to_owned())
+    }
+    /// The tokens it used, as the stats of Claude sessions count them (to price them).
+    pub fn stats(&self) -> claude_sessions::SessionStats {
+        claude_sessions::SessionStats {
+            models: self.usage.iter().map(ModelUsage::tokens).collect(),
+            ..Default::default()
         }
     }
 }
@@ -362,30 +896,163 @@ fn folder_name(path: &str) -> Option<&str> {
         .filter(|name| !name.is_empty())
 }
 
-/// Which entries the page shows (<Tab> goes through them).
+/// Which conversations the page shows, and in which order (the filter view, <Tab>, sets these).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub enum Filter {
-    #[default]
-    All,
-    Live,
-    Agent(String),
+pub struct Filters {
+    pub live_only: bool,
+    // "claude", "codex"
+    pub agent: Option<String>,
+    pub folder: FolderFilter,
+    pub sort: Sort,
 }
 
-impl Filter {
-    pub fn keeps(&self, entry: &Entry) -> bool {
+/// The folder the conversations ran in (or one under it).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum FolderFilter {
+    #[default]
+    All,
+    // the working directory of the focused pane
+    Current,
+    // a conversation's folder (<Alt w>)
+    Path(String),
+    // typed in the filter view: folders whose path has this (as `in:` does)
+    Typed(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Sort {
+    // the ones that run first, then the latest (the best match first, while searching)
+    #[default]
+    Default,
+    Updated,
+    Created,
+}
+
+impl Sort {
+    pub const ALL: [Sort; 3] = [Sort::Default, Sort::Updated, Sort::Created];
+    pub fn label(self) -> &'static str {
         match self {
-            Filter::All => true,
-            Filter::Live => entry.live.is_some(),
-            Filter::Agent(agent) => &entry.agent == agent,
+            Sort::Default => "Live first",
+            Sort::Updated => "Last updated",
+            Sort::Created => "Created",
         }
     }
-    pub fn label(&self) -> String {
-        match self {
-            Filter::All => "All".to_owned(),
-            Filter::Live => "Live".to_owned(),
-            Filter::Agent(agent) => agent_label(agent).to_owned(),
+}
+
+impl Filters {
+    /// The folder conversations must be in, if any (`current`: that of the focused pane).
+    pub fn folder_path<'a>(&'a self, current: Option<&'a str>) -> Option<&'a str> {
+        match &self.folder {
+            FolderFilter::All => None,
+            FolderFilter::Current => current,
+            FolderFilter::Path(path) => Some(path),
+            FolderFilter::Typed(_) => None,
         }
     }
+    pub fn keeps(&self, entry: &Entry, current: Option<&str>) -> bool {
+        let in_folder = match &self.folder {
+            FolderFilter::Typed(text) if text.trim().is_empty() => true,
+            FolderFilter::Typed(text) => {
+                in_folders(entry.cwd.as_deref(), &[text.trim().to_owned()])
+            },
+            _ => self
+                .folder_path(current)
+                .map_or(true, |folder| under_folder(entry.cwd.as_deref(), folder)),
+        };
+        (!self.live_only || entry.live.is_some())
+            && self
+                .agent
+                .as_ref()
+                .map_or(true, |agent| &entry.agent == agent)
+            && in_folder
+    }
+    /// Puts entries (as listed: the ones that run first, or the best match first) in its order.
+    pub fn sort(&self, entries: &mut [Entry]) {
+        match self.sort {
+            Sort::Default => {},
+            Sort::Updated => entries.sort_by_key(|e| std::cmp::Reverse(e.updated)),
+            Sort::Created => entries.sort_by_key(|e| std::cmp::Reverse(e.started)),
+        }
+    }
+    /// What the filters that are on say, for the page's header: "Claude", "live",
+    /// "~/source/repos/zellij", "by creation".
+    pub fn labels(&self, current: Option<&str>) -> Vec<String> {
+        let mut labels = vec![];
+        if let Some(agent) = &self.agent {
+            labels.push(agent_label(agent).to_owned());
+        }
+        if self.live_only {
+            labels.push("live".to_owned());
+        }
+        match &self.folder {
+            FolderFilter::All => {},
+            FolderFilter::Current => labels.push(format!(
+                "here ({})",
+                current.and_then(folder_name).unwrap_or("?")
+            )),
+            FolderFilter::Path(path) => labels.push(home_as_tilde(path)),
+            FolderFilter::Typed(text) if text.trim().is_empty() => {},
+            FolderFilter::Typed(text) => labels.push(format!("in: {}", text.trim())),
+        }
+        match self.sort {
+            Sort::Default => {},
+            Sort::Updated => labels.push("by last update".to_owned()),
+            Sort::Created => labels.push("by creation".to_owned()),
+        }
+        labels
+    }
+}
+
+/// Whether `cwd` is `folder` or under it (`~` is the home folder; case and slashes aside).
+pub fn under_folder(cwd: Option<&str>, folder: &str) -> bool {
+    let Some(cwd) = cwd else {
+        return false;
+    };
+    let folder = folder_key(folder);
+    [folder_key(cwd), folder_key(&home_as_tilde(cwd))]
+        .iter()
+        .any(|path| *path == folder || path.starts_with(&format!("{}/", folder)))
+}
+
+/// The rows of the filter view, a setting each (changed with <←→>).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilterRow {
+    SearchIn,
+    Fuzzy,
+    Sort,
+    Agent,
+    Show,
+    // all folders, the current one, or one typed (or a conversation's, from <Alt w>)
+    Folder,
+    // what the rows show (each on or off)
+    Columns,
+    // when Claude transcripts are moved to the archive (Claude Code deletes them after 30 days)
+    Archive,
+}
+
+pub const FILTER_ROWS: [FilterRow; 8] = [
+    FilterRow::SearchIn,
+    FilterRow::Fuzzy,
+    FilterRow::Sort,
+    FilterRow::Agent,
+    FilterRow::Show,
+    FilterRow::Folder,
+    FilterRow::Columns,
+    FilterRow::Archive,
+];
+
+/// The agents there are conversations with, and how many.
+pub fn agent_counts(entries: &[Entry]) -> Vec<(String, usize)> {
+    let mut agents: Vec<&str> = entries.iter().map(|e| e.agent.as_str()).collect();
+    agents.sort();
+    agents.dedup();
+    agents
+        .into_iter()
+        .map(|agent| {
+            let count = entries.iter().filter(|e| e.agent == agent).count();
+            (agent.to_owned(), count)
+        })
+        .collect()
 }
 
 pub fn agent_label(agent: &str) -> &str {
@@ -394,25 +1061,6 @@ pub fn agent_label(agent: &str) -> &str {
         "codex" => "Codex",
         other => other,
     }
-}
-
-/// The filters there are: all, live, then each agent that has conversations.
-pub fn filters(entries: &[Entry]) -> Vec<(Filter, usize)> {
-    let mut filters = vec![
-        (Filter::All, entries.len()),
-        (
-            Filter::Live,
-            entries.iter().filter(|e| e.live.is_some()).count(),
-        ),
-    ];
-    let mut agents: Vec<&str> = entries.iter().map(|e| e.agent.as_str()).collect();
-    agents.sort();
-    agents.dedup();
-    for agent in agents {
-        let count = entries.iter().filter(|e| e.agent == agent).count();
-        filters.push((Filter::Agent(agent.to_owned()), count));
-    }
-    filters
 }
 
 /// Every conversation: those in the index, with what runs now (from the hooks of Claude
@@ -441,8 +1089,13 @@ pub fn entries(
             zellij_session: None,
             pane: None,
             hits: vec![],
+            terms: vec![],
             indexed: true,
             tracked: false,
+            transcript: Some(c.transcript.clone()).filter(|t| !t.is_empty()),
+            transcript_gone: c.transcript_gone,
+            whole: false,
+            usage: c.usage.clone(),
         })
         .collect();
     let find = |entries: &mut Vec<Entry>, agent: &str, id: &str| {
@@ -473,8 +1126,13 @@ pub fn entries(
                     zellij_session: None,
                     pane: None,
                     hits: vec![],
+                    terms: vec![],
                     indexed: false,
                     tracked: false,
+                    transcript: None,
+                    transcript_gone: false,
+                    whole: false,
+                    usage: vec![],
                 });
                 entries.len() - 1
             },
@@ -504,8 +1162,13 @@ pub fn entries(
                     zellij_session: None,
                     pane: None,
                     hits: vec![],
+                    terms: vec![],
                     indexed: false,
                     tracked: false,
+                    transcript: None,
+                    transcript_gone: false,
+                    whole: false,
+                    usage: vec![],
                 });
                 entries.len() - 1
             },
@@ -544,6 +1207,8 @@ pub fn search_entries(all: &[Entry], results: &[SearchResult]) -> Vec<Entry> {
                 .find(|e| e.agent == r.agent && e.id == r.id)?
                 .clone();
             entry.hits = r.hits.clone();
+            entry.terms = r.terms.clone();
+            entry.whole = r.whole;
             Some(entry)
         })
         .collect()
@@ -560,6 +1225,9 @@ fn title_of(title: Option<&str>, first_prompt: Option<&str>) -> String {
 /// The command that continues a conversation in a new tab: as a fork (a new conversation with the
 /// same history) if it runs now, so that two agents do not write to one conversation.
 pub fn resume_command(entry: &Entry) -> Option<(String, Vec<String>)> {
+    if entry.transcript_gone && entry.live.is_none() {
+        return None;
+    }
     match entry.agent.as_str() {
         "claude" => {
             let mut args = vec!["--resume".to_owned(), entry.id.clone()];
@@ -590,13 +1258,28 @@ pub fn focus_snippet(snippet: &str, words: &[String], lead: usize) -> String {
     format!("…{}", rest.trim_start())
 }
 
-/// The words of a search, lowercase.
-pub fn query_words(query: &str) -> Vec<String> {
-    query.split_whitespace().map(str::to_lowercase).collect()
+/// What to highlight in an entry found by a search: all that was typed, together, if the search
+/// found it so, else its words (and those a fuzzy search found).
+pub fn highlight_words(query: &Query, entry: &Entry) -> Vec<String> {
+    match query.sentence().filter(|_| entry.whole) {
+        // (and what a fuzzy search found of it, with typos: the terms with spaces)
+        Some(sentence) => std::iter::once(sentence)
+            .chain(query.phrases.iter().cloned())
+            .chain(entry.terms.iter().filter(|t| t.contains(' ')).cloned())
+            .collect(),
+        None => query
+            .words
+            .iter()
+            .chain(entry.terms.iter())
+            .cloned()
+            .collect(),
+    }
 }
 
-/// Where the words are in a line (byte ranges, for highlighting), if lowercasing it keeps its
-/// length (else none are).
+/// Where the words are in a line (byte ranges, for highlighting), each at the start of a word
+/// ("build" in "builds", not in "rebuilds"), if lowercasing it keeps its length (else none are).
+/// A "word" with spaces is a phrase (as `phrase_key` gives it): its words one after the other,
+/// punctuation and spaces between them aside.
 pub fn word_ranges(line: &str, words: &[String]) -> Vec<std::ops::Range<usize>> {
     let lower = line.to_lowercase();
     if lower.len() != line.len() {
@@ -604,11 +1287,67 @@ pub fn word_ranges(line: &str, words: &[String]) -> Vec<std::ops::Range<usize>> 
     }
     let mut ranges = vec![];
     for word in words.iter().filter(|w| !w.is_empty()) {
+        if word.contains(' ') {
+            ranges.extend(phrase_ranges(&lower, word));
+            continue;
+        }
         let mut from = 0;
         while let Some(at) = lower[from..].find(word.as_str()) {
             let start = from + at;
-            ranges.push(start..start + word.len());
+            let at_word_start = lower[..start]
+                .chars()
+                .next_back()
+                .map_or(true, |c| !c.is_alphanumeric());
+            if at_word_start {
+                ranges.push(start..start + word.len());
+            }
             from = start + word.len();
+        }
+    }
+    ranges
+}
+
+/// Where a phrase (lowercase words, a space between each) is in a lowercase line: its words, one
+/// after the other, as whole words (punctuation around them aside).
+fn phrase_ranges(lower: &str, phrase: &str) -> Vec<std::ops::Range<usize>> {
+    let wanted: Vec<&str> = phrase.split(' ').collect();
+    // the words of the line, without the punctuation around them, and where they are
+    let mut tokens: Vec<(&str, std::ops::Range<usize>)> = vec![];
+    let mut start = None;
+    for (at, c) in lower
+        .char_indices()
+        .chain(std::iter::once((lower.len(), ' ')))
+    {
+        match (c.is_whitespace(), start) {
+            (false, None) => start = Some(at),
+            (true, Some(from)) => {
+                let token = &lower[from..at];
+                let trimmed = token.trim_matches(is_edge_punctuation);
+                if !trimmed.is_empty() {
+                    let offset = from + token.find(trimmed).unwrap_or(0);
+                    tokens.push((trimmed, offset..offset + trimmed.len()));
+                }
+                start = None;
+            },
+            _ => {},
+        }
+    }
+    let mut ranges = vec![];
+    let mut i = 0;
+    while i + wanted.len() <= tokens.len() {
+        if tokens[i..i + wanted.len()]
+            .iter()
+            .zip(&wanted)
+            .enumerate()
+            // (the last word may be the start of one, still being typed)
+            .all(|(n, ((token, _), word))| {
+                token == word || (n + 1 == wanted.len() && token.starts_with(word))
+            })
+        {
+            ranges.push(tokens[i].1.start..tokens[i + wanted.len() - 1].1.end);
+            i += wanted.len();
+        } else {
+            i += 1;
         }
     }
     ranges
@@ -666,25 +1405,190 @@ mod tests {
         assert_eq!(entries[1].title, "Busy one");
         assert_eq!(entries[1].badge(100), "running");
         assert_eq!(entries[2].badge(90), "1m ago");
-        let filters = filters(&entries);
         assert_eq!(
-            filters,
-            [
-                (Filter::All, 4),
-                (Filter::Live, 2),
-                (Filter::Agent("claude".to_owned()), 3),
-                (Filter::Agent("codex".to_owned()), 1),
-            ]
+            agent_counts(&entries),
+            [("claude".to_owned(), 3), ("codex".to_owned(), 1)]
         );
         let results = vec![SearchResult {
             agent: "claude".to_owned(),
             id: "old".to_owned(),
             matches: 1,
             hits: vec![],
+            terms: vec![],
+            whole: false,
         }];
         let found = search_entries(&entries, &results);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].id, "old");
+    }
+
+    #[test]
+    fn archived_transcripts_and_their_folders() {
+        let entry = |transcript: &str| Entry {
+            transcript: Some(transcript.to_owned()),
+            ..Default::default()
+        };
+        let archived = entry(
+            r"C:\Users\me\AppData\Local\Zellij\cache\zellij_command-palette\plugin_cache\agent_archive\claude\projects\C--repo\abc.jsonl",
+        );
+        assert!(archived.archived());
+        assert!(archived
+            .transcript_folder()
+            .unwrap()
+            .ends_with(r"agent_archive\claude\projects\C--repo"));
+        let here = entry("/home/me/.claude/projects/-repo/abc.jsonl");
+        assert!(!here.archived());
+        assert_eq!(
+            here.transcript_folder().as_deref(),
+            Some("/home/me/.claude/projects/-repo")
+        );
+    }
+
+    #[test]
+    fn folders_are_typed_with_in_and_the_rest_is_words() {
+        let query = Query::parse("  Bridge in:repos/zellij  stop in:\"~/My Docs\" ");
+        assert_eq!(query.words, ["bridge", "stop"]);
+        assert_eq!(query.folders, ["repos/zellij", "~/My Docs"]);
+        assert_ne!(query.key(false), query.key(true));
+        assert!(Query::parse("in:").is_empty());
+
+        let cwd = Some("C:\\Users\\me\\source\\repos\\zellij");
+        assert!(in_folders(cwd, &[]));
+        assert!(in_folders(cwd, &["Repos/Zellij/".to_owned()]));
+        assert!(in_folders(cwd, &["~/source".to_owned()]));
+        assert!(!in_folders(cwd, &["~/work".to_owned()]));
+        assert!(!in_folders(None, &["zellij".to_owned()]));
+    }
+
+    #[test]
+    fn filters_keep_an_agent_a_folder_and_what_runs_and_sort() {
+        let entry =
+            |id: &str, agent: &str, cwd: &str, started: u64, updated: u64, live: bool| Entry {
+                agent: agent.to_owned(),
+                id: id.to_owned(),
+                title: id.to_owned(),
+                cwd: Some(cwd.to_owned()),
+                started,
+                updated,
+                messages: 1,
+                last_prompt: None,
+                live: live.then_some((LiveState::Idle, None)),
+                zellij_session: None,
+                pane: None,
+                hits: vec![],
+                terms: vec![],
+                indexed: true,
+                tracked: false,
+                transcript: None,
+                transcript_gone: false,
+                whole: false,
+                usage: vec![],
+            };
+        let entries = vec![
+            entry("a", "claude", "C:\\Users\\me\\repos\\zellij", 1, 50, true),
+            entry(
+                "b",
+                "codex",
+                "C:\\Users\\me\\repos\\zellij\\remote",
+                3,
+                40,
+                false,
+            ),
+            entry("c", "claude", "C:\\Users\\me\\repos\\fm", 2, 60, false),
+        ];
+        let kept = |filters: &Filters, current: Option<&str>| -> Vec<String> {
+            let mut kept: Vec<Entry> = entries
+                .iter()
+                .filter(|e| filters.keeps(e, current))
+                .cloned()
+                .collect();
+            filters.sort(&mut kept);
+            kept.into_iter().map(|e| e.id).collect()
+        };
+        assert_eq!(kept(&Filters::default(), None), ["a", "b", "c"]);
+        let claude = Filters {
+            agent: Some("claude".to_owned()),
+            ..Default::default()
+        };
+        assert_eq!(kept(&claude, None), ["a", "c"]);
+        // a folder keeps the ones under it too, written from ~ or not
+        let zellij = Filters {
+            folder: FolderFilter::Path("~/repos/zellij".to_owned()),
+            ..Default::default()
+        };
+        assert_eq!(kept(&zellij, None), ["a", "b"]);
+        let here = Filters {
+            folder: FolderFilter::Current,
+            live_only: true,
+            ..Default::default()
+        };
+        assert_eq!(kept(&here, Some("c:/users/me/repos/zellij")), ["a"]);
+        assert_eq!(kept(&here, None), ["a"]);
+        let created = Filters {
+            sort: Sort::Created,
+            ..Default::default()
+        };
+        assert_eq!(kept(&created, None), ["b", "c", "a"]);
+        let updated = Filters {
+            sort: Sort::Updated,
+            ..Default::default()
+        };
+        assert_eq!(kept(&updated, None), ["c", "a", "b"]);
+        assert_eq!(
+            Filters {
+                sort: Sort::Created,
+                ..claude.clone()
+            }
+            .labels(None),
+            ["Claude", "by creation"]
+        );
+        // a folder typed: those whose path has it
+        let typed = Filters {
+            folder: FolderFilter::Typed("Zellij ".to_owned()),
+            ..Default::default()
+        };
+        assert_eq!(kept(&typed, None), ["a", "b"]);
+        assert_eq!(typed.labels(None), ["in: Zellij"]);
+        let nothing_typed = Filters {
+            folder: FolderFilter::Typed(String::new()),
+            ..Default::default()
+        };
+        assert_eq!(kept(&nothing_typed, None), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn quotes_are_phrases_and_punctuation_is_not_part_of_words() {
+        let query = Query::parse(r#"Why, "the Bridge  stops" in:zellij (again)"#);
+        assert_eq!(query.words, ["why", "the", "bridge", "stops", "again"]);
+        assert_eq!(query.phrases, ["the Bridge  stops"]);
+        assert_eq!(query.typed, ["Why,", "(again)"]);
+        assert_eq!(query.folders, ["zellij"]);
+        assert_eq!(query.sentence().as_deref(), Some("why again"));
+        assert_eq!(phrase_key("The bridge,\n stops."), "the bridge stops");
+        // a quote still being typed
+        assert_eq!(Query::parse("\"half typ").phrases, ["half typ"]);
+        assert_eq!(Query::parse("one").sentence(), None);
+        assert!(Query::parse(", ; \"\"").words.is_empty());
+    }
+
+    #[test]
+    fn titles_match_by_their_words_or_fuzzily_by_their_letters() {
+        let words = |text: &str| Query::parse(text).words;
+        let title = "Fix the Zellij Remote bridge";
+        let (_, positions) = title_match(title, &words("bridge zel"), false).unwrap();
+        assert_eq!(positions, [8, 9, 10, 22, 23, 24, 25, 26, 27]);
+        assert!(title_match(title, &words("brdge"), false).is_none());
+        // fuzzy: the letters in order, best at the start of words and together
+        let (_, positions) = title_match(title, &words("brdge"), true).unwrap();
+        assert_eq!(positions, [22, 23, 25, 26, 27]);
+        assert!(title_match(title, &words("xyz"), true).is_none());
+        let (tight, _) = title_match("zellij remote", &words("zr"), true).unwrap();
+        let (loose, _) = title_match("lazy rows", &words("zr"), true).unwrap();
+        assert!(tight > loose);
+        // the words as they are score above letters spread out
+        let (exact, _) = title_match("remote bridge", &words("bridge"), true).unwrap();
+        let (spread, _) = title_match("big ridge", &words("bridge"), true).unwrap();
+        assert!(exact > spread);
     }
 
     #[test]
@@ -696,6 +1600,25 @@ mod tests {
         assert_eq!(
             word_ranges("Foo bar foo", &["foo".to_owned()]),
             vec![0..3, 8..11]
+        );
+        // at the start of words only, and a phrase as a whole
+        assert_eq!(
+            word_ranges("rebuilds, then build", &["build".to_owned()]),
+            vec![15..20]
+        );
+        assert_eq!(
+            word_ranges(
+                "Done. Test, build wasm and test build",
+                &["test build wasm".to_owned()]
+            ),
+            vec![6..22]
+        );
+        assert_eq!(
+            word_ranges(
+                "Ctrl Enter replaces Alt Enter",
+                &["ctrl enter repla".to_owned()]
+            ),
+            vec![0..19]
         );
         assert_eq!(home_as_tilde("C:\\Users\\me\\src\\x"), "~\\src\\x");
         assert_eq!(home_as_tilde("/home/me"), "~");

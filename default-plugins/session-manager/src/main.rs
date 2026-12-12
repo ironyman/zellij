@@ -47,6 +47,9 @@ enum ActiveScreen {
     SingleScreen,
 }
 
+/// The message that shows one of the pages (its payload: "sessions" or "inbox").
+const SHOW_PAGE_PIPE: &str = "show_page";
+
 impl Default for ActiveScreen {
     fn default() -> Self {
         ActiveScreen::AttachToSession
@@ -278,6 +281,12 @@ impl ZellijPlugin for State {
             self.show_app_panel_view(Some(&view));
             self.settle_inbox_hold();
             return true;
+        }
+        // a page asked for (eg. by a keybinding: `MessagePlugin "session-manager" { name
+        // "show_page"; payload "inbox"; }`, which opens the session manager if it is not)
+        if pipe_message.name == SHOW_PAGE_PIPE {
+            let view = pipe_message.payload.unwrap_or_else(|| "sessions".to_owned());
+            return self.show_page(&view);
         }
         let mut should_render = self.handle_pipe(pipe_message);
         should_render |= self.settle_inbox_hold();
@@ -4061,6 +4070,30 @@ impl State {
         }
     }
 
+    /// Shows the sessions ("sessions") or the inbox ("inbox"), and brings the session manager to
+    /// the front.
+    fn show_page(&mut self, view: &str) -> bool {
+        if app_panel::is_enabled() {
+            self.app_panel_initial_view = None;
+            self.show_app_panel_view(Some(view));
+            return true;
+        }
+        if self.is_welcome_screen {
+            return false;
+        }
+        self.active_screen = ActiveScreen::AttachToSession;
+        let tab = if view == "inbox" && !self.attention_disabled() {
+            BrowserTab::Inbox
+        } else {
+            BrowserTab::Sessions
+        };
+        self.switch_browser_tab(tab);
+        if tab == BrowserTab::Inbox && !self.inbox.is_capturing() {
+            self.inbox.select_newest_counted();
+        }
+        show_self(true);
+        true
+    }
     fn switch_browser_tab(&mut self, tab: BrowserTab) {
         if self.inbox.tab != tab {
             self.inbox.leave_tab();

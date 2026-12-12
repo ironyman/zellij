@@ -52,10 +52,11 @@ the weekly one, eg. `system_meters "cpu ram ai ai7"`, or "Configure system meter
 session usage meter (AI)" in the palette. They are read with `claude -p /usage` (see AI tasks below)
 every 5 minutes, and right after a limit resets; a newer reading taken by the palette or another
 session is shown as soon as it is saved. They show `-` until the first reading.
-Clicking one of them (its label or value) shows what `claude -p /usage` says in a floating pane -
-the limits (with a bar for each, colored like the meters), when they reset and what used them;
-pressing any key closes it. So does the "Show
-Claude usage" command, or a key bound to the `show_claude_usage` message.
+Clicking one of them (its label or value) opens the Agents page (see Agents below). Right clicking
+opens a menu with "Show agents", "Show AI tasks", "Show Claude usage" and the AI tasks open in this
+session. "Show Claude usage" (also a command, or a key bound to the `show_claude_usage` message)
+shows what `claude -p /usage` says in a floating pane - the limits (with a bar for each, colored
+like the meters), when they reset and what used them; pressing any key closes it.
 
 Git meter:
 The `git` meter (labelled GIT) shows the lines added and removed since the last commit (staged or
@@ -165,36 +166,106 @@ Agents:
 "Show agents" (its message is `show_agents`) lists every conversation with an AI agent on this
 machine - Claude Code and Codex, in Zellij or not, now or months ago - and searches what was said
 in them. It is apart from the AI tasks, which are prompts to run.
-- The header filters the list (<Tab> / <Shift Tab>): all, live (running now), or one agent, with how
-  many each has. On the right it says what it is doing (reading the conversations, searching, how
-  many were found). The page's title is the pane's.
+- The header says which filters are on ("All conversations", or eg. "Claude · ~/source/repos/zellij
+  · by creation"), and on the right what it is doing (reading the conversations, searching, how
+  many were found) and how it searches ("full text", "titles · fuzzy"). The page's title is the
+  pane's.
+- <Tab> opens the filters, a row each (<↑↓> selects a row, <←→> or <Space> changes it, all of it
+  applies at once; <Enter>, <Esc> or <Tab> goes back to the list):
+  - Search in: the entire conversation (what was said, and the titles and folders), or the titles
+    only (as typed, without running a search).
+  - Fuzzy: off, or close words match too - in conversations, words of 5 letters or more match
+    words a typo or two from them (`refcator` finds `refactor`, `authentcation` finds
+    `authentication`), the words found highlighted; in titles, the letters of each word in order
+    (`zbr` finds "Zellij bridge"), the best match first. What was typed is also looked for as a
+    whole with typos in it (`buidling the wasm and the debug binray` finds "building the wasm and
+    the debug binary"): in a message with at least half of its words, the best local alignment of
+    it, scored the way fzf scores its matches (a Smith-Waterman alignment, with fzf's bonuses for
+    word starts and consecutive letters, ported from fzf's `FuzzyMatchV2`, MIT; unlike fzf a letter
+    may be left out or replaced), counts as the whole text when it scores at least 75% of a match
+    without typos and covers no more than about half again as much text; what it found is
+    highlighted.
+  - Sort: live first (then the latest; the best match first while searching), last updated, or
+    created.
+  - Agent: all, or Claude or Codex, with how many each has.
+  - Show: all, or only the ones that run now.
+  - Folder: all folders, the current one (the focused pane's working directory, with the folders
+    under it), or one typed: on this row, typing (part of a path, eg. `zellij`, `~/src`) keeps the
+    conversations in a folder whose path has it, <Bksp> deletes, <Ctrl u> clears.
+  - Columns: what the entries show besides the title - the agent, the folder, the date it was
+    created, how long ago it was last active (the agent, folder and last activity at first);
+    <←→> moves between them, <Space> turns one on or off. A conversation that runs always shows
+    its state.
+  - Archive: never (the default), or after a week, 2 weeks or 4 weeks: the Claude transcripts not
+    active for that long (and not running) are moved, with their folder (subagents, tool output),
+    from `~/.claude/projects/` to Zellij's data folder (`agent_archive/claude/projects/` in it:
+    `%APPDATA%\Zellij\data\agent_archive` on Windows, `~/.local/share/zellij/agent_archive` on
+    Linux) - not the cache, as it may be all there is of them - out of reach of Claude Code's
+    `cleanupPeriodDays`. They are still listed and searched; continuing
+    one moves it back first.
+- On a conversation: <Alt a> shows only the conversations of its agent, <Alt w> only those in its
+  folder (again: all of them), <Ctrl d> opens its details, and <Ctrl k> opens a menu with these,
+  the preview, going to it and continuing it, opening its folder or its transcript's (the archive,
+  if it is archived) - in yazi if it is installed, else in a new terminal pane - and deleting it,
+  or all the conversations shown (narrowed by the filters and the search): after asking, their
+  transcripts (with their folders) are deleted and the index forgets them; those that run are
+  left out. <Alt s> switches between searching titles and the
+  entire conversation, <Alt z> turns fuzzy on and off, without opening the filters. These and the
+  columns are kept from one time to the next (in the cache folder's `agent_search`); the other
+  filters are reset when the palette closes.
+- The details of a conversation (<Ctrl d>): its agent, state, folder, when it was created and
+  last active (the time and how long ago), how many messages, its id and transcript, then the
+  tokens it used (in - with how many were read from the cache and written to it - and out), what
+  they would cost at API prices, and both by model. Claude's prices are those of the usage meter;
+  Codex's are GPT-5's, an estimate for the models after it. <Enter> opens the preview, <Ctrl Enter>
+  goes to it (or continues it), <Ctrl r> continues it in a new tab, <Esc> goes back.
+- Typing `in:<path>` (`in:"<path with spaces>"`) with the words keeps only the conversations in a
+  folder whose path has it (eg. `in:repos/zellij`, `in:~/src`).
 - Conversations that run now come first, marked `●` and with their state on the right (needs
   input, with what for, red; running, with the tool, green; idle), then the others, latest first,
   with how long ago they were last active.
-- Typing searches the text of every message (and the titles and folders): a conversation matches
-  when it has all the words, those with a message that has all of them first. Each one shows the
-  messages that match best, with the words highlighted.
+- Typing searches the text of every message (and the titles and folders) for all that was
+  typed, together, as whole words (case, line breaks and punctuation aside: `test, build wasm`
+  finds "Test build wasm", not "attest build wasmtime") - the last word may be the start of one,
+  still being typed (`ctrl enter repla` finds "Ctrl Enter replaces") - highlighted as one. Only if no
+  conversation has it together are those with all the words shown (each at the start of a word:
+  `build` finds "builds", not "rebuilds"), and the header says "found (words apart)". Text in quotes (`"stop the bridge"`)
+  must be there as it is. Each one shows the messages that match best (the one with the sentence
+  first, from where it is), with the words highlighted (in the titles too). The messages sent to
+  Claude while it was working are searched too.
 - Detailed (the default), an entry is its title and state, then the agent, where it runs, how many
-  messages it has and its folder, then the messages that match (or the last prompt). Compact
-  (<Alt d>), it is one row: the title, then what matched (or the agent and folder) and the state.
+  messages it has, when it was created and its folder (those of the columns that are on), then
+  the messages that match (or the last prompt). Compact (<Alt d>), it is one row: the title (and
+  what matched, while searching), then the columns, lined up, and the state. In a narrow pane the
+  widest column is narrowed, then the last ones are left out, so that the title keeps some room.
 - <Enter> opens a preview: the conversation's title and state, what it is, then its messages,
   read-only, scrolled to the message that matched (or to the end), the words highlighted.
   <↑↓> <PgUp> <PgDn> <Home> <End> scroll (also <j k space b g G>), <n> / <N> go to the next or
-  previous message that matches, <Esc> goes back to the list as it was.
-- <Enter> in the preview, or <Alt Enter> on the list, goes to the conversation if it runs in a
+  previous message that matches (after the last, the first again; the one gone to is marked `◀`;
+  when the words were found apart, only messages with all of them match), <Esc> goes back to the list as it was.
+- <Enter> in the preview, or <Ctrl Enter> on the list, goes to the conversation if it runs in a
   pane Zellij can reach (in this session or another one), and otherwise continues it in a new tab
   (`claude --resume <id>`, `codex resume <id>`) - as a fork (`--fork-session`) if it runs
   elsewhere, so that two agents never write to one conversation. <Ctrl r> always continues it in
   a new tab.
 
 The palette cannot read the agents' files, so `zellij --agents <cache folder> index` (which the
-page runs when it opens, then every minute while it is open) keeps an index of them in the
-palette's cache folder (`agent_index`): what each conversation is (`conversations.json`) and its
+page runs when it opens, then every minute while it is open) keeps an index of them in Zellij's
+data folder (`agent_index` in it: `%APPDATA%\Zellij\data\agent_index` on Windows,
+`~/.local/share/zellij/agent_index` on Linux - it may be all there is of conversations whose
+transcript was deleted), copied to the palette's cache folder (`agent_index`), which is what the
+palette reads; an index left in the cache folder by an older version is moved there once: what each conversation is (`conversations.json`) and its
 messages as text, a file each (`text/`). Only the text the user and the agent wrote is kept, not
 tool calls, their output or thinking. Transcripts only grow, so only what was added since is read:
 the first index reads everything (it can take a minute), later ones a fraction of a second. A
-conversation whose transcript was removed (eg. by Claude Code's `cleanupPeriodDays`) is removed
-from the index too. Searching runs `zellij --agents <cache folder> search <words>`; which Claude
+conversation whose transcript was removed (eg. by Claude Code's `cleanupPeriodDays`, 30 days
+by default) stays in the index, with its messages, so it can still be found and previewed, but
+not continued (its details say "transcript deleted"). The index also counts the tokens of each
+conversation: in Claude Code's transcripts, each reply's usage (a reply written in several parts
+is counted once); in Codex's, the session's last total. Indexing runs `zellij --agents <cache folder> index [--archive-after <days>]`, continuing an
+archived conversation `... restore claude <id>`, deleting `... delete` (the conversations listed
+in the cache folder's `agent_delete`). Searching runs `zellij --agents <cache folder> search
+[--fuzzy] [--in <folder>]... [--phrase <text>]... -- <words>`; which Claude
 Code processes run now comes from Claude Code's own files (`sessions/` in its config folder), read
 by `zellij --agents <cache folder> live` every few seconds, and what they do and where they run
 from the hooks of "Track Claude sessions" (below), when they are installed. They are read from

@@ -258,6 +258,23 @@ keybinds {
             };
             SwitchToMode "Locked"
         }
+        // the session manager's pages: its sessions, and the inbox (opened if it is not)
+        bind "{secondary} m" {
+            MessagePlugin "session-manager" {
+                floating true
+                name "show_page"
+                payload "sessions"
+            };
+            SwitchToMode "Locked"
+        }
+        bind "{secondary} b" {
+            MessagePlugin "session-manager" {
+                floating true
+                name "show_page"
+                payload "inbox"
+            };
+            SwitchToMode "Locked"
+        }
     }
     shared_except "locked" "renametab" "renamepane" "renamesession" {
         bind "Enter" { SwitchToMode "Locked"; }

@@ -14,6 +14,7 @@ const CRITICAL_PERCENT: f64 = 90.0;
 
 /// What clicking the meters sends to the command palette (right clicking them opens a menu, see
 /// `tab_menu`).
+pub const AGENTS_MESSAGE: &str = "show_agents";
 pub const AI_TASKS_MESSAGE: &str = "show_ai_tasks";
 pub const LAZYGIT_MESSAGE: &str = "open_lazygit";
 pub const YAZI_MESSAGE: &str = "open_yazi";
@@ -55,12 +56,12 @@ impl MeterMenu {
         }
     }
     /// The message to the command palette that clicking the meter sends: the AI usage meters
-    /// show the AI tasks, the disk and git meters open yazi and lazygit in the working directory
-    /// of the focused pane, the network meter shows the status of the Zellij Remote bridge, and
-    /// the others launch a task manager.
+    /// show the Agents page (the AI tasks are in their menu), the disk and git meters open yazi
+    /// and lazygit in the working directory of the focused pane, the network meter shows the
+    /// status of the Zellij Remote bridge, and the others launch a task manager.
     pub fn click_message(self) -> &'static str {
         match self {
-            MeterMenu::AiUsage => AI_TASKS_MESSAGE,
+            MeterMenu::AiUsage => AGENTS_MESSAGE,
             MeterMenu::Git => LAZYGIT_MESSAGE,
             MeterMenu::Disk => YAZI_MESSAGE,
             MeterMenu::Net => BRIDGE_STATUS_MESSAGE,
@@ -90,7 +91,7 @@ impl MetersRanges {
         MetersRanges { all, targets }
     }
     /// Clicking a meter asks the command palette (which runs in the background) to do what the
-    /// meter does (eg. show the AI tasks) - and between the meters, to launch a task manager.
+    /// meter does (eg. show the agents) - and between the meters, to launch a task manager.
     /// Returns whether `col` was on the meters.
     pub fn click(&self, col: usize) -> bool {
         let within = |(start, end): (usize, usize)| col >= start && col < end;

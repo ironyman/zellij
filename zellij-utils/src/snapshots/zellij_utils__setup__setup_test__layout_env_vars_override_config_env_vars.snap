@@ -1,6 +1,5 @@
 ---
 source: zellij-utils/src/setup.rs
-assertion_line: 1062
 expression: "format!(\"{:#?}\", config)"
 ---
 Config {
@@ -104,6 +103,40 @@ Config {
                 },
             }: [
                 NextSwapLayout,
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'b',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "inbox",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
             ],
             KeyWithModifier {
                 bare_key: Char(
@@ -261,6 +294,40 @@ Config {
             }: [
                 MoveFocusOrTab {
                     direction: Right,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "sessions",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {
@@ -630,6 +697,40 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'b',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "inbox",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'f',
                 ),
                 key_modifiers: {
@@ -836,6 +937,40 @@ Config {
             }: [
                 MoveFocusOrTab {
                     direction: Right,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "sessions",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {
@@ -1136,6 +1271,40 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'b',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "inbox",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'c',
                 ),
                 key_modifiers: {},
@@ -1419,6 +1588,40 @@ Config {
             }: [
                 MoveFocusOrTab {
                     direction: Right,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "sessions",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {
@@ -1993,6 +2196,40 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'b',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "inbox",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'f',
                 ),
                 key_modifiers: {
@@ -2179,6 +2416,40 @@ Config {
             }: [
                 MoveFocusOrTab {
                     direction: Right,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "sessions",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {
@@ -2598,6 +2869,40 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'b',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "inbox",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'c',
                 ),
                 key_modifiers: {},
@@ -2896,6 +3201,40 @@ Config {
                 key_modifiers: {},
             }: [
                 SelectCommandAtScrollPosition,
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "sessions",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
             ],
             KeyWithModifier {
                 bare_key: Char(
@@ -3206,6 +3545,40 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'b',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "inbox",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'c',
                 ),
                 key_modifiers: {
@@ -3372,6 +3745,40 @@ Config {
             }: [
                 MoveFocusOrTab {
                     direction: Right,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "sessions",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {
@@ -3676,6 +4083,40 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'b',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "inbox",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'c',
                 ),
                 key_modifiers: {},
@@ -3912,6 +4353,40 @@ Config {
                 key_modifiers: {},
             }: [
                 SelectCommandAtScrollPosition,
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "sessions",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
             ],
             KeyWithModifier {
                 bare_key: Char(
@@ -4201,6 +4676,40 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'b',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "inbox",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'c',
                 ),
                 key_modifiers: {
@@ -4367,6 +4876,40 @@ Config {
             }: [
                 MoveFocusOrTab {
                     direction: Right,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "sessions",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {
@@ -4610,6 +5153,40 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'b',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "inbox",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'c',
                 ),
                 key_modifiers: {
@@ -4776,6 +5353,40 @@ Config {
             }: [
                 MoveFocusOrTab {
                     direction: Right,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "sessions",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {
@@ -5091,6 +5702,40 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'b',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "inbox",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'c',
                 ),
                 key_modifiers: {},
@@ -5337,6 +5982,40 @@ Config {
             }: [
                 MoveFocusOrTab {
                     direction: Right,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "sessions",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {
@@ -5789,6 +6468,40 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'b',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "inbox",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'f',
                 ),
                 key_modifiers: {
@@ -5991,6 +6704,40 @@ Config {
             }: [
                 MoveFocusOrTab {
                     direction: Right,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "sessions",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {
@@ -6259,6 +7006,40 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'b',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "inbox",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'f',
                 ),
                 key_modifiers: {
@@ -6413,6 +7194,40 @@ Config {
             }: [
                 MoveFocusOrTab {
                     direction: Right,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "sessions",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {
@@ -6780,6 +7595,40 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'b',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "inbox",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'c',
                 ),
                 key_modifiers: {},
@@ -7015,6 +7864,40 @@ Config {
             }: [
                 MoveFocusOrTab {
                     direction: Right,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "sessions",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {
@@ -7309,6 +8192,40 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'b',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "inbox",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'c',
                 ),
                 key_modifiers: {
@@ -7475,6 +8392,40 @@ Config {
             }: [
                 MoveFocusOrTab {
                     direction: Right,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "show_page",
+                    ),
+                    payload: Some(
+                        "sessions",
+                    ),
+                    args: None,
+                    plugin: Some(
+                        "session-manager",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        true,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {

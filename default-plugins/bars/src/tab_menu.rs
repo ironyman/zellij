@@ -9,8 +9,8 @@ use zellij_tile::prelude::*;
 
 use crate::meters::{
     message_palette, message_palette_with_payload, MeterMenu, MetersRanges, SystemMeters,
-    AI_TASKS_MESSAGE, BRIDGE_STATUS_MESSAGE, LAZYGIT_MESSAGE, NVIM_MESSAGE, START_BRIDGE_MESSAGE,
-    STOP_BRIDGE_MESSAGE, TASK_MANAGER_MESSAGE, YAZI_MESSAGE,
+    AGENTS_MESSAGE, AI_TASKS_MESSAGE, BRIDGE_STATUS_MESSAGE, LAZYGIT_MESSAGE, NVIM_MESSAGE,
+    START_BRIDGE_MESSAGE, STOP_BRIDGE_MESSAGE, TASK_MANAGER_MESSAGE, YAZI_MESSAGE,
 };
 
 const CONFIG_ROLE: &str = "role";
@@ -124,7 +124,11 @@ impl MenuOf {
     fn items(self, ai_task_count: usize) -> Vec<MenuItem> {
         match self {
             MenuOf(MeterMenu::AiUsage) => {
-                let mut items = vec![MenuItem::ShowAiTasks, MenuItem::ShowClaudeUsage];
+                let mut items = vec![
+                    MenuItem::ShowAgents,
+                    MenuItem::ShowAiTasks,
+                    MenuItem::ShowClaudeUsage,
+                ];
                 items.extend((0..ai_task_count).map(MenuItem::GoToAiTask));
                 items
             },
@@ -165,6 +169,7 @@ impl MenuOf {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuItem {
+    ShowAgents,
     ShowAiTasks,
     ShowClaudeUsage,
     // the AI task open in this session at this index (see `TabMenu::ai_tasks`)
@@ -183,6 +188,7 @@ impl MenuItem {
     /// What it says (an AI task says what the task is, see `item_text`).
     pub fn label(&self) -> &'static str {
         match self {
+            MenuItem::ShowAgents => "Show agents",
             MenuItem::ShowAiTasks => "Show AI tasks",
             MenuItem::ShowClaudeUsage => "Show Claude usage",
             MenuItem::GoToAiTask(_) => "AI task",
@@ -199,6 +205,7 @@ impl MenuItem {
     /// The message to the command palette that does it, for the items the palette does.
     fn palette_message(&self) -> Option<&'static str> {
         match self {
+            MenuItem::ShowAgents => Some(AGENTS_MESSAGE),
             MenuItem::ShowAiTasks => Some(AI_TASKS_MESSAGE),
             MenuItem::ShowClaudeUsage => Some("show_claude_usage"),
             MenuItem::OpenLazygit => Some(LAZYGIT_MESSAGE),
@@ -804,14 +811,20 @@ not a task",
         let meters = SystemMeters::default();
         assert_eq!(
             menu.items(2),
-            vec![ShowAiTasks, ShowClaudeUsage, GoToAiTask(0), GoToAiTask(1)]
+            vec![
+                ShowAgents,
+                ShowAiTasks,
+                ShowClaudeUsage,
+                GoToAiTask(0),
+                GoToAiTask(1)
+            ]
         );
         let lines = menu.lines(&meters, 2);
-        // the usage, two items, a heading and the tasks
-        assert_eq!(lines.len(), 6);
+        // the usage, three items, a heading and the tasks
+        assert_eq!(lines.len(), 7);
         assert!(matches!(lines[0], Line::Info(_)));
-        assert!(matches!(lines[3], Line::Info(_)));
-        assert_eq!(lines[4], Line::Item(GoToAiTask(0)));
+        assert!(matches!(lines[4], Line::Info(_)));
+        assert_eq!(lines[5], Line::Item(GoToAiTask(0)));
         // with no tasks, a line says so
         assert!(matches!(menu.lines(&meters, 0).last(), Some(Line::Info(_))));
         assert_eq!(

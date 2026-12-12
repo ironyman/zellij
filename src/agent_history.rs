@@ -6,9 +6,13 @@
 //!   each one is (`conversations.json`, which the palette reads) and its messages as text (a
 //!   file per conversation in `text/`, which the palette reads to show one, and `search` looks
 //!   through). Transcripts only grow, so only what was added to them since is read (`state.json`
-//!   says how far each one was read); a transcript that is gone is dropped from the index too.
-//! - `search <query>` prints the conversations whose messages (or title, or folder) have all the
-//!   words of the query, best first, each as a JSON line with the messages that match best.
+//!   says how far each one was read); a conversation whose transcript is gone (agents delete old
+//!   ones) stays in the index, marked `transcript_gone`.
+//! - `search [--fuzzy] [--in <folder>]... [--phrase <text>]... [--] <words>` prints the conversations whose messages
+//!   (or title, or folder) have all the words, best first, each as a JSON line with the messages
+//!   that match best. With `--fuzzy`, a word of 5 letters or more also matches words a typo or two
+//!   from it (the words it matched are in the result's `terms`); with `--in`, only conversations
+//!   in a folder whose path has one of these (eg. `repos/zellij`, `~/src`) are searched.
 //! - `live` prints the Claude Code processes running now, from the files Claude Code keeps for
 //!   them (`<claude config>/sessions/<pid>.json`), as JSON lines.
 //!
@@ -25,13 +29,21 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
+mod fzf;
+
 const INDEX_DIR: &str = "agent_index";
 const TEXT_DIR: &str = "text";
 const STATE_FILE: &str = "state.json";
 const CONVERSATIONS_FILE: &str = "conversations.json";
 const LOCK_FILE: &str = "index.lock";
+/// Where old Claude transcripts are moved, in Zellij's data folder (not the cache: it may be all
+/// there is of them) - `<data dir>/agent_archive/claude/projects/...`, as they were under
+/// Claude's config folder.
+const ARCHIVE_DIR: &str = "agent_archive";
+/// The conversations to delete, a line of `<agent>\t<id>` each (written by the palette).
+const DELETE_FILE: &str = "agent_delete";
 /// Bumped when what is indexed changes, so that everything is read again.
-const INDEX_VERSION: u32 = 2;
+const INDEX_VERSION: u32 = 4;
 /// A lock older than this was left behind by an index that did not finish (killed).
 const STALE_LOCK: Duration = Duration::from_secs(10 * 60);
 /// How much of a message is kept (a reply can be very long).
@@ -50,15 +62,36 @@ pub fn main(args: &[String]) -> i32 {
         eprintln!("--agents needs the palette's cache folder");
         return 2;
     };
-    let index_dir = cache_dir.join(INDEX_DIR);
+    // the index is kept with Zellij's data (it may be all there is of conversations whose
+    // transcript was deleted), and copied to the palette's cache folder, which it can read
+    let index_dir = zellij_utils::home::xdg_data_dir().join(INDEX_DIR);
+    let mut sources = Sources::from_env();
+    sources.mirror = Some(cache_dir.join(INDEX_DIR));
+    adopt_old_index(&cache_dir.join(INDEX_DIR), &index_dir);
     let result = match args.get(1).map(String::as_str) {
-        Some("index") => index(&index_dir, &Sources::from_env()),
+        Some("index") => {
+            let archive_after = match args.get(2).map(String::as_str) {
+                Some("--archive-after") => args.get(3).and_then(|days| days.parse::<u64>().ok()),
+                _ => None,
+            };
+            index_and_archive(&index_dir, &sources, archive_after)
+        },
+        Some("restore") => match (args.get(2), args.get(3)) {
+            (Some(agent), Some(id)) => restore(&index_dir, &sources, agent, id),
+            _ => Err("usage: --agents <cache dir> restore <agent> <id>".to_owned()),
+        },
+        Some("delete") => delete(&index_dir, &sources, &cache_dir.join(DELETE_FILE))
+            .map(|deleted| println!("{}", deleted)),
         Some("search") => {
-            let query = args[2..].join(" ");
+            let query = Query::parse(&args[2..]);
             search(&index_dir, &query, &mut io::stdout().lock())
         },
-        Some("live") => live(&Sources::from_env(), &mut io::stdout().lock()),
-        _ => Err("usage: --agents <cache dir> index|search <query>|live".to_owned()),
+        Some("live") => live(&sources, &mut io::stdout().lock()),
+        _ => Err(
+            "usage: --agents <cache dir> index [--archive-after <days>]|search [--fuzzy] \
+                  [--in <folder>]... [--] <words>|live|restore <agent> <id>|delete"
+                .to_owned(),
+        ),
     };
     match result {
         Ok(()) => 0,
@@ -73,6 +106,10 @@ pub fn main(args: &[String]) -> i32 {
 struct Sources {
     claude: Option<PathBuf>,
     codex: Option<PathBuf>,
+    // where old Claude transcripts are moved (`<archive>/claude/projects/...`)
+    archive: Option<PathBuf>,
+    // where the index is copied for the palette (see `Index::save`)
+    mirror: Option<PathBuf>,
 }
 
 impl Sources {
@@ -89,6 +126,8 @@ impl Sources {
         Sources {
             claude: dir("CLAUDE_CONFIG_DIR", ".claude"),
             codex: dir("CODEX_HOME", ".codex"),
+            archive: Some(zellij_utils::home::xdg_data_dir().join(ARCHIVE_DIR)),
+            mirror: None,
         }
     }
 }
@@ -118,8 +157,84 @@ pub struct Conversation {
     pub messages: u64,
     // the agent's file it was read from
     pub transcript: String,
+    // its transcript was deleted (eg. by Claude Code's `cleanupPeriodDays`): the index keeps what
+    // it read of it, but it cannot be continued
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub transcript_gone: bool,
+    // the tokens it used, by model (`<model>/fast` in fast mode)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub usage: Vec<ModelUsage>,
+    // the last reply whose tokens were counted: Claude Code writes a reply once per part, each
+    // time with its tokens so far, so the next part counts only what it adds (kept for the
+    // lines read next time)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_reply: Option<LastReply>,
     // its messages, in the index's `text` folder
     pub text: String,
+}
+
+/// The tokens a conversation used with a model.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelUsage {
+    pub model: String,
+    #[serde(default)]
+    pub input: u64,
+    #[serde(default)]
+    pub cache_write_5m: u64,
+    #[serde(default)]
+    pub cache_write_1h: u64,
+    #[serde(default)]
+    pub cache_read: u64,
+    #[serde(default)]
+    pub output: u64,
+}
+
+impl ModelUsage {
+    fn add(&mut self, other: &ModelUsage, sign: i64) {
+        let add = |a: &mut u64, b: u64| {
+            *a = if sign >= 0 {
+                a.saturating_add(b)
+            } else {
+                a.saturating_sub(b)
+            }
+        };
+        add(&mut self.input, other.input);
+        add(&mut self.cache_write_5m, other.cache_write_5m);
+        add(&mut self.cache_write_1h, other.cache_write_1h);
+        add(&mut self.cache_read, other.cache_read);
+        add(&mut self.output, other.output);
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LastReply {
+    pub id: String,
+    pub usage: ModelUsage,
+}
+
+impl Conversation {
+    fn usage_of(&mut self, model: &str) -> &mut ModelUsage {
+        match self.usage.iter().position(|u| u.model == model) {
+            Some(at) => &mut self.usage[at],
+            None => {
+                self.usage.push(ModelUsage {
+                    model: model.to_owned(),
+                    ..Default::default()
+                });
+                self.usage.last_mut().unwrap()
+            },
+        }
+    }
+    /// Counts the tokens of a part of a Claude reply (`id`), which has the reply's tokens so far.
+    fn count_reply(&mut self, id: Option<String>, usage: ModelUsage) {
+        if let (Some(id), Some(last)) = (&id, self.last_reply.clone()) {
+            if *id == last.id {
+                self.usage_of(&last.usage.model).add(&last.usage, -1);
+            }
+        }
+        self.usage_of(&usage.model).add(&usage, 1);
+        self.last_reply = id.map(|id| LastReply { id, usage });
+    }
 }
 
 /// One message, as it is kept in the conversation's text file: a line of `<role>\t<time>\t<text>`,
@@ -197,32 +312,35 @@ struct IndexState {
 /// The index as it is being brought up to date.
 struct Index {
     dir: PathBuf,
+    // where it is copied when saved (what the palette reads)
+    mirror: Option<PathBuf>,
     state: IndexState,
     // by (agent, id)
     conversations: BTreeMap<(String, String), Conversation>,
 }
 
 impl Index {
-    fn open(dir: &Path) -> Index {
+    fn open(dir: &Path, sources: &Sources) -> Index {
         let state: IndexState = fs::read(dir.join(STATE_FILE))
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .filter(|state: &IndexState| state.version == INDEX_VERSION)
             .unwrap_or_default();
-        let conversations: Vec<Conversation> = if state.sources.is_empty() {
-            vec![]
-        } else {
-            fs::read(dir.join(CONVERSATIONS_FILE))
-                .ok()
-                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-                .unwrap_or_default()
-        };
+        let mut conversations: Vec<Conversation> = fs::read(dir.join(CONVERSATIONS_FILE))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
         if state.sources.is_empty() {
-            // (from scratch: what an older index left is read again)
-            let _ = fs::remove_dir_all(dir.join(TEXT_DIR));
+            // (from scratch: what an older index left is read again - but for the conversations
+            // whose transcript is gone, which cannot be)
+            for c in conversations.iter().filter(|c| !c.transcript_gone) {
+                let _ = fs::remove_file(dir.join(TEXT_DIR).join(&c.text));
+            }
+            conversations.retain(|c| c.transcript_gone);
         }
         Index {
             dir: dir.to_owned(),
+            mirror: sources.mirror.clone(),
             state,
             conversations: conversations
                 .into_iter()
@@ -241,12 +359,17 @@ impl Index {
         write_atomically(
             &self.dir.join(STATE_FILE),
             &serde_json::to_vec(&self.state).map_err(|e| e.to_string())?,
-        )
+        )?;
+        if let Some(mirror) = &self.mirror {
+            copy_index(&self.dir, mirror)?;
+        }
+        Ok(())
     }
     fn text_path(&self, file: &str) -> PathBuf {
         self.dir.join(TEXT_DIR).join(file)
     }
-    /// Drops the conversations whose transcript is gone (and their text).
+    /// Marks the conversations whose transcript is gone (the index keeps them and their text: an
+    /// agent deleting old transcripts should not take them from the search).
     fn forget_missing(&mut self, seen: &BTreeSet<String>) {
         let gone: Vec<String> = self
             .state
@@ -257,10 +380,30 @@ impl Index {
             .collect();
         for path in gone {
             if let Some(source) = self.state.sources.remove(&path) {
-                if let Some(c) = self.conversations.remove(&(source.agent, source.id)) {
-                    let _ = fs::remove_file(self.text_path(&c.text));
+                if let Some(c) = self.conversations.get_mut(&(source.agent, source.id)) {
+                    // (not one that was moved, eg. to the archive and back)
+                    if c.transcript == path {
+                        c.transcript_gone = true;
+                    }
                 }
             }
+        }
+    }
+    /// A transcript was moved (to the archive or back): what was read of it stays.
+    fn moved(&mut self, from: &Path, to: &Path) {
+        let (from, to) = (
+            from.to_string_lossy().to_string(),
+            to.to_string_lossy().to_string(),
+        );
+        if let Some(source) = self.state.sources.remove(&from) {
+            if let Some(c) = self
+                .conversations
+                .get_mut(&(source.agent.clone(), source.id.clone()))
+            {
+                c.transcript = to.clone();
+                c.transcript_gone = false;
+            }
+            self.state.sources.insert(to, source);
         }
     }
     /// Reads what was added to a transcript since it was last read, with `read` (the agent's
@@ -433,9 +576,260 @@ impl Lock {
     }
 }
 
+impl Lock {
+    /// Waits for an index being brought up to date (a while).
+    fn wait(dir: &Path) -> Option<Lock> {
+        for _ in 0..100 {
+            if let Some(lock) = Lock::take(dir) {
+                return Some(lock);
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        None
+    }
+}
+
 impl Drop for Lock {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// Moves the Claude transcripts not active for `archive_after` days to the archive (but those
+/// that run), then brings the index up to date.
+fn index_and_archive(
+    dir: &Path,
+    sources: &Sources,
+    archive_after: Option<u64>,
+) -> Result<(), String> {
+    if let (Some(days), Some(claude), Some(archive)) =
+        (archive_after, &sources.claude, &sources.archive)
+    {
+        fs::create_dir_all(dir)
+            .map_err(|e| format!("Failed to create {}: {}", dir.display(), e))?;
+        if let Some(_lock) = Lock::take(dir) {
+            let mut index = Index::open(dir, sources);
+            let running: BTreeSet<String> =
+                live_sessions(sources).into_iter().map(|s| s.id).collect();
+            let before = SystemTime::now() - Duration::from_secs(days * 24 * 60 * 60);
+            let mut moved = 0;
+            for (path, id) in claude_transcripts(claude) {
+                let old = fs::metadata(&path)
+                    .and_then(|m| m.modified())
+                    .map_or(false, |modified| modified < before);
+                if !old || running.contains(&id) {
+                    continue;
+                }
+                let Ok(relative) = path.strip_prefix(claude) else {
+                    continue;
+                };
+                let to = archive.join("claude").join(relative);
+                match move_transcript(&path, &to) {
+                    Ok(()) => {
+                        index.moved(&path, &to);
+                        moved += 1;
+                    },
+                    Err(e) => eprintln!("{}", e),
+                }
+            }
+            if moved > 0 {
+                index.save()?;
+            }
+        }
+    }
+    index(dir, sources)
+}
+
+/// Moves a Claude transcript (`<id>.jsonl`) and its folder next to it (`<id>/`: its subagents'
+/// transcripts and the output of its tools), if there is one.
+fn move_transcript(from: &Path, to: &Path) -> Result<(), String> {
+    if let Some(parent) = to.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed to create {}: {}", parent.display(), e))?;
+    }
+    move_path(from, to)?;
+    let (folder_from, folder_to) = (from.with_extension(""), to.with_extension(""));
+    if folder_from.is_dir() {
+        move_path(&folder_from, &folder_to)?;
+    }
+    Ok(())
+}
+
+/// Renames, else (on another drive) copies and removes.
+fn move_path(from: &Path, to: &Path) -> Result<(), String> {
+    if fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    let error = |e: io::Error| {
+        format!(
+            "Failed to move {} to {}: {}",
+            from.display(),
+            to.display(),
+            e
+        )
+    };
+    copy_recursively(from, to).map_err(error)?;
+    if from.is_dir() {
+        fs::remove_dir_all(from).map_err(error)
+    } else {
+        fs::remove_file(from).map_err(error)
+    }
+}
+
+fn copy_recursively(from: &Path, to: &Path) -> io::Result<()> {
+    if from.is_dir() {
+        fs::create_dir_all(to)?;
+        for entry in fs::read_dir(from)?.flatten() {
+            copy_recursively(&entry.path(), &to.join(entry.file_name()))?;
+        }
+        Ok(())
+    } else {
+        fs::copy(from, to)?;
+        // (the time it was last written is how old it is, to the archive: kept)
+        if let Ok(modified) = fs::metadata(from).and_then(|m| m.modified()) {
+            let _ = fs::OpenOptions::new()
+                .write(true)
+                .open(to)
+                .and_then(|file| file.set_modified(modified));
+        }
+        Ok(())
+    }
+}
+
+/// Moves an archived Claude transcript back where Claude Code keeps it (to continue it).
+fn restore(dir: &Path, sources: &Sources, agent: &str, id: &str) -> Result<(), String> {
+    let (Some(claude), Some(archive)) = (&sources.claude, &sources.archive) else {
+        return Err("Claude Code's folder is not known".to_owned());
+    };
+    if agent != "claude" {
+        return Ok(());
+    }
+    let archived = archive.join("claude");
+    let Some((from, _)) = claude_transcripts(&archived)
+        .into_iter()
+        .find(|(_, found)| found == id)
+    else {
+        // (not archived: nothing to do)
+        return Ok(());
+    };
+    let relative = from
+        .strip_prefix(&archived)
+        .map_err(|e| e.to_string())?
+        .to_owned();
+    let to = claude.join(relative);
+    if to.exists() {
+        return Err(format!("{} is there already", to.display()));
+    }
+    let lock = Lock::wait(dir);
+    move_transcript(&from, &to)?;
+    if lock.is_some() {
+        let mut index = Index::open(dir, sources);
+        index.moved(&from, &to);
+        index.save()?;
+    }
+    Ok(())
+}
+
+/// Deletes the conversations listed in `list` (a line of `<agent>\t<id>` each): their transcript
+/// (and its folder) and what the index has of them - but not those that run. Returns how many
+/// were deleted.
+fn delete(dir: &Path, sources: &Sources, list: &Path) -> Result<usize, String> {
+    let text = fs::read_to_string(list).map_err(|e| format!("{}: {}", list.display(), e))?;
+    let _ = fs::remove_file(list);
+    let Some(_lock) = Lock::wait(dir) else {
+        return Err("the index is busy, try again".to_owned());
+    };
+    let running: BTreeSet<String> = live_sessions(sources).into_iter().map(|s| s.id).collect();
+    // (only files under the agents' folders are deleted)
+    let roots: Vec<&PathBuf> = [&sources.claude, &sources.codex, &sources.archive]
+        .into_iter()
+        .flatten()
+        .collect();
+    let mut index = Index::open(dir, sources);
+    let mut deleted = 0;
+    for line in text.lines() {
+        let Some((agent, id)) = line.split_once('\t') else {
+            continue;
+        };
+        if running.contains(id) {
+            continue;
+        }
+        let key = (agent.to_owned(), id.to_owned());
+        let Some(conversation) = index.conversations.get(&key) else {
+            continue;
+        };
+        let transcript = PathBuf::from(&conversation.transcript);
+        if !conversation.transcript.is_empty() && transcript.exists() {
+            if !roots.iter().any(|root| transcript.starts_with(root)) {
+                continue;
+            }
+            fs::remove_file(&transcript)
+                .map_err(|e| format!("Failed to delete {}: {}", transcript.display(), e))?;
+            let folder = transcript.with_extension("");
+            if agent == "claude" && folder.is_dir() {
+                let _ = fs::remove_dir_all(&folder);
+            }
+        }
+        let _ = fs::remove_file(index.text_path(&conversation.text));
+        index.state.sources.remove(&conversation.transcript);
+        index.conversations.remove(&key);
+        deleted += 1;
+    }
+    index.save()?;
+    Ok(deleted)
+}
+
+/// Brings the copy of the index the palette reads up to date with it: the conversations, and
+/// the text files that changed (those that are gone are removed).
+fn copy_index(dir: &Path, mirror: &Path) -> Result<(), String> {
+    let error = |e: io::Error| format!("Failed to copy the index to {}: {}", mirror.display(), e);
+    fs::create_dir_all(mirror.join(TEXT_DIR)).map_err(error)?;
+    let conversations = fs::read(dir.join(CONVERSATIONS_FILE)).map_err(error)?;
+    write_atomically(&mirror.join(CONVERSATIONS_FILE), &conversations)?;
+    let mut kept = BTreeSet::new();
+    for entry in fs::read_dir(dir.join(TEXT_DIR)).map_err(error)?.flatten() {
+        let name = entry.file_name();
+        let to = mirror.join(TEXT_DIR).join(&name);
+        kept.insert(name);
+        let (Ok(from), to_metadata) = (entry.metadata(), fs::metadata(&to)) else {
+            continue;
+        };
+        let changed = match to_metadata {
+            Ok(to_metadata) => {
+                from.len() != to_metadata.len()
+                    || from.modified().ok() > to_metadata.modified().ok()
+            },
+            Err(_) => true,
+        };
+        if changed {
+            fs::copy(entry.path(), &to).map_err(error)?;
+        }
+    }
+    if let Ok(entries) = fs::read_dir(mirror.join(TEXT_DIR)) {
+        for entry in entries.flatten() {
+            if !kept.contains(&entry.file_name()) {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// An index kept in the cache folder (where it was before) is moved to `dir`, so that it is not
+/// read again; what is left in the cache folder is the palette's copy of it.
+fn adopt_old_index(old: &Path, dir: &Path) {
+    if dir.join(STATE_FILE).exists() || !old.join(STATE_FILE).exists() {
+        return;
+    }
+    if old.join(LOCK_FILE).exists() {
+        // (an older zellij is at it: next time)
+        return;
+    }
+    let _ = fs::remove_dir_all(dir);
+    if copy_recursively(old, dir).is_ok() {
+        let _ = fs::remove_file(old.join(STATE_FILE));
+    } else {
+        let _ = fs::remove_dir_all(dir);
     }
 }
 
@@ -446,7 +840,7 @@ fn index(dir: &Path, sources: &Sources) -> Result<(), String> {
         // (another one is at it)
         return Ok(());
     };
-    let mut index = Index::open(dir);
+    let mut index = Index::open(dir, sources);
     let mut seen = BTreeSet::new();
     let mut read = 0;
     let mut transcripts = vec![];
@@ -454,6 +848,16 @@ fn index(dir: &Path, sources: &Sources) -> Result<(), String> {
         transcripts.extend(
             claude_transcripts(claude)
                 .into_iter()
+                .map(|(path, id)| (path, "claude", id)),
+        );
+    }
+    // (the archived ones, but those back in Claude's folder)
+    if let Some(archive) = &sources.archive {
+        let ids: BTreeSet<String> = transcripts.iter().map(|(_, _, id)| id.clone()).collect();
+        transcripts.extend(
+            claude_transcripts(&archive.join("claude"))
+                .into_iter()
+                .filter(|(_, id)| !ids.contains(id))
                 .map(|(path, id)| (path, "claude", id)),
         );
     }
@@ -536,11 +940,25 @@ struct ClaudeEntry {
     ai_title: Option<String>,
     #[serde(rename = "customTitle")]
     custom_title: Option<String>,
+    // what was attached to the conversation: eg. a message the user sent while Claude worked
+    attachment: Option<ClaudeAttachment>,
+}
+
+#[derive(Deserialize)]
+struct ClaudeAttachment {
+    #[serde(rename = "type")]
+    kind: String,
+    prompt: Option<String>,
+    origin: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
 struct ClaudeMessage {
     content: Option<Content>,
+    id: Option<String>,
+    model: Option<String>,
+    usage: Option<serde_json::Value>,
+    speed: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -588,7 +1006,9 @@ fn read_claude_line(line: &str, conversation: &mut Conversation, messages: &mut 
     let is_title =
         line.contains("\"type\":\"ai-title\"") || line.contains("\"type\":\"custom-title\"");
     let is_message = line.contains("\"type\":\"user\"") || line.contains("\"type\":\"assistant\"");
-    if !is_title && !is_message {
+    // (a message the user sent while Claude was working is kept as one of these)
+    let is_queued = line.contains("\"type\":\"queued_command\"");
+    if !is_title && !is_message && !is_queued {
         return;
     }
     // (a tool's result is the biggest part of a transcript, and has no text of the user's)
@@ -618,7 +1038,38 @@ fn read_claude_line(line: &str, conversation: &mut Conversation, messages: &mut 
             if let Some(cwd) = entry.cwd {
                 conversation.cwd = Some(cwd);
             }
-            let Some(content) = entry.message.and_then(|m| m.content) else {
+            let Some(message) = entry.message else {
+                return;
+            };
+            if let (Some(usage), "assistant") = (&message.usage, entry.kind.as_str()) {
+                let count = |key: &str| usage[key].as_u64().unwrap_or(0);
+                let write_1h = usage["cache_creation"]["ephemeral_1h_input_tokens"]
+                    .as_u64()
+                    .unwrap_or(0);
+                let mut model = message
+                    .model
+                    .clone()
+                    .unwrap_or_else(|| "unknown".to_owned());
+                // (Claude Code's own messages, eg. an error, are not replies of a model)
+                if model != "<synthetic>" {
+                    if message.speed.as_deref() == Some("fast") || usage["speed"] == "fast" {
+                        model.push_str("/fast");
+                    }
+                    conversation.count_reply(
+                        message.id.clone(),
+                        ModelUsage {
+                            model,
+                            input: count("input_tokens"),
+                            cache_write_5m: count("cache_creation_input_tokens")
+                                .saturating_sub(write_1h),
+                            cache_write_1h: write_1h,
+                            cache_read: count("cache_read_input_tokens"),
+                            output: count("output_tokens"),
+                        },
+                    );
+                }
+            }
+            let Some(content) = message.content else {
                 return;
             };
             let text = content.text(&["text"]);
@@ -635,6 +1086,27 @@ fn read_claude_line(line: &str, conversation: &mut Conversation, messages: &mut 
                 } else {
                     "assistant"
                 },
+                time,
+                text: truncate_chars(text, MAX_MESSAGE_CHARS),
+            });
+        },
+        "attachment" => {
+            let Some(attachment) = entry.attachment else {
+                return;
+            };
+            let typed = attachment.kind == "queued_command"
+                && attachment
+                    .origin
+                    .as_ref()
+                    .map_or(true, |origin| origin["kind"] == "human");
+            let text = attachment.prompt.unwrap_or_default();
+            let text = text.trim();
+            if entry.is_sidechain || !typed || text.is_empty() {
+                return;
+            }
+            let time = parse_time(entry.timestamp.as_deref()).unwrap_or(conversation.updated);
+            messages.push(Message {
+                role: "user",
                 time,
                 text: truncate_chars(text, MAX_MESSAGE_CHARS),
             });
@@ -709,6 +1181,8 @@ struct CodexPayload {
     role: Option<String>,
     cwd: Option<String>,
     content: Option<Content>,
+    model: Option<String>,
+    info: Option<serde_json::Value>,
 }
 
 /// What Codex sends as the user's message that the user did not type.
@@ -725,7 +1199,11 @@ const CODEX_IDE_CONTEXT: &str = "# Context from my IDE setup:";
 const CODEX_IDE_REQUEST: &str = "## My request for Codex:";
 
 fn read_codex_line(line: &str, conversation: &mut Conversation, messages: &mut Vec<Message>) {
-    if !line.contains("\"session_meta\"") && !line.contains("\"type\":\"message\"") {
+    if !line.contains("\"session_meta\"")
+        && !line.contains("\"type\":\"message\"")
+        && !line.contains("\"turn_context\"")
+        && !line.contains("\"total_token_usage\"")
+    {
         return;
     }
     let Ok(entry) = serde_json::from_str::<CodexEntry>(line) else {
@@ -739,6 +1217,39 @@ fn read_codex_line(line: &str, conversation: &mut Conversation, messages: &mut V
             if let Some(cwd) = payload.cwd {
                 conversation.cwd = Some(cwd);
             }
+        },
+        // the model of the turns after it (its name is where the tokens go)
+        "turn_context" => {
+            if let Some(model) = payload.model {
+                conversation.last_reply = Some(LastReply {
+                    id: String::new(),
+                    usage: ModelUsage {
+                        model,
+                        ..Default::default()
+                    },
+                });
+            }
+        },
+        // the tokens of the whole session so far
+        "event_msg" if payload.kind.as_deref() == Some("token_count") => {
+            let Some(total) = payload.info.as_ref().map(|info| &info["total_token_usage"]) else {
+                return;
+            };
+            let count = |key: &str| total[key].as_u64().unwrap_or(0);
+            let cached = count("cached_input_tokens");
+            let model = conversation
+                .last_reply
+                .as_ref()
+                .map(|last| last.usage.model.clone())
+                .unwrap_or_else(|| "codex".to_owned());
+            conversation.usage = vec![ModelUsage {
+                model,
+                input: count("input_tokens").saturating_sub(cached),
+                cache_write_5m: count("cache_write_input_tokens"),
+                cache_write_1h: 0,
+                cache_read: cached,
+                output: count("output_tokens"),
+            }];
         },
         "response_item" if payload.kind.as_deref() == Some("message") => {
             let role = match payload.role.as_deref() {
@@ -785,6 +1296,294 @@ struct SearchResult<'a> {
     // how many of its messages have all the words
     matches: usize,
     hits: Vec<Hit>,
+    // the words a fuzzy search matched that are not the words searched for (to highlight them)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    terms: Vec<String>,
+    // it has all that was typed, together (else only all the words: no conversation has it)
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    whole: bool,
+}
+
+/// What `search` looks for.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Query {
+    words: Vec<String>,
+    fuzzy: bool,
+    // the conversations' folders must have one of these in their path (see `in_folder`)
+    folders: Vec<String>,
+    // text a message (or the title) must have as it is (`--phrase`, what was typed in quotes),
+    // as `phrase_key` gives it
+    phrases: Vec<String>,
+    // the words as typed, together (as `phrase_key` gives it): the conversations with a message
+    // that has all of it come first
+    sentence: Option<String>,
+    // only the conversations that have the sentence (see `search`)
+    require_sentence: bool,
+    // not with typos (see `search`)
+    skip_fuzzy_sentence: bool,
+}
+
+impl Query {
+    fn parse(args: &[String]) -> Query {
+        let mut query = Query::default();
+        let mut typed = vec![];
+        let mut args = args.iter();
+        while let Some(arg) = args.next() {
+            match arg.as_str() {
+                "--fuzzy" => query.fuzzy = true,
+                "--in" => query.folders.extend(args.next().map(|f| folder_key(f))),
+                "--phrase" => {
+                    if let Some(phrase) = args.next() {
+                        let key = phrase_key(phrase);
+                        if !key.is_empty() {
+                            query.words.extend(words_of(phrase));
+                            query.phrases.push(key);
+                        }
+                    }
+                },
+                "--" => typed.extend(args.by_ref().cloned()),
+                word => typed.push(word.to_owned()),
+            }
+        }
+        for word in &typed {
+            query.words.extend(words_of(word));
+        }
+        let sentence = phrase_key(&typed.join(" "));
+        if sentence.split(' ').count() > 1 {
+            query.sentence = Some(sentence);
+        }
+        query.words.dedup();
+        query
+    }
+}
+
+/// The words to look for in text: lowercase, without the punctuation around them (`word,` is
+/// `word`; `it's`, `c++`, `--resume` stay as they are).
+fn words_of(text: &str) -> Vec<String> {
+    text.split_whitespace()
+        .map(|word| word.trim_matches(is_edge_punctuation).to_lowercase())
+        .filter(|word| !word.is_empty())
+        .collect()
+}
+
+fn is_edge_punctuation(c: char) -> bool {
+    matches!(
+        c,
+        ',' | '.'
+            | ';'
+            | ':'
+            | '!'
+            | '?'
+            | '('
+            | ')'
+            | '['
+            | ']'
+            | '{'
+            | '}'
+            | '"'
+            | '\''
+            | '`'
+            | '“'
+            | '”'
+            | '‘'
+            | '’'
+            | '…'
+    )
+}
+
+/// Text as phrases are compared: its words (`words_of`) with a space between them, so that
+/// case, line breaks and the punctuation around words do not count.
+fn phrase_key(text: &str) -> String {
+    words_of(text).join(" ")
+}
+
+/// A path as folders are compared: lowercase, with `/` between its parts and none at the end.
+fn folder_key(path: &str) -> String {
+    let path = path.trim().replace('\\', "/").to_lowercase();
+    path.trim_end_matches('/').to_owned()
+}
+
+/// Whether a conversation's folder is one of `folders`: its path has one of them in it, written
+/// as it is or from `~` (the home folder).
+fn in_folder(cwd: Option<&str>, folders: &[String], home: Option<&str>) -> bool {
+    if folders.is_empty() {
+        return true;
+    }
+    let Some(cwd) = cwd else {
+        return false;
+    };
+    let cwd = folder_key(cwd);
+    let from_home = home
+        .map(folder_key)
+        .filter(|home| !home.is_empty())
+        .and_then(|home| cwd.strip_prefix(&home).map(|rest| format!("~{}", rest)));
+    folders.iter().any(|folder| {
+        cwd.contains(folder.as_str())
+            || from_home
+                .as_deref()
+                .map_or(false, |path| path.contains(folder.as_str()))
+    })
+}
+
+/// Finds the words of a query in text, exactly or (fuzzy) a typo or two from a word of the text.
+struct Matcher<'q> {
+    words: &'q [String],
+    phrases: &'q [String],
+    sentence: Option<&'q String>,
+    // only the conversations that have the sentence
+    require_sentence: bool,
+    // the sentence was looked for with typos already (and not found): not again
+    skip_fuzzy_sentence: bool,
+    fuzzy: bool,
+    // for each word, whether a word of the text is close to it (the same words come up again
+    // and again)
+    close: Vec<HashMap<String, bool>>,
+    // for each word, the words close to it in the conversation being searched (see `prepare`)
+    near: Vec<Vec<String>>,
+}
+
+impl<'q> Matcher<'q> {
+    fn new(query: &'q Query) -> Self {
+        Matcher {
+            require_sentence: query.require_sentence,
+            skip_fuzzy_sentence: query.skip_fuzzy_sentence,
+            words: &query.words,
+            phrases: &query.phrases,
+            sentence: query.sentence.as_ref(),
+            fuzzy: query.fuzzy,
+            close: vec![HashMap::new(); query.words.len()],
+            near: vec![vec![]; query.words.len()],
+        }
+    }
+    /// Before a conversation is searched: finds the words in it (`lower`, all its text in
+    /// lowercase) that are close to the words searched for, so that `find` only has to look for
+    /// those in each message.
+    fn prepare(&mut self, lower: &str) {
+        for near in &mut self.near {
+            near.clear();
+        }
+        let fuzzy_words: Vec<usize> = (0..self.words.len())
+            .filter(|&i| self.fuzzy && self.words[i].chars().count() >= FUZZY_MIN_CHARS)
+            .collect();
+        if fuzzy_words.is_empty() {
+            return;
+        }
+        // (only words long enough to be close to one of them: a word is a typo or two from them)
+        let shortest = fuzzy_words
+            .iter()
+            .map(|&i| self.words[i].len())
+            .min()
+            .unwrap_or(0)
+            .saturating_sub(2)
+            .max(3);
+        let tokens: std::collections::HashSet<&str> = lower
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|token| token.len() >= shortest)
+            .collect();
+        for i in fuzzy_words {
+            let word = &self.words[i];
+            let close = &mut self.close[i];
+            for token in &tokens {
+                let is_close = match close.get(*token) {
+                    Some(is_close) => *is_close,
+                    None => {
+                        let is_close = !token.contains(word.as_str()) && is_close_word(word, token);
+                        close.insert((*token).to_owned(), is_close);
+                        is_close
+                    },
+                };
+                if is_close {
+                    self.near[i].push((*token).to_owned());
+                }
+            }
+        }
+    }
+    /// Marks the words `lower` (lowercase text of the conversation `prepare` was given) has in
+    /// `found`, and adds the words of the text that a fuzzy search matched to `terms`; returns how
+    /// many words it has.
+    fn find(&self, lower: &str, found: &mut [bool], terms: &mut BTreeSet<String>) -> usize {
+        let mut count = 0;
+        for (i, word) in self.words.iter().enumerate() {
+            if has_word_start(lower, word) {
+                found[i] = true;
+                count += 1;
+                continue;
+            }
+            if let Some(token) = self.near[i].iter().find(|t| lower.contains(t.as_str())) {
+                found[i] = true;
+                count += 1;
+                if terms.len() < MAX_TERMS {
+                    terms.insert(token.clone());
+                }
+            }
+        }
+        count
+    }
+}
+
+/// Whether `text` has `word` at the start of one of its words ("build" is in "builds" and
+/// "re-build", not in "rebuilds").
+fn has_word_start(text: &str, word: &str) -> bool {
+    let mut from = 0;
+    while let Some(at) = text[from..].find(word) {
+        let start = from + at;
+        if text[..start]
+            .chars()
+            .next_back()
+            .map_or(true, |c| !c.is_alphanumeric())
+        {
+            return true;
+        }
+        from = start + word.len();
+    }
+    false
+}
+
+/// Words shorter than this are only found as they are.
+const FUZZY_MIN_CHARS: usize = 5;
+const MAX_TERMS: usize = 12;
+
+/// Whether `token` (a word of the text) is a typo or two from `word`, or starts with something
+/// that is (`refactr` is close to `refactoring`): one edit for words up to 7 letters, two for
+/// longer ones.
+fn is_close_word(word: &str, token: &str) -> bool {
+    let word: Vec<char> = word.chars().collect();
+    let token: Vec<char> = token.chars().collect();
+    let edits = if word.len() < 8 { 1 } else { 2 };
+    if token.len() + edits < word.len() || token.len() > 40 {
+        return false;
+    }
+    if edit_distance(&word, &token) <= edits {
+        return true;
+    }
+    // (a prefix of the token, as long as the word give or take an edit)
+    (word.len().saturating_sub(1)..=word.len() + 1)
+        .filter(|&n| n < token.len())
+        .any(|n| edit_distance(&word, &token[..n]) <= edits)
+}
+
+/// The edits (insertions, deletions, substitutions and swaps of two neighbours) from `a` to `b`.
+fn edit_distance(a: &[char], b: &[char]) -> usize {
+    let mut rows = vec![vec![0usize; b.len() + 1]; a.len() + 1];
+    for (i, row) in rows.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for j in 0..=b.len() {
+        rows[0][j] = j;
+    }
+    for i in 1..=a.len() {
+        for j in 1..=b.len() {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            let mut best = (rows[i - 1][j] + 1)
+                .min(rows[i][j - 1] + 1)
+                .min(rows[i - 1][j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                best = best.min(rows[i - 2][j - 2] + 1);
+            }
+            rows[i][j] = best;
+        }
+    }
+    rows[a.len()][b.len()]
 }
 
 /// A message that matches: where it is in the conversation's text (its line) and the part of it
@@ -797,22 +1596,53 @@ struct Hit {
     snippet: String,
 }
 
-fn search(dir: &Path, query: &str, out: &mut impl Write) -> Result<(), String> {
-    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-    if words.is_empty() {
+fn search(dir: &Path, query: &Query, out: &mut impl Write) -> Result<(), String> {
+    if query.words.is_empty() {
         return Ok(());
     }
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .ok();
     let conversations: Vec<Conversation> = match fs::read(dir.join(CONVERSATIONS_FILE)) {
         Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
         Err(e) if e.kind() == io::ErrorKind::NotFound => vec![],
         Err(e) => return Err(e.to_string()),
     };
-    let mut results = vec![];
-    for c in &conversations {
-        let text = fs::read_to_string(dir.join(TEXT_DIR).join(&c.text)).unwrap_or_default();
-        if let Some(result) = match_conversation(c, &text, &words) {
-            results.push(result);
+    let texts: Vec<Option<String>> = conversations
+        .iter()
+        .map(|c| {
+            in_folder(c.cwd.as_deref(), &query.folders, home.as_deref())
+                .then(|| fs::read_to_string(dir.join(TEXT_DIR).join(&c.text)).unwrap_or_default())
+        })
+        .collect();
+    let find = |query: &Query| {
+        let mut matcher = Matcher::new(query);
+        let mut results = vec![];
+        for (c, text) in conversations.iter().zip(&texts) {
+            if let Some(text) = text {
+                if let Some(result) = match_conversation(c, text, &mut matcher) {
+                    results.push(result);
+                }
+            }
         }
+        results
+    };
+    // all that was typed, together (punctuation and case aside) - else, if no conversation has
+    // it, all the words
+    let mut results = vec![];
+    if query.sentence.is_some() {
+        let mut whole = query.clone();
+        whole.require_sentence = true;
+        results = find(&whole);
+        for result in &mut results {
+            result.whole = true;
+        }
+    }
+    if results.is_empty() {
+        // (the sentence with typos was not found either: not looked for again)
+        let mut apart = query.clone();
+        apart.skip_fuzzy_sentence = true;
+        results = find(&apart);
     }
     // (best first, then the latest: `conversations` is latest first)
     results.sort_by_key(|r| std::cmp::Reverse(r.score));
@@ -826,8 +1656,9 @@ fn search(dir: &Path, query: &str, out: &mut impl Write) -> Result<(), String> {
 fn match_conversation<'a>(
     c: &'a Conversation,
     text: &str,
-    words: &[String],
+    matcher: &mut Matcher,
 ) -> Option<SearchResult<'a>> {
+    let words = matcher.words;
     let about = format!(
         "{} {} {} {}",
         c.title.as_deref().unwrap_or(""),
@@ -836,36 +1667,125 @@ fn match_conversation<'a>(
         c.agent
     )
     .to_lowercase();
-    let in_title = words.iter().filter(|w| about.contains(w.as_str())).count();
-    let mut found = vec![false; words.len()];
-    for (i, w) in words.iter().enumerate() {
-        found[i] = about.contains(w.as_str());
+    if matcher.fuzzy {
+        matcher.prepare(&format!("{}\n{}", about, text.to_lowercase()));
     }
-    // (words found, line, role, time, escaped text)
-    let mut hits: Vec<(usize, usize, &str, u64, &str)> = vec![];
+    let mut found = vec![false; words.len()];
+    let mut terms = BTreeSet::new();
+    let in_title = matcher.find(&about, &mut found, &mut terms);
+    // the phrases (and the whole sentence) a text has: only looked for in one that has all the
+    // words of the first phrase, the rest takes a while
+    let phrases = matcher.phrases;
+    let sentence = matcher.sentence;
+    // (fuzzy: the sentence with typos in it, in a message that has at least half of its words -
+    // found by a local alignment scored like fzf's, see `fzf`)
+    let fuzzy_sentence = sentence.filter(|_| matcher.fuzzy && !matcher.skip_fuzzy_sentence);
+    let perfect = fuzzy_sentence.map_or(0, |s| fzf::perfect_score(s));
+    let near_sentence = |text: &str| -> Option<String> {
+        let sentence = fuzzy_sentence?;
+        let alignment = fzf::align(sentence, text)?;
+        if fzf::quality(sentence, &alignment, perfect) < fzf::MIN_QUALITY {
+            return None;
+        }
+        // what it covers, from the start of its first word to the end of its last
+        let chars: Vec<char> = text.chars().collect();
+        let mut start = alignment.start;
+        while start > 0 && chars[start - 1].is_alphanumeric() {
+            start -= 1;
+        }
+        let mut end = alignment.end;
+        while end < chars.len() && chars[end].is_alphanumeric() {
+            end += 1;
+        }
+        let covered: String = chars[start..end].iter().collect();
+        Some(phrase_key(&covered)).filter(|k| !k.is_empty())
+    };
+    let has_phrases = |lower: &str, text: &dyn Fn() -> String| -> (Vec<bool>, bool) {
+        let needed = phrases.iter().chain(sentence);
+        let mut key = None;
+        let mut has = |phrase: &String, last_is_typed: bool| {
+            if !phrase.split(' ').all(|word| lower.contains(word)) {
+                return false;
+            }
+            // (whole words: " a b " in " x a b y " - but the last word of what was typed may be
+            // the start of one, still being typed: " a b" in " x a bc y ")
+            let key = key.get_or_insert_with(|| format!(" {} ", phrase_key(&text())));
+            if last_is_typed {
+                key.contains(&format!(" {}", phrase))
+            } else {
+                key.contains(&format!(" {} ", phrase))
+            }
+        };
+        let found: Vec<bool> = needed
+            .enumerate()
+            .map(|(i, phrase)| has(phrase, i == phrases.len()))
+            .collect();
+        let whole = sentence.is_some() && found.last().copied().unwrap_or(false);
+        let phrases_found = found[..phrases.len()].to_vec();
+        (phrases_found, whole)
+    };
+    let (mut phrase_found, in_title_whole) = has_phrases(&about, &|| about.clone());
+    // (words found, it has the whole sentence, line, role, time, escaped text, what a fuzzy
+    // search found of the sentence)
+    let mut hits: Vec<(usize, bool, usize, &str, u64, &str, Option<String>)> = vec![];
+    let mut near_found = vec![];
     for (line_number, line) in text.lines().enumerate() {
         let Some((role, time, escaped)) = split_line(line) else {
             continue;
         };
         let lower = escaped.to_lowercase();
-        let mut count = 0;
-        for (i, w) in words.iter().enumerate() {
-            if lower.contains(w.as_str()) {
-                found[i] = true;
-                count += 1;
-            }
-        }
+        let count = matcher.find(&lower, &mut found, &mut terms);
         if count > 0 {
-            hits.push((count, line_number, role, time, escaped));
+            let (phrases_here, mut whole) = if phrases.is_empty() && sentence.is_none() {
+                (vec![], false)
+            } else {
+                has_phrases(&lower, &|| unescape(escaped))
+            };
+            for (found, here) in phrase_found.iter_mut().zip(phrases_here) {
+                *found |= here;
+            }
+            let mut near = None;
+            if !whole && fuzzy_sentence.is_some() && count * 2 >= words.len() {
+                near = near_sentence(&unescape(escaped));
+                if let Some(key) = &near {
+                    whole = true;
+                    if !near_found.contains(key) && near_found.len() < MAX_TERMS {
+                        near_found.push(key.clone());
+                    }
+                }
+            }
+            hits.push((count, whole, line_number, role, time, escaped, near));
         }
     }
-    if found.iter().any(|f| !f) {
+    let whole = hits.iter().filter(|h| h.1).count();
+    // (all the words - but a fuzzy search that found the sentence needs no more)
+    if (found.iter().any(|f| !f) && near_found.is_empty()) || phrase_found.iter().any(|f| !f) {
+        return None;
+    }
+    if matcher.require_sentence && whole == 0 && !in_title_whole {
         return None;
     }
     let matches = hits.iter().filter(|h| h.0 == words.len()).count();
-    // the messages with the most words first, then the latest
-    hits.sort_by_key(|h| (std::cmp::Reverse(h.0), std::cmp::Reverse(h.1)));
-    let score = matches.min(20) as u64 * 10
+    // (what was found of the sentence, to highlight, first)
+    let terms: Vec<String> = near_found
+        .into_iter()
+        .chain(terms.into_iter().filter(|t| !words.contains(t)))
+        .collect();
+    // (where snippets start: at a word searched for, or one a fuzzy search matched)
+    let snippet_words: Vec<String> = words.iter().chain(terms.iter()).cloned().collect();
+    // the messages with the whole sentence first, then those with the most words, then the latest
+    hits.sort_by_key(|h| {
+        (
+            std::cmp::Reverse(h.1),
+            std::cmp::Reverse(h.0),
+            std::cmp::Reverse(h.2),
+        )
+    });
+    let score = if whole > 0 || in_title_whole {
+        100_000 + whole.min(20) as u64 * 1000
+    } else {
+        0
+    } + matches.min(20) as u64 * 10
         + if matches > 0 { 1000 } else { 0 }
         + in_title as u64 * 200
         + hits.len().min(20) as u64;
@@ -877,13 +1797,24 @@ fn match_conversation<'a>(
         hits: hits
             .into_iter()
             .take(HITS_PER_RESULT)
-            .map(|(_, line, role, time, escaped)| Hit {
-                line,
-                role: role.to_owned(),
-                time,
-                snippet: snippet(&unescape(escaped), words),
+            .map(|(_, has_sentence, line, role, time, escaped, near)| {
+                let text = unescape(escaped);
+                // (at the sentence, in a message that has it - or what a fuzzy search found of it)
+                let snippet = match (near.as_ref(), sentence.filter(|_| has_sentence)) {
+                    (Some(near), _) => snippet_at_phrase(&text, near, &snippet_words),
+                    (None, Some(sentence)) => snippet_at_phrase(&text, sentence, &snippet_words),
+                    (None, None) => snippet(&text, &snippet_words),
+                };
+                Hit {
+                    line,
+                    role: role.to_owned(),
+                    time,
+                    snippet,
+                }
             })
             .collect(),
+        terms,
+        whole: false,
     })
 }
 
@@ -901,6 +1832,48 @@ fn snippet(text: &str, words: &[String]) -> String {
     } else {
         0
     };
+    snippet_around(&text, at)
+}
+
+/// As `snippet`, around where the message has `phrase` (as `phrase_key` gives it).
+fn snippet_at_phrase(text: &str, phrase: &str, words: &[String]) -> String {
+    let line = one_line(text);
+    match phrase_offset(&line, phrase) {
+        Some(at) => snippet_around(&line, at),
+        None => snippet(text, words),
+    }
+}
+
+/// Where (a byte offset) the words of `phrase` are in `text`, one after the other: the first
+/// may be the end of a word, the last the start of one.
+fn phrase_offset(text: &str, phrase: &str) -> Option<usize> {
+    let wanted: Vec<&str> = phrase.split(' ').collect();
+    let words: Vec<(usize, String)> = text
+        .split_whitespace()
+        .map(|word| {
+            let at = word.as_ptr() as usize - text.as_ptr() as usize;
+            (at, word.trim_matches(is_edge_punctuation).to_lowercase())
+        })
+        .filter(|(_, word)| !word.is_empty())
+        .collect();
+    let last = wanted.len().checked_sub(1)?;
+    words.windows(wanted.len()).find_map(|window| {
+        let fits = window
+            .iter()
+            .zip(&wanted)
+            .enumerate()
+            .all(|(i, ((_, word), want))| match (i == 0, i == last) {
+                (true, true) => word.contains(want),
+                (true, false) => word.ends_with(want),
+                (false, true) => word.starts_with(want),
+                (false, false) => word == want,
+            });
+        fits.then_some(window[0].0)
+    })
+}
+
+/// The part of `text` (on one line) from a little before `at` (a byte offset).
+fn snippet_around(text: &str, at: usize) -> String {
     let chars_before = text[..at].chars().count();
     let start = chars_before.saturating_sub(SNIPPET_CHARS / 4);
     let mut snippet: String = text.chars().skip(start).take(SNIPPET_CHARS).collect();
@@ -946,11 +1919,21 @@ struct ClaudeProcessFile {
 }
 
 fn live(sources: &Sources, out: &mut impl Write) -> Result<(), String> {
+    for session in live_sessions(sources) {
+        let line = serde_json::to_string(&session).map_err(|e| e.to_string())?;
+        writeln!(out, "{}", line).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// The Claude Code processes running now.
+fn live_sessions(sources: &Sources) -> Vec<LiveSession> {
+    let mut sessions = vec![];
     let Some(claude) = &sources.claude else {
-        return Ok(());
+        return sessions;
     };
     let Ok(files) = fs::read_dir(claude.join("sessions")) else {
-        return Ok(());
+        return sessions;
     };
     let mut system = System::new();
     system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
@@ -990,10 +1973,9 @@ fn live(sources: &Sources, out: &mut impl Write) -> Result<(), String> {
             started,
             updated: process.updated_at.unwrap_or(0) / 1000,
         };
-        let line = serde_json::to_string(&session).map_err(|e| e.to_string())?;
-        writeln!(out, "{}", line).map_err(|e| e.to_string())?;
+        sessions.push(session);
     }
-    Ok(())
+    sessions
 }
 
 #[cfg(test)]
@@ -1037,6 +2019,95 @@ mod tests {
         let (role, time, text) = split_line(&line).unwrap();
         assert_eq!((role, time), ("user", 5));
         assert_eq!(unescape(text), "a\tb\nc \\n d");
+    }
+
+    #[test]
+    fn old_transcripts_are_archived_restored_and_deleted() {
+        let root = temp_dir("archive");
+        let claude = root.join("claude");
+        let project = claude.join("projects").join("C--repo");
+        fs::create_dir_all(project.join("old").join("subagents")).unwrap();
+        let line = claude_line("user", "Polish the gizmo", "2026-01-01T00:00:00Z");
+        for id in ["old", "new"] {
+            fs::write(project.join(format!("{}.jsonl", id)), &line).unwrap();
+        }
+        fs::write(project.join("old").join("subagents").join("a.jsonl"), &line).unwrap();
+        // (not active for 20 days)
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .open(project.join("old.jsonl"))
+            .unwrap();
+        file.set_modified(SystemTime::now() - Duration::from_secs(20 * 24 * 60 * 60))
+            .unwrap();
+        drop(file);
+        let sources = Sources {
+            claude: Some(claude.clone()),
+            codex: None,
+            archive: Some(root.join("cache").join(ARCHIVE_DIR)),
+            mirror: Some(root.join("mirror")),
+        };
+        let dir = root.join("cache").join(INDEX_DIR);
+        let conversations = |dir: &Path| -> Vec<Conversation> {
+            serde_json::from_slice(&fs::read(dir.join(CONVERSATIONS_FILE)).unwrap()).unwrap()
+        };
+        index(&dir, &sources).unwrap();
+        // older than 14 days: moved to the archive, with its folder, and still in the index
+        index_and_archive(&dir, &sources, Some(14)).unwrap();
+        let archived = root
+            .join("cache")
+            .join(ARCHIVE_DIR)
+            .join("claude")
+            .join("projects")
+            .join("C--repo");
+        assert!(!project.join("old.jsonl").exists() && !project.join("old").exists());
+        assert!(archived.join("old.jsonl").exists());
+        assert!(archived
+            .join("old")
+            .join("subagents")
+            .join("a.jsonl")
+            .exists());
+        assert!(project.join("new.jsonl").exists());
+        let found = conversations(&dir);
+        assert_eq!(found.len(), 2);
+        let old = found.iter().find(|c| c.id == "old").unwrap();
+        assert!(!old.transcript_gone);
+        assert!(old.transcript.contains(ARCHIVE_DIR));
+        index(&dir, &sources).unwrap();
+        assert_eq!(conversations(&dir).len(), 2);
+        assert!(conversations(&dir).iter().all(|c| !c.transcript_gone));
+        // back, to continue it
+        restore(&dir, &sources, "claude", "old").unwrap();
+        assert!(project.join("old.jsonl").exists() && project.join("old").is_dir());
+        assert!(!archived.join("old.jsonl").exists());
+        index(&dir, &sources).unwrap();
+        let found = conversations(&dir);
+        assert_eq!(found.len(), 2);
+        assert!(found
+            .iter()
+            .all(|c| !c.transcript_gone && !c.transcript.contains(ARCHIVE_DIR)));
+        // deleted: the transcript, its folder and what the index has
+        let list = root.join("cache").join(DELETE_FILE);
+        fs::write(&list, "claude\told\nclaude\tmissing\n").unwrap();
+        assert_eq!(delete(&dir, &sources, &list).unwrap(), 1);
+        assert!(!project.join("old.jsonl").exists() && !project.join("old").exists());
+        assert!(!list.exists());
+        index(&dir, &sources).unwrap();
+        let found = conversations(&dir);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, "new");
+        // the palette's copy, in step (without the state, and without the text of "old")
+        let mirror = root.join("mirror");
+        assert_eq!(conversations(&mirror), found);
+        assert!(!mirror.join(STATE_FILE).exists());
+        assert!(mirror.join(TEXT_DIR).join(&found[0].text).exists());
+        assert_eq!(fs::read_dir(mirror.join(TEXT_DIR)).unwrap().count(), 1);
+        // an index left in the cache folder is taken, once
+        let (old, moved) = (root.join("old_index"), root.join("new_index"));
+        copy_recursively(&dir, &old).unwrap();
+        adopt_old_index(&old, &moved);
+        assert!(moved.join(STATE_FILE).exists() && !old.join(STATE_FILE).exists());
+        assert_eq!(conversations(&moved), found);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -1097,6 +2168,8 @@ mod tests {
         let sources = Sources {
             claude: Some(claude.clone()),
             codex: Some(codex.clone()),
+            archive: None,
+            mirror: None,
         };
         let dir = root.join("cache").join(INDEX_DIR);
         index(&dir, &sources).unwrap();
@@ -1143,8 +2216,10 @@ mod tests {
         assert_eq!(text.lines().count(), 3);
         assert!(text.contains("The frobnicator overflowed\\nits buffer."));
 
+        let query =
+            |args: &[&str]| Query::parse(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
         let mut out = vec![];
-        search(&dir, "FROBNICATOR buffer", &mut out).unwrap();
+        search(&dir, &query(&["FROBNICATOR", "buffer"]), &mut out).unwrap();
         let out = String::from_utf8(out).unwrap();
         let results: Vec<serde_json::Value> = out
             .lines()
@@ -1160,19 +2235,306 @@ mod tests {
         );
         // words can be in different messages, or in the title
         let mut out = vec![];
-        search(&dir, "gizmo crash", &mut out).unwrap();
+        search(&dir, &query(&["gizmo crash"]), &mut out).unwrap();
         assert_eq!(String::from_utf8(out).unwrap().lines().count(), 1);
         let mut out = vec![];
-        search(&dir, "widget frobnicator", &mut out).unwrap();
+        search(&dir, &query(&["widget", "frobnicator"]), &mut out).unwrap();
+        assert!(out.is_empty());
+        // a typo finds it only with --fuzzy, which says what it matched
+        let mut out = vec![];
+        search(&dir, &query(&["frobnicatr", "bufer"]), &mut out).unwrap();
+        assert!(out.is_empty());
+        let mut out = vec![];
+        search(
+            &dir,
+            &query(&["--fuzzy", "--", "frobnicatr", "bufer"]),
+            &mut out,
+        )
+        .unwrap();
+        let result: serde_json::Value =
+            serde_json::from_str(String::from_utf8(out).unwrap().trim()).unwrap();
+        assert_eq!(result["id"], "abc");
+        assert_eq!(
+            result["terms"],
+            serde_json::json!(["buffer", "frobnicator"])
+        );
+        assert!(result["hits"][0]["snippet"]
+            .as_str()
+            .unwrap()
+            .contains("frobnicator"));
+        // only the conversations in a folder
+        let mut out = vec![];
+        search(&dir, &query(&["--in", "C:/Repo/", "gizmo"]), &mut out).unwrap();
+        assert_eq!(String::from_utf8(out).unwrap().lines().count(), 1);
+        let mut out = vec![];
+        search(&dir, &query(&["--in", "other", "gizmo"]), &mut out).unwrap();
         assert!(out.is_empty());
 
-        // a transcript that is gone is dropped
+        // a conversation whose transcript is gone is kept, marked, with its text - also when the
+        // index starts from scratch (eg. a new version of it)
         fs::remove_file(&transcript).unwrap();
         index(&dir, &sources).unwrap();
         let conversations = read(&dir);
-        assert_eq!(conversations.len(), 1);
-        assert!(!dir.join(TEXT_DIR).join("claude-abc.txt").exists());
+        assert_eq!(conversations.len(), 2);
+        let gone = conversations.iter().find(|c| c.id == "abc").unwrap();
+        assert!(gone.transcript_gone);
+        assert!(dir.join(TEXT_DIR).join("claude-abc.txt").exists());
+        fs::remove_file(dir.join(STATE_FILE)).unwrap();
+        index(&dir, &sources).unwrap();
+        let conversations = read(&dir);
+        assert_eq!(conversations.len(), 2);
+        assert!(dir.join(TEXT_DIR).join("claude-abc.txt").exists());
+        let mut out = vec![];
+        search(&dir, &query(&["gizmo"]), &mut out).unwrap();
+        assert_eq!(String::from_utf8(out).unwrap().lines().count(), 1);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_whole_sentence_ranks_first_and_quoted_phrases_must_be_there() {
+        let conversation = Conversation {
+            agent: "claude".to_owned(),
+            id: "x".to_owned(),
+            ..Default::default()
+        };
+        let text: String = [
+            ("user", "The cat sat on the mat"),
+            ("assistant", "A mat, and a cat that sat.\nOn it."),
+            ("user", "sat mat cat"),
+        ]
+        .iter()
+        .map(|(role, text)| {
+            Message {
+                role,
+                time: 1,
+                text: text.to_string(),
+            }
+            .to_line()
+        })
+        .collect();
+        let query =
+            |args: &[&str]| Query::parse(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        let search = |query: &Query| {
+            let mut matcher = Matcher::new(query);
+            match_conversation(&conversation, &text, &mut matcher).map(|r| {
+                (
+                    r.score,
+                    r.hits.iter().map(|h| h.line).collect::<Vec<_>>(),
+                    r.hits[0].snippet.clone(),
+                )
+            })
+        };
+        // the message with the sentence first, though another has all of its words too
+        let (score, lines, _) = search(&query(&["--", "sat", "ON", "the", "mat"])).unwrap();
+        assert!(score >= 100_000);
+        assert_eq!(lines[0], 0);
+        // punctuation and line breaks aside
+        let (score, lines, snippet) = search(&query(&[
+            "--", "mat,", "and", "a", "cat", "that", "sat", "on",
+        ]))
+        .unwrap();
+        assert!(score >= 100_000);
+        assert_eq!(lines[0], 1);
+        assert_eq!(snippet, "A mat, and a cat that sat. On it.");
+        // all the words, but not together
+        let (score, _, _) = search(&query(&["--", "mat", "sat", "on", "cat", "the"])).unwrap();
+        assert!(score < 100_000);
+        // quoted: it must be there
+        assert!(search(&query(&["--phrase", "cat sat", "--"])).is_some());
+        assert!(search(&query(&["--phrase", "mat cat sat on", "--"])).is_none());
+        assert_eq!(
+            words_of("word, (it's) c++ --resume …"),
+            ["word", "it's", "c++", "--resume"]
+        );
+        assert_eq!(phrase_offset("Hello, the Cat sat.", "cat sat"), Some(11));
+        assert_eq!(phrase_offset("Hello, the Cat sat.", "sat cat"), None);
+    }
+
+    #[test]
+    fn what_was_typed_is_searched_together_else_its_words() {
+        let root = temp_dir("whole");
+        let project = root.join("claude").join("projects").join("C--repo");
+        fs::create_dir_all(&project).unwrap();
+        for (id, text) in [
+            ("together", "Test, build wasm and copy it"),
+            ("apart", "build the wasm, then test"),
+            ("inside", "rebuilds the wasm test"),
+        ] {
+            fs::write(
+                project.join(format!("{}.jsonl", id)),
+                claude_line("user", text, "2026-01-01T00:00:00Z"),
+            )
+            .unwrap();
+        }
+        let sources = Sources {
+            claude: Some(root.join("claude")),
+            codex: None,
+            archive: None,
+            mirror: None,
+        };
+        let dir = root.join("cache").join(INDEX_DIR);
+        index(&dir, &sources).unwrap();
+        let query =
+            |args: &[&str]| Query::parse(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        let found = |args: &[&str]| -> Vec<(String, bool)> {
+            let mut out = vec![];
+            search(&dir, &query(args), &mut out).unwrap();
+            String::from_utf8(out)
+                .unwrap()
+                .lines()
+                .map(|l| {
+                    let v: serde_json::Value = serde_json::from_str(l).unwrap();
+                    (
+                        v["id"].as_str().unwrap().to_owned(),
+                        v["whole"].as_bool().unwrap_or(false),
+                    )
+                })
+                .collect()
+        };
+        // together: only the one that has it so (the last word maybe still being typed)
+        assert_eq!(
+            found(&["test,", "build", "wa"]),
+            [("together".to_owned(), true)]
+        );
+        assert_eq!(
+            found(&["test,", "build", "wasm"]),
+            [("together".to_owned(), true)]
+        );
+        // no one has it together: those with all the words, at the start of words
+        let mut apart = found(&["wasm", "build", "test"]);
+        apart.sort();
+        assert_eq!(
+            apart,
+            [("apart".to_owned(), false), ("together".to_owned(), false)]
+        );
+        assert!(has_word_start("re-build", "build") && !has_word_start("rebuilds", "build"));
+        // fuzzy: the sentence with a typo, found as a whole, with what it found to highlight
+        let mut out = vec![];
+        search(&dir, &query(&["--fuzzy", "--", "test,", "biuld", "wasm"]), &mut out).unwrap();
+        let lines: Vec<serde_json::Value> = String::from_utf8(out)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0]["id"], "together");
+        assert_eq!(lines[0]["whole"], true);
+        assert_eq!(lines[0]["terms"][0], "test build wasm");
+        // without fuzzy, the typo is not found together
+        assert!(found(&["test,", "biuld", "wasm"]).iter().all(|(_, whole)| !whole));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn messages_sent_while_claude_works_are_the_users() {
+        let mut conversation = Conversation::default();
+        let mut messages = vec![];
+        let queued = |prompt: &str, origin: &str| {
+            serde_json::json!({"type": "attachment", "isSidechain": false, "timestamp": "2026-01-01T00:00:05Z",
+                "attachment": {"type": "queued_command", "prompt": prompt, "commandMode": "prompt", "origin": {"kind": origin}}})
+            .to_string()
+        };
+        read_claude_line(
+            &queued("also sort by creation time", "human"),
+            &mut conversation,
+            &mut messages,
+        );
+        read_claude_line(
+            &queued("a task notification", "task"),
+            &mut conversation,
+            &mut messages,
+        );
+        read_claude_line(
+            r#"{"type":"attachment","attachment":{"type":"file","prompt":"x"}}"#,
+            &mut conversation,
+            &mut messages,
+        );
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].role, "user");
+        assert_eq!(messages[0].text, "also sort by creation time");
+        assert_eq!(
+            messages[0].time,
+            parse_time(Some("2026-01-01T00:00:05Z")).unwrap()
+        );
+    }
+
+    #[test]
+    fn tokens_are_counted_by_model_once_per_reply() {
+        let mut conversation = Conversation::default();
+        let mut messages = vec![];
+        let reply = |id: &str, model: &str, input: u64, output: u64, write_1h: u64| {
+            serde_json::json!({"type": "assistant", "timestamp": "2026-01-01T00:00:05Z",
+                "message": {"id": id, "model": model, "role": "assistant",
+                    "content": [{"type": "text", "text": "ok"}],
+                    "usage": {"input_tokens": input, "output_tokens": output, "cache_read_input_tokens": 100,
+                        "cache_creation_input_tokens": 50, "cache_creation": {"ephemeral_1h_input_tokens": write_1h}}}})
+            .to_string()
+        };
+        // a reply in two parts, each with its tokens so far, then another reply
+        for line in [
+            reply("m1", "claude-opus-5-5", 10, 5, 0),
+            reply("m1", "claude-opus-5-5", 10, 30, 0),
+            reply("m2", "claude-opus-5-5", 20, 7, 50),
+            reply("m3", "<synthetic>", 0, 0, 0),
+        ] {
+            read_claude_line(&line, &mut conversation, &mut messages);
+        }
+        assert_eq!(
+            conversation.usage,
+            [ModelUsage {
+                model: "claude-opus-5-5".to_owned(),
+                input: 30,
+                cache_write_5m: 50,
+                cache_write_1h: 50,
+                cache_read: 200,
+                output: 37,
+            }]
+        );
+        // Codex: the model of the turn, and the session's tokens so far
+        let mut codex = Conversation::default();
+        for line in [
+            r#"{"type":"turn_context","payload":{"model":"gpt-5.3-codex"}}"#,
+            r#"{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100,"cached_input_tokens":60,"output_tokens":9}}}}"#,
+            r#"{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":300,"cached_input_tokens":200,"output_tokens":20}}}}"#,
+        ] {
+            read_codex_line(line, &mut codex, &mut messages);
+        }
+        assert_eq!(
+            codex.usage,
+            [ModelUsage {
+                model: "gpt-5.3-codex".to_owned(),
+                input: 100,
+                cache_read: 200,
+                output: 20,
+                ..Default::default()
+            }]
+        );
+    }
+
+    #[test]
+    fn close_words_are_a_typo_or_two_apart() {
+        assert!(is_close_word("refactor", "refactor"));
+        assert!(is_close_word("refcator", "refactor"));
+        assert!(is_close_word("refactr", "refactoring"));
+        assert!(is_close_word("authentcation", "authentication"));
+        assert!(is_close_word("buffr", "buffer"));
+        assert!(!is_close_word("buffer", "butter"));
+        assert!(!is_close_word("pane", "plan"));
+        assert!(!is_close_word("zellij", "tmux"));
+    }
+
+    #[test]
+    fn folders_match_anywhere_in_the_path_or_from_home() {
+        let folders = |list: &[&str]| list.iter().map(|f| folder_key(f)).collect::<Vec<_>>();
+        let home = Some("C:\\Users\\me");
+        let cwd = Some("C:\\Users\\me\\source\\repos\\zellij");
+        assert!(in_folder(cwd, &[], home));
+        assert!(in_folder(cwd, &folders(&["repos/zellij"]), home));
+        assert!(in_folder(cwd, &folders(&["~/source/"]), home));
+        assert!(in_folder(cwd, &folders(&["C:\\Users\\Me\\Source"]), home));
+        assert!(!in_folder(cwd, &folders(&["~/work"]), home));
+        assert!(!in_folder(None, &folders(&["zellij"]), home));
+        assert!(in_folder(cwd, &folders(&["work", "zellij"]), home));
     }
 
     #[test]

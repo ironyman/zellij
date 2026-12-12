@@ -24,6 +24,12 @@ impl TextEdit {
         let cursor = chars.len();
         TextEdit { chars, cursor }
     }
+    /// The text, with the cursor `cursor` characters into it (at most at its end).
+    pub fn with_cursor(text: &str, cursor: usize) -> Self {
+        let chars: Vec<char> = text.chars().collect();
+        let cursor = cursor.min(chars.len());
+        TextEdit { chars, cursor }
+    }
     pub fn text(&self) -> String {
         self.chars.iter().collect()
     }
