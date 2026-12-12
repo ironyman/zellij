@@ -239,6 +239,121 @@ pub enum Command {
     )]
     #[clap(subcommand)]
     Remote(RemoteCli),
+
+    #[clap(
+        name = "bridge",
+        about = "Manage the Zellij Remote bridge (the mobile and Pebble apps' link to this machine)",
+        long_about = "Manage the Zellij Remote bridge, the one process per machine that links the mobile and Pebble apps to every Zellij session on it.\n\nThe same as the command palette's \"Zellij Remote\" items. A bridge started here belongs to no session: it runs until `zellij bridge stop`."
+    )]
+    #[clap(subcommand)]
+    Bridge(BridgeCli),
+}
+
+#[derive(Debug, Subcommand, Clone, Serialize, Deserialize)]
+pub enum BridgeCli {
+    #[clap(about = "Show the bridge's state, its settings and the paired devices")]
+    Status {
+        #[clap(long, help = "As JSON")]
+        json: bool,
+    },
+    #[clap(about = "Start the bridge in the background, unless it runs")]
+    Start,
+    #[clap(about = "Stop the bridge, whichever session started it")]
+    Stop,
+    #[clap(about = "Stop the bridge and start it again, eg. after changing an option")]
+    Restart,
+    #[clap(
+        about = "Register this machine with the server (once), pair a device and start the bridge"
+    )]
+    Setup {
+        #[clap(long, help = "The server to register with, instead of the default")]
+        server: Option<String>,
+        #[clap(long, help = "Do not start the bridge")]
+        no_bridge: bool,
+    },
+    #[clap(about = "Pair another device: shows a pairing code and QR code")]
+    Pair {
+        #[clap(long, help = "Do not start the bridge")]
+        no_bridge: bool,
+    },
+    #[clap(about = "List the paired devices")]
+    Devices,
+    #[clap(about = "End a connected device's session (it stays paired)")]
+    Disconnect { device_id: String },
+    #[clap(about = "Unpair a device")]
+    Revoke { device_id: String },
+    #[clap(
+        about = "List the bridge's options, show one, or set one (eg. zellij bridge config keep_running false)"
+    )]
+    Config {
+        option: Option<String>,
+        value: Option<String>,
+    },
+    #[clap(about = "Print the end of the bridge's log")]
+    Log {
+        #[clap(short, long, help = "Keep printing what is added to it")]
+        follow: bool,
+        #[clap(short = 'n', long, default_value = "40", help = "How many lines")]
+        lines: usize,
+    },
+}
+
+impl BridgeCli {
+    /// The command and its arguments as `zellij --remote <cache folder>` takes them.
+    pub fn remote_args(&self) -> Vec<String> {
+        let mut args: Vec<String> = match self {
+            BridgeCli::Status { json } => {
+                let mut args = vec!["status".to_owned()];
+                if *json {
+                    args.push("--json".to_owned());
+                }
+                args
+            },
+            BridgeCli::Start => vec!["start".to_owned()],
+            BridgeCli::Stop => vec!["stop".to_owned()],
+            BridgeCli::Restart => vec!["restart".to_owned()],
+            BridgeCli::Setup { server, no_bridge } => {
+                let mut args = vec!["setup".to_owned()];
+                if let Some(server) = server {
+                    args.extend(["--server".to_owned(), server.clone()]);
+                }
+                if *no_bridge {
+                    args.push("--no-bridge".to_owned());
+                }
+                args
+            },
+            BridgeCli::Pair { no_bridge } => {
+                let mut args = vec!["pair".to_owned()];
+                if *no_bridge {
+                    args.push("--no-bridge".to_owned());
+                }
+                args
+            },
+            BridgeCli::Devices => vec!["devices".to_owned()],
+            BridgeCli::Disconnect { device_id } => vec!["disconnect".to_owned(), device_id.clone()],
+            BridgeCli::Revoke { device_id } => vec!["revoke".to_owned(), device_id.clone()],
+            BridgeCli::Config { option, value } => {
+                let mut args = vec!["config".to_owned()];
+                args.extend(option.iter().chain(value.iter()).cloned());
+                args
+            },
+            BridgeCli::Log { follow, lines } => {
+                let mut args = vec!["log".to_owned(), "-n".to_owned(), lines.to_string()];
+                if *follow {
+                    args.push("-f".to_owned());
+                }
+                args
+            },
+        };
+        // (run from a shell: no need to wait for Enter, as in a pane the palette opened)
+        if matches!(
+            self,
+            BridgeCli::Status { .. } | BridgeCli::Setup { .. } | BridgeCli::Pair { .. }
+        ) {
+            args.push("--no-wait".to_owned());
+        }
+        args
+    }
 }
 
 #[derive(Debug, Subcommand, Clone, Serialize, Deserialize)]

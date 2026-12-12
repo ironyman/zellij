@@ -32,7 +32,7 @@ the server only ever relays ciphertext. Push notifications are the one thing the
 | Part | Where | What |
 | --- | --- | --- |
 | Shared crate | `zellij-remote/` (Rust) | Encryption, pairing, hole punching, relay fallback; the bridge (`host`) and the device client (`device`). |
-| Bridge | the `zellij` binary | `zellij --remote <palette cache folder> setup\|pair\|run\|start\|stop\|status\|devices\|revoke`, run by the palette's **Zellij Remote** items. |
+| Bridge | the `zellij` binary | `zellij bridge setup\|pair\|start\|stop\|restart\|status\|devices\|revoke\|config\|log`, and `zellij --remote <palette cache folder> <command>` that the palette's **Zellij Remote** items run. |
 | Server | `remote/server/` (Node 24) | Pairing, rendezvous port, relay, push. Never has the keys. |
 | Mobile app | `remote/mobile/` (Flutter) | Its native library (`native/`) is the shared crate's device client. Android first; iOS from the same code. |
 | Pebble app | `remote/pebble/` (C + PebbleKit JS) | The same encryption in JavaScript (TweetNaCl), always relayed. |
@@ -129,10 +129,23 @@ bridge started from a shell (`start`) belongs to no session, and runs until stop
 | Zellij Remote: Keep the bridge running after its session exits | turns `keep_running` on or off |
 | Zellij Remote: Let devices … / Notify about … / What push notifications say | one item per other option below (`allow_pane_input`, `allow_task_changes`, `notify_sessions`, `push_content`, `allow_forwarding`, `forward_any_host`, `allow_files`); a running bridge sees these once restarted |
 
-The same from a shell: `zellij --remote <palette cache folder> <command>` (the cache folder is
-`%LOCALAPPDATA%\Zellij\cache\zellij_command-palette\plugin_cache` on Windows,
-`~/.cache/zellij/zellij_command-palette/plugin_cache` on Linux). The configuration is in
-`remote/bridge.json` there (every option also has a palette item, which shows its value):
+The same from a shell, also when no Zellij session runs (eg. to stop a bridge that outlived its
+session):
+
+```
+zellij bridge status [--json]          # its state, settings and paired devices
+zellij bridge start | stop | restart   # started here, it belongs to no session; stop ends it whichever started it
+zellij bridge setup [--server <url>] | pair
+zellij bridge devices | disconnect <id> | revoke <id>
+zellij bridge config [<option> [<value>]]   # eg. zellij bridge config keep_running off
+zellij bridge log [-f] [-n <lines>]
+```
+
+`zellij bridge` is `zellij --remote <palette cache folder> <command>` (what the palette runs) with
+the cache folder filled in: `%LOCALAPPDATA%\Zellij\cache\zellij_command-palette\plugin_cache` on
+Windows, `~/.cache/zellij/zellij_command-palette/plugin_cache` on Linux. The configuration is in
+`remote/bridge.json` there (every option also has a palette item, which shows its value, and
+`zellij bridge config` lists them all):
 
 | Option | Default | |
 | --- | --- | --- |

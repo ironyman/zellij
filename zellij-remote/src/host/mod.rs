@@ -9,8 +9,15 @@
 //! - `run [--owned] [--session <name>]`: the bridge itself (one at a time: a lock file sees to
 //!   it). With `--owned`, it belongs to the session that ran it (see `owned`).
 //! - `start` / `stop`: starts it in the background (if it is not running) / stops it.
+//! - `restart`: stops it and starts it again (belonging to no session), eg. after an option changed.
 //! - `status` (`--json`: for the palette's Zellij Remote panel), `devices`, `disconnect <device id>`,
 //!   `revoke <device id>`.
+//! - `config [<option> [<value>]]`: lists the options in `bridge.json`, shows one, or sets one.
+//! - `log [-f] [-n <lines>]`: prints the end of the bridge's log (and follows it with `-f`).
+//!
+//! `--no-wait`: setup, pair and status run inside Zellij do not wait for Enter before exiting (they
+//! do when the palette runs them in a pane, which would close before they can be read).
+//! `zellij bridge <command>` runs these with the palette's cache folder.
 
 pub mod bridge;
 pub mod config;
@@ -70,7 +77,7 @@ pub fn timestamp() -> String {
 /// Runs a command; returns the exit code.
 pub fn main(args: &[String]) -> i32 {
     let (Some(cache_dir), command) = (args.first(), args.get(1).map(String::as_str)) else {
-        eprintln!("usage: zellij --remote <palette cache folder> setup|pair|run|start|stop|status [--json]|devices|disconnect <id>|revoke <id> [--session <name>]");
+        eprintln!("usage: zellij --remote <palette cache folder> setup|pair|run|start|stop|restart|status [--json]|devices|disconnect <id>|revoke <id>|config [<option> [<value>]]|log [-f] [-n <lines>] [--session <name>] [--no-wait]");
         return 2;
     };
     let files = Files {
@@ -89,6 +96,23 @@ pub fn main(args: &[String]) -> i32 {
             start(&files, starting_session(&args[2..])).map(|message| println!("{}", message))
         },
         "stop" => stop(&files),
+        "restart" => restart(&files),
+        "config" => config_command(
+            &files,
+            args.get(2).map(String::as_str),
+            args.get(3).map(String::as_str),
+        ),
+        "log" => show_log(
+            &files,
+            args[2..].iter().any(|a| a == "-f" || a == "--follow"),
+            option(&args[2..], "-n")
+                .or_else(|| option(&args[2..], "--lines"))
+                .map(|n| {
+                    n.parse()
+                        .map_err(|_| anyhow!("-n needs a number of lines, not {}", n))
+                })
+                .transpose(),
+        ),
         "status" if args[2..].iter().any(|a| a == "--json") => status_json(&files),
         "status" => status(&files),
         // (the palette asks this first, to know that the zellij it runs has Zellij Remote)
@@ -108,7 +132,7 @@ pub fn main(args: &[String]) -> i32 {
         other => Err(anyhow!("unknown command {}", other)),
     };
     let interactive = matches!(command, Some("setup" | "pair" | "status"))
-        && !args[2..].iter().any(|a| a == "--json");
+        && !args[2..].iter().any(|a| a == "--json" || a == "--no-wait");
     let code = match result {
         Ok(()) => 0,
         Err(e) => {
@@ -719,6 +743,180 @@ fn stop(files: &Files) -> Result<()> {
     }
 }
 
+/// Stops the bridge if it runs, then starts it (belonging to no session: the session that owned it
+/// cannot own it again from here).
+fn restart(files: &Files) -> Result<()> {
+    files.load_config()?;
+    stop(files)?;
+    println!("{}", start(files, None)?);
+    Ok(())
+}
+
+/// The options of `bridge.json` the user may change (the rest come from registering), with what
+/// they do.
+const OPTIONS: &[(&str, &str)] = &[
+    (
+        "allow_pane_input",
+        "devices may type into panes, open tabs and message agents",
+    ),
+    (
+        "allow_task_changes",
+        "devices may add, change, delete and run tasks",
+    ),
+    (
+        "notify_sessions",
+        "tell about Claude sessions that are not AI tasks too",
+    ),
+    (
+        "push_content",
+        "what pushes say: full, generic (only what happened) or off",
+    ),
+    ("autostart", "the palette starts the bridge with Zellij"),
+    (
+        "keep_running",
+        "the bridge keeps running once the session that started it exits",
+    ),
+    (
+        "allow_forwarding",
+        "devices may forward this computer's ports to their own localhost",
+    ),
+    (
+        "forward_any_host",
+        "forwarded ports may be on other machines this one reaches, not only localhost",
+    ),
+    (
+        "allow_files",
+        "devices may open the images, videos and text files whose paths a pane shows",
+    ),
+];
+
+fn option_text(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// The value `text` sets `option` to (now `current`), or why it cannot.
+fn parse_option(option: &str, current: &Value, text: &str) -> Result<Value> {
+    let text = text.trim().to_ascii_lowercase();
+    if current.is_boolean() {
+        return match text.as_str() {
+            "true" | "on" | "yes" | "1" => Ok(Value::Bool(true)),
+            "false" | "off" | "no" | "0" => Ok(Value::Bool(false)),
+            _ => bail!("{} is true or false (or on/off), not {}", option, text),
+        };
+    }
+    match (option, text.as_str()) {
+        ("push_content", "full" | "generic" | "off") => Ok(Value::String(text)),
+        ("push_content", _) => bail!("push_content is full, generic or off, not {}", text),
+        _ => bail!("{} cannot be set", option),
+    }
+}
+
+/// Lists the options (none given), shows one, or sets one.
+fn config_command(files: &Files, option: Option<&str>, value: Option<&str>) -> Result<()> {
+    let config = files.load_config()?;
+    // (the file as it is, which a change keeps but for the option, as the palette does)
+    let path = files.path(config::CONFIG_FILE);
+    let mut file: Value = serde_json::from_str(&fs::read_to_string(&path)?)?;
+    let values = serde_json::to_value(&config)?;
+    let Some(option) = option else {
+        let width = OPTIONS
+            .iter()
+            .map(|(name, _)| name.len())
+            .max()
+            .unwrap_or(0);
+        for (name, about) in OPTIONS {
+            let value = option_text(&values[*name]);
+            println!("{:<width$}  {:<7}  {}", name, value, about, width = width);
+        }
+        println!("\n(in {})", files.path(config::CONFIG_FILE).display());
+        return Ok(());
+    };
+    let option = option.replace('-', "_");
+    if !OPTIONS.iter().any(|(name, _)| *name == option) {
+        let names: Vec<&str> = OPTIONS.iter().map(|(name, _)| *name).collect();
+        bail!("no option {} (the options: {})", option, names.join(", "));
+    }
+    let Some(value) = value else {
+        println!("{}", option_text(&values[&option]));
+        return Ok(());
+    };
+    let new = parse_option(&option, &values[&option], value)?;
+    let unchanged = values[&option] == new;
+    if !unchanged {
+        file[&option] = new.clone();
+        // (still a configuration the bridge reads)
+        serde_json::from_value::<Config>(file.clone())?;
+        config::write_private(&path, &serde_json::to_string_pretty(&file)?)?;
+    }
+    let running = !matches!(bridge_state(files)?, BridgeState::NotRunning);
+    let applies = match option.as_str() {
+        "keep_running" => "",
+        "autostart" => " (from the next time Zellij starts)",
+        _ if running => " (the running bridge sees it once restarted: zellij bridge restart)",
+        _ => "",
+    };
+    println!(
+        "{} {} {}{}",
+        option,
+        if unchanged { "is already" } else { "is now" },
+        option_text(&new),
+        applies
+    );
+    Ok(())
+}
+
+/// Prints the last `lines` lines of the bridge's log, then what is added to it if `follow`.
+fn show_log(files: &Files, follow: bool, lines: Result<Option<usize>>) -> Result<()> {
+    use std::io::{Read, Seek, SeekFrom};
+    let lines = lines?.unwrap_or(40);
+    let path = files.path(LOG_FILE);
+    let text = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == io::ErrorKind::NotFound && follow => Vec::new(),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            println!(
+                "No log yet ({} is written once the bridge runs).",
+                path.display()
+            );
+            return Ok(());
+        },
+        Err(e) => return Err(e).with_context(|| format!("could not read {}", path.display())),
+    };
+    let text = String::from_utf8_lossy(&text);
+    let all: Vec<&str> = text.lines().collect();
+    for line in &all[all.len().saturating_sub(lines)..] {
+        println!("{}", line);
+    }
+    if !follow {
+        return Ok(());
+    }
+    let mut read = text.len() as u64;
+    loop {
+        std::thread::sleep(Duration::from_millis(500));
+        let Ok(mut file) = File::open(&path) else {
+            continue;
+        };
+        let size = file.metadata().map(|m| m.len()).unwrap_or(0);
+        // (started again from nothing: the log was removed or truncated)
+        if size < read {
+            read = 0;
+        }
+        if size == read {
+            continue;
+        }
+        file.seek(SeekFrom::Start(read))?;
+        let mut added = Vec::new();
+        file.take(size - read).read_to_end(&mut added)?;
+        read = size;
+        let mut out = io::stdout().lock();
+        out.write_all(&added)?;
+        out.flush()?;
+    }
+}
+
 fn status(files: &Files) -> Result<()> {
     let config = files.load_config()?;
     let state = bridge_state(files)?;
@@ -822,10 +1020,7 @@ fn status_value(files: &Files) -> Value {
 fn disconnect(files: &Files, id: &str) -> Result<()> {
     let answer = rpc::ask(files, &format!("disconnect {}", id))
         .map_err(|e| anyhow!("the bridge did not disconnect it: {:#}", e))?;
-    println!(
-        "Disconnected {}.",
-        answer["name"].as_str().unwrap_or(id)
-    );
+    println!("Disconnected {}.", answer["name"].as_str().unwrap_or(id));
     Ok(())
 }
 

@@ -102,6 +102,15 @@ fn main() {
     if let Some(args) = &opts.remote {
         std::process::exit(zellij_remote::host::main(args));
     }
+    if let Some(Command::Bridge(bridge)) = &opts.command {
+        // (the bridge's files are in the command palette's cache folder, see `claude_usage`)
+        let cache_dir = zellij_utils::consts::ZELLIJ_CACHE_DIR
+            .join("zellij_command-palette")
+            .join("plugin_cache");
+        let mut args = vec![cache_dir.display().to_string()];
+        args.extend(bridge.remote_args());
+        std::process::exit(zellij_remote::host::main(&args));
+    }
     if let Some(args) = &opts.startup_profile {
         std::process::exit(commands::print_startup_profile(args));
     }

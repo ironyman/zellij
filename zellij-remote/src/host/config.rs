@@ -11,7 +11,7 @@ use crate::crypto::Identity;
 use crate::wire::{decode_key, encode};
 
 pub const DIR: &str = "remote";
-const CONFIG_FILE: &str = "bridge.json";
+pub const CONFIG_FILE: &str = "bridge.json";
 const DEVICES_FILE: &str = "devices.json";
 /// Written by the running bridge: its process id (one bridge at a time) and how each device is
 /// connected, for `status` and the palette.
@@ -180,7 +180,7 @@ struct DeviceList {
 }
 
 /// Writes a file only the user can read (where that can be asked for), in one go.
-fn write_private(path: &Path, contents: &str) -> Result<()> {
+pub fn write_private(path: &Path, contents: &str) -> Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
