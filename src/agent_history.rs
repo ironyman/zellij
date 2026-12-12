@@ -1317,10 +1317,6 @@ struct Query {
     // the words as typed, together (as `phrase_key` gives it): the conversations with a message
     // that has all of it come first
     sentence: Option<String>,
-    // only the conversations that have the sentence (see `search`)
-    require_sentence: bool,
-    // not with typos (see `search`)
-    skip_fuzzy_sentence: bool,
 }
 
 impl Query {
@@ -1430,14 +1426,10 @@ struct Matcher<'q> {
     words: &'q [String],
     phrases: &'q [String],
     sentence: Option<&'q String>,
-    // only the conversations that have the sentence
-    require_sentence: bool,
-    // the sentence was looked for with typos already (and not found): not again
-    skip_fuzzy_sentence: bool,
     fuzzy: bool,
-    // for each word, whether a word of the text is close to it (the same words come up again
-    // and again)
-    close: Vec<HashMap<String, bool>>,
+    // for a word of the text, the words searched for it is close to (bit `i` for `words[i]`; the
+    // same words come up again and again)
+    close: HashMap<String, u64, std::hash::BuildHasherDefault<Fnv>>,
     // for each word, the words close to it in the conversation being searched (see `prepare`)
     near: Vec<Vec<String>>,
 }
@@ -1445,13 +1437,11 @@ struct Matcher<'q> {
 impl<'q> Matcher<'q> {
     fn new(query: &'q Query) -> Self {
         Matcher {
-            require_sentence: query.require_sentence,
-            skip_fuzzy_sentence: query.skip_fuzzy_sentence,
             words: &query.words,
             phrases: &query.phrases,
             sentence: query.sentence.as_ref(),
             fuzzy: query.fuzzy,
-            close: vec![HashMap::new(); query.words.len()],
+            close: HashMap::default(),
             near: vec![vec![]; query.words.len()],
         }
     }
@@ -1462,7 +1452,7 @@ impl<'q> Matcher<'q> {
         for near in &mut self.near {
             near.clear();
         }
-        let fuzzy_words: Vec<usize> = (0..self.words.len())
+        let fuzzy_words: Vec<usize> = (0..self.words.len().min(64))
             .filter(|&i| self.fuzzy && self.words[i].chars().count() >= FUZZY_MIN_CHARS)
             .collect();
         if fuzzy_words.is_empty() {
@@ -1476,24 +1466,29 @@ impl<'q> Matcher<'q> {
             .unwrap_or(0)
             .saturating_sub(2)
             .max(3);
-        let tokens: std::collections::HashSet<&str> = lower
+        let words = self.words;
+        for token in lower
             .split(|c: char| !c.is_alphanumeric())
             .filter(|token| token.len() >= shortest)
-            .collect();
-        for i in fuzzy_words {
-            let word = &self.words[i];
-            let close = &mut self.close[i];
-            for token in &tokens {
-                let is_close = match close.get(*token) {
-                    Some(is_close) => *is_close,
-                    None => {
-                        let is_close = !token.contains(word.as_str()) && is_close_word(word, token);
-                        close.insert((*token).to_owned(), is_close);
-                        is_close
-                    },
-                };
-                if is_close {
-                    self.near[i].push((*token).to_owned());
+        {
+            let mask = match self.close.get(token) {
+                Some(mask) => *mask,
+                None => {
+                    let mask = fuzzy_words
+                        .iter()
+                        .filter(|&&i| {
+                            !token.contains(words[i].as_str()) && is_close_word(&words[i], token)
+                        })
+                        .fold(0u64, |mask, &i| mask | 1 << i);
+                    self.close.insert(token.to_owned(), mask);
+                    mask
+                },
+            };
+            if mask != 0 {
+                for &i in &fuzzy_words {
+                    if mask & 1 << i != 0 && !self.near[i].iter().any(|t| t == token) {
+                        self.near[i].push(token.to_owned());
+                    }
                 }
             }
         }
@@ -1537,6 +1532,26 @@ fn has_word_start(text: &str, word: &str) -> bool {
         from = start + word.len();
     }
     false
+}
+
+/// FNV-1a: a quick hash for the many short words of the text (see `Matcher::close`).
+struct Fnv(u64);
+
+impl Default for Fnv {
+    fn default() -> Self {
+        Fnv(0xcbf29ce484222325)
+    }
+}
+
+impl std::hash::Hasher for Fnv {
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.0 = (self.0 ^ *b as u64).wrapping_mul(0x100000001b3);
+        }
+    }
+    fn finish(&self) -> u64 {
+        self.0
+    }
 }
 
 /// Words shorter than this are only found as they are.
@@ -1615,34 +1630,45 @@ fn search(dir: &Path, query: &Query, out: &mut impl Write) -> Result<(), String>
                 .then(|| fs::read_to_string(dir.join(TEXT_DIR).join(&c.text)).unwrap_or_default())
         })
         .collect();
+    // (the conversations are searched on all the cores, a thread each: each thread every
+    // `threads`th one, then back in their order, latest first)
     let find = |query: &Query| {
-        let mut matcher = Matcher::new(query);
-        let mut results = vec![];
-        for (c, text) in conversations.iter().zip(&texts) {
-            if let Some(text) = text {
-                if let Some(result) = match_conversation(c, text, &mut matcher) {
-                    results.push(result);
-                }
-            }
-        }
-        results
+        let threads = std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .min(conversations.len().max(1));
+        let mut results: Vec<(usize, SearchResult)> = std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..threads)
+                .map(|first| {
+                    let (conversations, texts) = (&conversations, &texts);
+                    scope.spawn(move || {
+                        let mut matcher = Matcher::new(query);
+                        let mut found = vec![];
+                        for i in (first..conversations.len()).step_by(threads) {
+                            if let Some(text) = &texts[i] {
+                                if let Some(result) =
+                                    match_conversation(&conversations[i], text, &mut matcher)
+                                {
+                                    found.push((i, result));
+                                }
+                            }
+                        }
+                        found
+                    })
+                })
+                .collect();
+            workers
+                .into_iter()
+                .flat_map(|w| w.join().unwrap_or_default())
+                .collect()
+        });
+        results.sort_by_key(|(i, _)| *i);
+        results.into_iter().map(|(_, r)| r).collect::<Vec<_>>()
     };
     // all that was typed, together (punctuation and case aside) - else, if no conversation has
-    // it, all the words
-    let mut results = vec![];
-    if query.sentence.is_some() {
-        let mut whole = query.clone();
-        whole.require_sentence = true;
-        results = find(&whole);
-        for result in &mut results {
-            result.whole = true;
-        }
-    }
-    if results.is_empty() {
-        // (the sentence with typos was not found either: not looked for again)
-        let mut apart = query.clone();
-        apart.skip_fuzzy_sentence = true;
-        results = find(&apart);
+    // it, all the words (both are found in one pass: `whole` says which a conversation has)
+    let mut results = find(query);
+    if results.iter().any(|r| r.whole) {
+        results.retain(|r| r.whole);
     }
     // (best first, then the latest: `conversations` is latest first)
     results.sort_by_key(|r| std::cmp::Reverse(r.score));
@@ -1679,14 +1705,22 @@ fn match_conversation<'a>(
     let sentence = matcher.sentence;
     // (fuzzy: the sentence with typos in it, in a message that has at least half of its words -
     // found by a local alignment scored like fzf's, see `fzf`)
-    let fuzzy_sentence = sentence.filter(|_| matcher.fuzzy && !matcher.skip_fuzzy_sentence);
+    let fuzzy_sentence = sentence.filter(|_| matcher.fuzzy);
     let perfect = fuzzy_sentence.map_or(0, |s| fzf::perfect_score(s));
+    let near = &matcher.near;
     let near_sentence = |text: &str| -> Option<String> {
         let sentence = fuzzy_sentence?;
-        let alignment = fzf::align(sentence, text)?;
+        // (only around the words of it the message has - or words close to them: an alignment
+        // good enough covers some of them, and the rest of a long message takes a while)
+        let windows = sentence_windows(text, sentence, words, near);
+        let (window, alignment) = windows
+            .into_iter()
+            .filter_map(|w| fzf::align(sentence, w).map(|a| (w, a)))
+            .max_by_key(|(_, a)| a.score)?;
         if fzf::quality(sentence, &alignment, perfect) < fzf::MIN_QUALITY {
             return None;
         }
+        let text = window;
         // what it covers, from the start of its first word to the end of its last
         let chars: Vec<char> = text.chars().collect();
         let mut start = alignment.start;
@@ -1762,9 +1796,7 @@ fn match_conversation<'a>(
     if (found.iter().any(|f| !f) && near_found.is_empty()) || phrase_found.iter().any(|f| !f) {
         return None;
     }
-    if matcher.require_sentence && whole == 0 && !in_title_whole {
-        return None;
-    }
+    let has_whole = sentence.is_some() && (whole > 0 || in_title_whole);
     let matches = hits.iter().filter(|h| h.0 == words.len()).count();
     // (what was found of the sentence, to highlight, first)
     let terms: Vec<String> = near_found
@@ -1814,8 +1846,71 @@ fn match_conversation<'a>(
             })
             .collect(),
         terms,
-        whole: false,
+        whole: has_whole,
     })
+}
+
+/// The parts of `text` a sentence with typos may be in: around the words of it that are in the
+/// text (of 4 letters or more, shorter ones are everywhere), or the words close to them that a
+/// fuzzy search found (`near`), with room for the sentence on each side - or the whole text if
+/// that is most of it.
+fn sentence_windows<'t>(
+    text: &'t str,
+    sentence: &str,
+    words: &[String],
+    near: &[Vec<String>],
+) -> Vec<&'t str> {
+    let lower = text.to_lowercase();
+    // (offsets in `lower` are offsets in `text` only if lowercasing kept the lengths)
+    if lower.len() != text.len() || text.len() < sentence.len() * 4 {
+        return vec![text];
+    }
+    let room = sentence.len() + 8;
+    let anchors = words
+        .iter()
+        .filter(|w| w.chars().count() >= 4)
+        .chain(near.iter().flatten());
+    let mut spans: Vec<(usize, usize)> = vec![];
+    for anchor in anchors {
+        for (at, _) in lower.match_indices(anchor.as_str()).take(64) {
+            spans.push((
+                at.saturating_sub(room),
+                (at + anchor.len() + room).min(text.len()),
+            ));
+        }
+    }
+    if spans.is_empty() {
+        return vec![];
+    }
+    spans.sort_unstable();
+    let mut merged: Vec<(usize, usize)> = vec![];
+    for (start, end) in spans {
+        match merged.last_mut() {
+            Some(last) if start <= last.1 => last.1 = last.1.max(end),
+            _ => merged.push((start, end)),
+        }
+    }
+    if merged.iter().map(|(s, e)| e - s).sum::<usize>() * 3 > text.len() * 2 {
+        return vec![text];
+    }
+    // (out to the edges of words, on character boundaries)
+    let bytes = text.as_bytes();
+    merged
+        .into_iter()
+        .map(|(mut start, mut end)| {
+            while start > 0
+                && !(text.is_char_boundary(start) && bytes[start - 1].is_ascii_whitespace())
+            {
+                start -= 1;
+            }
+            while end < text.len()
+                && !(text.is_char_boundary(end) && bytes[end].is_ascii_whitespace())
+            {
+                end += 1;
+            }
+            &text[start..end]
+        })
+        .collect()
 }
 
 /// The part of a message around the first of the words in it, on one line.
@@ -2410,7 +2505,12 @@ mod tests {
         assert!(has_word_start("re-build", "build") && !has_word_start("rebuilds", "build"));
         // fuzzy: the sentence with a typo, found as a whole, with what it found to highlight
         let mut out = vec![];
-        search(&dir, &query(&["--fuzzy", "--", "test,", "biuld", "wasm"]), &mut out).unwrap();
+        search(
+            &dir,
+            &query(&["--fuzzy", "--", "test,", "biuld", "wasm"]),
+            &mut out,
+        )
+        .unwrap();
         let lines: Vec<serde_json::Value> = String::from_utf8(out)
             .unwrap()
             .lines()
@@ -2421,7 +2521,9 @@ mod tests {
         assert_eq!(lines[0]["whole"], true);
         assert_eq!(lines[0]["terms"][0], "test build wasm");
         // without fuzzy, the typo is not found together
-        assert!(found(&["test,", "biuld", "wasm"]).iter().all(|(_, whole)| !whole));
+        assert!(found(&["test,", "biuld", "wasm"])
+            .iter()
+            .all(|(_, whole)| !whole));
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -2509,6 +2611,33 @@ mod tests {
                 ..Default::default()
             }]
         );
+    }
+
+    #[test]
+    fn a_sentence_with_typos_is_looked_for_only_around_its_words() {
+        let filler = "lorem ipsum dolor sit amet. ".repeat(40);
+        let text = format!(
+            "{}Now building the wasm and the debug binary. {}",
+            filler, filler
+        );
+        let words: Vec<String> = ["buidling", "the", "wasm", "and", "the", "debug", "binray"]
+            .iter()
+            .map(|w| w.to_string())
+            .collect();
+        let sentence = "buidling the wasm and the debug binray";
+        // (around "wasm" and "debug", which are in it as they are)
+        let windows = sentence_windows(&text, sentence, &words, &[]);
+        assert_eq!(windows.len(), 1);
+        assert!(windows[0].len() < text.len() / 4);
+        let best = fzf::align(sentence, windows[0]).unwrap();
+        let covered: String = windows[0]
+            .chars()
+            .skip(best.start)
+            .take(best.end - best.start)
+            .collect();
+        assert!(covered.contains("wasm and the debug"), "{}", covered);
+        // none of its words: nowhere to look
+        assert!(sentence_windows(&filler, sentence, &words, &[]).is_empty());
     }
 
     #[test]
