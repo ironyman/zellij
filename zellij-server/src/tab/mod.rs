@@ -1071,6 +1071,11 @@ pub trait Pane {
         // None by default (only terminal-panes detect paths)
         None
     }
+    /// Whether a detected path is highlighted at `position` (relative to the pane).
+    fn highlights_detected_path_at(&mut self, _position: &Position) -> bool {
+        // false by default (only terminal-panes detect paths)
+        false
+    }
     fn start_path_hints(&mut self) -> bool {
         // No-op by default (only terminal-panes detect paths)
         false
@@ -8535,7 +8540,40 @@ impl Tab {
         mousebinds: Arc<Mousebinds>,
     ) -> Result<MouseEffect> {
         self.note_local_click(event);
-        MouseHandler::handle_mouse_event(self, event, client_id, passthrough_pane_id, mousebinds)
+        let effect =
+            MouseHandler::handle_mouse_event(self, event, client_id, passthrough_pane_id, mousebinds);
+        self.update_pointer_over_detected_path(event, client_id);
+        effect
+    }
+
+    /// Shows the hand pointer (with OSC 22, in the terminals that know it) while the mouse is
+    /// over a highlighted detected path, and the terminal's own pointer elsewhere.
+    fn update_pointer_over_detected_path(&mut self, event: &MouseEvent, client_id: ClientId) {
+        let over_path = detected_paths::mode() != detected_paths::PathDetectionMode::Off
+            && self.detected_path_is_under(&event.position);
+        if let Some(osc) = detected_paths::pointer_change(client_id, over_path) {
+            let _ = self
+                .senders
+                .send_to_screen(ScreenInstruction::SendVteInstructionToClients(
+                    vec![client_id],
+                    osc.to_owned(),
+                ));
+        }
+    }
+
+    fn detected_path_is_under(&mut self, position: &Position) -> bool {
+        let pane_id = match MouseHandler::get_pane_at(self, position, false) {
+            Ok(Some(pane)) => pane.pid(),
+            _ => return false,
+        };
+        let Some(pane) = self.get_pane_with_id_mut(pane_id) else {
+            return false;
+        };
+        if pane.terminal_emulator_wants_mouse() || pane.position_is_on_frame(position) {
+            return false;
+        }
+        let relative = pane.relative_position(position);
+        pane.highlights_detected_path_at(&relative)
     }
 
     fn note_local_click(&mut self, event: &MouseEvent) {
@@ -8855,18 +8893,28 @@ impl Tab {
         let PaneId::Terminal(terminal_id) = pane_id else {
             return Ok(false);
         };
-        let Some(pane) = self.get_pane_with_id_mut(pane_id) else {
-            return Ok(false);
-        };
-        let relative_position = pane.relative_position(position);
-        let Some(path) = pane.detected_path_at(&relative_position) else {
+        let Some(path) = self.detected_path_at_position(pane_id, position) else {
             return Ok(false);
         };
         self.send_detected_path_menu(&path, terminal_id, client_id)?;
         Ok(true)
     }
 
-    fn send_detected_path_menu(
+    /// The path detected at `position` (in the tab) in the terminal pane `pane_id`.
+    pub fn detected_path_at_position(
+        &mut self,
+        pane_id: PaneId,
+        position: &Position,
+    ) -> Option<DetectedPath> {
+        if !matches!(pane_id, PaneId::Terminal(_)) {
+            return None;
+        }
+        let pane = self.get_pane_with_id_mut(pane_id)?;
+        let relative_position = pane.relative_position(position);
+        pane.detected_path_at(&relative_position)
+    }
+
+    pub(crate) fn send_detected_path_menu(
         &self,
         path: &DetectedPath,
         terminal_id: u32,

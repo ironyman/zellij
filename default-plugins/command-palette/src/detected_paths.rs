@@ -1,6 +1,7 @@
 //! The menu of a path detected in a terminal pane (see the `path_detection` option): the server
 //! sends what it takes with `DETECTED_PATH_MENU_MESSAGE`, on `DetectedPath "Menu"` (Ctrl k in
-//! scroll mode) or a right click on the path.
+//! scroll mode), the "More path options" item of the context menu opened on the path, or a
+//! right click on the path when the context menu is off.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

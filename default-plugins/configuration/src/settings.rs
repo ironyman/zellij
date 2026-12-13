@@ -477,7 +477,7 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
             "Notification duration",
             "How long system notifications stay on screen",
             Choice(&["short", "long", "persistent"]),
-            "long",
+            "short",
             Everyone,
         ),
         SettingKey::AiNotificationsFocusedPane => info(

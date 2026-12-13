@@ -14,7 +14,8 @@
          assets at compile time.
       3. Builds the zellij binary, with the `terminal` feature (Zellij's own terminal window, opened
          by `zellij terminal`) and its launcher zellij-terminal.exe, unless -NoTerminal.
-      4. Optionally launches it.
+      4. Optionally replaces the config file with the default one (-ResetConfig).
+      5. Optionally launches it.
 
 .PARAMETER Release
     Build the zellij binary in release mode (plugins are always built in release mode).
@@ -39,6 +40,11 @@
     Build without the `terminal` feature: no terminal window (`zellij terminal` only prints an
     error) and no zellij-terminal.exe. Faster to build.
 
+.PARAMETER ResetConfig
+    After building, replace the config file with the default one of the new build
+    (`zellij setup --reset-config`). The old file is kept next to it as config.kdl.bak (or
+    config.kdl.bak.N if that exists).
+
 .PARAMETER VendoredCurl
     Build with the default `vendored_curl` feature (requires Perl, eg. `winget install StrawberryPerl.StrawberryPerl`).
 #>
@@ -51,7 +57,8 @@ param(
     [switch]$SkipPlugins,
     [switch]$VendoredCurl,
     [switch]$BundledConpty,
-    [switch]$NoTerminal
+    [switch]$NoTerminal,
+    [switch]$ResetConfig
 )
 $ZellijArgs = @($args)
 
@@ -137,7 +144,14 @@ try {
 
     Write-Host ">> Built $exe" -ForegroundColor Green
 
-    # 4. launch
+    # 4. config
+    if ($ResetConfig) {
+        Write-Host '>> Resetting the config file to the default one' -ForegroundColor Cyan
+        & $exe setup --reset-config
+        if ($LASTEXITCODE -ne 0) { throw "resetting the config failed with exit code $LASTEXITCODE" }
+    }
+
+    # 5. launch
     if ($Launch) {
         $passThrough = @($ZellijArgs | Where-Object { $_ -ne '--' })
         Write-Host ">> Launching zellij $($passThrough -join ' ')" -ForegroundColor Cyan

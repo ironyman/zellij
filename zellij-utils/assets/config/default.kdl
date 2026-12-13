@@ -460,11 +460,11 @@ context_menu {
 
 // How long system notifications stay on screen
 // Options:
-//   - long (Default - about 25 seconds on Windows)
-//   - short (the system default, about 5 seconds on Windows)
+//   - short (Default - the system default, about 5 seconds on Windows)
+//   - long (about 25 seconds on Windows)
 //   - persistent (until dismissed)
 //
-// notification_duration "short"
+// notification_duration "long"
 
 // Notify about AI work in the pane you are in too; when off, only about AI work in other panes
 // Options:

@@ -1467,7 +1467,7 @@ impl SessionMetaData {
                         .options
                         .notification_duration
                         .clone()
-                        .unwrap_or_else(|| "long".to_owned()),
+                        .unwrap_or_else(|| "short".to_owned()),
                     ai_notifications_focused_pane: new_config
                         .options
                         .ai_notifications_focused_pane

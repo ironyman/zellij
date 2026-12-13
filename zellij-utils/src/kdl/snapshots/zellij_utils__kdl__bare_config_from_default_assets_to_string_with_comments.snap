@@ -200,8 +200,8 @@ web_client {
  
 // How long system notifications (eg. Windows toasts) stay on screen
 // Options:
-//   - short (the system default, about 5 seconds on Windows)
-//   - long (about 25 seconds on Windows, default)
+//   - short (the system default, about 5 seconds on Windows, default)
+//   - long (about 25 seconds on Windows)
 //   - persistent (until dismissed)
 // notification_duration "persistent"
  

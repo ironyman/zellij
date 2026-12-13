@@ -2204,6 +2204,10 @@ pub(crate) struct Screen {
     configured_default_shell: Option<PathBuf>,
     client_mousebinds: HashMap<ClientId, Arc<Mousebinds>>,
     open_context_menus: HashMap<ClientId, (ContextMenuContext, Vec<ContextMenuEntry>)>,
+    /// the detected path the open context menu of a client was opened on, in the pane with this id
+    context_menu_paths: HashMap<ClientId, (PaneId, detected_paths::DetectedPath)>,
+    /// that path, when one of its items was chosen (for the `DetectedPath` action it runs)
+    chosen_context_menu_paths: HashMap<ClientId, (PaneId, detected_paths::DetectedPath, Instant)>,
     last_client_input: HashMap<ClientId, std::time::Instant>,
     last_mouse_positions: HashMap<ClientId, Position>,
     rename_pane_targets: HashMap<ClientId, PaneId>,
@@ -2598,6 +2602,8 @@ impl Screen {
                 .clone(),
             client_mousebinds: HashMap::new(),
             open_context_menus: HashMap::new(),
+            context_menu_paths: HashMap::new(),
+            chosen_context_menu_paths: HashMap::new(),
             last_client_input: HashMap::new(),
             last_mouse_positions: HashMap::new(),
             rename_pane_targets: HashMap::new(),
@@ -8799,6 +8805,16 @@ impl Screen {
         client_id: ClientId,
     ) -> Result<()> {
         let err_context = || format!("failed to act on a detected path for client {client_id}");
+        // an item of the context menu opened on a path (chosen just now)
+        let chosen = self
+            .chosen_context_menu_paths
+            .remove(&client_id)
+            .filter(|(_, _, chosen_at)| chosen_at.elapsed() < Duration::from_secs(5));
+        if let Some((pane_id, path, _)) = chosen {
+            return self
+                .act_on_context_menu_path(action, pane_id, path, client_id)
+                .with_context(err_context);
+        }
         // (a CLI client acts in the focused pane of the first client)
         let client_id = if self.get_active_tab(client_id).is_ok() {
             client_id
@@ -8882,6 +8898,62 @@ impl Screen {
             },
         }
         self.sync_scroll_mode_if_scroll_changed(client_id, was_scrolled)
+    }
+
+    /// Acts on the path the context menu was opened on, in the pane `pane_id`.
+    fn act_on_context_menu_path(
+        &mut self,
+        action: DetectedPathAction,
+        pane_id: PaneId,
+        path: detected_paths::DetectedPath,
+        client_id: ClientId,
+    ) -> Result<()> {
+        if action == DetectedPathAction::Open {
+            return self.open_with(detected_paths::open_command(&path), client_id);
+        }
+        let Some(tab) = self
+            .tabs
+            .values_mut()
+            .find(|tab| tab.has_pane_with_pid(&pane_id))
+        else {
+            return Ok(());
+        };
+        match action {
+            DetectedPathAction::Copy => {
+                tab.copy_text_to_clipboard(&path.path.display().to_string())?;
+            },
+            DetectedPathAction::Cd | DetectedPathAction::Insert => {
+                let text = match action {
+                    // (a file: the folder it is in)
+                    DetectedPathAction::Cd => match detected_paths::cd_folder(&path) {
+                        Some(folder) => {
+                            format!("cd {}\r", detected_paths::shell_argument(&folder))
+                        },
+                        None => return Ok(()),
+                    },
+                    _ => detected_paths::shell_argument(&path.path),
+                };
+                // the shell's command line is at the bottom
+                if let Some(pane) = tab.get_pane_with_id_mut(pane_id) {
+                    pane.clear_scroll();
+                }
+                tab.write_to_pane_id(
+                    &None,
+                    text.into_bytes(),
+                    false,
+                    pane_id,
+                    Some(client_id),
+                    None,
+                )?;
+            },
+            DetectedPathAction::Menu => {
+                if let PaneId::Terminal(terminal_id) = pane_id {
+                    tab.send_detected_path_menu(&path, terminal_id, client_id)?;
+                }
+            },
+            _ => {},
+        }
+        Ok(())
     }
 
     fn current_mode_for_client(&self, client_id: ClientId) -> (InputMode, Option<InputMode>) {
@@ -11858,7 +11930,7 @@ pub(crate) fn screen_thread_main(
         config_options
             .notification_duration
             .clone()
-            .unwrap_or_else(|| "long".to_owned()),
+            .unwrap_or_else(|| "short".to_owned()),
     );
     screen
         .default_mode_info

@@ -279,8 +279,17 @@ keybinds {
             };
             SwitchToMode "Normal"
         }
-        // the session manager's pages: its sessions, and the inbox (opened if it is not)
+        // back to the last session (run again to return)
+        bind "{secondary} s" { ToggleSession; SwitchToMode "Normal"; }
+        // the sessions in the command palette; the session manager's pages: its sessions, and the
+        // inbox (opened if it is not)
         bind "{secondary} m" {
+            MessagePlugin "zellij:command-palette" {
+                name "show_sessions"
+            };
+            SwitchToMode "Normal"
+        }
+        bind "{secondary} Shift m" {
             MessagePlugin "session-manager" {
                 floating true
                 name "show_page"

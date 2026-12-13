@@ -494,7 +494,7 @@ pub struct Options {
     /// How long system notifications stay on screen: "short" (the system default, about 5
     /// seconds on Windows), "long" (about 25 seconds on Windows) or "persistent" (until
     /// dismissed)
-    /// default is "long"
+    /// default is "short"
     #[clap(long, value_parser)]
     #[serde(default)]
     pub notification_duration: Option<String>,

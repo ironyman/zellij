@@ -23,7 +23,7 @@ use crate::panes::selection::Selection;
 use crate::panes::terminal_character::{AnsiCode, LinkAnchor, TerminalCharacter};
 use crate::panes::{Grid, Row};
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -86,6 +86,11 @@ static EDITOR: Mutex<Option<String>> = Mutex::new(None);
 static HINTING: Mutex<BTreeMap<ClientId, u32>> = Mutex::new(BTreeMap::new());
 /// What tags are made of, the easiest to type first.
 const HINT_CHARACTERS: &str = "asdfghjklqwertyuiopzxcvbnm1234567890";
+/// The clients whose mouse pointer was turned into a hand (with OSC 22) over a detected path.
+static POINTING: Mutex<BTreeSet<ClientId>> = Mutex::new(BTreeSet::new());
+/// OSC 22: the hand pointer, and back to the terminal's own one.
+const POINTER_HAND: &str = "\u{1b}]22;pointer\u{1b}\\";
+const POINTER_RESET: &str = "\u{1b}]22;\u{1b}\\";
 /// The working directory of the shell of each terminal pane, kept by the pty thread.
 static CWDS: OnceLock<Mutex<HashMap<u32, PathBuf>>> = OnceLock::new();
 
@@ -99,6 +104,23 @@ pub fn configure(path_detection: Option<&str>, path_editor: Option<String>) {
     MODE.store(mode, Ordering::Relaxed);
     if let Ok(mut editor) = EDITOR.lock() {
         *editor = path_editor;
+    }
+}
+
+/// The OSC 22 sequence to send `client_id` for its pointer to be a hand (`over_path`) or not, if
+/// that is not what it already is.
+pub fn pointer_change(client_id: ClientId, over_path: bool) -> Option<&'static str> {
+    let mut pointing = POINTING.lock().ok()?;
+    let was_over_path = pointing.contains(&client_id);
+    if over_path == was_over_path {
+        return None;
+    }
+    if over_path {
+        pointing.insert(client_id);
+        Some(POINTER_HAND)
+    } else {
+        pointing.remove(&client_id);
+        Some(POINTER_RESET)
     }
 }
 

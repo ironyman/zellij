@@ -78,6 +78,8 @@ pub struct ContextMenuRequest {
     pub is_floating: bool,
     pub position: Position,
     pub on_stack_titles: bool,
+    /// on a detected path: the menu starts with what can be done with it
+    pub on_detected_path: bool,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -1589,6 +1591,22 @@ impl MouseHandler {
                 let app_wants_mouse = tab
                     .get_pane_with_id(pane_id)
                     .map_or(true, |pane| pane.terminal_emulator_wants_mouse());
+                // the path's options in the context menu (in the menu of the path, when the
+                // context menu is off)
+                if !app_wants_mouse
+                    && detected_paths::mode() != PathDetectionMode::Off
+                    && tab.context_menu_enabled
+                    && tab.detected_path_at_position(pane_id, &position).is_some()
+                {
+                    return Ok(MouseEffect::open_context_menu(ContextMenuRequest {
+                        kind: ContextMenuKind::Pane,
+                        pane_id,
+                        is_floating: tab.pane_id_is_floating(&pane_id),
+                        position,
+                        on_stack_titles: false,
+                        on_detected_path: true,
+                    }));
+                }
                 if !app_wants_mouse
                     && detected_paths::mode() != PathDetectionMode::Off
                     && tab
@@ -1620,6 +1638,7 @@ impl MouseHandler {
                 is_floating,
                 position,
                 on_stack_titles,
+                on_detected_path: false,
             })),
             MouseAction::ForwardRightClickToPlugin { pane_id, position } => {
                 if let Some(pane) = tab.get_pane_with_id_mut(pane_id) {

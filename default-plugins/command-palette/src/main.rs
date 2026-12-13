@@ -403,7 +403,8 @@ struct State {
     // the runs started from this session, by task id, followed until their pane exits
     tracked_runs: BTreeMap<u64, TrackedRun>,
     // (title, body) of notifications to show, see `flush_notifications`
-    pending_notifications: Vec<(String, String)>,
+    /// (title, body, the agent's program, whose icon the notification shows)
+    pending_notifications: Vec<(String, String, Option<String>)>,
     // where the hooks of a run write how it goes, once known
     host_cache_dir: Option<tasks::HostCacheDir>,
     // the Claude sessions on this machine, as last read from disk (see `claude_sessions`)
@@ -4643,7 +4644,10 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 return;
             }
             let prompt = task.prompt.split_whitespace().collect::<Vec<_>>().join(" ");
-            self.pending_notifications.push((title, prompt));
+            let program = tasks::build_command(&task.agent, "")
+                .ok()
+                .map(|(program, _)| program);
+            self.pending_notifications.push((title, prompt, program));
         }
     }
     /// Whether AI work in this pane should not be told about: it is the pane the user is in, and
@@ -4666,8 +4670,13 @@ dd bs=1 count=1 >/dev/null 2>&1"#
     /// Shows the notifications queued by `report_run` (which can happen while handling a
     /// message, where starting a command would hold up its sender).
     fn flush_notifications(&mut self) {
-        for (title, body) in self.pending_notifications.drain(..) {
-            notify::notify(&title, &body, self.notification_duration.as_deref());
+        for (title, body, program) in self.pending_notifications.drain(..) {
+            notify::notify(
+                &title,
+                &body,
+                program.as_deref(),
+                self.notification_duration.as_deref(),
+            );
         }
     }
     /// Follows the panes of the runs started from this session: finds the pane of a run in the
@@ -4923,7 +4932,8 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 Some(session_title) => format!("{}: {}", title, session_title),
                 None => title.to_owned(),
             };
-            self.pending_notifications.push((title, prompt));
+            self.pending_notifications
+                .push((title, prompt, Some(tasks::DEFAULT_AGENT.to_owned())));
         }
     }
     /// The live Claude sessions whose pane is gone, and why. Only what we can see is checked:
@@ -8487,7 +8497,8 @@ fn render_input(panel: &Panel, cols: usize) {
         let cursor = len - 1 - panel.input_after.min(len - 1 - prompt.len());
         let start = len.saturating_sub(cols).min(cursor);
         let shown: String = line[start..].iter().take(cols).collect();
-        let text = Text::from(shown).color_range(0, prompt.len().saturating_sub(start)..);
+        // (what was typed in the plain text color: the cursor is drawn on its own)
+        let text = Text::from(shown);
         let text = if start < prompt.len() {
             text.color_range(3, 0..prompt.len() - start)
         } else {

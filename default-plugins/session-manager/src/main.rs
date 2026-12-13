@@ -4081,7 +4081,13 @@ impl State {
         if self.is_welcome_screen {
             return false;
         }
-        self.active_screen = ActiveScreen::AttachToSession;
+        // the screen the session manager shows its sessions on (typing a name there creates a
+        // session), not the old Attach screen
+        self.active_screen = if self.is_multi_screen {
+            ActiveScreen::AttachToSession
+        } else {
+            ActiveScreen::SingleScreen
+        };
         let tab = if view == "inbox" && !self.attention_disabled() {
             BrowserTab::Inbox
         } else {

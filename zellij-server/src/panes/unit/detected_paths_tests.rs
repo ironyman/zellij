@@ -673,3 +673,14 @@ fn relative_paths_are_in_the_first_folder_they_exist_in() {
         vec![src.join("main.rs"), cwd.join("Cargo.toml"), src.clone()]
     );
 }
+
+#[test]
+fn the_pointer_turns_into_a_hand_over_a_path_once_and_back_once() {
+    // (a client id no other test uses: the state is shared)
+    let client = 4242;
+    assert_eq!(pointer_change(client, false), None);
+    assert_eq!(pointer_change(client, true), Some("\u{1b}]22;pointer\u{1b}\\"));
+    assert_eq!(pointer_change(client, true), None);
+    assert_eq!(pointer_change(client, false), Some("\u{1b}]22;\u{1b}\\"));
+    assert_eq!(pointer_change(client, false), None);
+}

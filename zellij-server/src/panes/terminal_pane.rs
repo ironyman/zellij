@@ -1336,6 +1336,9 @@ impl Pane for TerminalPane {
         self.update_path_detection_cwd();
         self.grid.detected_path_at(position)
     }
+    fn highlights_detected_path_at(&mut self, position: &Position) -> bool {
+        self.grid.path_detection_is_active() && self.detected_path_at(position).is_some()
+    }
     fn start_path_hints(&mut self) -> bool {
         self.update_path_detection_cwd();
         self.set_should_render(true);

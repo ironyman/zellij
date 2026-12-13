@@ -140,7 +140,8 @@ pub fn action_without_arguments(
         "WatchPane" => Ok(Action::WatchPane),
         "MuteTab" => Ok(Action::MuteTab),
         "MuteSession" => Ok(Action::MuteSession),
-        "ToggleSession" => Ok(Action::ToggleSession),
+        // (GoToLastSession: another name for it, as the "Back to" item of the bar's menu says)
+        "ToggleSession" | "GoToLastSession" => Ok(Action::ToggleSession),
         "GoToPreviousSession" => Ok(Action::GoToPreviousSession),
         "GoToNextSession" => Ok(Action::GoToNextSession),
         "GoToNextAttention" => Ok(Action::GoToNextAttention),
@@ -2059,6 +2060,7 @@ impl TryFrom<(&KdlNode, &Options)> for Action {
             | "MuteTab"
             | "MuteSession"
             | "ToggleSession"
+            | "GoToLastSession"
             | "GoToPreviousSession"
             | "GoToNextSession"
             | "GoToNextAttention"
@@ -4596,8 +4598,8 @@ impl Options {
             " ",
             "// How long system notifications (eg. Windows toasts) stay on screen",
             "// Options:",
-            "//   - short (the system default, about 5 seconds on Windows)",
-            "//   - long (about 25 seconds on Windows, default)",
+            "//   - short (the system default, about 5 seconds on Windows, default)",
+            "//   - long (about 25 seconds on Windows)",
             "//   - persistent (until dismissed)",
         );
 

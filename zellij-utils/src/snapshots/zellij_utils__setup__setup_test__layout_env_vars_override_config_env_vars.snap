@@ -306,6 +306,39 @@ Config {
             }: [
                 KeybindPipe {
                     name: Some(
+                        "show_sessions",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
                         "show_page",
                     ),
                     payload: Some(
@@ -437,6 +470,19 @@ Config {
             }: [
                 SwitchToMode {
                     input_mode: Scroll,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    's',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                ToggleSession,
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {
@@ -949,6 +995,39 @@ Config {
             }: [
                 KeybindPipe {
                     name: Some(
+                        "show_sessions",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
                         "show_page",
                     ),
                     payload: Some(
@@ -1080,6 +1159,19 @@ Config {
             }: [
                 SwitchToMode {
                     input_mode: Scroll,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    's',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                ToggleSession,
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {
@@ -1600,6 +1692,39 @@ Config {
             }: [
                 KeybindPipe {
                     name: Some(
+                        "show_sessions",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
                         "show_page",
                     ),
                     payload: Some(
@@ -1788,6 +1913,19 @@ Config {
             }: [
                 SwitchToMode {
                     input_mode: Scroll,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    's',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                ToggleSession,
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {
@@ -2428,6 +2566,39 @@ Config {
             }: [
                 KeybindPipe {
                     name: Some(
+                        "show_sessions",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
                         "show_page",
                     ),
                     payload: Some(
@@ -2606,6 +2777,19 @@ Config {
             }: [
                 SwitchToMode {
                     input_mode: Scroll,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    's',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                ToggleSession,
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {
@@ -3212,6 +3396,39 @@ Config {
             }: [
                 KeybindPipe {
                     name: Some(
+                        "show_sessions",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
                         "show_page",
                     ),
                     payload: Some(
@@ -3389,6 +3606,19 @@ Config {
                     Ctrl,
                 },
             }: [
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    's',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                ToggleSession,
                 SwitchToMode {
                     input_mode: Normal,
                 },
@@ -3757,6 +3987,39 @@ Config {
             }: [
                 KeybindPipe {
                     name: Some(
+                        "show_sessions",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
                         "show_page",
                     ),
                     payload: Some(
@@ -3888,6 +4151,19 @@ Config {
             }: [
                 SwitchToMode {
                     input_mode: Scroll,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    's',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                ToggleSession,
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {
@@ -4364,6 +4640,39 @@ Config {
             }: [
                 KeybindPipe {
                     name: Some(
+                        "show_sessions",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
                         "show_page",
                     ),
                     payload: Some(
@@ -4523,6 +4832,19 @@ Config {
                     Ctrl,
                 },
             }: [
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    's',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                ToggleSession,
                 SwitchToMode {
                     input_mode: Normal,
                 },
@@ -4888,6 +5210,39 @@ Config {
             }: [
                 KeybindPipe {
                     name: Some(
+                        "show_sessions",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
                         "show_page",
                     ),
                     payload: Some(
@@ -5019,6 +5374,19 @@ Config {
             }: [
                 SwitchToMode {
                     input_mode: Scroll,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    's',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                ToggleSession,
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {
@@ -5365,6 +5733,39 @@ Config {
             }: [
                 KeybindPipe {
                     name: Some(
+                        "show_sessions",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
                         "show_page",
                     ),
                     payload: Some(
@@ -5496,6 +5897,19 @@ Config {
             }: [
                 SwitchToMode {
                     input_mode: Scroll,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    's',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                ToggleSession,
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {
@@ -5994,6 +6408,39 @@ Config {
             }: [
                 KeybindPipe {
                     name: Some(
+                        "show_sessions",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
                         "show_page",
                     ),
                     payload: Some(
@@ -6213,6 +6660,19 @@ Config {
             }: [
                 SwitchToMode {
                     input_mode: Scroll,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    's',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                ToggleSession,
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {
@@ -6716,6 +7176,39 @@ Config {
             }: [
                 KeybindPipe {
                     name: Some(
+                        "show_sessions",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
                         "show_page",
                     ),
                     payload: Some(
@@ -6865,6 +7358,19 @@ Config {
             }: [
                 SwitchToMode {
                     input_mode: Scroll,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    's',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                ToggleSession,
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {
@@ -7206,6 +7712,39 @@ Config {
             }: [
                 KeybindPipe {
                     name: Some(
+                        "show_sessions",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
                         "show_page",
                     ),
                     payload: Some(
@@ -7337,6 +7876,19 @@ Config {
             }: [
                 SwitchToMode {
                     input_mode: Scroll,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    's',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                ToggleSession,
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {
@@ -7876,6 +8428,39 @@ Config {
             }: [
                 KeybindPipe {
                     name: Some(
+                        "show_sessions",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
                         "show_page",
                     ),
                     payload: Some(
@@ -8037,6 +8622,19 @@ Config {
             }: [
                 SwitchToMode {
                     input_mode: Scroll,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    's',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                ToggleSession,
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {
@@ -8404,6 +9002,39 @@ Config {
             }: [
                 KeybindPipe {
                     name: Some(
+                        "show_sessions",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'm',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
                         "show_page",
                     ),
                     payload: Some(
@@ -8535,6 +9166,19 @@ Config {
             }: [
                 SwitchToMode {
                     input_mode: Scroll,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    's',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                ToggleSession,
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {

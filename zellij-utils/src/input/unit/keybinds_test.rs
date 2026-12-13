@@ -29,6 +29,23 @@ fn can_define_keybindings_in_configfile() {
 }
 
 #[test]
+fn go_to_last_session_is_another_name_for_toggle_session() {
+    let config_contents = r#"
+        keybinds {
+            normal {
+                bind "Alt s" { GoToLastSession; }
+            }
+        }
+    "#;
+    let config = Config::from_kdl(config_contents, None).unwrap();
+    let actions = config.keybinds.get_actions_for_key_in_mode(
+        &InputMode::Normal,
+        &KeyWithModifier::new(BareKey::Char('s')).with_alt_modifier(),
+    );
+    assert_eq!(actions, Some(&vec![Action::ToggleSession]));
+}
+
+#[test]
 fn can_define_multiple_keybinds_for_same_action() {
     let config_contents = r#"
         keybinds {

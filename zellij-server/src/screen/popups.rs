@@ -11,6 +11,7 @@ use crate::{ClientId, ServerInstruction};
 use std::collections::BTreeMap;
 
 const PREVIEW_SCROLLBACK_LINES: usize = 300;
+use crate::panes::detected_paths::{self, DetectedPath};
 use std::time::Instant;
 use zellij_utils::data::{
     ClickedPaneAction, ClickedTabAction, ContextMenuAction, ContextMenuContext, ContextMenuEntry,
@@ -18,7 +19,7 @@ use zellij_utils::data::{
     PipePopupPlacement, PopupCorner, PopupOptions,
 };
 use zellij_utils::errors::prelude::*;
-use zellij_utils::input::actions::{Action, CommandBlockAction};
+use zellij_utils::input::actions::{Action, CommandBlockAction, DetectedPathAction};
 use zellij_utils::input::context_menu::context_menu_shortcut;
 use zellij_utils::input::context_menu::ContextMenuConfig;
 use zellij_utils::input::layout::RunPluginOrAlias;
@@ -202,6 +203,42 @@ pub fn entries_available_to_plugins(entries: Vec<ContextMenuEntry>) -> Vec<Conte
             },
         })
         .collect()
+}
+
+/// The items of the context menu opened on a detected path: what can be done with it (the same as
+/// in its menu in the command palette, which the last item opens).
+pub fn detected_path_menu_entries(path: &DetectedPath) -> Vec<ContextMenuEntry> {
+    let item = |label: &str, action: DetectedPathAction| {
+        ContextMenuEntry::item(
+            label,
+            vec![ContextMenuAction::Action(Action::DetectedPath { action })],
+        )
+    };
+    let mut entries = vec![item(
+        if path.is_dir {
+            "Open folder"
+        } else {
+            "Open file"
+        },
+        DetectedPathAction::Open,
+    )];
+    if detected_paths::cd_folder(path).is_some() {
+        entries.push(item(
+            if path.is_dir {
+                "Cd into it"
+            } else {
+                "Cd into its folder"
+            },
+            DetectedPathAction::Cd,
+        ));
+    }
+    entries.push(item("Copy path", DetectedPathAction::Copy));
+    entries.push(item(
+        "Type path into command line",
+        DetectedPathAction::Insert,
+    ));
+    entries.push(item("More path options...", DetectedPathAction::Menu));
+    entries
 }
 
 pub fn entries_available_here(
@@ -392,6 +429,26 @@ impl Screen {
         }
     }
     pub fn context_menu_item_actions(
+        &mut self,
+        plugin_id: u32,
+        client_id: ClientId,
+        index: usize,
+    ) -> Vec<Action> {
+        let actions = self.context_menu_item_actions_of(plugin_id, client_id, index);
+        // the path's items act on the path the menu was opened on (see `act_on_detected_path`)
+        let on_path = actions
+            .iter()
+            .any(|action| matches!(action, Action::DetectedPath { .. }));
+        match self.context_menu_paths.get(&client_id) {
+            Some((pane_id, path)) if on_path => {
+                self.chosen_context_menu_paths
+                    .insert(client_id, (*pane_id, path.clone(), Instant::now()));
+            },
+            _ => {},
+        }
+        actions
+    }
+    fn context_menu_item_actions_of(
         &self,
         plugin_id: u32,
         client_id: ClientId,
@@ -561,6 +618,14 @@ impl Screen {
     }
     pub fn open_context_menu_for_pane(&mut self, request: ContextMenuRequest, client_id: ClientId) {
         let tab_count = self.tabs.len();
+        let detected_path = if request.on_detected_path {
+            self.get_active_tab_mut(client_id)
+                .ok()
+                .and_then(|tab| tab.detected_path_at_position(request.pane_id, &request.position))
+                .map(|path| (request.pane_id, path))
+        } else {
+            None
+        };
         let Ok(tab) = self.get_active_tab(client_id) else {
             return;
         };
@@ -576,7 +641,7 @@ impl Screen {
             client_id,
             paste_shortcut: None,
         };
-        self.open_context_menu(context, request.on_stack_titles);
+        self.open_context_menu(context, request.on_stack_titles, detected_path);
     }
     pub fn open_context_menu_for_focused_pane(&mut self, client_id: ClientId) {
         let client_id = match self.get_active_tab(client_id) {
@@ -598,6 +663,7 @@ impl Screen {
             is_floating: tab.pane_id_is_floating(&pane.pid()),
             position: Position::new(pane.get_content_y() as i32, pane.get_content_x() as u16),
             on_stack_titles: false,
+            on_detected_path: false,
         };
         self.open_context_menu_for_pane(request, client_id);
     }
@@ -647,7 +713,7 @@ impl Screen {
             client_id,
             paste_shortcut: None,
         };
-        self.open_context_menu(context, false);
+        self.open_context_menu(context, false, None);
     }
     fn plugin_relative_to_screen(
         &self,
@@ -690,7 +756,14 @@ impl Screen {
         );
         Some(tab.command_block_menu_state(pane_id, position))
     }
-    fn open_context_menu(&mut self, mut context: ContextMenuContext, on_stack_titles: bool) {
+    /// Opens the context menu of `context`; on a `detected_path` (in the pane with this id), it
+    /// starts with what can be done with the path.
+    fn open_context_menu(
+        &mut self,
+        mut context: ContextMenuContext,
+        on_stack_titles: bool,
+        detected_path: Option<(PaneId, DetectedPath)>,
+    ) {
         let client_id = context.client_id;
         context.paste_shortcut = self.client_paste_shortcut(client_id);
         let entries = entries_available_to_plugins(
@@ -716,9 +789,26 @@ impl Screen {
             on_stack_titles,
         );
         let entries = entries_for_command_block(entries, self.command_block_menu_state(&context));
+        let entries = match &detected_path {
+            Some((_, path)) => {
+                let mut with_path = detected_path_menu_entries(path);
+                with_path.push(ContextMenuEntry::Separator);
+                with_path.extend(entries);
+                with_path
+            },
+            None => entries,
+        };
         let entries = zellij_utils::input::context_menu::normalize_separators(entries);
         if entries.is_empty() {
             return;
+        }
+        match detected_path {
+            Some(detected_path) => {
+                self.context_menu_paths.insert(client_id, detected_path);
+            },
+            None => {
+                self.context_menu_paths.remove(&client_id);
+            },
         }
         let keybinds = self.keybinds_for_client(client_id);
         let mut mode_info = self
@@ -1617,6 +1707,57 @@ impl Screen {
 mod tests {
     use super::*;
     use zellij_utils::data::{BareKey, KeyWithModifier};
+
+    fn labels_and_actions(entries: &[ContextMenuEntry]) -> Vec<(String, DetectedPathAction)> {
+        entries
+            .iter()
+            .filter_map(|entry| match entry {
+                ContextMenuEntry::Item { label, actions, .. } => match actions.as_slice() {
+                    [ContextMenuAction::Action(Action::DetectedPath { action })] => {
+                        Some((label.clone(), *action))
+                    },
+                    _ => None,
+                },
+                ContextMenuEntry::Separator => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_menu_of_a_detected_path_has_its_options_and_they_reach_the_plugin() {
+        let file = DetectedPath {
+            path: std::env::temp_dir().join("notes.txt"),
+            is_dir: false,
+            line: Some(3),
+            column: None,
+        };
+        let entries = detected_path_menu_entries(&file);
+        assert_eq!(
+            labels_and_actions(&entries),
+            vec![
+                ("Open file".to_owned(), DetectedPathAction::Open),
+                ("Cd into its folder".to_owned(), DetectedPathAction::Cd),
+                ("Copy path".to_owned(), DetectedPathAction::Copy),
+                (
+                    "Type path into command line".to_owned(),
+                    DetectedPathAction::Insert
+                ),
+                ("More path options...".to_owned(), DetectedPathAction::Menu),
+            ]
+        );
+        assert_eq!(entries_available_to_plugins(entries.clone()), entries);
+        let folder = DetectedPath {
+            path: std::env::temp_dir(),
+            is_dir: true,
+            line: None,
+            column: None,
+        };
+        let labels: Vec<String> = labels_and_actions(&detected_path_menu_entries(&folder))
+            .into_iter()
+            .map(|(label, _)| label)
+            .collect();
+        assert_eq!(&labels[..2], ["Open folder", "Cd into it"]);
+    }
 
     #[test]
     fn items_for_the_clicked_pane_or_tab_and_with_explicit_ids_reach_the_plugin() {

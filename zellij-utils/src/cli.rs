@@ -2465,7 +2465,8 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
     #[clap(about = "Mute or unmute the attention status of the whole session")]
     MuteSession,
     #[clap(
-        about = "Switch to the session this client was in before (run again to return), or to the next running session if there is none"
+        about = "Switch to the session this client was in before (run again to return), or to the next running session if there is none",
+        visible_alias = "go-to-last-session"
     )]
     ToggleSession,
     #[clap(about = "Go back to the previous session in this client's history")]
