@@ -47,7 +47,10 @@ impl Section {
         match self {
             Section::Status => &[RemoteSetting::Autostart, RemoteSetting::KeepRunning],
             Section::Devices => &[],
-            Section::Forwarding => &[RemoteSetting::AllowForwarding, RemoteSetting::ForwardAnyHost],
+            Section::Forwarding => &[
+                RemoteSetting::AllowForwarding,
+                RemoteSetting::ForwardAnyHost,
+            ],
             Section::Access => &[
                 RemoteSetting::AllowPaneInput,
                 RemoteSetting::AllowTaskChanges,
@@ -293,7 +296,10 @@ impl BridgePanel {
             },
             Some(false) => {
                 print_line(
-                    Text::from(fit("Zellij Remote is not set up on this computer yet.", width)),
+                    Text::from(fit(
+                        "Zellij Remote is not set up on this computer yet.",
+                        width,
+                    )),
                     x,
                     y,
                     width,
@@ -329,11 +335,15 @@ impl BridgePanel {
     }
 
     fn render_header(&self, info: &BridgeInfo, cols: usize) {
-        let title = " Zellij Remote";
+        // (the pane's frame already says "Zellij Remote")
         let (state, color) = match (info.set_up(), info.state()) {
             (Some(false), _) => ("not set up", 3),
             (_, "running") => {
-                if info.status.as_ref().map_or(false, |s| s["bridge"]["status"]["connected"] == true) {
+                if info
+                    .status
+                    .as_ref()
+                    .map_or(false, |s| s["bridge"]["status"]["connected"] == true)
+                {
                     ("● running", 2)
                 } else {
                     ("● running, not connected", 3)
@@ -343,18 +353,25 @@ impl BridgePanel {
             (_, "not responding") => ("▲ not responding", 3),
             _ => ("", 0),
         };
-        let line = format!("{}  {}", title, state);
+        let status = info
+            .status
+            .as_ref()
+            .filter(|status| status["set_up"] == true);
+        let name = status.and_then(|s| s["name"].as_str()).unwrap_or("");
+        let state = format!(" {}", state);
+        let line = if name.is_empty() {
+            state.clone()
+        } else {
+            format!("{}  {}", state, name)
+        };
+        let state_end = state.chars().count().min(cols);
         let text = Text::from(fit(&line, cols))
-            .color_range(2, 0..title.chars().count().min(cols))
-            .color_range(color, title.chars().count() + 2..line.chars().count().min(cols));
+            .color_range(color, 1.min(state_end)..state_end)
+            .color_range(2, (state_end + 2).min(cols)..line.chars().count().min(cols));
         print_line(text, 0, 0, cols);
-        let detail = match &info.status {
-            Some(status) if status["set_up"] == true => format!(
-                " {} · {}",
-                status["name"].as_str().unwrap_or(""),
-                status["summary"].as_str().unwrap_or("")
-            ),
-            _ => String::new(),
+        let detail = match status.and_then(|s| s["summary"].as_str()) {
+            Some(summary) => format!(" {}", summary),
+            None => String::new(),
         };
         print_line(Text::from(fit(&detail, cols)).dim_all(), 0, 1, cols);
     }
@@ -370,7 +387,9 @@ impl BridgePanel {
             "stopped" => "stopped".to_owned(),
             "not responding" => format!(
                 "not responding ({})",
-                status["bridge"]["why"].as_str().unwrap_or("it does not answer")
+                status["bridge"]["why"]
+                    .as_str()
+                    .unwrap_or("it does not answer")
             ),
             other => other.to_owned(),
         };
@@ -395,8 +414,14 @@ impl BridgePanel {
         let connected = devices.iter().filter(|d| !d["connected"].is_null()).count();
         for (label, value) in [
             ("Bridge", state),
-            ("Server", format!("{}  {}", status["server"].as_str().unwrap_or(""), server)),
-            ("This machine", status["name"].as_str().unwrap_or("").to_owned()),
+            (
+                "Server",
+                format!("{}  {}", status["server"].as_str().unwrap_or(""), server),
+            ),
+            (
+                "This machine",
+                status["name"].as_str().unwrap_or("").to_owned(),
+            ),
             (
                 "Devices",
                 format!("{} paired, {} connected", devices.len(), connected),
@@ -409,14 +434,24 @@ impl BridgePanel {
         let running = info.running();
         let mut bx = x;
         for (action, label, enabled) in [
-            (Action::Start, "Start", !running),
-            (Action::Stop, "Stop", running),
+            // (one button: Stop while it runs, else Start)
+            if running {
+                (Action::Stop, "Stop", true)
+            } else {
+                (Action::Start, "Start", true)
+            },
             (Action::Restart, "Restart", running),
             (Action::Refresh, "Refresh", true),
             (Action::Pair, "Pair a device", true),
         ] {
-            let width = self.button_with(action, label, bx, y, !enabled || info.busy.is_some());
-            bx += width + 1;
+            // (onto the next line, when the button does not fit on this one)
+            let needed = Button::new(label).natural_width();
+            if bx > x && bx + needed > x + width {
+                bx = x;
+                y += 1;
+            }
+            let used = self.button_with(action, label, bx, y, !enabled || info.busy.is_some());
+            bx += used + 1;
         }
         y += 2;
         for setting in Section::Status.settings() {
@@ -425,10 +460,22 @@ impl BridgePanel {
         }
     }
 
-    fn render_devices(&mut self, info: &BridgeInfo, x: usize, mut y: usize, width: usize, bottom: usize) {
+    fn render_devices(
+        &mut self,
+        info: &BridgeInfo,
+        x: usize,
+        mut y: usize,
+        width: usize,
+        bottom: usize,
+    ) {
         let devices = info.devices();
         if devices.is_empty() {
-            print_line(Text::from(fit("No device is paired yet.", width)).dim_all(), x, y, width);
+            print_line(
+                Text::from(fit("No device is paired yet.", width)).dim_all(),
+                x,
+                y,
+                width,
+            );
             y += 2;
         }
         for device in devices {
@@ -461,7 +508,10 @@ impl BridgePanel {
                 .dim_range((name_end + 1).min(width)..);
             print_line(text, x, y, width);
             y += 1;
-            let forwards = connected["forwards"].as_array().cloned().unwrap_or_default();
+            let forwards = connected["forwards"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
             if !forwards.is_empty() {
                 let list: Vec<String> = forwards.iter().map(forward_text).collect();
                 let line = format!("  forwards {}", list.join(", "));
@@ -485,17 +535,32 @@ impl BridgePanel {
         }
     }
 
-    fn render_forwarding(&mut self, info: &BridgeInfo, x: usize, mut y: usize, width: usize, bottom: usize) {
+    fn render_forwarding(
+        &mut self,
+        info: &BridgeInfo,
+        x: usize,
+        mut y: usize,
+        width: usize,
+        bottom: usize,
+    ) {
         for setting in Section::Forwarding.settings() {
             self.setting(*setting, x, y, width);
             y += 1;
         }
         y += 1;
-        print_line(Text::from(fit("Forwarded now", width)).color_all(2), x, y, width);
+        print_line(
+            Text::from(fit("Forwarded now", width)).color_all(2),
+            x,
+            y,
+            width,
+        );
         y += 1;
         let mut any = false;
         for device in info.devices() {
-            let forwards = device["connected"]["forwards"].as_array().cloned().unwrap_or_default();
+            let forwards = device["connected"]["forwards"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
             for forward in forwards {
                 if y >= bottom.saturating_sub(3) {
                     break;
@@ -506,7 +571,12 @@ impl BridgePanel {
                     device["name"].as_str().unwrap_or("?"),
                     forward_text(&forward)
                 );
-                print_line(Text::from(fit(&line, width)), x + 2, y, width.saturating_sub(2));
+                print_line(
+                    Text::from(fit(&line, width)),
+                    x + 2,
+                    y,
+                    width.saturating_sub(2),
+                );
                 y += 1;
             }
         }
@@ -527,7 +597,14 @@ impl BridgePanel {
         self.restart_note(info, x, y + 1, width);
     }
 
-    fn render_settings(&mut self, info: &BridgeInfo, section: Section, x: usize, mut y: usize, width: usize) {
+    fn render_settings(
+        &mut self,
+        info: &BridgeInfo,
+        section: Section,
+        x: usize,
+        mut y: usize,
+        width: usize,
+    ) {
         for setting in section.settings() {
             self.setting(*setting, x, y, width);
             y += 1;
@@ -565,7 +642,14 @@ impl BridgePanel {
         self.button_with(action, label, x, y, false)
     }
 
-    fn button_with(&mut self, action: Action, label: &str, x: usize, y: usize, disabled: bool) -> usize {
+    fn button_with(
+        &mut self,
+        action: Action,
+        label: &str,
+        x: usize,
+        y: usize,
+        disabled: bool,
+    ) -> usize {
         let mut button = Button::new(label);
         if disabled {
             button = button.disabled();
@@ -582,7 +666,11 @@ impl BridgePanel {
             print_line(Text::from(fit(busy, cols)).color_all(3), 0, notice_y, cols);
         } else if let Some((notice, failed)) = &info.notice {
             let text = Text::from(fit(notice, cols));
-            let text = if *failed { text.error_color_all() } else { text.color_all(2) };
+            let text = if *failed {
+                text.error_color_all()
+            } else {
+                text.color_all(2)
+            };
             print_line(text, 0, notice_y, cols);
         } else if let Some(id) = &self.unpairing {
             let line = format!(
