@@ -164,7 +164,11 @@ class _ZellijRemoteAppState extends State<ZellijRemoteApp> with WidgetsBindingOb
     _notices?.cancel();
     client.removeListener(_checkUnpaired);
     client.removeListener(_updateKeepAlive);
-    client.dispose();
+    // Its link closes now, but it is disposed only once the screens that were closed with it
+    // (the computers sheet, a pane) have finished animating out: they still rebuild with it
+    // until then, and listening to a disposed client is an error (a red screen).
+    client.stop();
+    Future.delayed(const Duration(seconds: 2), client.dispose);
     setState(() => _client = null);
     BackgroundService.stop();
   }
