@@ -6483,8 +6483,8 @@ impl Options {
         let comment_text = format!(
             "{}\n{}\n{}",
             " ",
-            "// Whether clicking a pane to focus it also sends the click into the pane",
-            "// default is false",
+            "// Whether clicking a pane to focus it also sends the click into the pane (pinned floating panes too)",
+            "// default is true",
         );
 
         let create_node = |node_value: bool| -> KdlNode {

@@ -21255,3 +21255,60 @@ fn new_pane_is_placed_by_the_swap_layout_while_the_status_bar_is_collapsed() {
     assert_eq!(geom(&tab, PaneId::Terminal(1)), (0, 1, 61, 19));
     assert_eq!(geom(&tab, PaneId::Terminal(2)), (61, 1, 60, 19));
 }
+
+#[test]
+fn mouse_click_through_sends_click_to_a_pinned_pane_while_floating_panes_are_hidden() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let client_id = 1;
+    let mut pty_instruction_bus = MockPtyInstructionBus::new();
+    let mut tab = create_new_tab_with_mock_pty_writer(
+        size,
+        ModeInfo::default(),
+        pty_instruction_bus.pty_write_sender(),
+    );
+    pty_instruction_bus.start();
+
+    let pinned_pane_id = PaneId::Terminal(2);
+    tab.toggle_floating_panes(Some(client_id), None, None)
+        .unwrap();
+    tab.new_pane(
+        pinned_pane_id,
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::default(),
+        Some(client_id),
+        None,
+    )
+    .unwrap();
+    tab.set_floating_pane_pinned(pinned_pane_id, true);
+    tab.handle_pty_bytes(2, String::from("\u{1b}[?1000;1006h").into_bytes())
+        .unwrap();
+    // the floating panes hidden: the pinned one stays on top of the focused tiled pane
+    tab.toggle_floating_panes(Some(client_id), None, None)
+        .unwrap();
+    assert_eq!(tab.get_active_pane_id(client_id), Some(PaneId::Terminal(1)));
+    tab.update_mouse_click_through(true);
+
+    let pane = tab.get_pane_with_id(pinned_pane_id).unwrap();
+    let click_position = Position::new(
+        (pane.get_content_y() + 1) as i32,
+        (pane.get_content_x() + 1) as u16,
+    );
+    tab.handle_mouse_event(&MouseEvent::new_left_press_event(click_position), client_id)
+        .unwrap();
+
+    // one click focuses the pinned pane and reaches the program in it
+    assert_eq!(tab.get_active_pane_id(client_id), Some(pinned_pane_id));
+    pty_instruction_bus.exit();
+    let output = pty_instruction_bus.clone_output();
+    assert!(
+        output.iter().any(|written| written.starts_with("\u{1b}[<0;")),
+        "Expected the click to reach the pinned pane, got: {:?}",
+        output
+    );
+}

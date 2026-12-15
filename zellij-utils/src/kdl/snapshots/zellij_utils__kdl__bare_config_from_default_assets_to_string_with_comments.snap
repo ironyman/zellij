@@ -560,8 +560,8 @@ web_client {
 //
 // pane_right_click "copy-menu"
  
-// Whether clicking a pane to focus it also sends the click into the pane
-// default is false
+// Whether clicking a pane to focus it also sends the click into the pane (pinned floating panes too)
+// default is true
 // mouse_click_through false
  
 // Whether a right click opens the right-click menu (when off, right clicks go to the focused pane only)

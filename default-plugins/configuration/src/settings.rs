@@ -876,7 +876,7 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
             "Click through",
             "A focusing click is also sent to the pane",
             Toggle,
-            "false",
+            "true",
             Everyone,
         ),
         SettingKey::ContextMenuEnabled => info(

@@ -956,10 +956,11 @@ context_menu {
 //
 // focus_follows_mouse true
 
-// Whether the click that focuses a pane is also sent to the program running in it
-// Default: false
+// Whether the click that focuses a pane is also sent to the program running in it, so a pane
+// (a pinned floating pane too) takes a click without first being clicked to focus it
+// Default: true
 //
-// mouse_click_through true
+// mouse_click_through false
 
 // Whether to show the other sessions indicator in the tab bar and compact bar
 // Default: true

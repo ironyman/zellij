@@ -289,6 +289,8 @@ enum MouseAction {
     },
     ShowFloatingPanesAndFocus {
         pane_id: PaneId,
+        // (with `mouse_click_through`: the click, sent into the pane once it is focused)
+        click_through: Option<MouseEvent>,
     },
     StartSelection {
         pane_id: PaneId,
@@ -724,9 +726,11 @@ impl MouseHandler {
         if is_button_press {
             let owner = match action {
                 MouseAction::SendToTerminal { pane_id, .. }
-                | MouseAction::FocusPaneAndClickThrough { pane_id, .. } => {
-                    Some(MousePressOwner::App(*pane_id))
-                },
+                | MouseAction::FocusPaneAndClickThrough { pane_id, .. }
+                | MouseAction::ShowFloatingPanesAndFocus {
+                    pane_id,
+                    click_through: Some(_),
+                } => Some(MousePressOwner::App(*pane_id)),
                 MouseAction::GroupToggle(_) => Some(MousePressOwner::Group),
                 MouseAction::StartSelection { .. }
                 | MouseAction::StartResize { .. }
@@ -1382,9 +1386,20 @@ impl MouseHandler {
                 position,
                 event: click_event,
             } => Self::execute_focus_pane_and_click_through(tab, position, click_event, client_id),
-            MouseAction::ShowFloatingPanesAndFocus { pane_id } => {
+            MouseAction::ShowFloatingPanesAndFocus {
+                pane_id,
+                click_through,
+            } => {
                 tab.show_floating_panes();
                 tab.floating_panes.focus_pane(pane_id, client_id);
+                if let Some(click_event) = click_through {
+                    Self::execute_focus_pane_and_click_through(
+                        tab,
+                        click_event.position,
+                        click_event,
+                        client_id,
+                    )?;
+                }
                 Ok(MouseEffect::state_changed())
             },
             MouseAction::StartSelection {
@@ -2684,7 +2699,10 @@ impl MouseHandler {
         };
         if !ctx.floating_visible {
             if let Some(pinned_id) = ctx.pinned_selectable {
-                return MouseAction::ShowFloatingPanesAndFocus { pane_id: pinned_id };
+                return MouseAction::ShowFloatingPanesAndFocus {
+                    pane_id: pinned_id,
+                    click_through: None,
+                };
             }
             if ctx.pinned_unselectable.is_some() && !Self::clicked_pinned_unselectable_plugin(ctx) {
                 return MouseAction::NoAction;
@@ -2738,7 +2756,13 @@ impl MouseHandler {
 
         if !ctx.floating_visible {
             if let Some(pinned_id) = ctx.pinned_selectable {
-                return MouseAction::ShowFloatingPanesAndFocus { pane_id: pinned_id };
+                // (a pinned pane takes the click that focuses it like any other pane)
+                let click_through =
+                    (ctx.mouse_click_through && !ctx.focus_follows_mouse).then_some(*event);
+                return MouseAction::ShowFloatingPanesAndFocus {
+                    pane_id: pinned_id,
+                    click_through,
+                };
             }
             if Self::clicked_pinned_unselectable_plugin(ctx) {
                 return MouseAction::FocusPane {

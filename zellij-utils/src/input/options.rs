@@ -839,8 +839,9 @@ pub struct Options {
     #[serde(default)]
     pub pane_right_click: Option<String>,
 
-    /// Whether clicking a pane to focus it also sends the click into the pane (true or false)
-    /// default is false
+    /// Whether clicking a pane to focus it also sends the click into the pane (true or false),
+    /// so a pane takes a click without first being clicked to focus it (pinned floating panes too)
+    /// default is true
     #[clap(long, value_parser)]
     #[serde(default)]
     pub mouse_click_through: Option<bool>,

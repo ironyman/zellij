@@ -11830,7 +11830,7 @@ pub(crate) fn screen_thread_main(
         config_options.shorten_exe_path_titles.unwrap_or(true),
     );
     let focus_follows_mouse = config_options.focus_follows_mouse.unwrap_or(false);
-    let mouse_click_through = config_options.mouse_click_through.unwrap_or(false);
+    let mouse_click_through = config_options.mouse_click_through.unwrap_or(true);
     let nested_session_handling = config_options.nested_session_handling.unwrap_or_default();
     let dangerously_enable_paste_buffer_read = config_options
         .dangerously_enable_paste_buffer_read
