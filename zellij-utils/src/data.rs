@@ -1401,6 +1401,40 @@ impl SystemMetersStyle {
     }
 }
 
+/// How the AI meters' menu shows the folder of an AI agent pane (the `agent_panes_path`
+/// option).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AgentPanesPath {
+    /// The folder's name
+    #[default]
+    Last,
+    /// Its whole path (with `~` for the home folder)
+    Full,
+}
+
+impl AgentPanesPath {
+    pub fn name(&self) -> &'static str {
+        match self {
+            AgentPanesPath::Last => "last",
+            AgentPanesPath::Full => "full",
+        }
+    }
+}
+
+impl FromStr for AgentPanesPath {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_ascii_lowercase().as_str() {
+            "last" => Ok(AgentPanesPath::Last),
+            "full" => Ok(AgentPanesPath::Full),
+            other => Err(format!(
+                "unknown agent panes path '{}' (expected last or full)",
+                other
+            )),
+        }
+    }
+}
+
 /// What the system meters are labelled with (the `system_meters_labels` option).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SystemMetersLabels {
@@ -1534,13 +1568,21 @@ pub struct SystemStats {
     /// The highest network throughput (received and transmitted together) seen on this machine,
     /// which the network meter is relative to
     pub network_peak_bytes_per_second: u64,
-    /// How much of the Claude subscription's session and weekly limits is used, in percent, once
-    /// known (it is read every few minutes, see `claude_usage`)
+    /// How much of the session (about 5 hours) and weekly usage limits of the `ai_usage_agent`'s
+    /// subscription is used, in percent, once known (it is read every few minutes, see
+    /// `claude_usage`). None for a limit the agent doesn't have, whose meter isn't shown.
     pub claude_session_percent: Option<f32>,
     pub claude_weekly_percent: Option<f32>,
     /// The lines added and removed (since the last commit) in the git repository the focused
     /// pane is in, if it is in one
     pub git_changes: Option<(u64, u64)>,
+    /// The AI agent whose usage the `ai` meters show (the `ai_usage_agent` option): its name in
+    /// `AiAgent`, eg. "claude"
+    pub ai_usage_agent: String,
+    /// How the AI meters' menu lists the AI agent panes (the `agent_panes_group_by_path` and
+    /// `agent_panes_path` options)
+    pub agent_panes_group_by_path: bool,
+    pub agent_panes_path: AgentPanesPath,
 }
 
 // below this, network and disk throughput is not shown as relative to a peak (so that idle
@@ -1602,6 +1644,17 @@ impl SystemStats {
     pub fn is_shown(&self, meter: SystemMeter) -> bool {
         meter != SystemMeter::Git || self.git_changes.is_some()
     }
+    /// The meter drawn for `meter`: the weekly AI usage for the 5-hour one when the selected
+    /// agent has no 5-hour limit (eg. Antigravity on some plans: its weekly usage was read, its
+    /// 5-hour one wasn't).
+    pub fn shown_meter(&self, meter: SystemMeter) -> SystemMeter {
+        let no_session_limit =
+            self.claude_session_percent.is_none() && self.claude_weekly_percent.is_some();
+        match meter {
+            SystemMeter::ClaudeSession if no_session_limit => SystemMeter::ClaudeWeekly,
+            meter => meter,
+        }
+    }
     /// The meters in their configured style and labels, every value but the git changes
     /// taking the same width whatever it is (so that the bar does not shift as they change). `previous` is the percent
     /// of each meter in the sample before (shown next to the current one in the braille style).
@@ -1621,7 +1674,15 @@ impl SystemStats {
         let separate =
             self.labels != SystemMetersLabels::None || self.style == SystemMetersStyle::Text;
         let mut previous_meter = None;
+        // (the 5-hour AI meter of an agent without that limit is its weekly one, drawn once)
+        let mut meters: Vec<SystemMeter> = vec![];
         for meter in self.meters.iter().filter(|meter| self.is_shown(**meter)) {
+            let meter = self.shown_meter(*meter);
+            if !meters.contains(&meter) {
+                meters.push(meter);
+            }
+        }
+        for meter in meters.iter() {
             if let Some(previous_meter) = previous_meter {
                 if separate || *meter == SystemMeter::Git || previous_meter == SystemMeter::Git {
                     parts.push(space(None));
@@ -6271,6 +6332,9 @@ setting_keys! {
     SystemMetersPosition => (TopLevel, "system_meters_position", false, Text),
     SystemMetersStyle => (TopLevel, "system_meters_style", false, Text),
     SystemMetersLabels => (TopLevel, "system_meters_labels", false, Text),
+    AiUsageAgent => (TopLevel, "ai_usage_agent", false, Text),
+    AgentPanesGroupByPath => (TopLevel, "agent_panes_group_by_path", false, Flag),
+    AgentPanesPath => (TopLevel, "agent_panes_path", false, Text),
     ShortenExePathTitles => (TopLevel, "shorten_exe_path_titles", false, Flag),
     TopBarStyle => (TopLevel, "top_bar_style", false, Text),
     CompactTabs => (TopLevel, "compact_tabs", false, Flag),

@@ -1,6 +1,6 @@
 ---
 source: zellij-utils/src/kdl/mod.rs
-assertion_line: 11986
+assertion_line: 12083
 expression: fake_document.to_string()
 ---
  
@@ -580,6 +580,23 @@ web_sharing "disabled"
 //   - emoji (▣ ▤ ▮ ⇅)
 //   - none
 // system_meters_labels "ascii"
+ 
+// Which AI agent's usage limits the ai meters show (also in their right-click menu)
+// Options:
+//   - claude (default)
+//   - antigravity
+// ai_usage_agent "claude"
+ 
+// Whether the ai meters' right-click menu groups the AI agent panes by the folder
+// they run in
+// default is false
+// agent_panes_group_by_path false
+ 
+// How the ai meters' right-click menu shows the folder of an AI agent pane
+// Options:
+//   - last (default - the folder's name)
+//   - full (its whole path)
+// agent_panes_path "last"
  
 // Which end of the system meters hides a meter at a time when the bar is too narrow
 // Options:

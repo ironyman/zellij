@@ -333,6 +333,27 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
             "ascii",
             Everyone,
         ),
+        SettingKey::AiUsageAgent => info(
+            "AI usage agent",
+            "Which AI agent's usage limits the ai meters show (also in their right-click menu)",
+            Choice(&["claude", "antigravity"]),
+            "claude",
+            Everyone,
+        ),
+        SettingKey::AgentPanesGroupByPath => info(
+            "Group agent panes by folder",
+            "Group the AI agent panes in the ai meters' right-click menu by the folder they run in",
+            Toggle,
+            "false",
+            Everyone,
+        ),
+        SettingKey::AgentPanesPath => info(
+            "Agent pane folders",
+            "How the ai meters' right-click menu shows an AI agent pane's folder: its name or its whole path",
+            Choice(&["last", "full"]),
+            "last",
+            Everyone,
+        ),
         SettingKey::SystemMetersHideFrom => info(
             "System meters hide from",
             "Which end of the system meters hides first when the bar is too narrow",
@@ -2141,7 +2162,9 @@ pub fn placement(key: SettingKey) -> (Category, &'static str) {
             (C::Appearance, "Bars")
         },
         SystemMeters | SystemMetersPosition | SystemMetersStyle | SystemMetersLabels
-        | SystemMetersHideFrom => (C::Appearance, "System meters"),
+        | SystemMetersHideFrom | AiUsageAgent | AgentPanesGroupByPath | AgentPanesPath => {
+            (C::Appearance, "System meters")
+        },
         ShortenExePathTitles => (C::Appearance, "Pane frames"),
         TmuxKeybind => (C::Keyboard, "Input"),
         FocusOnScroll => (C::Mouse, "Mouse"),

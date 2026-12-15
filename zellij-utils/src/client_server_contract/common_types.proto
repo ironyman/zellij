@@ -1449,6 +1449,9 @@ message Options {
   optional string codex_command = 229;
   optional string opencode_command = 230;
   optional string antigravity_command = 231;
+  optional string ai_usage_agent = 232;
+  optional bool agent_panes_group_by_path = 233;
+  optional string agent_panes_path = 234;
 }
 
 enum OnForceClose {

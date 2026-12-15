@@ -1,11 +1,15 @@
 //! The menus that right clicking the system meters opens (next to the bar they are in; a tab,
 //! the new tab button and the rest of a bar open the context menu instead). Each is a floating
 //! pane of this plugin (a slot with the `tab-menu` role). The menu of the AI usage meters also
-//! lists the AI tasks open in this session (which the command palette keeps track of), and can be
-//! pinned to stay open with the pin checkbox of its frame (the others cannot).
+//! chooses the AI agent whose usage they show, lists the AI agent panes of this session with how
+//! each is going (see `agent_panes`) and the AI tasks open in it (which the command palette keeps
+//! track of), and can be pinned to stay open with the pin checkbox of its frame (the others
+//! cannot).
 
 use std::collections::BTreeMap;
 use zellij_tile::prelude::*;
+
+use crate::agent_panes::{self, AgentPanes, Row};
 
 use crate::meters::{
     message_palette, message_palette_with_payload, MeterMenu, MetersRanges, SystemMeters,
@@ -118,20 +122,15 @@ impl MenuOf {
             MenuOf(MeterMenu::Net) => "Network".to_owned(),
         }
     }
-    /// What the menu offers - for that of the Claude usage meters, going to each of the
-    /// `ai_task_count` AI tasks open in this session too. It starts with what clicking the meter
-    /// does.
-    fn items(self, ai_task_count: usize) -> Vec<MenuItem> {
+    /// What the menu offers. It starts with what clicking the meter does. (The menu of the AI
+    /// usage meters offers more, see `lines`.)
+    fn items(self) -> Vec<MenuItem> {
         match self {
-            MenuOf(MeterMenu::AiUsage) => {
-                let mut items = vec![
-                    MenuItem::ShowAgents,
-                    MenuItem::ShowAiTasks,
-                    MenuItem::ShowClaudeUsage,
-                ];
-                items.extend((0..ai_task_count).map(MenuItem::GoToAiTask));
-                items
-            },
+            MenuOf(MeterMenu::AiUsage) => vec![
+                MenuItem::ShowAgents,
+                MenuItem::ShowAiTasks,
+                MenuItem::ShowClaudeUsage,
+            ],
             MenuOf(MeterMenu::Git) => {
                 vec![MenuItem::OpenLazygit, MenuItem::ShowGitProjects]
             },
@@ -144,27 +143,80 @@ impl MenuOf {
             MenuOf(MeterMenu::Cpu | MeterMenu::Ram) => vec![MenuItem::OpenTaskManager],
         }
     }
-    /// The lines of the menu: its items, and the lines that only show something among them.
-    fn lines(self, meters: &SystemMeters, ai_task_count: usize) -> Vec<Line> {
+    /// The lines of the menu: its items, and the lines that only show something among them. The
+    /// menu of the AI usage meters has the agents whose usage they can show, the AI agent panes
+    /// and the AI tasks too.
+    fn lines(self, data: &MenuData) -> Vec<Line> {
+        if self != MenuOf(MeterMenu::AiUsage) {
+            return self.items().into_iter().map(Line::Item).collect();
+        }
+        let meters = data.meters;
         let mut lines = vec![];
-        if self == MenuOf(MeterMenu::AiUsage) {
-            let weekly = match meters.claude_weekly_percent() {
-                Some(percent) => format!("{}%", percent.floor()),
-                None => "-".to_owned(),
-            };
-            lines.push(Line::Info(format!("Weekly usage: {}", weekly)));
+        // eg. "Claude usage: 5h 12% · week 37%" (a limit the agent's plan doesn't have is left out)
+        let percent = |percent: Option<f32>| match percent {
+            Some(percent) => format!("{}%", percent.floor()),
+            None => "-".to_owned(),
+        };
+        let mut usage = vec![];
+        if let Some(session) = meters.claude_session_percent() {
+            usage.push(format!("5h {}", percent(Some(session))));
         }
-        for item in self.items(ai_task_count) {
-            if item == MenuItem::GoToAiTask(0) {
-                lines.push(Line::Info("AI tasks in this session".to_owned()));
-            }
-            lines.push(Line::Item(item));
+        usage.push(format!("week {}", percent(meters.claude_weekly_percent())));
+        lines.push(Line::Info(format!(
+            "{} usage: {}",
+            meters.ai_usage_agent().label(),
+            usage.join(" · ")
+        )));
+        lines.extend(self.items().into_iter().map(Line::Item));
+        lines.push(Line::Info("Usage of".to_owned()));
+        for agent in AiAgent::ALL.into_iter().filter(|agent| agent.has_usage()) {
+            lines.push(Line::Item(MenuItem::UsageOf(agent)));
         }
-        if self == MenuOf(MeterMenu::AiUsage) && ai_task_count == 0 {
+        lines.push(Line::Info("AI agent panes".to_owned()));
+        lines.push(Line::Item(MenuItem::GroupByFolder));
+        lines.push(Line::Item(MenuItem::FullPath));
+        let rows = data.agents.rows(
+            meters.agent_panes_group_by_path(),
+            meters.agent_panes_path(),
+        );
+        for row in rows {
+            lines.push(match row {
+                Row::Folder(folder) => Line::Info(format!("  {}", folder)),
+                Row::Pane(index) => Line::Item(MenuItem::GoToAgentPane(index)),
+            });
+        }
+        if data.agents.len() == 0 {
+            lines.push(Line::Info(
+                "No AI agents running in this session".to_owned(),
+            ));
+        }
+        if data.ai_tasks.is_empty() {
             lines.push(Line::Info("No AI tasks open in this session".to_owned()));
+        } else {
+            lines.push(Line::Info("AI tasks in this session".to_owned()));
+            lines.extend((0..data.ai_tasks.len()).map(|i| Line::Item(MenuItem::GoToAiTask(i))));
         }
         lines
     }
+}
+
+/// What the lines of a menu are made of besides the menu itself (see `MenuOf::lines`).
+struct MenuData<'a> {
+    meters: &'a SystemMeters,
+    ai_tasks: &'a [AiTask],
+    agents: &'a AgentPanes,
+    now_ms: u64,
+}
+
+/// The items among `lines`.
+fn items_in(lines: &[Line]) -> Vec<MenuItem> {
+    lines
+        .iter()
+        .filter_map(|line| match line {
+            Line::Item(item) => Some(*item),
+            Line::Info(_) => None,
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -174,6 +226,13 @@ pub enum MenuItem {
     ShowClaudeUsage,
     // the AI task open in this session at this index (see `TabMenu::ai_tasks`)
     GoToAiTask(usize),
+    // shows this agent's usage in the `ai` meters (the `ai_usage_agent` option)
+    UsageOf(AiAgent),
+    // toggle the `agent_panes_group_by_path` and `agent_panes_path` options
+    GroupByFolder,
+    FullPath,
+    // the AI agent pane at this index of `AgentPanes::listed`
+    GoToAgentPane(usize),
     OpenLazygit,
     ShowGitProjects,
     OpenYazi,
@@ -192,6 +251,10 @@ impl MenuItem {
             MenuItem::ShowAiTasks => "Show AI tasks",
             MenuItem::ShowClaudeUsage => "Show Claude usage",
             MenuItem::GoToAiTask(_) => "AI task",
+            MenuItem::UsageOf(_) => "Usage of",
+            MenuItem::GroupByFolder => "Group by folder",
+            MenuItem::FullPath => "Full path",
+            MenuItem::GoToAgentPane(_) => "AI agent pane",
             MenuItem::OpenLazygit => "Open lazygit",
             MenuItem::ShowGitProjects => "Show git projects",
             MenuItem::OpenYazi => "Open yazi",
@@ -216,7 +279,11 @@ impl MenuItem {
             MenuItem::StartBridge => Some(START_BRIDGE_MESSAGE),
             MenuItem::StopBridge => Some(STOP_BRIDGE_MESSAGE),
             MenuItem::ShowGitProjects => Some("show_git_projects"),
-            MenuItem::GoToAiTask(_) => None,
+            MenuItem::GoToAiTask(_)
+            | MenuItem::UsageOf(_)
+            | MenuItem::GroupByFolder
+            | MenuItem::FullPath
+            | MenuItem::GoToAgentPane(_) => None,
         }
     }
 }
@@ -276,15 +343,49 @@ struct MenuSlot {
 }
 
 /// An item as the menu shows it: its label, and what is shown at its right end, if anything (the
-/// key that does the same, or how an AI task is going).
-fn item_text(item: MenuItem, ai_tasks: &[AiTask]) -> (String, Option<&str>) {
+/// key that does the same, how an AI task is going, or how long ago an agent finished).
+fn item_text(item: MenuItem, data: &MenuData) -> (String, Option<String>) {
+    let check = |on: bool| if on { "[x]" } else { "[ ]" };
     match item {
-        MenuItem::GoToAiTask(index) => match ai_tasks.get(index) {
+        MenuItem::GoToAiTask(index) => match data.ai_tasks.get(index) {
             Some(task) => (
                 task.label.clone(),
-                Some(task.badge.as_str()).filter(|badge| !badge.is_empty()),
+                Some(task.badge.clone()).filter(|badge| !badge.is_empty()),
             ),
             None => (String::new(), None),
+        },
+        MenuItem::UsageOf(agent) => {
+            let chosen = data.meters.ai_usage_agent() == agent;
+            let mark = if chosen { "(•)" } else { "( )" };
+            (format!("{} {}", mark, agent.label()), None)
+        },
+        MenuItem::GroupByFolder => (
+            format!(
+                "{} Group by folder",
+                check(data.meters.agent_panes_group_by_path())
+            ),
+            None,
+        ),
+        MenuItem::FullPath => (
+            format!(
+                "{} Full path",
+                check(data.meters.agent_panes_path() == AgentPanesPath::Full)
+            ),
+            None,
+        ),
+        MenuItem::GoToAgentPane(index) => {
+            let grouped = data.meters.agent_panes_group_by_path();
+            match data.agents.item_text(
+                index,
+                !grouped,
+                data.meters.agent_panes_path(),
+                data.now_ms,
+            ) {
+                // (under the folder they run in when grouped)
+                Some((label, ago)) if grouped => (format!("  {}", label), Some(ago)),
+                Some((label, ago)) => (label, Some(ago)),
+                None => (String::new(), None),
+            }
         },
         _ => (item.label().to_owned(), None),
     }
@@ -301,10 +402,10 @@ fn truncate(text: &str, width: usize) -> String {
 }
 
 /// How big a menu titled `title` with `lines` is, where `text` is how it shows an item.
-fn menu_size<'a>(
+fn menu_size(
     lines: &[Line],
     title: &str,
-    text: impl Fn(MenuItem) -> (String, Option<&'a str>),
+    text: impl Fn(MenuItem) -> (String, Option<String>),
 ) -> (usize, usize) {
     let width = lines
         .iter()
@@ -362,6 +463,8 @@ pub struct TabMenu {
     // the AI tasks open in this session, the most recently active first, as last sent by the
     // command palette (which sends them while a menu of the AI usage meters is open)
     ai_tasks: Vec<AiTask>,
+    // the AI agents running in the panes of this session
+    agents: AgentPanes,
 }
 
 impl TabMenu {
@@ -433,16 +536,7 @@ impl TabMenu {
             return RenderResponse::Nothing;
         }
         self.ai_tasks = ai_tasks;
-        let slot_ids: Vec<SlotId> = self
-            .slots
-            .iter()
-            .filter(|(_, slot)| slot.of == MenuOf(MeterMenu::AiUsage))
-            .map(|(slot_id, _)| *slot_id)
-            .collect();
-        for slot_id in &slot_ids {
-            self.fit(*slot_id, meters);
-        }
-        RenderResponse::Slots(slot_ids)
+        self.refresh_ai_menus(meters)
     }
 
     /// Resizes a menu to what it shows, if that changed (and keeps its selection on an item).
@@ -450,10 +544,9 @@ impl TabMenu {
         let Some(slot) = self.slots.get(&slot_id) else {
             return;
         };
-        let lines = self.lines_of(slot, meters);
-        let size = menu_size(&lines, &slot.of.title(), |item| {
-            item_text(item, &self.ai_tasks)
-        });
+        let data = self.data(meters);
+        let lines = slot.of.lines(&data);
+        let size = menu_size(&lines, &slot.of.title(), |item| item_text(item, &data));
         let item_count = lines
             .iter()
             .filter(|line| matches!(line, Line::Item(_)))
@@ -494,9 +587,9 @@ impl TabMenu {
             message_palette_with_payload(AI_TASK_MENU_MESSAGE, Some(plugin_id.to_string()));
         }
         let title = of.title();
-        let ai_tasks = self.ai_tasks.as_slice();
-        let lines = of.lines(meters, ai_tasks.len());
-        let size = menu_size(&lines, &title, |item| item_text(item, ai_tasks));
+        let data = self.data(meters);
+        let lines = of.lines(&data);
+        let size = menu_size(&lines, &title, |item| item_text(item, &data));
         self.launches += 1;
         let mut config = BTreeMap::new();
         config.insert(CONFIG_ROLE.to_owned(), ROLE.to_owned());
@@ -554,12 +647,58 @@ impl TabMenu {
         }
     }
 
-    fn items_of(&self, slot: &MenuSlot) -> Vec<MenuItem> {
-        slot.of.items(self.ai_tasks.len())
+    fn data<'a>(&'a self, meters: &'a SystemMeters) -> MenuData<'a> {
+        MenuData {
+            meters,
+            ai_tasks: &self.ai_tasks,
+            agents: &self.agents,
+            now_ms: agent_panes::now_ms(),
+        }
+    }
+
+    fn items_of(&self, slot: &MenuSlot, meters: &SystemMeters) -> Vec<MenuItem> {
+        items_in(&self.lines_of(slot, meters))
     }
 
     fn lines_of(&self, slot: &MenuSlot, meters: &SystemMeters) -> Vec<Line> {
-        slot.of.lines(meters, self.ai_tasks.len())
+        slot.of.lines(&self.data(meters))
+    }
+
+    /// The menus of the AI usage meters (which list the AI agent panes).
+    fn ai_slot_ids(&self) -> Vec<SlotId> {
+        self.slots
+            .iter()
+            .filter(|(_, slot)| slot.of == MenuOf(MeterMenu::AiUsage))
+            .map(|(slot_id, _)| *slot_id)
+            .collect()
+    }
+
+    /// Fits the menus of the AI usage meters to what they show now (eg. the settings changed),
+    /// and renders them again.
+    pub fn refresh_ai_menus(&mut self, meters: &SystemMeters) -> RenderResponse {
+        let slot_ids = self.ai_slot_ids();
+        for slot_id in &slot_ids {
+            self.fit(*slot_id, meters);
+        }
+        RenderResponse::Slots(slot_ids)
+    }
+
+    /// Follows the AI agents in the panes of this session (on every `PaneUpdate`, and the
+    /// working directories of the panes), whether a menu is open or not: when one finished is
+    /// only known by watching.
+    pub fn track_agents(&mut self, event: &Event, meters: &SystemMeters) -> RenderResponse {
+        let changed = match event {
+            Event::PaneUpdate(manifest) => self.agents.update(manifest),
+            Event::CwdChanged(PaneId::Terminal(pane_id), cwd, _) => self
+                .agents
+                .set_cwd(*pane_id, cwd.to_string_lossy().to_string()),
+            _ => false,
+        };
+        if changed {
+            self.refresh_ai_menus(meters)
+        } else {
+            RenderResponse::Nothing
+        }
     }
 
     /// The index of the item on `line` of a menu, if there is one.
@@ -578,12 +717,46 @@ impl TabMenu {
         )
     }
 
-    /// Does the item at `index` of a menu, which then closes - unless it is pinned.
-    fn choose(&mut self, slot_id: SlotId, index: usize) -> RenderResponse {
+    /// Does the item at `index` of a menu, which then closes - unless it is pinned, or the item
+    /// changes a setting (the menu shows the change).
+    fn choose(&mut self, slot_id: SlotId, index: usize, meters: &SystemMeters) -> RenderResponse {
         let Some(slot) = self.slots.get(&slot_id) else {
             return RenderResponse::Nothing;
         };
-        let item = self.items_of(slot).get(index).copied();
+        let item = self.items_of(slot, meters).get(index).copied();
+        let setting = match item {
+            Some(MenuItem::UsageOf(agent)) => Some(format!("ai_usage_agent \"{}\"", agent.name())),
+            Some(MenuItem::GroupByFolder) => Some(format!(
+                "agent_panes_group_by_path {}",
+                !meters.agent_panes_group_by_path()
+            )),
+            Some(MenuItem::FullPath) => Some(format!(
+                "agent_panes_path \"{}\"",
+                match meters.agent_panes_path() {
+                    AgentPanesPath::Full => "last",
+                    AgentPanesPath::Last => "full",
+                }
+            )),
+            _ => None,
+        };
+        if let Some(setting) = setting {
+            // (saved in the configuration file; the meters bring the new setting back, and the
+            // menu shows it then)
+            let save_configuration_file = true;
+            reconfigure(setting, save_configuration_file);
+            return RenderResponse::Nothing;
+        }
+        if let Some(MenuItem::GoToAgentPane(index)) = item {
+            if let Some(pane) = self.agents.pane_at(index) {
+                let should_float_if_hidden = false;
+                let should_be_in_place_if_hidden = false;
+                focus_pane_with_id(
+                    PaneId::Terminal(pane.pane_id),
+                    should_float_if_hidden,
+                    should_be_in_place_if_hidden,
+                );
+            }
+        }
         match item {
             Some(MenuItem::GoToAiTask(index)) => {
                 if let Some(task) = self.ai_tasks.get(index) {
@@ -674,16 +847,16 @@ impl TabMenu {
                 let Some(slot) = self.slots.get(&slot_id) else {
                     return RenderResponse::Nothing;
                 };
-                let count = self.items_of(slot).len();
+                let count = self.items_of(slot, meters).len();
                 let selected = slot.selected;
                 match key.bare_key {
                     BareKey::Up | BareKey::Char('k') if count > 0 => {
-                        self.select(slot_id, (selected + count - 1) % count)
+                        self.select(slot_id, (selected + count - 1) % count, meters)
                     },
                     BareKey::Down | BareKey::Char('j') if count > 0 => {
-                        self.select(slot_id, (selected + 1) % count)
+                        self.select(slot_id, (selected + 1) % count, meters)
                     },
-                    BareKey::Enter | BareKey::Char(' ') => self.choose(slot_id, selected),
+                    BareKey::Enter | BareKey::Char(' ') => self.choose(slot_id, selected, meters),
                     BareKey::Esc | BareKey::Char('q') => {
                         self.close(slot_id);
                         RenderResponse::Nothing
@@ -701,11 +874,11 @@ impl TabMenu {
                 };
                 match mouse {
                     Mouse::LeftClick(line, _) => match self.item_index(slot_id, *line, meters) {
-                        Some(index) => self.choose(slot_id, index),
+                        Some(index) => self.choose(slot_id, index, meters),
                         None => RenderResponse::Nothing,
                     },
                     Mouse::Hover(line, _) => match self.item_index(slot_id, *line, meters) {
-                        Some(index) => self.select(slot_id, index),
+                        Some(index) => self.select(slot_id, index, meters),
                         None => RenderResponse::Nothing,
                     },
                     _ => RenderResponse::Nothing,
@@ -715,9 +888,9 @@ impl TabMenu {
         }
     }
 
-    fn select(&mut self, slot_id: SlotId, index: usize) -> RenderResponse {
+    fn select(&mut self, slot_id: SlotId, index: usize, meters: &SystemMeters) -> RenderResponse {
         let count = match self.slots.get(&slot_id) {
-            Some(slot) => self.items_of(slot).len(),
+            Some(slot) => self.items_of(slot, meters).len(),
             None => return RenderResponse::Nothing,
         };
         match self.slots.get_mut(&slot_id) {
@@ -737,8 +910,9 @@ impl TabMenu {
         // what goes at the right end is only shown if it fits)
         let room = cols.saturating_sub(2);
         let pad = |text: &str| format!(" {:<room$} ", truncate(text, room));
+        let data = self.data(meters);
         let mut index = 0;
-        for (y, line) in self.lines_of(slot, meters).iter().enumerate() {
+        for (y, line) in slot.of.lines(&data).iter().enumerate() {
             let item = match line {
                 Line::Info(info) => {
                     print_text_with_coordinates(
@@ -752,7 +926,7 @@ impl TabMenu {
                 },
                 Line::Item(item) => *item,
             };
-            let (label, key) = item_text(item, &self.ai_tasks);
+            let (label, key) = item_text(item, &data);
             let label_len = label.chars().count();
             let key = key.filter(|key| label_len + key.chars().count() + 2 <= room);
             let mut text = match key {
@@ -766,6 +940,22 @@ impl TabMenu {
                 },
                 None => Text::from(pad(&label)),
             };
+            // an agent pane's sign in the color of how it is going
+            if let MenuItem::GoToAgentPane(pane_index) = item {
+                if let Some(pane) = self.agents.pane_at(pane_index) {
+                    let start = label.chars().take_while(|c| *c == ' ').count() + 1;
+                    let range = start..start + 1;
+                    text = match pane.state {
+                        ProgramState::Blocked | ProgramState::Error => {
+                            text.error_color_range(range)
+                        },
+                        ProgramState::Working => text.color_range(2, range),
+                        ProgramState::Done => text.success_color_range(range),
+                        ProgramState::Idle if pane.interrupted => text.color_range(1, range),
+                        ProgramState::Idle => text.success_color_range(range),
+                    };
+                }
+            }
             if index == slot.selected {
                 text = text.selected();
             }
@@ -800,7 +990,15 @@ not a task",
         );
         assert_eq!(tasks[1].pane, 7);
         assert_eq!(tasks[1].label.chars().count(), MAX_AI_TASK_LABEL);
-        let (label, badge) = item_text(MenuItem::GoToAiTask(1), &tasks);
+        let meters = SystemMeters::default();
+        let agents = AgentPanes::default();
+        let data = MenuData {
+            meters: &meters,
+            ai_tasks: &tasks,
+            agents: &agents,
+            now_ms: 0,
+        };
+        let (label, badge) = item_text(MenuItem::GoToAiTask(1), &data);
         assert_eq!((label, badge), (tasks[1].label.clone(), None));
     }
 
@@ -809,39 +1007,57 @@ not a task",
         use MenuItem::*;
         let menu = MenuOf(MeterMenu::AiUsage);
         let meters = SystemMeters::default();
+        let tasks = AiTask::parse_all("3\t\tFix the build\n4\t\tWrite the docs\n");
+        let agents = AgentPanes::default();
+        let data = MenuData {
+            meters: &meters,
+            ai_tasks: &tasks,
+            agents: &agents,
+            now_ms: 0,
+        };
+        let lines = menu.lines(&data);
         assert_eq!(
-            menu.items(2),
+            items_in(&lines),
             vec![
                 ShowAgents,
                 ShowAiTasks,
                 ShowClaudeUsage,
+                UsageOf(AiAgent::Claude),
+                UsageOf(AiAgent::Antigravity),
+                GroupByFolder,
+                FullPath,
                 GoToAiTask(0),
                 GoToAiTask(1)
             ]
         );
-        let lines = menu.lines(&meters, 2);
-        // the usage, three items, a heading and the tasks
-        assert_eq!(lines.len(), 7);
-        assert!(matches!(lines[0], Line::Info(_)));
-        assert!(matches!(lines[4], Line::Info(_)));
-        assert_eq!(lines[5], Line::Item(GoToAiTask(0)));
+        // the usage first, and a line saying no agent runs
+        assert_eq!(lines[0], Line::Info("Claude usage: week -".to_owned()));
+        assert!(lines.contains(&Line::Info(
+            "No AI agents running in this session".to_owned()
+        )));
+        assert_eq!(item_text(UsageOf(AiAgent::Claude), &data).0, "(•) Claude");
+        assert_eq!(item_text(GroupByFolder, &data).0, "[ ] Group by folder");
         // with no tasks, a line says so
-        assert!(matches!(menu.lines(&meters, 0).last(), Some(Line::Info(_))));
+        let no_tasks = MenuData {
+            ai_tasks: &[],
+            ..data
+        };
+        assert!(matches!(menu.lines(&no_tasks).last(), Some(Line::Info(_))));
         assert_eq!(
-            MenuOf(MeterMenu::Git).items(2),
+            MenuOf(MeterMenu::Git).items(),
             vec![OpenLazygit, ShowGitProjects]
         );
         // the CPU and memory meters' menus only do what clicking them does, for now
-        assert_eq!(MenuOf(MeterMenu::Disk).items(2), vec![OpenYazi, OpenNvim]);
+        assert_eq!(MenuOf(MeterMenu::Disk).items(), vec![OpenYazi, OpenNvim]);
         assert_eq!(
-            MenuOf(MeterMenu::Net).items(2),
+            MenuOf(MeterMenu::Net).items(),
             vec![ShowBridgeStatus, StartBridge, StopBridge]
         );
         for meter in [MeterMenu::Cpu, MeterMenu::Ram] {
-            assert_eq!(MenuOf(meter).items(2), vec![OpenTaskManager]);
+            assert_eq!(MenuOf(meter).items(), vec![OpenTaskManager]);
         }
         for meter in MeterMenu::ALL {
-            let first = MenuOf(meter).items(0)[0];
+            let first = MenuOf(meter).items()[0];
             assert_eq!(first.palette_message(), Some(meter.click_message()));
         }
     }

@@ -333,6 +333,28 @@ context_menu {
 //
 // system_meters_hide_from "right"
 
+// Which AI agent's usage limits the ai meters show (also chosen in their right-click menu). A
+// limit the agent's plan doesn't have (eg. a 5 hour one) is not shown.
+// Options:
+//   - claude (default)
+//   - antigravity
+//
+// ai_usage_agent "claude"
+
+// Whether the ai meters' right-click menu groups the AI agent panes by the folder they run in
+// Options:
+//   - true
+//   - false (default)
+//
+// agent_panes_group_by_path false
+
+// How the ai meters' right-click menu shows the folder of an AI agent pane
+// Options:
+//   - last (default - the folder's name)
+//   - full (its whole path, with ~ for the home folder)
+//
+// agent_panes_path "last"
+
 // Shorten pane titles that are a full path to a program (the default console title on Windows,
 // eg. C:\WINDOWS\system32\cmd.exe) to the program's name
 // Options:

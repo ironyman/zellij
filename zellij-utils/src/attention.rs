@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use crate::ai_agents::AiAgent;
 use std::fmt;
 
 use crate::data::PaneId;
@@ -223,6 +224,47 @@ pub struct ProgramStatusRecord {
     pub title: Option<String>,
     pub msg: Option<String>,
     pub updated_ms: u64,
+}
+
+/// What an AI agent did, as the program status it reports to its pane (OSC 7501) says: see
+/// `agent_turn`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentTurn {
+    /// It finished its turn
+    Finished(AiAgent),
+    /// Its turn ended on an error
+    Failed(AiAgent),
+    /// It waits for someone: a permission, an answer, a sign in
+    NeedsInput(AiAgent),
+}
+
+/// What the AI agent in a pane did, if its status (the root record) going from `before` to
+/// `after` says it did something: it says it is done (or failed), or waits for someone; or, for
+/// an agent that does not say when it is done (eg. OpenCode), it goes back to idle from working
+/// or waiting. An agent that does say so going back to idle was interrupted (by someone looking
+/// at it), which is nothing to tell. None for a program that isn't an AI agent.
+pub fn agent_turn(
+    before: Option<&ProgramStatusRecord>,
+    after: Option<&ProgramStatusRecord>,
+) -> Option<AgentTurn> {
+    let after = after?;
+    let app = after
+        .app
+        .as_deref()
+        .or(before.and_then(|record| record.app.as_deref()))?;
+    let agent = AiAgent::from_status_app(app)?;
+    let before = before.map(|record| record.state());
+    if before == Some(after.state()) {
+        return None;
+    }
+    let was_busy = matches!(before, Some(ProgramState::Working | ProgramState::Blocked));
+    match after.state() {
+        ProgramState::Done => Some(AgentTurn::Finished(agent)),
+        ProgramState::Error => Some(AgentTurn::Failed(agent)),
+        ProgramState::Blocked => Some(AgentTurn::NeedsInput(agent)),
+        ProgramState::Idle if was_busy && !agent.reports_done() => Some(AgentTurn::Finished(agent)),
+        _ => None,
+    }
 }
 
 impl ProgramStatusRecord {

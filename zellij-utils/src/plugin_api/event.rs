@@ -1113,6 +1113,9 @@ impl TryFrom<ProtobufEvent> for Event {
                         claude_session_percent: p.claude_session_percent,
                         claude_weekly_percent: p.claude_weekly_percent,
                         git_changes: p.git_added_lines.zip(p.git_removed_lines),
+                        ai_usage_agent: p.ai_usage_agent,
+                        agent_panes_group_by_path: p.agent_panes_group_by_path,
+                        agent_panes_path: p.agent_panes_path.parse().unwrap_or_default(),
                     }))
                 },
                 _ => Err("Malformed payload for SystemStats Event"),
@@ -1881,6 +1884,9 @@ impl TryFrom<Event> for ProtobufEvent {
                         claude_weekly_percent: stats.claude_weekly_percent,
                         git_added_lines: stats.git_changes.map(|(added, _)| added),
                         git_removed_lines: stats.git_changes.map(|(_, removed)| removed),
+                        ai_usage_agent: stats.ai_usage_agent.clone(),
+                        agent_panes_group_by_path: stats.agent_panes_group_by_path,
+                        agent_panes_path: stats.agent_panes_path.name().to_owned(),
                     },
                 )),
             }),
@@ -3628,6 +3634,9 @@ fn serialize_system_stats_event() {
         claude_session_percent: Some(65.0),
         claude_weekly_percent: None,
         git_changes: Some((1_234, 5)),
+        ai_usage_agent: "antigravity".to_owned(),
+        agent_panes_group_by_path: true,
+        agent_panes_path: crate::data::AgentPanesPath::Full,
     });
     let protobuf_event: ProtobufEvent = system_stats_event.clone().try_into().unwrap();
     let serialized_protobuf_event = protobuf_event.encode_to_vec();

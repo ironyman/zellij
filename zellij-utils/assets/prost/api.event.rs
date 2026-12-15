@@ -715,6 +715,12 @@ pub struct SystemStatsPayload {
     /// left or right: which end loses a meter at a time when they do not fit
     #[prost(string, tag="18")]
     pub hide_from: ::prost::alloc::string::String,
+    #[prost(string, tag="19")]
+    pub ai_usage_agent: ::prost::alloc::string::String,
+    #[prost(bool, tag="20")]
+    pub agent_panes_group_by_path: bool,
+    #[prost(string, tag="21")]
+    pub agent_panes_path: ::prost::alloc::string::String,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

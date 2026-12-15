@@ -545,6 +545,11 @@ message SystemStatsPayload {
   optional uint64 git_removed_lines = 17;
   // left or right: which end loses a meter at a time when they do not fit
   string hide_from = 18;
+  // the AI agent whose usage the ai meters show, eg. claude
+  string ai_usage_agent = 19;
+  // how the AI meters' menu lists the AI agent panes: grouped by folder, and last or full
+  bool agent_panes_group_by_path = 20;
+  string agent_panes_path = 21;
 }
 
 message HostTerminalThemeChangedPayload {

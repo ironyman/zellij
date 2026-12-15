@@ -7,12 +7,14 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use std::collections::HashMap;
 use sysinfo::{DiskRefreshKind, Disks, Networks, System};
+use zellij_utils::ai_agents::AiAgent;
 use zellij_utils::claude_usage::{self, ClaudeUsage};
 use zellij_utils::consts::ZELLIJ_CACHE_DIR;
 use zellij_utils::data::{
-    Event, SystemMeter, SystemMetersHideFrom, SystemMetersLabels, SystemMetersPosition,
-    SystemMetersStyle, SystemStats,
+    AgentPanesPath, Event, SystemMeter, SystemMetersHideFrom, SystemMetersLabels,
+    SystemMetersPosition, SystemMetersStyle, SystemStats,
 };
 use zellij_utils::git_projects;
 use zellij_utils::input::options::Options;
@@ -66,6 +68,10 @@ pub struct MeterSettings {
     pub style: SystemMetersStyle,
     pub labels: SystemMetersLabels,
     pub hide_from: SystemMetersHideFrom,
+    /// The AI agent whose usage the `ai` meters show (`AiAgent::name`)
+    pub ai_usage_agent: String,
+    pub agent_panes_group_by_path: bool,
+    pub agent_panes_path: AgentPanesPath,
 }
 
 // used when the corresponding option is unset (or invalid)
@@ -100,6 +106,20 @@ impl MeterSettings {
                 .system_meters_hide_from
                 .as_deref()
                 .and_then(|side| side.parse().ok())
+                .unwrap_or_default(),
+            ai_usage_agent: options
+                .ai_usage_agent
+                .as_deref()
+                .and_then(AiAgent::from_name)
+                .filter(|agent| agent.has_usage())
+                .unwrap_or(AiAgent::Claude)
+                .name()
+                .to_owned(),
+            agent_panes_group_by_path: options.agent_panes_group_by_path.unwrap_or(false),
+            agent_panes_path: options
+                .agent_panes_path
+                .as_deref()
+                .and_then(|path| path.parse().ok())
                 .unwrap_or_default(),
         }
     }
@@ -152,6 +172,9 @@ fn sample_loop(
                 style: settings.style,
                 labels: settings.labels,
                 hide_from: settings.hide_from,
+                ai_usage_agent: settings.ai_usage_agent.clone(),
+                agent_panes_group_by_path: settings.agent_panes_group_by_path,
+                agent_panes_path: settings.agent_panes_path,
                 ..Default::default()
             }
         } else {
@@ -188,7 +211,8 @@ struct Sampler {
     // and write rates)
     disk_time: Option<DiskTime>,
     network_peak: NetworkPeak,
-    claude_usage: ClaudeUsageReader,
+    // (one per agent, made when its usage is first shown)
+    usage_readers: HashMap<AiAgent, ClaudeUsageReader>,
     git_changes: GitChangesReader,
     last_sample: Instant,
 }
@@ -204,7 +228,7 @@ impl Sampler {
             disks: Disks::new_with_refreshed_list_specifics(disk_refresh_kind()),
             disk_time: DiskTime::new(),
             network_peak: NetworkPeak::load(network_peak_path()),
-            claude_usage: ClaudeUsageReader::new(claude_usage::cache_file_path(&ZELLIJ_CACHE_DIR)),
+            usage_readers: HashMap::new(),
             git_changes: GitChangesReader::default(),
             last_sample: Instant::now(),
         }
@@ -220,10 +244,20 @@ impl Sampler {
             style: settings.style,
             labels: settings.labels,
             hide_from: settings.hide_from,
+            ai_usage_agent: settings.ai_usage_agent.clone(),
+            agent_panes_group_by_path: settings.agent_panes_group_by_path,
+            agent_panes_path: settings.agent_panes_path,
             ..Default::default()
         };
         if settings.meters.iter().any(|meter| meter.is_claude_usage()) {
-            if let Some(usage) = self.claude_usage.current() {
+            let agent = AiAgent::from_name(&settings.ai_usage_agent).unwrap_or(AiAgent::Claude);
+            let reader = self.usage_readers.entry(agent).or_insert_with(|| {
+                ClaudeUsageReader::new(
+                    agent,
+                    claude_usage::cache_file_path_for(&ZELLIJ_CACHE_DIR, agent),
+                )
+            });
+            if let Some(usage) = reader.current() {
                 let now = unix_now();
                 stats.claude_session_percent =
                     usage.session.map(|limit| limit.percent_at(now) as f32);
@@ -372,11 +406,12 @@ impl DiskTime {
     }
 }
 
-/// The Claude subscription's usage for the `ai` meters (see `claude_usage`): read again every
-/// few minutes by running Claude Code in the background, so that sampling is never held up by
+/// An AI agent's subscription usage for the `ai` meters (see `claude_usage`): read again every
+/// few minutes by running the agent (eg. `claude -p /usage`, `agy usage`) in the background, so that sampling is never held up by
 /// it. Readings are shared through a file with the other sessions and the command palette, so a
 /// recent one taken by them is used rather than reading it again.
 struct ClaudeUsageReader {
+    agent: AiAgent,
     path: PathBuf,
     // when the shared file was last looked at
     file_read: Option<Instant>,
@@ -386,8 +421,9 @@ struct ClaudeUsageReader {
 }
 
 impl ClaudeUsageReader {
-    fn new(path: PathBuf) -> Self {
+    fn new(agent: AiAgent, path: PathBuf) -> Self {
         ClaudeUsageReader {
+            agent,
             path,
             file_read: None,
             usage: Arc::new(Mutex::new(None)),
@@ -433,12 +469,13 @@ impl ClaudeUsageReader {
         usage.clone()
     }
     fn start_check(&self) {
+        let agent = self.agent;
         let path = self.path.clone();
         let usage = self.usage.clone();
         let check_started = self.check_started.clone();
         let spawned = thread::Builder::new()
             .name("claude_usage".to_string())
-            .spawn(move || match read_claude_usage() {
+            .spawn(move || match read_usage(agent) {
                 Ok(reading) => {
                     if let Some(parent) = path.parent() {
                         let _ = std::fs::create_dir_all(parent);
@@ -450,7 +487,7 @@ impl ClaudeUsageReader {
                     *check_started.lock().unwrap() = None;
                 },
                 // retried once the check times out
-                Err(e) => log::error!("Failed to read the Claude usage: {}", e),
+                Err(e) => log::error!("Failed to read the {} usage: {}", agent.label(), e),
             });
         if let Err(e) = spawned {
             log::error!("Failed to start reading the Claude usage: {}", e);
@@ -458,18 +495,25 @@ impl ClaudeUsageReader {
     }
 }
 
-/// Runs `claude -p /usage` and reads its report.
-fn read_claude_usage() -> Result<ClaudeUsage, String> {
-    let (program, args) = claude_usage::COMMAND
-        .split_first()
+/// Runs `agent`'s usage command (eg. `claude -p /usage`) and reads what it printed.
+fn read_usage(agent: AiAgent) -> Result<ClaudeUsage, String> {
+    let (program, args) = claude_usage::command_for(agent)
+        .and_then(|command| command.split_first())
         .ok_or("no command to read the usage with")?;
     let output = background_command(program)
         .args(args)
         .output()
-        .map_err(|e| format!("failed to run claude: {}", e))?;
+        .map_err(|e| format!("failed to run {}: {}", program, e))?;
     let stdout = String::from_utf8_lossy(&output.stdout);
-    claude_usage::parse_report(&stdout, unix_now())
-        .ok_or_else(|| claude_usage::failure_reason(&String::from_utf8_lossy(&output.stderr)))
+    claude_usage::parse_output(agent, &stdout, unix_now()).ok_or_else(|| match agent {
+        AiAgent::Claude => claude_usage::failure_reason(&String::from_utf8_lossy(&output.stderr)),
+        _ => format!(
+            "could not read the usage from `{}` (is it installed and logged in?)",
+            claude_usage::command_for(agent)
+                .unwrap_or_default()
+                .join(" ")
+        ),
+    })
 }
 
 /// The lines added and removed in the repository of the focused pane, for the `git` meter:
@@ -642,6 +686,9 @@ mod tests {
             system_meters_position: Some("top".to_owned()),
             system_meters_style: Some("nonsense".to_owned()),
             system_meters_labels: Some("ascii".to_owned()),
+            ai_usage_agent: Some("antigravity".to_owned()),
+            agent_panes_group_by_path: Some(true),
+            agent_panes_path: Some("full".to_owned()),
             ..Default::default()
         };
         assert_eq!(
@@ -652,6 +699,9 @@ mod tests {
                 style: SystemMetersStyle::Text,
                 labels: SystemMetersLabels::Ascii,
                 hide_from: SystemMetersHideFrom::Right,
+                ai_usage_agent: "antigravity".to_owned(),
+                agent_panes_group_by_path: true,
+                agent_panes_path: AgentPanesPath::Full,
             }
         );
         assert_eq!(
@@ -669,6 +719,9 @@ mod tests {
                 style: SystemMetersStyle::Text,
                 labels: SystemMetersLabels::Ascii,
                 hide_from: SystemMetersHideFrom::Right,
+                ai_usage_agent: "claude".to_owned(),
+                agent_panes_group_by_path: false,
+                agent_panes_path: AgentPanesPath::Last,
             }
         );
         assert_eq!(
@@ -708,7 +761,7 @@ mod tests {
             taken_at: unix_now(),
         };
         std::fs::write(&path, saved.to_file()).unwrap();
-        let mut reader = ClaudeUsageReader::new(path.clone());
+        let mut reader = ClaudeUsageReader::new(AiAgent::Claude, path.clone());
         // recent enough: not read again
         assert_eq!(reader.current(), Some(saved));
         assert_eq!(*reader.check_started.lock().unwrap(), None);

@@ -1,6 +1,10 @@
 mod kdl_layout_parser;
 use crate::data::ClientId;
 use crate::data::{
+    AgentPanesPath, SystemMeter, SystemMetersHideFrom, SystemMetersLabels, SystemMetersPosition,
+    SystemMetersStyle,
+};
+use crate::data::{
     BareKey, BorderStyleOverride, Direction, FloatingPaneCoordinates, InputMode, KeyWithModifier,
     LayoutInfo, LayoutMetadata, LineStyle, MouseTarget, MouseTrigger, MultiplayerColors, Palette,
     PaletteColor, PaneId, PaneInfo, PaneManifest, PermissionType, Resize, SessionInfo,
@@ -9,9 +13,6 @@ use crate::data::{
 use crate::data::{
     ClickedPaneAction, ClickedTabAction, ContextMenuAction, ContextMenuEntry, HiddenBars,
     TAB_POSITION_END,
-};
-use crate::data::{
-    SystemMeter, SystemMetersHideFrom, SystemMetersLabels, SystemMetersPosition, SystemMetersStyle,
 };
 use crate::envs::EnvironmentVariables;
 use crate::home::{find_default_config_dir, get_layout_dir};
@@ -3535,14 +3536,18 @@ impl Options {
         let windows_console_host =
             kdl_property_first_arg_as_string_or_error!(kdl_options, "windows_console_host")
                 .map(|(host, _entry)| host.to_string());
-        let claude_command = kdl_property_first_arg_as_string_or_error!(kdl_options, "claude_command")
-            .map(|(command, _entry)| command.to_string());
-        let codex_command = kdl_property_first_arg_as_string_or_error!(kdl_options, "codex_command")
-            .map(|(command, _entry)| command.to_string());
-        let opencode_command = kdl_property_first_arg_as_string_or_error!(kdl_options, "opencode_command")
-            .map(|(command, _entry)| command.to_string());
-        let antigravity_command = kdl_property_first_arg_as_string_or_error!(kdl_options, "antigravity_command")
-            .map(|(command, _entry)| command.to_string());
+        let claude_command =
+            kdl_property_first_arg_as_string_or_error!(kdl_options, "claude_command")
+                .map(|(command, _entry)| command.to_string());
+        let codex_command =
+            kdl_property_first_arg_as_string_or_error!(kdl_options, "codex_command")
+                .map(|(command, _entry)| command.to_string());
+        let opencode_command =
+            kdl_property_first_arg_as_string_or_error!(kdl_options, "opencode_command")
+                .map(|(command, _entry)| command.to_string());
+        let antigravity_command =
+            kdl_property_first_arg_as_string_or_error!(kdl_options, "antigravity_command")
+                .map(|(command, _entry)| command.to_string());
         let bottom_bar_style =
             match kdl_property_first_arg_as_string_or_error!(kdl_options, "bottom_bar_style") {
                 Some((string, entry)) => Some(BottomBarStyle::from_str(string).map_err(|_| {
@@ -3780,6 +3785,40 @@ impl Options {
         let system_meters_labels =
             match kdl_property_first_arg_as_string_or_error!(kdl_options, "system_meters_labels") {
                 Some((string, entry)) => match SystemMetersLabels::from_str(string) {
+                    Ok(_) => Some(string.to_owned()),
+                    Err(e) => {
+                        return Err(ConfigError::new_kdl_error(
+                            e,
+                            entry.span().offset(),
+                            entry.span().len(),
+                        ))
+                    },
+                },
+                None => None,
+            };
+        let ai_usage_agent =
+            match kdl_property_first_arg_as_string_or_error!(kdl_options, "ai_usage_agent") {
+                Some((string, entry)) => match crate::ai_agents::AiAgent::from_name(string) {
+                    Some(agent) if agent.has_usage() => Some(agent.name().to_owned()),
+                    _ => {
+                        return Err(ConfigError::new_kdl_error(
+                            format!(
+                                "unknown ai_usage_agent '{}' (expected claude or antigravity)",
+                                string
+                            ),
+                            entry.span().offset(),
+                            entry.span().len(),
+                        ))
+                    },
+                },
+                None => None,
+            };
+        let agent_panes_group_by_path =
+            kdl_property_first_arg_as_bool_or_error!(kdl_options, "agent_panes_group_by_path")
+                .map(|(v, _)| v);
+        let agent_panes_path =
+            match kdl_property_first_arg_as_string_or_error!(kdl_options, "agent_panes_path") {
+                Some((string, entry)) => match AgentPanesPath::from_str(string) {
                     Ok(_) => Some(string.to_owned()),
                     Err(e) => {
                         return Err(ConfigError::new_kdl_error(
@@ -4044,6 +4083,9 @@ impl Options {
             system_meters_position,
             system_meters_style,
             system_meters_labels,
+            ai_usage_agent,
+            agent_panes_group_by_path,
+            agent_panes_path,
             system_meters_hide_from,
             client_async_worker_tasks,
             nested_session_handling,
@@ -4709,15 +4751,21 @@ impl Options {
             Some(value) => {
                 let mut node = create_node(value);
                 if add_comments {
-                    node.set_leading(format!("{}
-", comment_text));
+                    node.set_leading(format!(
+                        "{}
+",
+                        comment_text
+                    ));
                 }
                 Some(node)
             },
             None if add_comments => {
                 let mut node = create_node(example);
-                node.set_leading(format!("{}
-// ", comment_text));
+                node.set_leading(format!(
+                    "{}
+// ",
+                    comment_text
+                ));
                 Some(node)
             },
             None => None,
@@ -6689,6 +6737,53 @@ impl Options {
             add_comments,
         )
     }
+    fn ai_usage_agent_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}\n{}\n{}\n{}\n{}",
+            " ",
+            "// Which AI agent's usage limits the ai meters show (also in their right-click menu)",
+            "// Options:",
+            "//   - claude (default)",
+            "//   - antigravity",
+        );
+        string_option_to_kdl(
+            "ai_usage_agent",
+            &self.ai_usage_agent,
+            "claude",
+            comment_text,
+            add_comments,
+        )
+    }
+    fn agent_panes_group_by_path_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        Self::bool_option_to_kdl(
+            "agent_panes_group_by_path",
+            self.agent_panes_group_by_path,
+            &[
+                "// Whether the ai meters' right-click menu groups the AI agent panes by the folder",
+                "// they run in",
+                "// default is false",
+            ],
+            false,
+            add_comments,
+        )
+    }
+    fn agent_panes_path_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}\n{}\n{}\n{}\n{}",
+            " ",
+            "// How the ai meters' right-click menu shows the folder of an AI agent pane",
+            "// Options:",
+            "//   - last (default - the folder's name)",
+            "//   - full (its whole path)",
+        );
+        string_option_to_kdl(
+            "agent_panes_path",
+            &self.agent_panes_path,
+            "last",
+            comment_text,
+            add_comments,
+        )
+    }
     fn system_meters_hide_from_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
         let comment_text = format!(
             "{}
@@ -7115,16 +7210,40 @@ impl Options {
         if let Some(windows_console_host) = self.windows_console_host_to_kdl(add_comments) {
             nodes.push(windows_console_host);
         }
-        if let Some(node) = self.ai_agent_command_to_kdl("claude_command", self.claude_command.as_deref(), "Claude Code", "claude", add_comments) {
+        if let Some(node) = self.ai_agent_command_to_kdl(
+            "claude_command",
+            self.claude_command.as_deref(),
+            "Claude Code",
+            "claude",
+            add_comments,
+        ) {
             nodes.push(node);
         }
-        if let Some(node) = self.ai_agent_command_to_kdl("codex_command", self.codex_command.as_deref(), "Codex", "codex", add_comments) {
+        if let Some(node) = self.ai_agent_command_to_kdl(
+            "codex_command",
+            self.codex_command.as_deref(),
+            "Codex",
+            "codex",
+            add_comments,
+        ) {
             nodes.push(node);
         }
-        if let Some(node) = self.ai_agent_command_to_kdl("opencode_command", self.opencode_command.as_deref(), "OpenCode", "opencode", add_comments) {
+        if let Some(node) = self.ai_agent_command_to_kdl(
+            "opencode_command",
+            self.opencode_command.as_deref(),
+            "OpenCode",
+            "opencode",
+            add_comments,
+        ) {
             nodes.push(node);
         }
-        if let Some(node) = self.ai_agent_command_to_kdl("antigravity_command", self.antigravity_command.as_deref(), "Antigravity", "agy", add_comments) {
+        if let Some(node) = self.ai_agent_command_to_kdl(
+            "antigravity_command",
+            self.antigravity_command.as_deref(),
+            "Antigravity",
+            "agy",
+            add_comments,
+        ) {
             nodes.push(node);
         }
         if let Some(path_detection) = self.path_detection_to_kdl(add_comments) {
@@ -7316,6 +7435,16 @@ impl Options {
         }
         if let Some(system_meters_labels) = self.system_meters_labels_to_kdl(add_comments) {
             nodes.push(system_meters_labels);
+        }
+        if let Some(ai_usage_agent) = self.ai_usage_agent_to_kdl(add_comments) {
+            nodes.push(ai_usage_agent);
+        }
+        if let Some(agent_panes_group_by_path) = self.agent_panes_group_by_path_to_kdl(add_comments)
+        {
+            nodes.push(agent_panes_group_by_path);
+        }
+        if let Some(agent_panes_path) = self.agent_panes_path_to_kdl(add_comments) {
+            nodes.push(agent_panes_path);
         }
         if let Some(system_meters_hide_from) = self.system_meters_hide_from_to_kdl(add_comments) {
             nodes.push(system_meters_hide_from);

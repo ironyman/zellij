@@ -7,6 +7,7 @@
 //! limits. Readings are shared through a file in the cache directory (see `FILE_NAME`), so that
 //! the sessions and the palette do not all run the command.
 
+use crate::ai_agents::AiAgent;
 use serde_json::Value;
 
 /// The command that reads the usage, and its arguments.
@@ -200,6 +201,89 @@ pub fn parse_report(output: &str, now: u64) -> Option<ClaudeUsage> {
     None
 }
 
+/// The command that reads Antigravity's usage. It prints a line per limit, its columns separated
+/// by tabs: the models it is for, the limit, how much of it remains, and when it resets, eg.
+/// "Gemini Models\tWeekly Limit Remaining\t99%\t2026-12-21T23:54:39Z". Not every plan has a
+/// limit for the session (about 5 hours).
+pub const ANTIGRAVITY_COMMAND: &[&str] = &["agy", "usage"];
+
+/// The command that reads `agent`'s usage, if Zellij can read it (see `AiAgent::has_usage`).
+pub fn command_for(agent: AiAgent) -> Option<&'static [&'static str]> {
+    match agent {
+        AiAgent::Claude => Some(COMMAND),
+        AiAgent::Antigravity => Some(ANTIGRAVITY_COMMAND),
+        _ => None,
+    }
+}
+
+/// Reads `agent`'s usage in what its command (`command_for`) printed.
+pub fn parse_output(agent: AiAgent, output: &str, now: u64) -> Option<ClaudeUsage> {
+    match agent {
+        AiAgent::Claude => parse_report(output, now),
+        AiAgent::Antigravity => parse_antigravity_usage(output, now),
+        _ => None,
+    }
+}
+
+/// The file `agent`'s readings are shared through: `FILE_NAME` for Claude, eg.
+/// "antigravity_usage.kdl" for the others.
+pub fn file_name_for(agent: AiAgent) -> String {
+    match agent {
+        AiAgent::Claude => FILE_NAME.to_owned(),
+        _ => format!("{}_usage.kdl", agent.name()),
+    }
+}
+
+/// Where the server finds `file_name_for(agent)` (see `cache_file_path`).
+pub fn cache_file_path_for(cache_dir: &std::path::Path, agent: AiAgent) -> std::path::PathBuf {
+    cache_file_path(cache_dir).with_file_name(file_name_for(agent))
+}
+
+/// Reads the output of `ANTIGRAVITY_COMMAND`. A limit is the weekly one if its name says so, and
+/// the session one if it speaks of hours or a session; when several models have one, the most
+/// used counts. None if it has neither (eg. not logged in).
+pub fn parse_antigravity_usage(output: &str, now: u64) -> Option<ClaudeUsage> {
+    let mut usage = ClaudeUsage {
+        session: None,
+        weekly: None,
+        taken_at: now,
+    };
+    for line in output.lines() {
+        let columns: Vec<&str> = line.split('\t').map(str::trim).collect();
+        let [_, name, value, rest @ ..] = columns.as_slice() else {
+            continue;
+        };
+        let Ok(value) = value.trim_end_matches('%').trim().parse::<f64>() else {
+            continue;
+        };
+        let name = name.to_ascii_lowercase();
+        let percent = if name.contains("remaining") {
+            100.0 - value
+        } else {
+            value
+        };
+        let limit = Limit {
+            percent: percent.clamp(0.0, 100.0),
+            resets_at: rest.first().and_then(|time| parse_timestamp(time)),
+        };
+        let slot = if name.contains("week") {
+            &mut usage.weekly
+        } else if name.contains("hour") || name.contains("session") {
+            &mut usage.session
+        } else {
+            continue;
+        };
+        if slot.map_or(true, |current| limit.percent > current.percent) {
+            *slot = Some(limit);
+        }
+    }
+    if usage.session.is_none() && usage.weekly.is_none() {
+        None
+    } else {
+        Some(usage)
+    }
+}
+
 /// Why `COMMAND` gave no reading, from what it printed on stderr.
 pub fn failure_reason(stderr: &str) -> String {
     match stderr.lines().find(|l| !l.trim().is_empty()) {
@@ -248,6 +332,40 @@ fn parse_timestamp(s: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn antigravity_usage_is_read_with_or_without_a_session_limit() {
+        // (as `agy usage` printed it on a plan with only a weekly limit)
+        let weekly_only = "Gemini Models\tWeekly Limit Remaining\t99%\t2026-12-21T23:54:39Z\n";
+        let usage = parse_antigravity_usage(weekly_only, 7).unwrap();
+        assert_eq!(usage.session, None);
+        let weekly = usage.weekly.unwrap();
+        assert_eq!(weekly.percent, 1.0);
+        assert_eq!(weekly.resets_at, parse_timestamp("2026-12-21T23:54:39Z"));
+        assert_eq!(usage.taken_at, 7);
+        // a session limit, and the most used of two models' weekly limits
+        let both = "Gemini Models\t5 Hour Limit Remaining\t40%\t2026-12-15T05:00:00Z\n\
+                    Gemini Models\tWeekly Limit Remaining\t90%\t2026-12-21T23:54:39Z\n\
+                    Claude Models\tWeekly Limit Remaining\t70%\t2026-12-21T23:54:39Z\n";
+        let usage = parse_antigravity_usage(both, 0).unwrap();
+        assert_eq!(usage.session.unwrap().percent, 60.0);
+        assert_eq!(usage.weekly.unwrap().percent, 30.0);
+        // not logged in: nothing to show
+        assert_eq!(parse_antigravity_usage("Sign in required\n", 0), None);
+    }
+
+    #[test]
+    fn each_agent_has_its_own_usage_file() {
+        let cache = std::path::Path::new("cache");
+        assert_eq!(
+            cache_file_path_for(cache, AiAgent::Claude),
+            cache_file_path(cache)
+        );
+        assert_eq!(
+            cache_file_path_for(cache, AiAgent::Antigravity).file_name(),
+            Some(std::ffi::OsStr::new("antigravity_usage.kdl"))
+        );
+    }
 
     // trimmed output of `claude -p /usage --output-format stream-json --verbose`
     const OUTPUT: &str = r#"{"type":"system","subtype":"init","session_id":"x"}

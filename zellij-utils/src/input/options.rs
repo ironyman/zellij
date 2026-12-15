@@ -908,6 +908,22 @@ pub struct Options {
     #[serde(default)]
     pub system_meters_labels: Option<String>,
 
+    /// Which AI agent's usage limits the `ai` meters show: claude (default) or antigravity
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub ai_usage_agent: Option<String>,
+
+    /// Whether the AI meters' menu groups the AI agent panes by the folder they run in
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub agent_panes_group_by_path: Option<bool>,
+
+    /// How the AI meters' menu shows the folder of an AI agent pane: last (its name, default) or
+    /// full (its whole path)
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub agent_panes_path: Option<String>,
+
     /// Which end of the system meters hides a meter at a time when the bar is too narrow for
     /// all of them: right (the last meters go first) or left (the first ones do)
     #[clap(long, value_parser)]
@@ -1228,6 +1244,11 @@ impl Options {
         let system_meters_labels = other
             .system_meters_labels
             .or(self.system_meters_labels.clone());
+        let ai_usage_agent = other.ai_usage_agent.or(self.ai_usage_agent.clone());
+        let agent_panes_group_by_path = other
+            .agent_panes_group_by_path
+            .or(self.agent_panes_group_by_path);
+        let agent_panes_path = other.agent_panes_path.or(self.agent_panes_path.clone());
         let system_meters_hide_from = other
             .system_meters_hide_from
             .or(self.system_meters_hide_from.clone());
@@ -1355,6 +1376,9 @@ impl Options {
             system_meters_position,
             system_meters_style,
             system_meters_labels,
+            ai_usage_agent,
+            agent_panes_group_by_path,
+            agent_panes_path,
             system_meters_hide_from,
             client_async_worker_tasks,
             nested_session_handling,
@@ -1547,6 +1571,15 @@ impl Options {
         let system_meters_labels = other
             .system_meters_labels
             .or_else(|| self.system_meters_labels.clone());
+        let ai_usage_agent = other
+            .ai_usage_agent
+            .or_else(|| self.ai_usage_agent.clone());
+        let agent_panes_group_by_path = other
+            .agent_panes_group_by_path
+            .or(self.agent_panes_group_by_path);
+        let agent_panes_path = other
+            .agent_panes_path
+            .or_else(|| self.agent_panes_path.clone());
         let system_meters_hide_from = other
             .system_meters_hide_from
             .or_else(|| self.system_meters_hide_from.clone());
@@ -1677,6 +1710,9 @@ impl Options {
             system_meters_position,
             system_meters_style,
             system_meters_labels,
+            ai_usage_agent,
+            agent_panes_group_by_path,
+            agent_panes_path,
             system_meters_hide_from,
             client_async_worker_tasks,
             nested_session_handling,

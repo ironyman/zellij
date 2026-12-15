@@ -176,6 +176,9 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         system_meters_position,
         system_meters_style,
         system_meters_labels,
+        ai_usage_agent,
+        agent_panes_group_by_path,
+        agent_panes_path,
         shorten_exe_path_titles,
         top_bar_style,
         compact_tabs,
@@ -384,6 +387,12 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         ),
         (SettingKey::SystemMetersStyle, system_meters_style.clone()),
         (SettingKey::SystemMetersLabels, system_meters_labels.clone()),
+        (SettingKey::AiUsageAgent, ai_usage_agent.clone()),
+        (
+            SettingKey::AgentPanesGroupByPath,
+            display_text(agent_panes_group_by_path),
+        ),
+        (SettingKey::AgentPanesPath, agent_panes_path.clone()),
         (
             SettingKey::ShortenExePathTitles,
             display_text(shorten_exe_path_titles),
@@ -1128,6 +1137,11 @@ pub fn copy_setting(target: &mut Config, source: &Config, key: SettingKey) {
         SettingKey::SystemMetersLabels => {
             options.system_meters_labels = from.system_meters_labels.clone()
         },
+        SettingKey::AiUsageAgent => options.ai_usage_agent = from.ai_usage_agent.clone(),
+        SettingKey::AgentPanesGroupByPath => {
+            options.agent_panes_group_by_path = from.agent_panes_group_by_path
+        },
+        SettingKey::AgentPanesPath => options.agent_panes_path = from.agent_panes_path.clone(),
         SettingKey::ShortenExePathTitles => {
             options.shorten_exe_path_titles = from.shorten_exe_path_titles
         },

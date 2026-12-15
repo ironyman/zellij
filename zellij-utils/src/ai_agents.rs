@@ -68,6 +68,35 @@ impl AiAgent {
             AiAgent::Antigravity => "agy",
         }
     }
+    /// The names it gives itself in the program status it reports to the terminal (the `app` of
+    /// OSC 7501, eg. Claude Code's "claude-code"): how a pane is known to run it.
+    pub fn status_apps(&self) -> &'static [&'static str] {
+        match self {
+            AiAgent::Claude => &["claude-code", "claude"],
+            AiAgent::Codex => &["codex"],
+            AiAgent::OpenCode => &["opencode"],
+            AiAgent::Antigravity => &["antigravity", "agy"],
+        }
+    }
+    /// The agent that reports its program status as `app`, if it is one of them
+    pub fn from_status_app(app: &str) -> Option<AiAgent> {
+        AiAgent::ALL.into_iter().find(|agent| {
+            agent
+                .status_apps()
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(app))
+        })
+    }
+    /// Whether it reports "done" when it finishes a turn (OpenCode goes back to idle instead): if
+    /// it does, going from working to idle without it means it was interrupted.
+    pub fn reports_done(&self) -> bool {
+        matches!(self, AiAgent::Claude | AiAgent::Antigravity)
+    }
+    /// Whether Zellij can read how much of its subscription's usage limits is used (the `ai`
+    /// meters, see `agent_usage`)
+    pub fn has_usage(&self) -> bool {
+        matches!(self, AiAgent::Claude | AiAgent::Antigravity)
+    }
     /// The option with its command
     pub fn option_name(&self) -> &'static str {
         match self {

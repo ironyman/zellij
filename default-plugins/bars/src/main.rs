@@ -1,3 +1,4 @@
+mod agent_panes;
 mod attention;
 mod click_actions;
 mod compact_bar;
@@ -341,8 +342,9 @@ impl ZellijSharedPlugin for State {
             set_selectable(false);
         }
         if role != Role::ModeHints {
-            // (to tell where the bars are, see `bar_at_top`)
-            subscribe(&[EventType::PaneUpdate]);
+            // (to tell where the bars are, see `bar_at_top`, and what the AI agents in the panes
+            // are doing, for the menu of the AI usage meters)
+            subscribe(&[EventType::PaneUpdate, EventType::CwdChanged]);
         }
         if role != Role::Link && role != Role::ModeHints && !self.role_has_slots(role) {
             let seeds = self.snapshot_for(role);
@@ -427,12 +429,15 @@ impl ZellijSharedPlugin for State {
             let changed = self.system_meters.update(stats);
             // the bar stays up to show the meters
             self.sync_status_bar_collapsed();
+            // (the AI menu shows the usage, and the settings it changes come back with the stats)
+            let menus = self.tab_menu.refresh_ai_menus(&self.system_meters);
             return if changed {
                 RenderResponse::All
             } else {
-                RenderResponse::Nothing
+                menus
             };
         }
+        let agents = self.tab_menu.track_agents(&event, &self.system_meters);
         let start_blink = match &event {
             Event::TabUpdate(tabs) => self.attention_blink.tabs_updated(tabs),
             Event::ModeUpdate(mode_info) => self.attention_blink.mode_updated(mode_info),
@@ -444,7 +449,7 @@ impl ZellijSharedPlugin for State {
         }
         self.compact_bar.ensure_toggle_keybinds(context.client_id);
         self.store_keybinds(&mut event, context.client_id);
-        let render = self.update_bars(&event, context);
+        let render = self.update_bars(&event, context).merge(agents);
         self.start_requested_timers();
         render
     }

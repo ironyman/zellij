@@ -236,9 +236,32 @@ impl SystemMeters {
         }
         targets
     }
-    /// How much of the Claude subscription's weekly limit is used, once known.
+    /// How much of the weekly limit of the `ai_usage_agent`'s subscription is used, once known.
     pub fn claude_weekly_percent(&self) -> Option<f32> {
         self.stats.as_ref()?.claude_weekly_percent
+    }
+    /// How much of its session (about 5 hours) limit is used, if it has one and it is known.
+    pub fn claude_session_percent(&self) -> Option<f32> {
+        self.stats.as_ref()?.claude_session_percent
+    }
+    /// The AI agent whose usage the `ai` meters show (the `ai_usage_agent` option).
+    pub fn ai_usage_agent(&self) -> AiAgent {
+        self.stats
+            .as_ref()
+            .and_then(|stats| AiAgent::from_name(&stats.ai_usage_agent))
+            .unwrap_or(AiAgent::Claude)
+    }
+    /// Whether the AI menu groups the AI agent panes by folder (`agent_panes_group_by_path`).
+    pub fn agent_panes_group_by_path(&self) -> bool {
+        self.stats
+            .as_ref()
+            .map_or(false, |stats| stats.agent_panes_group_by_path)
+    }
+    /// How the AI menu shows the AI agent panes' folders (`agent_panes_path`).
+    pub fn agent_panes_path(&self) -> AgentPanesPath {
+        self.stats
+            .as_ref()
+            .map_or(AgentPanesPath::Last, |stats| stats.agent_panes_path)
     }
     pub fn are_shown_at(&self, position: SystemMetersPosition) -> bool {
         self.stats.as_ref().map_or(false, |stats| {
@@ -340,6 +363,9 @@ mod tests {
             claude_session_percent: Some(65.0),
             // not read yet
             claude_weekly_percent: None,
+            ai_usage_agent: "claude".to_owned(),
+            agent_panes_group_by_path: false,
+            agent_panes_path: AgentPanesPath::Last,
             // not in a repository
             git_changes: None,
         }
@@ -370,6 +396,26 @@ mod tests {
         let output = strip_ansi(&output);
         assert_eq!(len, output.chars().count());
         output
+    }
+
+    #[test]
+    fn an_agent_without_a_5_hour_limit_shows_its_weekly_usage_once() {
+        let mut meters = SystemMeters::default();
+        let mut weekly_only = stats(vec![SystemMeter::ClaudeSession], SystemMetersStyle::Text);
+        weekly_only.labels = SystemMetersLabels::Ascii;
+        weekly_only.ai_usage_agent = "antigravity".to_owned();
+        weekly_only.claude_session_percent = None;
+        weekly_only.claude_weekly_percent = Some(7.0);
+        meters.update(weekly_only.clone());
+        assert_eq!(rendered(&meters), " AI7   7% ");
+        // (with both AI meters configured, it is drawn once)
+        weekly_only.meters = vec![SystemMeter::ClaudeSession, SystemMeter::ClaudeWeekly];
+        meters.update(weekly_only.clone());
+        assert_eq!(rendered(&meters), " AI7   7% ");
+        // before the usage was read, the 5-hour meter is not known yet
+        weekly_only.claude_weekly_percent = None;
+        meters.update(weekly_only);
+        assert_eq!(rendered(&meters), " AI   -% AI7   -% ");
     }
 
     #[test]
@@ -506,10 +552,7 @@ mod tests {
         meters.update(from_left);
         assert_eq!(fitted(&meters, 22).unwrap(), " d  40% AI  65% ");
         assert_eq!(fitted(&meters, 15).unwrap(), " AI  65% ");
-        assert_eq!(
-            meters.click_targets(15),
-            vec![((1, 8), MeterMenu::AiUsage)]
-        );
+        assert_eq!(meters.click_targets(15), vec![((1, 8), MeterMenu::AiUsage)]);
     }
 
     #[test]
@@ -574,7 +617,10 @@ mod tests {
             ranges.menu_at(ai_end - 1),
             Some((MeterMenu::AiUsage, ai_start, meters_end))
         );
-        assert_eq!(ranges.menu_at(108), Some((MeterMenu::Disk, 108, meters_end)));
+        assert_eq!(
+            ranges.menu_at(108),
+            Some((MeterMenu::Disk, 108, meters_end))
+        );
         // (between the meters)
         assert_eq!(ranges.menu_at(107), None);
         assert_eq!(

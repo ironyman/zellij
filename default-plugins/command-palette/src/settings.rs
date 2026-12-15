@@ -135,6 +135,20 @@ const EXTRAS: &[Extra] = &[
         SettingKind::Choice(&["letters", "ascii", "emoji", "none"]),
     ),
     both(
+        "ai_usage_agent",
+        "Set which AI agent's usage the ai meters show",
+        SettingKind::Choice(&["claude", "antigravity"]),
+    ),
+    label(
+        "agent_panes_group_by_path",
+        "Set grouping the AI agent panes by folder (ai meters' menu)",
+    ),
+    both(
+        "agent_panes_path",
+        "Set how the AI agent panes' folders are shown (ai meters' menu)",
+        SettingKind::Choice(&["last", "full"]),
+    ),
+    both(
         "system_meters_hide_from",
         "Set which end of the system meters hides first",
         SettingKind::Choice(&["right", "left"]),
