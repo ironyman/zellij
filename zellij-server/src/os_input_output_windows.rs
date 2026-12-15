@@ -149,6 +149,11 @@ pub(crate) struct ConptyApi {
     pub(crate) close: ClosePseudoConsoleFn,
     /// A `conpty.dll` was found and loaded (instead of kernel32's pseudoconsole).
     pub(crate) from_dll: bool,
+    /// ...in a folder on PATH, where it belongs to another app (eg. WezTerm) and may be old: an
+    /// old OpenConsole drops the replies to queries it doesn't know, such as the OSC 7501 one
+    /// AI agents wait for before they report their status. `auto` uses it only when the
+    /// installed Windows Terminal's OpenConsole can't be started.
+    pub(crate) from_path: bool,
 }
 
 // The function pointers are plain fn pointers and thread-safe.
@@ -157,11 +162,12 @@ unsafe impl Send for ConptyApi {}
 
 impl ConptyApi {
     fn load() -> Self {
+        let exe_dir = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(Path::to_path_buf));
         let source = conpty_source(
             std::env::var_os(CONPTY_DLL_ENV_VAR),
-            std::env::current_exe()
-                .ok()
-                .and_then(|exe| exe.parent().map(Path::to_path_buf)),
+            exe_dir.clone(),
             std::env::var_os("PATH"),
         );
         match source {
@@ -183,12 +189,18 @@ impl ConptyApi {
                 ),
             },
             ConptySource::Search(dirs) => {
-                for dll in dirs.iter().map(|dir| dir.join(CONPTY_DLL_NAME)) {
+                for dir in &dirs {
+                    let dll = dir.join(CONPTY_DLL_NAME);
                     if !dll.is_file() {
                         continue;
                     }
                     match Self::try_load_conpty_dll(&dll) {
-                        Ok(api) => return api,
+                        Ok(api) => {
+                            return Self {
+                                from_path: exe_dir.as_ref() != Some(dir),
+                                ..api
+                            }
+                        },
                         Err(problem) => log::warn!(
                             "Windows pseudoconsole: skipping {}: {}.",
                             dll.display(),
@@ -213,6 +225,7 @@ impl ConptyApi {
             resize: ResizePseudoConsole,
             close: ClosePseudoConsole,
             from_dll: false,
+            from_path: false,
         }
     }
 
@@ -255,6 +268,7 @@ impl ConptyApi {
                 resize: mem::transmute::<_, ResizePseudoConsoleFn>(resize),
                 close: mem::transmute::<_, ClosePseudoConsoleFn>(close),
                 from_dll: true,
+                from_path: false,
             })
         }
     }

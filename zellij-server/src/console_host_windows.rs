@@ -55,9 +55,10 @@ use crate::os_input_output_windows::conpty_api;
 /// Value of the `windows_console_host` option.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConsoleHost {
-    /// A `conpty.dll` found by the conpty.dll loader (`ZELLIJ_CONPTY_DLL`, next to zellij.exe or
-    /// on PATH) if there is one, then `bundled` in builds that include it, otherwise
-    /// `openconsole` (which itself falls back to `conhost`).
+    /// A `conpty.dll` found by the conpty.dll loader (`ZELLIJ_CONPTY_DLL` or next to zellij.exe)
+    /// if there is one, then `bundled` in builds that include it, then `openconsole`, then a
+    /// `conpty.dll` in a folder on PATH (it belongs to another app and may be old), otherwise
+    /// `conhost`.
     Auto,
     /// The `OpenConsole.exe` of the installed Windows Terminal.
     OpenConsole,
@@ -142,8 +143,10 @@ impl PseudoConsole {
         match console_host() {
             ConsoleHost::Conhost => {},
             ConsoleHost::Auto => {
-                if let Some(pty) = Self::create_with_conpty_dll(cols, rows, input, output) {
-                    return Ok(pty);
+                if !conpty_api().from_path {
+                    if let Some(pty) = Self::create_with_conpty_dll(cols, rows, input, output) {
+                        return Ok(pty);
+                    }
                 }
                 #[cfg(feature = "bundled_conpty")]
                 if let Some(pty) = Self::create_bundled(cols, rows, input, output) {
@@ -152,6 +155,10 @@ impl PseudoConsole {
                 if let Some(pty) =
                     Self::create_with_installed_openconsole(cols, rows, input, output)
                 {
+                    return Ok(pty);
+                }
+                // (a conpty.dll on PATH, eg. WezTerm's: maybe old, but newer than conhost)
+                if let Some(pty) = Self::create_with_conpty_dll(cols, rows, input, output) {
                     return Ok(pty);
                 }
             },
