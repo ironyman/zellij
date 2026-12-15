@@ -1,10 +1,11 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use zellij_utils::attention::{
-    format_duration_ms, sanitize_display_text, AttentionCounts, AttentionDetail, AttentionItem,
-    AttentionSource, AttentionStatus, CommandOutcome, CommandPhase, CommandResult, CommandState,
-    CommandText, CommandTextSource, MuteScope, PaneAttention, ProgramState, ProgramStatusRecord,
-    RememberedStatus, RunningCommand, SessionAttention, TabAttention,
+    agent_turn, format_duration_ms, sanitize_display_text, AgentTurn, AttentionCounts,
+    AttentionDetail, AttentionItem, AttentionSource, AttentionStatus, CommandOutcome, CommandPhase,
+    CommandResult, CommandState, CommandText, CommandTextSource, MuteScope, PaneAttention,
+    ProgramState, ProgramStatusRecord, RememberedStatus, RunningCommand, SessionAttention,
+    TabAttention,
 };
 use zellij_utils::data::PaneId;
 use zellij_utils::input::attention::{AttentionConfig, IdleRuleScope};
@@ -39,6 +40,9 @@ pub enum AttentionEvent {
     PromptShown(PaneId),
     CommandStarted(PaneId, Option<CommandText>),
     CommandFinished(PaneId, CommandOutcome),
+    /// The AI agent in the pane finished its turn, as the program status it reports says (see
+    /// `agent_turn`): its tab is to blink until someone looks at it.
+    AgentFinished(PaneId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -743,7 +747,14 @@ impl AttentionTracker {
                     },
                     _ => {},
                 }
+                let before = track.records.root().cloned();
                 track.records.apply(message, now);
+                if matches!(
+                    agent_turn(before.as_ref(), track.records.root()),
+                    Some(AgentTurn::Finished(_) | AgentTurn::Failed(_))
+                ) {
+                    self.events.push(AttentionEvent::AgentFinished(pane_id));
+                }
             },
             PaneSignal::Reset => {
                 let track = self.track(pane_id, now);

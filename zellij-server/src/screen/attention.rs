@@ -17,6 +17,7 @@ use zellij_utils::data::{
     ClickedPaneAction, ClickedTabAction, ConnectToSession, ContextMenuAction, ContextMenuContext,
     ContextMenuEntry, Event, KeyWithModifier, PaneInfo,
 };
+use zellij_utils::errors::prelude::*;
 use zellij_utils::session_history::{
     SessionArrival, SessionHistory, SessionHistoryInfo, SwitchContext,
 };
@@ -269,9 +270,20 @@ impl Screen {
     }
 
     fn send_attention_events(&mut self, events: Vec<AttentionEvent>) {
-        let updates = events
+        let mut updates = vec![];
+        for event in events {
+            if let AttentionEvent::AgentFinished(pane_id) = event {
+                if let zellij_utils::data::PaneId::Terminal(terminal_id) = pane_id {
+                    crate::system_stats::ai_finished_in_terminal(terminal_id);
+                }
+                let _ = self.mark_pane_attention(pane_id.into());
+                continue;
+            }
+            updates.push(event);
+        }
+        let updates = updates
             .into_iter()
-            .map(|event| {
+            .filter_map(|event| {
                 let event = match event {
                     AttentionEvent::StatusChanged(pane_id, attention) => {
                         Event::PaneAttentionChanged(pane_id, attention)
@@ -283,14 +295,32 @@ impl Screen {
                     AttentionEvent::CommandFinished(pane_id, outcome) => {
                         Event::CommandFinished(pane_id, outcome)
                     },
+                    // (done above)
+                    AttentionEvent::AgentFinished(_) => return None,
                 };
-                (None, None, event)
+                Some((None, None, event))
             })
             .collect();
         let _ = self
             .bus
             .senders
             .send_to_plugin(PluginInstruction::Update(updates));
+    }
+
+    /// Makes the tab of `pane_id` blink until someone switches to it (an AI agent finished in
+    /// it), unless someone is looking at it.
+    pub(crate) fn mark_pane_attention(&mut self, pane_id: PaneId) -> Result<()> {
+        let active_tab_ids: Vec<usize> = self.active_tab_ids.values().copied().collect();
+        if let Some(tab) = self
+            .tabs
+            .values_mut()
+            .find(|tab| tab.has_pane_with_pid(&pane_id))
+            .filter(|tab| !active_tab_ids.contains(&tab.id) && !tab.tab_needs_attention)
+        {
+            tab.tab_needs_attention = true;
+            self.log_and_report_session_state()?;
+        }
+        Ok(())
     }
 
     pub(super) fn session_attention(&self) -> SessionAttention {

@@ -1083,3 +1083,59 @@ fn a_shell_in_the_foreground_does_not_forget_a_reporting_pane() {
     assert_eq!(status(&tracker), AttentionStatus::NeedsYou);
     assert_eq!(remembered(&tracker), Some(AttentionStatus::NeedsYou));
 }
+
+fn agent_finished_events(tracker: &mut AttentionTracker) -> usize {
+    tracker
+        .take_events()
+        .iter()
+        .filter(|event| matches!(event, AttentionEvent::AgentFinished(_)))
+        .count()
+}
+
+#[test]
+fn an_ai_agent_finishing_its_turn_is_an_event() {
+    let mut tracker = tracker();
+    // Claude Code says when it is done (once)
+    tracker.on_signals(
+        PANE,
+        vec![
+            report("state=working:app=claude-code"),
+            report("state=done:app=claude-code"),
+            report("state=done:app=claude-code"),
+        ],
+        2_000,
+    );
+    assert_eq!(agent_finished_events(&mut tracker), 1);
+    // ...and going back to idle without it is an interruption, not a finish
+    tracker.on_signals(
+        PANE,
+        vec![
+            report("state=working:app=claude-code"),
+            report("state=idle:app=claude-code"),
+        ],
+        3_000,
+    );
+    assert_eq!(agent_finished_events(&mut tracker), 0);
+    // OpenCode never says it is done: back to idle from working is its finish
+    tracker.on_signals(
+        OTHER,
+        vec![
+            report("state=idle:app=opencode"),
+            report("state=working:app=opencode"),
+        ],
+        4_000,
+    );
+    assert_eq!(agent_finished_events(&mut tracker), 0);
+    tracker.on_signals(OTHER, vec![report("state=idle:app=opencode")], 5_000);
+    assert_eq!(agent_finished_events(&mut tracker), 1);
+    // other programs reporting their status are not AI agents
+    tracker.on_signals(
+        PANE,
+        vec![
+            report("state=working:app=terraform"),
+            report("state=done:app=terraform"),
+        ],
+        6_000,
+    );
+    assert_eq!(agent_finished_events(&mut tracker), 0);
+}

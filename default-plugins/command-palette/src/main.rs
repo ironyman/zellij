@@ -402,6 +402,9 @@ struct State {
     usage_error: Option<String>,
     // the runs started from this session, by task id, followed until their pane exits
     tracked_runs: BTreeMap<u64, TrackedRun>,
+    // the status each terminal pane reported last (its root record, see `notify_agent_turns`),
+    // once the first pane update came
+    agent_records: Option<BTreeMap<u32, ProgramStatusRecord>>,
     // (title, body) of notifications to show, see `flush_notifications`
     /// (title, body, the agent's program, whose icon the notification shows)
     pending_notifications: Vec<(String, String, Option<String>)>,
@@ -525,6 +528,7 @@ impl Default for State {
             usage_check_started: None,
             usage_error: None,
             tracked_runs: BTreeMap::new(),
+            agent_records: None,
             pending_notifications: vec![],
             host_cache_dir: None,
             claude_sessions: vec![],
@@ -1097,6 +1101,7 @@ impl State {
             Event::PaneUpdate(pane_manifest) => {
                 self.ensure_usable_size(&pane_manifest);
                 self.ensure_titles(&pane_manifest);
+                self.notify_agent_turns(&pane_manifest);
                 self.pane_manifest = pane_manifest;
                 self.remember_focused_terminals();
                 let runs_changed = self.track_runs();
@@ -4666,6 +4671,99 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         self.tabs
             .keys()
             .any(|client_id| self.focused_terminal(Some(*client_id)) == Some(pane))
+    }
+    /// Tells (with a system notification) when an AI agent in a pane of this session finished its
+    /// turn or waits for someone, as the status it reports says (see `agent_turn`): Claude Code,
+    /// Antigravity and OpenCode alike, with no hooks. Not for the panes of AI tasks (`report_run`
+    /// tells about those), nor when a Claude session the hooks track finished (their events tell
+    /// about it), nor with `ai_notifications "tasks"`. Nothing is told about the status the panes
+    /// already had when the palette started.
+    fn notify_agent_turns(&mut self, manifest: &PaneManifest) {
+        let panes: Vec<&PaneInfo> = manifest
+            .panes
+            .values()
+            .flatten()
+            .filter(|pane| !pane.is_plugin)
+            .collect();
+        let records: BTreeMap<u32, ProgramStatusRecord> = panes
+            .iter()
+            .filter_map(|pane| {
+                let root = pane.program_status.iter().find(|r| r.is_root())?;
+                Some((pane.id, root.clone()))
+            })
+            .collect();
+        let Some(before) = self.agent_records.replace(records.clone()) else {
+            return;
+        };
+        // how the AI tasks in these panes are going, from their agent's status: every agent's
+        // run is known to be done this way (not only Claude's, whose hooks say so too)
+        let mut runs = vec![];
+        for (task_id, tracked) in &self.tracked_runs {
+            let Some(pane) = tracked.pane else {
+                continue;
+            };
+            let (before, after) = (before.get(&pane), records.get(&pane));
+            let status = match agent_turn(before, after) {
+                Some(AgentTurn::Finished(_)) => Some(RunStatus::Done),
+                Some(AgentTurn::Failed(_)) => Some(RunStatus::Failed),
+                // (working again on what was typed in it since)
+                _ if after.map(|r| r.state()) == Some(ProgramState::Working)
+                    && before.map(|r| r.state()) != Some(ProgramState::Working)
+                    && after
+                        .and_then(|r| r.app.as_deref())
+                        .and_then(AiAgent::from_status_app)
+                        .is_some() =>
+                {
+                    Some(RunStatus::Running)
+                },
+                _ => None,
+            };
+            if let Some(status) = status {
+                runs.push((*task_id, tracked.run, status));
+            }
+        }
+        for (task_id, run, status) in runs {
+            self.report_run(task_id, run, status);
+        }
+        if self.ai_notifications.as_deref() == Some("tasks") {
+            self.flush_notifications();
+            return;
+        }
+        for pane in panes {
+            let Some(turn) = agent_turn(before.get(&pane.id), records.get(&pane.id)) else {
+                continue;
+            };
+            let is_task = self
+                .tracked_runs
+                .values()
+                .any(|tracked| tracked.pane == Some(pane.id));
+            let tracked_by_hooks = self.claude_sessions.iter().any(|session| {
+                session.is_live()
+                    && session.pane == Some(pane.id)
+                    && session.zellij_session == self.session_name
+            });
+            let (agent, title) = match turn {
+                AgentTurn::Finished(agent) => (agent, format!("{} finished", agent.label())),
+                AgentTurn::Failed(agent) => (agent, format!("{} stopped (error)", agent.label())),
+                AgentTurn::NeedsInput(agent) => (agent, format!("{} needs input", agent.label())),
+            };
+            let finished = !matches!(turn, AgentTurn::NeedsInput(_));
+            if is_task
+                || (finished && tracked_by_hooks)
+                || self.is_in_focused_pane(None, Some(pane.id))
+            {
+                continue;
+            }
+            // what it says (eg. the permission it asks for, or agy's reply), else the pane's title
+            let body = records
+                .get(&pane.id)
+                .and_then(|record| record.msg.clone())
+                .unwrap_or_else(|| pane.title.clone());
+            let body = body.split_whitespace().collect::<Vec<_>>().join(" ");
+            self.pending_notifications
+                .push((title, body, Some(agent.program().to_owned())));
+        }
+        self.flush_notifications();
     }
     /// Shows the notifications queued by `report_run` (which can happen while handling a
     /// message, where starting a command would hold up its sender).

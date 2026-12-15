@@ -14589,17 +14589,7 @@ pub(crate) fn screen_thread_main(
                 screen.log_and_report_session_state()?;
             },
             ScreenInstruction::MarkPaneAttention(pane_id) => {
-                let active_tab_ids: Vec<usize> = screen.active_tab_ids.values().copied().collect();
-                // (a tab someone is looking at needs no more attention)
-                if let Some(tab) = screen
-                    .tabs
-                    .values_mut()
-                    .find(|tab| tab.has_pane_with_pid(&pane_id))
-                    .filter(|tab| !active_tab_ids.contains(&tab.id) && !tab.tab_needs_attention)
-                {
-                    tab.tab_needs_attention = true;
-                    screen.log_and_report_session_state()?;
-                }
+                screen.mark_pane_attention(pane_id)?;
             },
             ScreenInstruction::HostTerminalFocusChanged(client_id, focused) => {
                 screen.host_terminal_focus_changed(client_id, focused);
