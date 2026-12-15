@@ -1434,6 +1434,11 @@ impl SessionMetaData {
                         .top_bar_style
                         .unwrap_or(zellij_utils::input::options::TopBarStyle::Simplified),
                     compact_tabs: new_config.options.compact_tabs.unwrap_or(true),
+                    expand_blinking_tabs: new_config
+                        .options
+                        .expand_blinking_tabs
+                        .clone()
+                        .unwrap_or_else(|| "title".to_owned()),
                     task_manager: new_config
                         .options
                         .task_manager

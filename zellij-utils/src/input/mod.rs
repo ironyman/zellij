@@ -75,6 +75,7 @@ mod not_wasm {
             hidden_bars: Default::default(),
             top_bar_style: None,
             compact_tabs: None,
+            expand_blinking_tabs: None,
             task_manager: None,
             bottom_bar_style: None,
             shell_integration: None,

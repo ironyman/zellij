@@ -574,6 +574,8 @@ pub(crate) struct Tab {
     // something in the tab asks to be looked at (see `Action::MarkPaneAttention`), until the tab
     // is switched to
     pub tab_needs_attention: bool,
+    // ...and the title of the pane that asked for it last (see `TabInfo::attention_title`)
+    pub tab_attention_title: Option<String>,
     tab_visible: bool,
     popups: HashMap<ClientId, Vec<popup::Popup>>,
     live_views: crate::pane_mirror::SharedLiveViews,
@@ -1522,6 +1524,7 @@ impl Tab {
             tab_bell_flash: false,
             tab_bell_ring: false,
             tab_needs_attention: false,
+            tab_attention_title: None,
             dimmed_clients: HashSet::new(),
             tab_visible: true,
             popups: HashMap::new(),
@@ -8540,8 +8543,13 @@ impl Tab {
         mousebinds: Arc<Mousebinds>,
     ) -> Result<MouseEffect> {
         self.note_local_click(event);
-        let effect =
-            MouseHandler::handle_mouse_event(self, event, client_id, passthrough_pane_id, mousebinds);
+        let effect = MouseHandler::handle_mouse_event(
+            self,
+            event,
+            client_id,
+            passthrough_pane_id,
+            mousebinds,
+        );
         self.update_pointer_over_detected_path(event, client_id);
         effect
     }

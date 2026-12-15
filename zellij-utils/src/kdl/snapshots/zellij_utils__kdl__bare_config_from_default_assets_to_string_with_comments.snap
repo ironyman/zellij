@@ -1,6 +1,6 @@
 ---
 source: zellij-utils/src/kdl/mod.rs
-assertion_line: 12237
+assertion_line: 12326
 expression: fake_config_stringified
 ---
 
@@ -147,6 +147,15 @@ web_client {
 // Show only the number of the tabs that are not active in the tab bar
 // default is true
 // compact_tabs false
+ 
+// What a tab that blinks for attention (eg. an AI agent in it finished) shows while it
+// blinks, even with compact_tabs
+// Options:
+//   - title (default - the title of the pane that made it blink last, eg. the Claude
+//     conversation, or else the tab's name)
+//   - name (the tab's name)
+//   - off (as the other tabs)
+// expand_blinking_tabs "name"
  
 // The task manager that clicking the system meters opens
 // Options:

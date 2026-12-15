@@ -382,6 +382,13 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
             "true",
             Everyone,
         ),
+        SettingKey::ExpandBlinkingTabs => info(
+            "Expand blinking tabs",
+            "What a tab that blinks for attention shows",
+            Choice(zellij_utils::input::options::EXPAND_BLINKING_TABS_CHOICES),
+            "title",
+            Everyone,
+        ),
         SettingKey::BottomBarStyle => info(
             "Bottom bar style",
             "\"default\" always shows it, \"hidden\" only while a mode other than normal or locked is active",
@@ -2158,13 +2165,16 @@ pub fn placement(key: SettingKey) -> (Category, &'static str) {
             (C::General, "Programs")
         },
         ShellIntegration | ShellIntegrationArgs | GitTracking => (C::General, "Shell integration"),
-        TopBarStyle | CompactTabs | BottomBarStyle | LockIndicator | TabAttentionStyle => {
-            (C::Appearance, "Bars")
-        },
-        SystemMeters | SystemMetersPosition | SystemMetersStyle | SystemMetersLabels
-        | SystemMetersHideFrom | AiUsageAgent | AgentPanesGroupByPath | AgentPanesPath => {
-            (C::Appearance, "System meters")
-        },
+        TopBarStyle | CompactTabs | ExpandBlinkingTabs | BottomBarStyle | LockIndicator
+        | TabAttentionStyle => (C::Appearance, "Bars"),
+        SystemMeters
+        | SystemMetersPosition
+        | SystemMetersStyle
+        | SystemMetersLabels
+        | SystemMetersHideFrom
+        | AiUsageAgent
+        | AgentPanesGroupByPath
+        | AgentPanesPath => (C::Appearance, "System meters"),
         ShortenExePathTitles => (C::Appearance, "Pane frames"),
         TmuxKeybind => (C::Keyboard, "Input"),
         FocusOnScroll => (C::Mouse, "Mouse"),

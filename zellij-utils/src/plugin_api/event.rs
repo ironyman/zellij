@@ -2767,6 +2767,7 @@ impl TryFrom<ProtobufTabInfo> for TabInfo {
                 .map(|a| a.into())
                 .unwrap_or_default(),
             needs_attention: protobuf_tab_info.needs_attention,
+            attention_title: protobuf_tab_info.attention_title,
         })
     }
 }
@@ -2805,6 +2806,7 @@ impl TryFrom<TabInfo> for ProtobufTabInfo {
             is_flashing_bell: tab_info.is_flashing_bell,
             attention: Some(tab_info.attention.into()),
             needs_attention: tab_info.needs_attention,
+            attention_title: tab_info.attention_title,
         })
     }
 }
@@ -2886,6 +2888,7 @@ impl TryFrom<ProtobufModeUpdatePayload> for ModeInfo {
             .as_deref()
             .and_then(|s| crate::input::options::TopBarStyle::from_str(s).ok());
         let compact_tabs = protobuf_mode_update_payload.compact_tabs;
+        let expand_blinking_tabs = protobuf_mode_update_payload.expand_blinking_tabs;
         let task_manager = protobuf_mode_update_payload.task_manager;
         let shell_integration = protobuf_mode_update_payload.shell_integration;
         let shell_integration_args = protobuf_mode_update_payload.shell_integration_args;
@@ -2929,6 +2932,7 @@ impl TryFrom<ProtobufModeUpdatePayload> for ModeInfo {
             hidden_bars: HiddenBars::from_names(&protobuf_mode_update_payload.hidden_bars),
             top_bar_style,
             compact_tabs,
+            expand_blinking_tabs,
             task_manager,
             bottom_bar_style,
             shell_integration,
@@ -2986,6 +2990,7 @@ impl TryFrom<ModeInfo> for ProtobufModeUpdatePayload {
         let hidden_bars = mode_info.hidden_bars.names();
         let top_bar_style = mode_info.top_bar_style.map(|s| s.name().to_owned());
         let compact_tabs = mode_info.compact_tabs;
+        let expand_blinking_tabs = mode_info.expand_blinking_tabs;
         let task_manager = mode_info.task_manager;
         let shell_integration = mode_info.shell_integration;
         let shell_integration_args = mode_info.shell_integration_args;
@@ -3025,6 +3030,7 @@ impl TryFrom<ModeInfo> for ProtobufModeUpdatePayload {
             hidden_bars,
             top_bar_style,
             compact_tabs,
+            expand_blinking_tabs,
             task_manager,
             bottom_bar_style,
             shell_integration,
@@ -3444,6 +3450,7 @@ fn serialize_mode_update_event_with_non_default_values() {
         pane_frame_style: Some(crate::input::options::PaneFrameStyle::Titles),
         top_bar_style: Some(crate::input::options::TopBarStyle::Simplified),
         compact_tabs: Some(true),
+        expand_blinking_tabs: Some("off".to_owned()),
         task_manager: Some("btop".to_owned()),
         shell_integration: Some(false),
         shell_integration_args: Some("-NoExit -Command \"x\"".to_owned()),
@@ -3523,6 +3530,7 @@ fn serialize_tab_update_event_with_non_default_values() {
             is_flashing_bell: false,
             attention: Default::default(),
             needs_attention: false,
+            attention_title: None,
         },
         TabInfo {
             position: 1,
@@ -3547,6 +3555,7 @@ fn serialize_tab_update_event_with_non_default_values() {
             is_flashing_bell: false,
             attention: Default::default(),
             needs_attention: false,
+            attention_title: None,
         },
         TabInfo::default(),
     ]);
@@ -3915,6 +3924,7 @@ fn serialize_session_update_event_with_non_default_values() {
             is_flashing_bell: false,
             attention: Default::default(),
             needs_attention: false,
+            attention_title: None,
         },
         TabInfo {
             position: 1,
@@ -3939,6 +3949,7 @@ fn serialize_session_update_event_with_non_default_values() {
             is_flashing_bell: false,
             attention: Default::default(),
             needs_attention: false,
+            attention_title: None,
         },
         TabInfo::default(),
     ];

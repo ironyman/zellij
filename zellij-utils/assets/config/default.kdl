@@ -398,6 +398,16 @@ context_menu {
 //
 // tab_attention_style "markers"
 
+// What a tab that blinks for attention (eg. an AI agent in it finished) shows while it blinks,
+// even with compact_tabs
+// Options:
+//   - title (Default - the title of the pane that made it blink last, eg. the Claude
+//     conversation that finished, or else the tab's name)
+//   - name (the tab's name)
+//   - off (as the other tabs)
+//
+// expand_blinking_tabs "name"
+
 // The task manager that clicking the system meters (or the "Launch task manager" command) opens
 // Options:
 //   - auto (Default - the first one installed of btop, htop, bottom and top)

@@ -182,6 +182,7 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         shorten_exe_path_titles,
         top_bar_style,
         compact_tabs,
+        expand_blinking_tabs,
         bottom_bar_style,
         task_manager,
         command_output_pager,
@@ -402,6 +403,7 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
             top_bar_style.map(|style| style.name().to_owned()),
         ),
         (SettingKey::CompactTabs, display_text(compact_tabs)),
+        (SettingKey::ExpandBlinkingTabs, expand_blinking_tabs.clone()),
         (
             SettingKey::BottomBarStyle,
             bottom_bar_style.map(|style| style.name().to_owned()),
@@ -1147,6 +1149,9 @@ pub fn copy_setting(target: &mut Config, source: &Config, key: SettingKey) {
         },
         SettingKey::TopBarStyle => options.top_bar_style = from.top_bar_style,
         SettingKey::CompactTabs => options.compact_tabs = from.compact_tabs,
+        SettingKey::ExpandBlinkingTabs => {
+            options.expand_blinking_tabs = from.expand_blinking_tabs.clone()
+        },
         SettingKey::BottomBarStyle => options.bottom_bar_style = from.bottom_bar_style,
         SettingKey::TaskManager => options.task_manager = from.task_manager.clone(),
         SettingKey::CommandOutputPager => {
@@ -1185,7 +1190,9 @@ pub fn copy_setting(target: &mut Config, source: &Config, key: SettingKey) {
         SettingKey::ClaudeCommand => options.claude_command = from.claude_command.clone(),
         SettingKey::CodexCommand => options.codex_command = from.codex_command.clone(),
         SettingKey::OpencodeCommand => options.opencode_command = from.opencode_command.clone(),
-        SettingKey::AntigravityCommand => options.antigravity_command = from.antigravity_command.clone(),
+        SettingKey::AntigravityCommand => {
+            options.antigravity_command = from.antigravity_command.clone()
+        },
         SettingKey::ClientAsyncWorkerTasks => {
             options.client_async_worker_tasks = from.client_async_worker_tasks
         },

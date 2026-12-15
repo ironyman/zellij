@@ -2490,6 +2490,8 @@ pub struct Options {
     pub agent_panes_group_by_path: ::core::option::Option<bool>,
     #[prost(string, optional, tag="234")]
     pub agent_panes_path: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag="235")]
+    pub expand_blinking_tabs: ::core::option::Option<::prost::alloc::string::String>,
 }
 /// Pane-targeting action messages
 #[allow(clippy::derive_partial_eq_without_eq)]

@@ -139,6 +139,11 @@ const EXTRAS: &[Extra] = &[
         "Set which AI agent's usage the ai meters show",
         SettingKind::Choice(&["claude", "antigravity"]),
     ),
+    both(
+        "expand_blinking_tabs",
+        "Set what a blinking tab shows (pane title, tab name or off)",
+        SettingKind::Choice(opts::EXPAND_BLINKING_TABS_CHOICES),
+    ),
     label(
         "agent_panes_group_by_path",
         "Set AI agent panes: group by folder",

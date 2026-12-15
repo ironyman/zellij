@@ -3389,6 +3389,25 @@ impl Options {
             };
         let compact_tabs =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "compact_tabs").map(|(v, _)| v);
+        let expand_blinking_tabs = match kdl_property_first_arg_as_string_or_error!(
+            kdl_options,
+            "expand_blinking_tabs"
+        ) {
+            Some((string, entry)) => {
+                if !crate::input::options::EXPAND_BLINKING_TABS_CHOICES.contains(&string) {
+                    return Err(kdl_parsing_error!(
+                        format!(
+                            "Invalid value for expand_blinking_tabs: '{}' (expected one of: {})",
+                            string,
+                            crate::input::options::EXPAND_BLINKING_TABS_CHOICES.join(", ")
+                        ),
+                        entry
+                    ));
+                }
+                Some(string.to_owned())
+            },
+            None => None,
+        };
         let task_manager =
             match kdl_property_first_arg_as_string_or_error!(kdl_options, "task_manager") {
                 Some((string, entry)) => {
@@ -4005,6 +4024,7 @@ impl Options {
             pane_frame_style,
             top_bar_style,
             compact_tabs,
+            expand_blinking_tabs,
             task_manager,
             command_output_pager,
             command_output_pager_placement,
@@ -4628,6 +4648,37 @@ impl Options {
             Some(node)
         } else if add_comments {
             let mut node = create_node(false);
+            node.set_leading(format!("{}\n// ", comment_text));
+            Some(node)
+        } else {
+            None
+        }
+    }
+    fn expand_blinking_tabs_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = [
+            " ",
+            "// What a tab that blinks for attention (eg. an AI agent in it finished) shows while it",
+            "// blinks, even with compact_tabs",
+            "// Options:",
+            "//   - title (default - the title of the pane that made it blink last, eg. the Claude",
+            "//     conversation, or else the tab's name)",
+            "//   - name (the tab's name)",
+            "//   - off (as the other tabs)",
+        ]
+        .join("\n");
+        let create_node = |node_value: &str| -> KdlNode {
+            let mut node = KdlNode::new("expand_blinking_tabs");
+            node.push(node_value.to_owned());
+            node
+        };
+        if let Some(expand_blinking_tabs) = &self.expand_blinking_tabs {
+            let mut node = create_node(expand_blinking_tabs);
+            if add_comments {
+                node.set_leading(format!("{}\n", comment_text));
+            }
+            Some(node)
+        } else if add_comments {
+            let mut node = create_node("name");
             node.set_leading(format!("{}\n// ", comment_text));
             Some(node)
         } else {
@@ -7167,6 +7218,9 @@ impl Options {
         }
         if let Some(compact_tabs) = self.compact_tabs_to_kdl(add_comments) {
             nodes.push(compact_tabs);
+        }
+        if let Some(expand_blinking_tabs) = self.expand_blinking_tabs_to_kdl(add_comments) {
+            nodes.push(expand_blinking_tabs);
         }
         if let Some(task_manager) = self.task_manager_to_kdl(add_comments) {
             nodes.push(task_manager);
@@ -10119,6 +10173,7 @@ impl TabInfo {
             is_flashing_bell: false,
             attention: Default::default(),
             needs_attention: false,
+            attention_title: None,
         })
     }
     pub fn encode_to_kdl(&self) -> KdlDocument {
@@ -10577,6 +10632,7 @@ fn serialize_and_deserialize_session_info_with_data() {
                 tab_id: 0,
                 is_flashing_bell: false,
                 needs_attention: false,
+                attention_title: None,
                 has_bell_notification: false,
                 attention: Default::default(),
             },
@@ -10601,6 +10657,7 @@ fn serialize_and_deserialize_session_info_with_data() {
                 tab_id: 1,
                 is_flashing_bell: false,
                 needs_attention: false,
+                attention_title: None,
                 has_bell_notification: false,
                 attention: Default::default(),
             },

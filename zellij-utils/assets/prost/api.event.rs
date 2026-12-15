@@ -1286,6 +1286,8 @@ pub struct TabInfo {
     pub attention: ::core::option::Option<TabAttention>,
     #[prost(bool, tag="141")]
     pub needs_attention: bool,
+    #[prost(string, optional, tag="142")]
+    pub attention_title: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -1364,6 +1366,8 @@ pub struct ModeUpdatePayload {
     pub sticky_pinned_panes: ::core::option::Option<bool>,
     #[prost(string, optional, tag="155")]
     pub tab_attention_style: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag="157")]
+    pub expand_blinking_tabs: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

@@ -112,6 +112,7 @@ Config {
         pane_frame_style: None,
         top_bar_style: None,
         compact_tabs: None,
+        expand_blinking_tabs: None,
         task_manager: None,
         command_output_pager: None,
         command_output_pager_placement: None,

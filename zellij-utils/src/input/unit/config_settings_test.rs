@@ -106,6 +106,7 @@ fn every_option_set() -> Options {
         shorten_exe_path_titles: Some(false),
         top_bar_style: Some(crate::input::options::TopBarStyle::Simplified),
         compact_tabs: Some(true),
+        expand_blinking_tabs: Some("off".to_owned()),
         bottom_bar_style: Some(crate::input::options::BottomBarStyle::Hidden),
         task_manager: Some("htop".to_owned()),
         command_output_pager: Some("less -R".to_owned()),

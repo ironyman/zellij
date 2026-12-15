@@ -248,6 +248,9 @@ pub const LOCK_INDICATOR_CHOICES: &[&str] = &["button", "badge"];
 /// The values of the `ai_notifications` option.
 pub const AI_NOTIFICATIONS_CHOICES: &[&str] = &["all", "tasks"];
 
+/// The values of the `expand_blinking_tabs` option: what a blinking tab shows.
+pub const EXPAND_BLINKING_TABS_CHOICES: &[&str] = &["title", "name", "off"];
+
 /// The values of the `tab_attention_style` option.
 pub const TAB_ATTENTION_STYLE_CHOICES: &[&str] = &["blink", "markers"];
 
@@ -436,6 +439,12 @@ pub struct Options {
     #[clap(long, value_parser)]
     #[serde(default)]
     pub compact_tabs: Option<bool>,
+    /// What a tab that blinks for attention (eg. an AI agent in it finished) shows while it blinks,
+    /// even with compact_tabs: "title" (default - the title of the pane that made it blink last,
+    /// eg. the Claude conversation, or else the tab's name), "name" (the tab's name) or "off"
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub expand_blinking_tabs: Option<String>,
     /// The task manager that clicking the system meters (or the "Launch task manager" command)
     /// opens: "auto" (the first one installed of btop, htop, bottom and top), or one of these
     #[clap(long, value_parser)]
@@ -1086,6 +1095,9 @@ impl Options {
         let pane_frame_style = other.pane_frame_style.or(self.pane_frame_style);
         let top_bar_style = other.top_bar_style.or(self.top_bar_style);
         let compact_tabs = other.compact_tabs.or(self.compact_tabs);
+        let expand_blinking_tabs = other
+            .expand_blinking_tabs
+            .or(self.expand_blinking_tabs.clone());
         let task_manager = other.task_manager.or(self.task_manager.clone());
         let command_output_pager = other
             .command_output_pager
@@ -1116,8 +1128,12 @@ impl Options {
             .or_else(|| self.windows_console_host.clone());
         let claude_command = other.claude_command.or_else(|| self.claude_command.clone());
         let codex_command = other.codex_command.or_else(|| self.codex_command.clone());
-        let opencode_command = other.opencode_command.or_else(|| self.opencode_command.clone());
-        let antigravity_command = other.antigravity_command.or_else(|| self.antigravity_command.clone());
+        let opencode_command = other
+            .opencode_command
+            .or_else(|| self.opencode_command.clone());
+        let antigravity_command = other
+            .antigravity_command
+            .or_else(|| self.antigravity_command.clone());
         let path_detection = other.path_detection.or(self.path_detection.clone());
         let path_editor = other.path_editor.or(self.path_editor.clone());
         let bottom_bar_style = other.bottom_bar_style.or(self.bottom_bar_style);
@@ -1299,6 +1315,7 @@ impl Options {
             pane_frame_style,
             top_bar_style,
             compact_tabs,
+            expand_blinking_tabs,
             task_manager,
             command_output_pager,
             command_output_pager_placement,
@@ -1413,6 +1430,9 @@ impl Options {
         let pane_frame_style = other.pane_frame_style.or(self.pane_frame_style);
         let top_bar_style = other.top_bar_style.or(self.top_bar_style);
         let compact_tabs = merge_bool(other.compact_tabs, self.compact_tabs);
+        let expand_blinking_tabs = other
+            .expand_blinking_tabs
+            .or(self.expand_blinking_tabs.clone());
         let task_manager = other.task_manager.or(self.task_manager.clone());
         let command_output_pager = other
             .command_output_pager
@@ -1443,8 +1463,12 @@ impl Options {
             .or_else(|| self.windows_console_host.clone());
         let claude_command = other.claude_command.or_else(|| self.claude_command.clone());
         let codex_command = other.codex_command.or_else(|| self.codex_command.clone());
-        let opencode_command = other.opencode_command.or_else(|| self.opencode_command.clone());
-        let antigravity_command = other.antigravity_command.or_else(|| self.antigravity_command.clone());
+        let opencode_command = other
+            .opencode_command
+            .or_else(|| self.opencode_command.clone());
+        let antigravity_command = other
+            .antigravity_command
+            .or_else(|| self.antigravity_command.clone());
         let path_detection = other.path_detection.or(self.path_detection.clone());
         let path_editor = other.path_editor.or(self.path_editor.clone());
         let bottom_bar_style = other.bottom_bar_style.or(self.bottom_bar_style);
@@ -1571,9 +1595,7 @@ impl Options {
         let system_meters_labels = other
             .system_meters_labels
             .or_else(|| self.system_meters_labels.clone());
-        let ai_usage_agent = other
-            .ai_usage_agent
-            .or_else(|| self.ai_usage_agent.clone());
+        let ai_usage_agent = other.ai_usage_agent.or_else(|| self.ai_usage_agent.clone());
         let agent_panes_group_by_path = other
             .agent_panes_group_by_path
             .or(self.agent_panes_group_by_path);
@@ -1633,6 +1655,7 @@ impl Options {
             pane_frame_style,
             top_bar_style,
             compact_tabs,
+            expand_blinking_tabs,
             task_manager,
             command_output_pager,
             command_output_pager_placement,

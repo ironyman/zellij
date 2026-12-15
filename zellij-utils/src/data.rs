@@ -3456,6 +3456,7 @@ pub struct ModeInfo {
     pub hidden_bars: HiddenBars,
     pub top_bar_style: Option<TopBarStyle>,
     pub compact_tabs: Option<bool>,
+    pub expand_blinking_tabs: Option<String>,
     pub task_manager: Option<String>,
     pub bottom_bar_style: Option<BottomBarStyle>,
     pub shell_integration: Option<bool>,
@@ -3608,6 +3609,9 @@ impl ModeInfo {
     }
     pub fn update_compact_tabs(&mut self, compact_tabs: bool) {
         self.compact_tabs = Some(compact_tabs);
+    }
+    pub fn update_expand_blinking_tabs(&mut self, expand_blinking_tabs: String) {
+        self.expand_blinking_tabs = Some(expand_blinking_tabs);
     }
     pub fn update_task_manager(&mut self, task_manager: String) {
         self.task_manager = Some(task_manager);
@@ -4200,6 +4204,9 @@ pub struct TabInfo {
     /// Whether something in this tab asks to be looked at (eg. an AI agent in one of its panes
     /// finished) - until the tab is switched to
     pub needs_attention: bool,
+    /// While it needs attention: the title of the pane that asked for it last (eg. the Claude
+    /// conversation that finished), for the tab bar to show (see `expand_blinking_tabs`)
+    pub attention_title: Option<String>,
 }
 
 /// The `PaneManifest` contains a dictionary of panes, indexed by the tab position (0 indexed).
@@ -6338,6 +6345,7 @@ setting_keys! {
     ShortenExePathTitles => (TopLevel, "shorten_exe_path_titles", false, Flag),
     TopBarStyle => (TopLevel, "top_bar_style", false, Text),
     CompactTabs => (TopLevel, "compact_tabs", false, Flag),
+    ExpandBlinkingTabs => (TopLevel, "expand_blinking_tabs", false, Text),
     BottomBarStyle => (TopLevel, "bottom_bar_style", false, Text),
     TaskManager => (TopLevel, "task_manager", false, Text),
     CommandOutputPager => (TopLevel, "command_output_pager", false, Text),

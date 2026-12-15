@@ -1452,6 +1452,7 @@ message Options {
   optional string ai_usage_agent = 232;
   optional bool agent_panes_group_by_path = 233;
   optional string agent_panes_path = 234;
+  optional string expand_blinking_tabs = 235;
 }
 
 enum OnForceClose {

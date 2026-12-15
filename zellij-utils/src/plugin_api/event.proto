@@ -916,6 +916,7 @@ message TabInfo {
     repeated uint32 other_focused_client_slots = 20;
     TabAttention attention = 21;
     bool needs_attention = 141;
+    optional string attention_title = 142;
 }
 
 message ModeUpdatePayload {
@@ -957,6 +958,7 @@ message ModeUpdatePayload {
   optional bool sticky_pinned_panes = 154;
   optional string tab_attention_style = 155;
   reserved 156; // was tab_menu
+  optional string expand_blinking_tabs = 157;
 }
 
 enum WebSharing {

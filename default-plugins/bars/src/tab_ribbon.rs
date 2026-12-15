@@ -25,13 +25,36 @@ pub struct TabOptions {
     pub compact: bool,
     /// `tab_attention_style` "blink": tabs that need attention blink, without attention markers
     pub blink: bool,
+    /// `expand_blinking_tabs`: what a blinking tab shows, even with `compact`
+    pub expand_blinking: ExpandBlinking,
 }
+
+/// What a blinking tab shows (the `expand_blinking_tabs` option).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ExpandBlinking {
+    /// The title of the pane that made it blink last (eg. the Claude conversation that
+    /// finished), or else its name
+    #[default]
+    Title,
+    /// Its name
+    Name,
+    /// As any other tab
+    Off,
+}
+
+/// How much of the title of a blinking tab's pane is shown.
+const MAX_ATTENTION_TITLE: usize = 32;
 
 impl TabOptions {
     pub fn of(mode_info: &ModeInfo) -> Self {
         TabOptions {
             compact: mode_info.compact_tabs == Some(true),
             blink: crate::attention::blinks(mode_info),
+            expand_blinking: match mode_info.expand_blinking_tabs.as_deref() {
+                Some("name") => ExpandBlinking::Name,
+                Some("off") => ExpandBlinking::Off,
+                _ => ExpandBlinking::Title,
+            },
         }
     }
     /// The text of `tab` (its name, or `tabname` while being renamed), and its marker.
@@ -41,7 +64,25 @@ impl TabOptions {
         tab: &TabInfo,
         arrow_fonts: bool,
     ) -> (String, Option<TabMarker>) {
-        if self.compact && !tab.active {
+        let blinking = crate::attention::blink_of(tab, self.blink).is_some();
+        let attention_title = tab
+            .attention_title
+            .as_deref()
+            .and_then(crate::agent_panes::meaningful_title)
+            .filter(|_| blinking && self.expand_blinking == ExpandBlinking::Title);
+        if let Some(title) = attention_title {
+            tabname = match title.chars().count() > MAX_ATTENTION_TITLE {
+                true => title
+                    .chars()
+                    .take(MAX_ATTENTION_TITLE - 1)
+                    .chain(['…'])
+                    .collect(),
+                false => title,
+            };
+        } else if self.compact
+            && !tab.active
+            && !(blinking && self.expand_blinking != ExpandBlinking::Off)
+        {
             // only the number
             tabname = (tab.position + 1).to_string();
         } else if tab.is_fullscreen_active {
@@ -152,4 +193,76 @@ pub fn tab_ribbon(
             .unbold_indices(vec![index]);
     }
     (serialize_ribbon(&ribbon), tab_text_len)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_blinking_compact_tab_shows_its_whole_name_unless_told_not_to() {
+        let tab = |needs_attention: bool| TabInfo {
+            position: 2,
+            name: "build".to_owned(),
+            needs_attention,
+            ..Default::default()
+        };
+        let options = TabOptions {
+            compact: true,
+            blink: true,
+            expand_blinking: ExpandBlinking::Name,
+        };
+        let text = |options: TabOptions, tab: &TabInfo| {
+            options.text_and_marker(tab.name.clone(), tab, true).0
+        };
+        assert_eq!(text(options, &tab(false)), "3");
+        assert_eq!(text(options, &tab(true)), "build");
+        let not_expanded = TabOptions {
+            expand_blinking: ExpandBlinking::Off,
+            ..options
+        };
+        assert_eq!(text(not_expanded, &tab(true)), "3");
+        // (with attention markers, tabs don't blink)
+        let markers = TabOptions {
+            blink: false,
+            ..options
+        };
+        assert_eq!(text(markers, &tab(true)), "3");
+    }
+
+    #[test]
+    fn a_blinking_tab_shows_the_title_of_the_pane_that_made_it_blink() {
+        let tab = |attention_title: &str| TabInfo {
+            position: 0,
+            name: "build".to_owned(),
+            needs_attention: true,
+            attention_title: Some(attention_title.to_owned()),
+            ..Default::default()
+        };
+        let options = TabOptions {
+            compact: true,
+            blink: true,
+            expand_blinking: ExpandBlinking::Title,
+        };
+        let text = |options: TabOptions, tab: &TabInfo| {
+            options.text_and_marker(tab.name.clone(), tab, true).0
+        };
+        assert_eq!(
+            text(options, &tab("✳ Fix the flaky test")),
+            "Fix the flaky test"
+        );
+        // (a program's name says nothing: the tab's name then)
+        assert_eq!(text(options, &tab("pwsh.exe")), "build");
+        assert_eq!(text(options, &tab("claude")), "build");
+        let long = "Refactor the session manager to keep its state across restarts";
+        assert_eq!(
+            text(options, &tab(long)).chars().count(),
+            MAX_ATTENTION_TITLE
+        );
+        let names = TabOptions {
+            expand_blinking: ExpandBlinking::Name,
+            ..options
+        };
+        assert_eq!(text(names, &tab("✳ Fix the flaky test")), "build");
+    }
 }

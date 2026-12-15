@@ -907,6 +907,7 @@ pub enum ScreenInstruction {
         hide_session_name: bool,
         top_bar_style: TopBarStyle,
         compact_tabs: bool,
+        expand_blinking_tabs: String,
         task_manager: String,
         shell_integration: bool,
         shell_integration_args: String,
@@ -2964,6 +2965,7 @@ impl Screen {
         // (it was looked at)
         if let Some(tab) = self.tabs.get_mut(&new_tab_index) {
             tab.tab_needs_attention = false;
+            tab.tab_attention_title = None;
         }
     }
 
@@ -7426,6 +7428,10 @@ impl Screen {
                 attention: self.tab_attention(tab),
                 needs_attention: tab.tab_needs_attention
                     && !self.active_tab_ids.values().any(|i| i == &tab.id),
+                attention_title: tab
+                    .tab_attention_title
+                    .clone()
+                    .filter(|_| !self.active_tab_ids.values().any(|i| i == &tab.id)),
             };
             tab_infos_for_screen_state.insert(tab.position, tab_info_for_screen);
         }
@@ -7475,6 +7481,10 @@ impl Screen {
                     is_flashing_bell: tab.tab_bell_flash && *active_tab_index != tab.id,
                     attention: self.tab_attention(tab),
                     needs_attention: tab.tab_needs_attention && *active_tab_index != tab.id,
+                    attention_title: tab
+                        .tab_attention_title
+                        .clone()
+                        .filter(|_| *active_tab_index != tab.id),
                 };
                 plugin_tab_updates.push(tab_info_for_plugins);
             }
@@ -10103,6 +10113,7 @@ impl Screen {
         hide_session_name: bool,
         top_bar_style: TopBarStyle,
         compact_tabs: bool,
+        expand_blinking_tabs: String,
         task_manager: String,
         shell_integration: bool,
         shell_integration_args: String,
@@ -10181,6 +10192,8 @@ impl Screen {
         self.default_mode_info.update_top_bar_style(top_bar_style);
         self.default_mode_info.update_compact_tabs(compact_tabs);
         self.default_mode_info
+            .update_expand_blinking_tabs(expand_blinking_tabs.clone());
+        self.default_mode_info
             .update_task_manager(task_manager.clone());
         self.default_mode_info
             .update_shell_integration(shell_integration, shell_integration_args.clone());
@@ -10252,6 +10265,7 @@ impl Screen {
             mode_info.update_hide_session_name(hide_session_name);
             mode_info.update_top_bar_style(top_bar_style);
             mode_info.update_compact_tabs(compact_tabs);
+            mode_info.update_expand_blinking_tabs(expand_blinking_tabs.clone());
             mode_info.update_task_manager(task_manager.clone());
             mode_info.update_shell_integration(shell_integration, shell_integration_args.clone());
             mode_info.update_git_tracking(git_tracking);
@@ -11231,6 +11245,10 @@ impl Screen {
                 attention: self.tab_attention(tab),
                 needs_attention: tab.tab_needs_attention
                     && !self.active_tab_ids.values().any(|i| i == &tab.id),
+                attention_title: tab
+                    .tab_attention_title
+                    .clone()
+                    .filter(|_| !self.active_tab_ids.values().any(|i| i == &tab.id)),
             }
         })
     }
@@ -11753,6 +11771,10 @@ pub(crate) fn screen_thread_main(
         .top_bar_style
         .unwrap_or(TopBarStyle::Simplified);
     let compact_tabs = config_options.compact_tabs.unwrap_or(true);
+    let expand_blinking_tabs = config_options
+        .expand_blinking_tabs
+        .clone()
+        .unwrap_or_else(|| "title".to_owned());
     let task_manager = config_options
         .task_manager
         .clone()
@@ -11897,6 +11919,9 @@ pub(crate) fn screen_thread_main(
     screen.update_context_menu_enabled(config_options.context_menu_enabled.unwrap_or(true));
     screen.default_mode_info.update_top_bar_style(top_bar_style);
     screen.default_mode_info.update_compact_tabs(compact_tabs);
+    screen
+        .default_mode_info
+        .update_expand_blinking_tabs(expand_blinking_tabs);
     screen.default_mode_info.update_task_manager(task_manager);
     screen.default_mode_info.update_shell_integration(
         config_options.shell_integration.unwrap_or(true),
@@ -15872,6 +15897,7 @@ pub(crate) fn screen_thread_main(
                 hide_session_name,
                 top_bar_style,
                 compact_tabs,
+                expand_blinking_tabs,
                 task_manager,
                 shell_integration,
                 shell_integration_args,
@@ -15923,6 +15949,7 @@ pub(crate) fn screen_thread_main(
                         hide_session_name,
                         top_bar_style,
                         compact_tabs,
+                        expand_blinking_tabs,
                         task_manager,
                         shell_integration,
                         shell_integration_args,

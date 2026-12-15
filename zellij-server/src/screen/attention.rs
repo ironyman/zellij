@@ -308,17 +308,25 @@ impl Screen {
     }
 
     /// Makes the tab of `pane_id` blink until someone switches to it (an AI agent finished in
-    /// it), unless someone is looking at it.
+    /// it), unless someone is looking at it. The tab bar can show the pane's title meanwhile
+    /// (that of the pane that asked last, when several do).
     pub(crate) fn mark_pane_attention(&mut self, pane_id: PaneId) -> Result<()> {
         let active_tab_ids: Vec<usize> = self.active_tab_ids.values().copied().collect();
         if let Some(tab) = self
             .tabs
             .values_mut()
             .find(|tab| tab.has_pane_with_pid(&pane_id))
-            .filter(|tab| !active_tab_ids.contains(&tab.id) && !tab.tab_needs_attention)
+            .filter(|tab| !active_tab_ids.contains(&tab.id))
         {
-            tab.tab_needs_attention = true;
-            self.log_and_report_session_state()?;
+            let title = tab
+                .get_pane_with_id(pane_id)
+                .map(|pane| pane.current_title())
+                .filter(|title| !title.trim().is_empty());
+            if !tab.tab_needs_attention || tab.tab_attention_title != title {
+                tab.tab_needs_attention = true;
+                tab.tab_attention_title = title;
+                self.log_and_report_session_state()?;
+            }
         }
         Ok(())
     }

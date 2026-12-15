@@ -1286,6 +1286,7 @@ impl From<crate::input::options::Options>
             shorten_exe_path_titles: options.shorten_exe_path_titles,
             top_bar_style: options.top_bar_style.map(|s| s.name().to_owned()),
             compact_tabs: options.compact_tabs,
+            expand_blinking_tabs: options.expand_blinking_tabs.clone(),
             task_manager: options.task_manager,
             command_output_pager: options.command_output_pager,
             command_output_pager_placement: options.command_output_pager_placement,
@@ -1507,6 +1508,7 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Options>
                 .as_deref()
                 .and_then(|s| crate::input::options::TopBarStyle::from_str(s).ok()),
             compact_tabs: options.compact_tabs,
+            expand_blinking_tabs: options.expand_blinking_tabs.clone(),
             task_manager: options.task_manager,
             command_output_pager: options.command_output_pager,
             command_output_pager_placement: options.command_output_pager_placement,
@@ -1603,6 +1605,7 @@ impl From<crate::input::actions::Action>
             CloseTabAction,
             CloseTabByIdAction,
             CloseTerminalPaneAction,
+            CommandBlockAction,
             ConfirmAction,
             CopyAction,
             CopyLastCommandOutputAction,
@@ -1610,7 +1613,6 @@ impl From<crate::input::actions::Action>
             DenyAction,
             DetachAction,
             DetectedPathAction,
-            NewAgentTabAction, RedetectAiAgentsAction, CommandBlockAction,
             DismissInfoPopupsAction,
             DumpDiagnosticsAction,
             DumpLayoutAction,
@@ -1667,6 +1669,7 @@ impl From<crate::input::actions::Action>
             MuteSessionAction,
             MuteTabAction,
             MuteTabByTabIdAction,
+            NewAgentTabAction,
             NewBlockingPaneAction,
             NewFloatingPaneAction,
             NewFloatingPluginPaneAction,
@@ -1696,6 +1699,7 @@ impl From<crate::input::actions::Action>
             PreviousSwapLayoutByTabIdAction,
             QueryTabNamesAction,
             QuitAction,
+            RedetectAiAgentsAction,
             RenamePaneByPaneIdAction,
             RenamePluginPaneAction,
             RenameSessionAction,
@@ -3817,10 +3821,12 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Action>
             },
             ActionType::TogglePanePinned(_) => Ok(crate::input::actions::Action::TogglePanePinned),
             ActionType::TogglePaneSticky(_) => Ok(crate::input::actions::Action::TogglePaneSticky),
-            ActionType::NewAgentTab(new_agent_tab) => Ok(crate::input::actions::Action::NewAgentTab {
-                agent: new_agent_tab.agent,
-                cwd: new_agent_tab.cwd.map(PathBuf::from),
-            }),
+            ActionType::NewAgentTab(new_agent_tab) => {
+                Ok(crate::input::actions::Action::NewAgentTab {
+                    agent: new_agent_tab.agent,
+                    cwd: new_agent_tab.cwd.map(PathBuf::from),
+                })
+            },
             ActionType::RedetectAiAgents(_) => Ok(crate::input::actions::Action::RedetectAiAgents),
             ActionType::CommandBlock(command_block) => {
                 Ok(crate::input::actions::Action::CommandBlock {
