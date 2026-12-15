@@ -141,11 +141,11 @@ const EXTRAS: &[Extra] = &[
     ),
     label(
         "agent_panes_group_by_path",
-        "Set grouping the AI agent panes by folder (ai meters' menu)",
+        "Set AI agent panes: group by folder",
     ),
     both(
         "agent_panes_path",
-        "Set how the AI agent panes' folders are shown (ai meters' menu)",
+        "Set AI agent panes: full path or folder name",
         SettingKind::Choice(&["last", "full"]),
     ),
     both(

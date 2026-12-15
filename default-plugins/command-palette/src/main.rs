@@ -734,7 +734,11 @@ impl State {
             let form = TaskForm::new("", self.default_task_cwd(None), false);
             return self.open_from_mode(View::TaskForm(form), None, Some(self.input_mode));
         } else if pipe_message.name == commands::SHOW_CLAUDE_USAGE_MESSAGE {
-            self.show_claude_usage();
+            // (the agent whose usage the `ai` meters show, eg. "antigravity"; Claude without one)
+            match pipe_message.payload.as_deref() {
+                Some("antigravity") => self.show_antigravity_usage(),
+                _ => self.show_claude_usage(),
+            }
         } else if let Some(key) = commands::toggled_setting(&pipe_message.name) {
             self.toggle_setting(key);
         } else if pipe_message.name == commands::OPEN_YAZI_MESSAGE {
@@ -2410,6 +2414,83 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         let action = Action::NewFloatingPane {
             command: Some(command),
             pane_name: Some("Claude usage".to_owned()),
+            coordinates: self.large_pane_coordinates(),
+            near_current_pane: false,
+            no_focus: false,
+            tab_id: None,
+        };
+        run_action(action, BTreeMap::new());
+    }
+    /// Shows `agy usage` in a large floating pane, with a bar for each limit (`agy` prints what
+    /// is left of it: the bar shows what is used, like Claude's).
+    fn show_antigravity_usage(&mut self) {
+        let windows = self
+            .host_cache_dir
+            .as_ref()
+            .map_or(true, |cache_dir| cache_dir.windows);
+        let (program, args) = if windows {
+            (
+                "powershell.exe",
+                vec![
+                    "-NoProfile".to_owned(),
+                    "-Command".to_owned(),
+                    r#"[Console]::OutputEncoding = [Text.Encoding]::UTF8;
+agy usage | ForEach-Object {
+    $f = $_ -split "`t";
+    if ($f.Count -ge 3 -and $f[2] -match '^(\d+)%') {
+        $n = [int]$Matches[1];
+        $p = if ($f[1] -match 'remaining') { 100 - $n } else { $n };
+        Write-Host ('{0} - {1}: {2}% used' -f $f[0], ($f[1] -replace ' Remaining', ''), $p);
+        if ($f.Count -ge 4 -and $f[3]) { Write-Host ('  resets ' + $f[3]) -ForegroundColor DarkGray };
+        $b = [math]::Min(50, [math]::Ceiling($p / 2));
+        $c = if ($p -ge 90) { 'Red' } elseif ($p -ge 70) { 'Yellow' } else { 'Green' };
+        Write-Host ('  ' + ([string][char]0x2588 * $b)) -ForegroundColor $c -NoNewline;
+        Write-Host ([string][char]0x2591 * (50 - $b)) -ForegroundColor DarkGray;
+    } else { Write-Host $_ }
+};
+Write-Host '';
+Write-Host 'Press any key to close' -NoNewline;
+[void][Console]::ReadKey($true)"#
+                        .lines()
+                        .map(str::trim)
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                ],
+            )
+        } else {
+            (
+                "sh",
+                vec![
+                    "-c".to_owned(),
+                    r#"agy usage | awk -F '\t' 'NF >= 3 && $3 ~ /^[0-9]+%/ {
+    n = $3 + 0; name = $2
+    p = tolower(name) ~ /remaining/ ? 100 - n : n
+    sub(/ Remaining/, "", name)
+    printf "%s - %s: %d%% used\n", $1, name, p
+    if ($4 != "") printf "  \033[90mresets %s\033[0m\n", $4
+    f = int((p + 1) / 2); if (f > 50) f = 50
+    c = p >= 90 ? 31 : p >= 70 ? 33 : 32
+    b = ""; for (i = 0; i < f; i++) b = b "█"
+    e = ""; for (; i < 50; i++) e = e "░"
+    printf "  \033[%dm%s\033[90m%s\033[0m\n", c, b, e
+    next
+} { print }'
+printf '\nPress any key to close'
+stty -icanon -echo min 1
+dd bs=1 count=1 >/dev/null 2>&1"#
+                        .to_owned(),
+                ],
+            )
+        };
+        let command = RunCommandAction {
+            command: program.into(),
+            args,
+            hold_on_close: false,
+            ..Default::default()
+        };
+        let action = Action::NewFloatingPane {
+            command: Some(command),
+            pane_name: Some("Antigravity usage".to_owned()),
             coordinates: self.large_pane_coordinates(),
             near_current_pane: false,
             no_focus: false,

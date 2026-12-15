@@ -13,6 +13,8 @@ use zellij_tile::prelude::*;
 
 // the longest an agent's message (eg. the permission it asks for) is shown
 const MAX_MESSAGE: usize = 40;
+/// How much of an agent's title is shown
+const MAX_TITLE: usize = 32;
 // the longest a folder is shown (its whole path is cut short from the left)
 const MAX_FOLDER: usize = 32;
 
@@ -32,6 +34,9 @@ pub struct AgentPane {
     pub finished_ms: Option<u64>,
     /// Whether it was interrupted (it went back to idle without saying it was done)
     pub interrupted: bool,
+    /// What it is about: the title it reports, or else the title it gave its pane (eg. Claude
+    /// Code's conversation topic), if it is more than a program's name
+    pub title: Option<String>,
 }
 
 /// A line of the list: a folder the panes after it run in (when they are grouped), or a pane
@@ -154,16 +159,13 @@ impl AgentPanes {
         } else {
             None
         };
-        let label = match folder {
-            Some(folder) => format!(
-                "{} {}  {}  {}",
-                symbol(pane),
-                pane.agent.label(),
-                folder,
-                what
-            ),
-            None => format!("{} {}  {}", symbol(pane), pane.agent.label(), what),
-        };
+        let mut parts = vec![format!("{} {}", symbol(pane), pane.agent.label())];
+        if let Some(title) = &pane.title {
+            parts.push(truncate(&sanitize_display_text(title), MAX_TITLE));
+        }
+        parts.extend(folder);
+        parts.push(what);
+        let label = parts.join("  ");
         let since = match pane.state {
             ProgramState::Working | ProgramState::Blocked => pane.since_ms,
             _ => pane.finished_ms.unwrap_or(pane.since_ms),
@@ -218,11 +220,46 @@ fn agent_pane(pane: &PaneInfo, previous: Option<&AgentPane>) -> Option<AgentPane
         agent,
         state,
         kind: record.kind,
-        message: record.msg.clone().or_else(|| record.title.clone()),
+        message: record.msg.clone(),
         since_ms,
         finished_ms,
         interrupted,
+        title: [record.title.as_deref(), Some(pane.title.as_str())]
+            .into_iter()
+            .flatten()
+            .find_map(meaningful_title),
     })
+}
+
+/// `title` as the title of what an AI agent works on, without the spinner or sign it starts
+/// with (eg. Claude Code's "✳ Fix the build"). None when it is only the name of a program or a
+/// shell (eg. "claude", "pwsh.exe", "C:\\…\\agy.exe") or Zellij's name for a pane or tab.
+pub fn meaningful_title(title: &str) -> Option<String> {
+    let title = title
+        .trim_start_matches(|c: char| !c.is_alphanumeric())
+        .trim();
+    let lower = title.to_lowercase();
+    let program = lower.rsplit(['/', '\\']).next().unwrap_or(&lower);
+    let program = program.strip_suffix(".exe").unwrap_or(program);
+    let is_agent = AiAgent::ALL.into_iter().any(|agent| {
+        [agent.name(), agent.label(), agent.program()]
+            .iter()
+            .any(|name| name.to_lowercase() == program)
+            || agent.status_apps().contains(&program)
+    });
+    let is_shell = [
+        "pwsh",
+        "powershell",
+        "cmd",
+        "bash",
+        "zsh",
+        "fish",
+        "sh",
+        "nu",
+    ]
+    .contains(&program);
+    let is_zellij_name = lower.starts_with("pane #") || lower.starts_with("tab #");
+    (!title.is_empty() && !is_agent && !is_shell && !is_zellij_name).then(|| title.to_owned())
 }
 
 /// A sign of how it is going: blocked (it waits for you), working, done, interrupted, idle.
@@ -385,6 +422,44 @@ mod tests {
         assert_eq!(ago, "2s");
         let (label, _) = agents.item_text(2, false, AgentPanesPath::Last, 0).unwrap();
         assert_eq!(label, "● Antigravity  Approve Bash: echo hello");
+    }
+
+    #[test]
+    fn a_pane_shows_its_agent_title_but_not_a_program_name() {
+        let pane = |id: u32, title: &str| PaneInfo {
+            id,
+            title: title.to_owned(),
+            program_status: vec![record(
+                "claude-code",
+                ProgramState::Done,
+                None,
+                10 * id as u64,
+            )],
+            ..Default::default()
+        };
+        let mut agents = AgentPanes::default();
+        agents.update(&PaneManifest {
+            panes: HashMap::from([(
+                0,
+                vec![
+                    pane(1, "✳ Fix the build"),
+                    pane(2, "pwsh.exe"),
+                    pane(3, "C:\\Users\\me\\.local\\bin\\claude.exe"),
+                    pane(4, "Pane #4"),
+                ],
+            )]),
+            ..Default::default()
+        });
+        let titles: Vec<Option<String>> = (0..4)
+            .map(|i| agents.pane_at(i).unwrap().title.clone())
+            .collect();
+        // (the one that finished last first)
+        assert_eq!(
+            titles,
+            vec![None, None, None, Some("Fix the build".to_owned())]
+        );
+        let (label, _) = agents.item_text(3, false, AgentPanesPath::Last, 0).unwrap();
+        assert_eq!(label, "✓ Claude  Fix the build  done");
     }
 
     #[test]

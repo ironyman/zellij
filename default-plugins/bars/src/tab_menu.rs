@@ -181,7 +181,7 @@ impl MenuOf {
         );
         for row in rows {
             lines.push(match row {
-                Row::Folder(folder) => Line::Info(format!("  {}", folder)),
+                Row::Folder(folder) => Line::Info(folder),
                 Row::Pane(index) => Line::Item(MenuItem::GoToAgentPane(index)),
             });
         }
@@ -189,12 +189,6 @@ impl MenuOf {
             lines.push(Line::Info(
                 "No AI agents running in this session".to_owned(),
             ));
-        }
-        if data.ai_tasks.is_empty() {
-            lines.push(Line::Info("No AI tasks open in this session".to_owned()));
-        } else {
-            lines.push(Line::Info("AI tasks in this session".to_owned()));
-            lines.extend((0..data.ai_tasks.len()).map(|i| Line::Item(MenuItem::GoToAiTask(i))));
         }
         lines
     }
@@ -347,6 +341,11 @@ struct MenuSlot {
 fn item_text(item: MenuItem, data: &MenuData) -> (String, Option<String>) {
     let check = |on: bool| if on { "[x]" } else { "[ ]" };
     match item {
+        // (of the agent whose usage the `ai` meters show)
+        MenuItem::ShowClaudeUsage => (
+            format!("Show {} usage", data.meters.ai_usage_agent().label()),
+            None,
+        ),
         MenuItem::GoToAiTask(index) => match data.ai_tasks.get(index) {
             Some(task) => (
                 task.label.clone(),
@@ -381,8 +380,6 @@ fn item_text(item: MenuItem, data: &MenuData) -> (String, Option<String>) {
                 data.meters.agent_panes_path(),
                 data.now_ms,
             ) {
-                // (under the folder they run in when grouped)
-                Some((label, ago)) if grouped => (format!("  {}", label), Some(ago)),
                 Some((label, ago)) => (label, Some(ago)),
                 None => (String::new(), None),
             }
@@ -769,6 +766,11 @@ impl TabMenu {
                     );
                 }
             },
+            // (the usage of the agent the `ai` meters show)
+            Some(MenuItem::ShowClaudeUsage) => message_palette_with_payload(
+                "show_claude_usage",
+                Some(meters.ai_usage_agent().name().to_owned()),
+            ),
             Some(item) => {
                 if let Some(message) = item.palette_message() {
                     message_palette(message);
@@ -1003,7 +1005,7 @@ not a task",
     }
 
     #[test]
-    fn the_ai_usage_menu_starts_with_what_clicking_does_and_lists_the_ai_tasks() {
+    fn the_ai_usage_menu_starts_with_what_clicking_does_and_lists_the_agent_panes_not_ai_tasks() {
         use MenuItem::*;
         let menu = MenuOf(MeterMenu::AiUsage);
         let meters = SystemMeters::default();
@@ -1026,8 +1028,6 @@ not a task",
                 UsageOf(AiAgent::Antigravity),
                 GroupByFolder,
                 FullPath,
-                GoToAiTask(0),
-                GoToAiTask(1)
             ]
         );
         // the usage first, and a line saying no agent runs
@@ -1037,12 +1037,8 @@ not a task",
         )));
         assert_eq!(item_text(UsageOf(AiAgent::Claude), &data).0, "(•) Claude");
         assert_eq!(item_text(GroupByFolder, &data).0, "[ ] Group by folder");
-        // with no tasks, a line says so
-        let no_tasks = MenuData {
-            ai_tasks: &[],
-            ..data
-        };
-        assert!(matches!(menu.lines(&no_tasks).last(), Some(Line::Info(_))));
+        // the usage it shows is the selected agent's
+        assert_eq!(item_text(ShowClaudeUsage, &data).0, "Show Claude usage");
         assert_eq!(
             MenuOf(MeterMenu::Git).items(),
             vec![OpenLazygit, ShowGitProjects]
