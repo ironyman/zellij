@@ -1,6 +1,7 @@
 //! `zellij --agents <cache dir> index|search <query>|live`: the conversations of the AI agents on
-//! this machine (Claude Code and Codex), for the command palette's Agents page. The palette runs
-//! in WASM and sees only its cache folder, so this reads the agents' own files for it:
+//! this machine (Claude Code, Codex, Antigravity and OpenCode), for the command palette's Agents
+//! page. The palette runs in WASM and sees only its cache folder, so this reads the agents' own
+//! files for it:
 //!
 //! - `index` brings an index of every conversation up to date in `<cache dir>/agent_index`: what
 //!   each one is (`conversations.json`, which the palette reads) and its messages as text (a
@@ -16,18 +17,21 @@
 //! - `live` prints the Claude Code processes running now, from the files Claude Code keeps for
 //!   them (`<claude config>/sessions/<pid>.json`), as JSON lines.
 //!
-//! Each agent's files are read by an adapter (`index_claude`, `index_codex`) into the same shape:
-//! a `Conversation` and its `Message`s. The format of the index is the palette's too: see
-//! `agents` in the command palette.
+//! Each agent's files are read by a `HistorySource` (one per agent, listed by
+//! `Sources::history`) into the same shape: a `Conversation` and its `Message`s. The format of the
+//! index is the palette's too: see `agents` in the command palette.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+use zellij_utils::ai_agents::AiAgent;
 
 mod fzf;
 
@@ -43,7 +47,7 @@ const ARCHIVE_DIR: &str = "agent_archive";
 /// The conversations to delete, a line of `<agent>\t<id>` each (written by the palette).
 const DELETE_FILE: &str = "agent_delete";
 /// Bumped when what is indexed changes, so that everything is read again.
-const INDEX_VERSION: u32 = 4;
+const INDEX_VERSION: u32 = 5;
 /// A lock older than this was left behind by an index that did not finish (killed).
 const STALE_LOCK: Duration = Duration::from_secs(10 * 60);
 /// How much of a message is kept (a reply can be very long).
@@ -103,9 +107,14 @@ pub fn main(args: &[String]) -> i32 {
 }
 
 /// Where the agents keep their files.
+#[derive(Default)]
 struct Sources {
     claude: Option<PathBuf>,
     codex: Option<PathBuf>,
+    // Antigravity CLI's folder (`~/.gemini/antigravity-cli`)
+    antigravity: Option<PathBuf>,
+    // OpenCode's data folder, which has its database (`~/.local/share/opencode`)
+    opencode: Option<PathBuf>,
     // where old Claude transcripts are moved (`<archive>/claude/projects/...`)
     archive: Option<PathBuf>,
     // where the index is copied for the palette (see `Index::save`)
@@ -126,16 +135,105 @@ impl Sources {
         Sources {
             claude: dir("CLAUDE_CONFIG_DIR", ".claude"),
             codex: dir("CODEX_HOME", ".codex"),
+            antigravity: home
+                .as_ref()
+                .map(|home| home.join(".gemini").join("antigravity-cli")),
+            opencode: std::env::var_os("XDG_DATA_HOME")
+                .filter(|dir| !dir.is_empty())
+                .map(PathBuf::from)
+                .or_else(|| home.as_ref().map(|home| home.join(".local").join("share")))
+                .map(|data| data.join("opencode")),
             archive: Some(zellij_utils::home::xdg_data_dir().join(ARCHIVE_DIR)),
             mirror: None,
         }
+    }
+    /// The agents whose conversations are indexed, each with how its files are read.
+    fn history(&self) -> Vec<Box<dyn HistorySource + '_>> {
+        let mut sources: Vec<Box<dyn HistorySource + '_>> = vec![];
+        if self.claude.is_some() || self.archive.is_some() {
+            sources.push(Box::new(ClaudeHistory {
+                config: self.claude.as_deref(),
+                archive: self.archive.as_deref(),
+            }));
+        }
+        if let Some(home) = &self.codex {
+            sources.push(Box::new(CodexHistory { home }));
+        }
+        if let Some(home) = &self.antigravity {
+            sources.push(Box::new(AntigravityHistory { home }));
+        }
+        if let Some(data) = &self.opencode {
+            sources.push(Box::new(OpenCodeHistory {
+                database: data.join("opencode.db"),
+                connection: RefCell::new(None),
+            }));
+        }
+        sources
+    }
+}
+
+/// A conversation's transcript, as a `HistorySource` lists it.
+#[derive(Debug, Clone, PartialEq)]
+struct Transcript {
+    // its file (for a conversation kept in a database, `<database>#<id>`)
+    path: String,
+    id: String,
+    // its size and when it last changed (milliseconds since the epoch): it is read again when
+    // either changes
+    size: u64,
+    modified: u64,
+    // it is read whole each time it changed (else only what was added to it since)
+    whole: bool,
+}
+
+impl Transcript {
+    /// A transcript file that only grows, if it is there.
+    fn file(path: &Path, id: String) -> Option<Transcript> {
+        let metadata = fs::metadata(path).ok().filter(|m| m.is_file())?;
+        Some(Transcript {
+            path: path.to_string_lossy().to_string(),
+            id,
+            size: metadata.len(),
+            modified: metadata
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |t| t.as_millis() as u64),
+            whole: false,
+        })
+    }
+}
+
+/// What an agent keeps of a conversation apart from its transcript.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Details {
+    title: Option<String>,
+    cwd: Option<String>,
+}
+
+/// How the conversations of one agent are found and read into the index.
+trait HistorySource {
+    fn agent(&self) -> AiAgent;
+    /// Its transcripts, or `None` when they cannot be read now (eg. its database is busy): the
+    /// index then keeps what it read of them.
+    fn transcripts(&self) -> Option<Vec<Transcript>>;
+    /// Reads a transcript from `from` up to the end of its last whole line: the text and where
+    /// it ends.
+    fn read(&self, transcript: &Transcript, from: u64) -> Option<(String, u64)> {
+        read_whole_lines(Path::new(&transcript.path), from)
+    }
+    /// Reads a line of a transcript into its conversation (and its messages).
+    fn read_line(&self, line: &str, conversation: &mut Conversation, messages: &mut Vec<Message>);
+    /// The titles and folders the agent keeps apart from the transcripts, by conversation id.
+    fn details(&self) -> HashMap<String, Details> {
+        HashMap::new()
     }
 }
 
 /// A conversation with an agent, as the palette reads it (`conversations.json`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Conversation {
-    // "claude" or "codex"
+    // the agent's name: "claude", "codex", "antigravity" or "opencode" (see `AiAgent::name`)
     pub agent: String,
     pub id: String,
     // the title the agent gave it, if it did
@@ -174,7 +272,7 @@ pub struct Conversation {
 }
 
 /// The tokens a conversation used with a model.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ModelUsage {
     pub model: String,
     #[serde(default)]
@@ -187,6 +285,10 @@ pub struct ModelUsage {
     pub cache_read: u64,
     #[serde(default)]
     pub output: u64,
+    // what they cost in dollars, as the agent counted it (OpenCode does); else the palette
+    // estimates it from API prices
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<f64>,
 }
 
 impl ModelUsage {
@@ -203,10 +305,14 @@ impl ModelUsage {
         add(&mut self.cache_write_1h, other.cache_write_1h);
         add(&mut self.cache_read, other.cache_read);
         add(&mut self.output, other.output);
+        if let Some(cost) = other.cost {
+            let sum = self.cost.unwrap_or(0.0) + if sign >= 0 { cost } else { -cost };
+            self.cost = Some(sum.max(0.0));
+        }
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct LastReply {
     pub id: String,
     pub usage: ModelUsage,
@@ -406,25 +512,12 @@ impl Index {
             self.state.sources.insert(to, source);
         }
     }
-    /// Reads what was added to a transcript since it was last read, with `read` (the agent's
-    /// adapter), into its conversation. Returns whether it read anything.
-    fn update(
-        &mut self,
-        path: &Path,
-        agent: &str,
-        id: &str,
-        read: &dyn Fn(&str, &mut Conversation, &mut Vec<Message>),
-    ) -> bool {
-        let key = path.to_string_lossy().to_string();
-        let Ok(metadata) = fs::metadata(path) else {
-            return false;
-        };
-        let size = metadata.len();
-        let modified = metadata
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map_or(0, |t| t.as_secs());
+    /// Reads what was added to a transcript since it was last read (all of it, if it is read
+    /// whole), with its agent's `source`, into its conversation. Returns whether it read anything.
+    fn update(&mut self, transcript: &Transcript, source: &dyn HistorySource) -> bool {
+        let agent = source.agent().name();
+        let (key, id) = (transcript.path.clone(), transcript.id.as_str());
+        let (size, modified) = (transcript.size, transcript.modified);
         let previous = self.state.sources.get(&key).cloned();
         if let Some(previous) = &previous {
             if previous.size == size && previous.modified == modified {
@@ -435,7 +528,7 @@ impl Index {
         // (a transcript that got shorter was written anew: read it all again)
         let mut from = previous
             .as_ref()
-            .filter(|p| p.offset <= size && p.id == id)
+            .filter(|p| p.offset <= size && p.id == id && !transcript.whole)
             .map_or(0, |p| p.offset);
         let conversation_key = (agent.to_owned(), id.to_owned());
         if from == 0 || !self.conversations.contains_key(&conversation_key) {
@@ -452,7 +545,7 @@ impl Index {
                 },
             );
         }
-        let Some((chunk, read_to)) = read_whole_lines(path, from) else {
+        let Some((chunk, read_to)) = source.read(transcript, from) else {
             return false;
         };
         let conversation = self
@@ -461,7 +554,7 @@ impl Index {
             .expect("inserted above");
         let mut messages = vec![];
         for line in chunk.lines() {
-            read(line, conversation, &mut messages);
+            source.read_line(line, conversation, &mut messages);
         }
         for message in &messages {
             conversation.messages += 1;
@@ -751,7 +844,9 @@ fn delete(dir: &Path, sources: &Sources, list: &Path) -> Result<usize, String> {
         let Some((agent, id)) = line.split_once('\t') else {
             continue;
         };
-        if running.contains(id) {
+        // (Antigravity and OpenCode keep more of a conversation than its transcript, which would
+        // only be indexed again: they delete their own)
+        if running.contains(id) || !can_delete(agent) {
             continue;
         }
         let key = (agent.to_owned(), id.to_owned());
@@ -777,6 +872,15 @@ fn delete(dir: &Path, sources: &Sources, list: &Path) -> Result<usize, String> {
     }
     index.save()?;
     Ok(deleted)
+}
+
+/// Whether `delete` deletes the conversations of an agent (those whose transcript is all there
+/// is of them).
+fn can_delete(agent: &str) -> bool {
+    matches!(
+        AiAgent::from_name(agent),
+        Some(AiAgent::Claude | AiAgent::Codex)
+    )
 }
 
 /// Brings the copy of the index the palette reads up to date with it: the conversations, and
@@ -843,42 +947,32 @@ fn index(dir: &Path, sources: &Sources) -> Result<(), String> {
     let mut index = Index::open(dir, sources);
     let mut seen = BTreeSet::new();
     let mut read = 0;
-    let mut transcripts = vec![];
-    if let Some(claude) = &sources.claude {
-        transcripts.extend(
-            claude_transcripts(claude)
-                .into_iter()
-                .map(|(path, id)| (path, "claude", id)),
-        );
-    }
-    // (the archived ones, but those back in Claude's folder)
-    if let Some(archive) = &sources.archive {
-        let ids: BTreeSet<String> = transcripts.iter().map(|(_, _, id)| id.clone()).collect();
-        transcripts.extend(
-            claude_transcripts(&archive.join("claude"))
-                .into_iter()
-                .filter(|(_, id)| !ids.contains(id))
-                .map(|(path, id)| (path, "claude", id)),
-        );
-    }
-    if let Some(codex) = &sources.codex {
-        transcripts.extend(
-            codex_transcripts(codex)
-                .into_iter()
-                .map(|(path, id)| (path, "codex", id)),
-        );
+    let history = sources.history();
+    let mut transcripts: Vec<(Transcript, &dyn HistorySource)> = vec![];
+    for source in &history {
+        match source.transcripts() {
+            Some(found) => {
+                transcripts.extend(found.into_iter().map(|t| (t, source.as_ref())));
+            },
+            // (cannot be read now: what was read of them stays as it is)
+            None => {
+                let agent = source.agent().name();
+                seen.extend(
+                    index
+                        .state
+                        .sources
+                        .iter()
+                        .filter(|(_, s)| s.agent == agent)
+                        .map(|(path, _)| path.clone()),
+                );
+            },
+        }
     }
     // (the latest first, so that a first index that is stopped has the ones that matter most)
-    transcripts.sort_by_key(|(path, _, _)| {
-        std::cmp::Reverse(fs::metadata(path).and_then(|m| m.modified()).ok())
-    });
-    for (path, agent, id) in transcripts {
-        seen.insert(path.to_string_lossy().to_string());
-        let adapter: &dyn Fn(&str, &mut Conversation, &mut Vec<Message>) = match agent {
-            "claude" => &read_claude_line,
-            _ => &read_codex_line,
-        };
-        if index.update(&path, agent, &id, adapter) {
+    transcripts.sort_by_key(|(transcript, _)| std::cmp::Reverse(transcript.modified));
+    for (transcript, source) in &transcripts {
+        seen.insert(transcript.path.clone());
+        if index.update(transcript, *source) {
             read += 1;
             if read % SAVE_EVERY == 0 {
                 index.save()?;
@@ -886,11 +980,17 @@ fn index(dir: &Path, sources: &Sources) -> Result<(), String> {
         }
     }
     index.forget_missing(&seen);
-    // the titles Codex gave its conversations (kept apart from them)
-    if let Some(codex) = &sources.codex {
-        for (id, title) in codex_titles(codex) {
-            if let Some(c) = index.conversations.get_mut(&("codex".to_owned(), id)) {
-                c.title = Some(title);
+    // the titles and folders the agents keep apart from the transcripts (eg. Codex's titles)
+    for source in &history {
+        let agent = source.agent().name();
+        for (id, details) in source.details() {
+            if let Some(c) = index.conversations.get_mut(&(agent.to_owned(), id)) {
+                if details.title.is_some() && !c.title_is_custom {
+                    c.title = details.title;
+                }
+                if c.cwd.is_none() {
+                    c.cwd = details.cwd;
+                }
             }
         }
     }
@@ -901,6 +1001,39 @@ fn index(dir: &Path, sources: &Sources) -> Result<(), String> {
 
 // Claude Code: `<config>/projects/<project>/<session id>.jsonl` (subagents' transcripts are in
 // folders under them, and left out)
+
+/// Claude Code's transcripts, in its config folder and in the archive.
+struct ClaudeHistory<'a> {
+    config: Option<&'a Path>,
+    archive: Option<&'a Path>,
+}
+
+impl HistorySource for ClaudeHistory<'_> {
+    fn agent(&self) -> AiAgent {
+        AiAgent::Claude
+    }
+    fn transcripts(&self) -> Option<Vec<Transcript>> {
+        let mut found = self.config.map(claude_transcripts).unwrap_or_default();
+        // (the archived ones, but those back in Claude's folder)
+        if let Some(archive) = self.archive {
+            let ids: BTreeSet<String> = found.iter().map(|(_, id)| id.clone()).collect();
+            found.extend(
+                claude_transcripts(&archive.join("claude"))
+                    .into_iter()
+                    .filter(|(_, id)| !ids.contains(id)),
+            );
+        }
+        Some(
+            found
+                .into_iter()
+                .filter_map(|(path, id)| Transcript::file(&path, id))
+                .collect(),
+        )
+    }
+    fn read_line(&self, line: &str, conversation: &mut Conversation, messages: &mut Vec<Message>) {
+        read_claude_line(line, conversation, messages)
+    }
+}
 
 fn claude_transcripts(config: &Path) -> Vec<(PathBuf, String)> {
     let mut transcripts = vec![];
@@ -1065,6 +1198,7 @@ fn read_claude_line(line: &str, conversation: &mut Conversation, messages: &mut 
                             cache_write_1h: write_1h,
                             cache_read: count("cache_read_input_tokens"),
                             output: count("output_tokens"),
+                            cost: None,
                         },
                     );
                 }
@@ -1117,6 +1251,39 @@ fn read_claude_line(line: &str, conversation: &mut Conversation, messages: &mut 
 
 // Codex: `<codex home>/sessions/<year>/<month>/<day>/rollout-<time>-<id>.jsonl`, with the titles
 // in `<codex home>/session_index.jsonl`
+
+struct CodexHistory<'a> {
+    home: &'a Path,
+}
+
+impl HistorySource for CodexHistory<'_> {
+    fn agent(&self) -> AiAgent {
+        AiAgent::Codex
+    }
+    fn transcripts(&self) -> Option<Vec<Transcript>> {
+        Some(
+            codex_transcripts(self.home)
+                .into_iter()
+                .filter_map(|(path, id)| Transcript::file(&path, id))
+                .collect(),
+        )
+    }
+    fn read_line(&self, line: &str, conversation: &mut Conversation, messages: &mut Vec<Message>) {
+        read_codex_line(line, conversation, messages)
+    }
+    fn details(&self) -> HashMap<String, Details> {
+        codex_titles(self.home)
+            .into_iter()
+            .map(|(id, title)| {
+                let details = Details {
+                    title: Some(title),
+                    cwd: None,
+                };
+                (id, details)
+            })
+            .collect()
+    }
+}
 
 fn codex_transcripts(home: &Path) -> Vec<(PathBuf, String)> {
     let mut transcripts = vec![];
@@ -1249,6 +1416,7 @@ fn read_codex_line(line: &str, conversation: &mut Conversation, messages: &mut V
                 cache_write_1h: 0,
                 cache_read: cached,
                 output: count("output_tokens"),
+                cost: None,
             }];
         },
         "response_item" if payload.kind.as_deref() == Some("message") => {
@@ -1283,6 +1451,538 @@ fn read_codex_line(line: &str, conversation: &mut Conversation, messages: &mut V
         },
         _ => {},
     }
+}
+
+// Antigravity CLI: `<home>/brain/<conversation id>/.system_generated/logs/transcript_full.jsonl`
+// (or `transcript.jsonl`), a step of the conversation per line, with the titles and folders in
+// `<home>/cache/conversation_metadata.json`
+
+struct AntigravityHistory<'a> {
+    home: &'a Path,
+}
+
+impl HistorySource for AntigravityHistory<'_> {
+    fn agent(&self) -> AiAgent {
+        AiAgent::Antigravity
+    }
+    fn transcripts(&self) -> Option<Vec<Transcript>> {
+        let mut transcripts = vec![];
+        let Ok(conversations) = fs::read_dir(self.home.join("brain")) else {
+            return Some(transcripts);
+        };
+        for conversation in conversations.flatten() {
+            let id = conversation.file_name().to_string_lossy().to_string();
+            let logs = conversation.path().join(".system_generated").join("logs");
+            let found = ["transcript_full.jsonl", "transcript.jsonl"]
+                .iter()
+                .find_map(|name| Transcript::file(&logs.join(name), id.clone()));
+            transcripts.extend(found);
+        }
+        Some(transcripts)
+    }
+    fn read_line(&self, line: &str, conversation: &mut Conversation, messages: &mut Vec<Message>) {
+        read_antigravity_line(line, conversation, messages)
+    }
+    fn details(&self) -> HashMap<String, Details> {
+        antigravity_details(self.home)
+    }
+}
+
+/// The titles and folders of Antigravity's conversations: from its metadata (the title it gave,
+/// the first folder of the workspace), else from `annotations/<id>.pbtxt` (`title:"..."`) and,
+/// for the folder, from `cache/last_conversations.json` (the last conversation in each folder).
+fn antigravity_details(home: &Path) -> HashMap<String, Details> {
+    #[derive(Deserialize)]
+    struct Metadata {
+        #[serde(default)]
+        conversations: HashMap<String, Entry>,
+    }
+    #[derive(Deserialize)]
+    struct Entry {
+        summary: Option<Summary>,
+    }
+    #[derive(Deserialize)]
+    struct Summary {
+        #[serde(default, rename = "Title")]
+        title: Option<String>,
+        #[serde(default, rename = "WorkspaceURIs")]
+        workspaces: Option<Vec<String>>,
+    }
+    let cache = home.join("cache");
+    let titled =
+        |title: Option<String>| title.filter(|t| !t.trim().is_empty() && t != ANTIGRAVITY_NO_TITLE);
+    let mut details: HashMap<String, Details> = HashMap::new();
+    let metadata: Option<Metadata> = fs::read(cache.join("conversation_metadata.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    for (id, entry) in metadata.map(|m| m.conversations).unwrap_or_default() {
+        let Some(summary) = entry.summary else {
+            continue;
+        };
+        details.insert(
+            id,
+            Details {
+                title: titled(summary.title),
+                cwd: summary
+                    .workspaces
+                    .unwrap_or_default()
+                    .first()
+                    .and_then(|uri| path_of_file_uri(uri)),
+            },
+        );
+    }
+    if let Ok(annotations) = fs::read_dir(home.join("annotations")) {
+        for annotation in annotations.flatten() {
+            let path = annotation.path();
+            if path.extension().map_or(true, |e| e != "pbtxt") {
+                continue;
+            }
+            let Some(id) = path.file_stem().map(|s| s.to_string_lossy().to_string()) else {
+                continue;
+            };
+            let entry = details.entry(id).or_default();
+            if entry.title.is_none() {
+                entry.title = titled(
+                    fs::read_to_string(&path)
+                        .ok()
+                        .and_then(|text| text_field_of_pbtxt(&text, "title")),
+                );
+            }
+        }
+    }
+    let last: HashMap<String, String> = fs::read(cache.join("last_conversations.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+    for (folder, id) in last {
+        let entry = details.entry(id).or_default();
+        if entry.cwd.is_none() {
+            entry.cwd = Some(folder);
+        }
+    }
+    details
+}
+
+/// A path with a drive letter with backslashes (`C:/Users/me` is `C:\Users\me`), as the other
+/// agents write it on Windows.
+fn windows_slashes(path: &str) -> String {
+    let bytes = path.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        path.replace('/', "\\")
+    } else {
+        path.to_owned()
+    }
+}
+
+/// The path of a `file://` URI (`file:///C:/Users/me` is `C:\Users\me`).
+fn path_of_file_uri(uri: &str) -> Option<String> {
+    let encoded = uri.strip_prefix("file://")?.as_bytes();
+    let mut bytes = Vec::with_capacity(encoded.len());
+    let mut at = 0;
+    while at < encoded.len() {
+        let escaped = encoded
+            .get(at + 1..at + 3)
+            .filter(|_| encoded[at] == b'%')
+            .and_then(|hex| u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok());
+        match escaped {
+            Some(byte) => {
+                bytes.push(byte);
+                at += 3;
+            },
+            None => {
+                bytes.push(encoded[at]);
+                at += 1;
+            },
+        }
+    }
+    let path = String::from_utf8_lossy(&bytes).into_owned();
+    let drive = path.as_bytes();
+    if drive.len() >= 3 && drive[0] == b'/' && drive[1].is_ascii_alphabetic() && drive[2] == b':' {
+        Some(windows_slashes(&path[1..]))
+    } else {
+        Some(path).filter(|p| !p.is_empty())
+    }
+}
+
+/// The value of a text field (`<name>:"..."`) in protobuf text format.
+fn text_field_of_pbtxt(text: &str, name: &str) -> Option<String> {
+    let start = text.find(&format!("{}:\"", name))? + name.len() + 2;
+    let mut bytes = vec![];
+    let mut rest = text[start..].bytes();
+    while let Some(byte) = rest.next() {
+        match byte {
+            b'"' => return Some(String::from_utf8_lossy(&bytes).into_owned()),
+            b'\\' => match rest.next()? {
+                b'n' => bytes.push(b'\n'),
+                b't' => bytes.push(b'\t'),
+                b'r' => bytes.push(b'\r'),
+                // (an octal byte, eg. `\342`: how text other than ASCII is written)
+                first @ b'0'..=b'7' => {
+                    let mut value = (first - b'0') as u32;
+                    for _ in 0..2 {
+                        match rest.clone().next() {
+                            Some(digit @ b'0'..=b'7') => {
+                                value = value * 8 + (digit - b'0') as u32;
+                                rest.next();
+                            },
+                            _ => break,
+                        }
+                    }
+                    bytes.push(value as u8);
+                },
+                other => bytes.push(other),
+            },
+            byte => bytes.push(byte),
+        }
+    }
+    None
+}
+
+#[derive(Deserialize)]
+struct AntigravityStep {
+    step_index: Option<serde_json::Value>,
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    created_at: Option<String>,
+    content: Option<serde_json::Value>,
+    model: Option<String>,
+    input_tokens: Option<serde_json::Value>,
+    cache_read_tokens: Option<serde_json::Value>,
+    output_tokens: Option<serde_json::Value>,
+}
+
+/// The title Antigravity gives a conversation until it has one (the palette then shows its first
+/// prompt).
+const ANTIGRAVITY_NO_TITLE: &str = "New Conversation";
+/// The user's request in the user's message, and what Antigravity puts after it.
+const ANTIGRAVITY_REQUEST: &str = "<USER_REQUEST>";
+const ANTIGRAVITY_REQUEST_END: &str = "</USER_REQUEST>";
+const ANTIGRAVITY_NOT_TYPED: &[&str] = &["<ADDITIONAL_METADATA>", "<USER_SETTINGS_CHANGE>"];
+
+/// A count, as a number or (as protobuf writes 64-bit numbers in JSON) a string.
+fn json_count(value: Option<&serde_json::Value>) -> u64 {
+    match value {
+        Some(serde_json::Value::Number(n)) => n.as_u64().unwrap_or(0),
+        Some(serde_json::Value::String(s)) => s.parse().unwrap_or(0),
+        _ => 0,
+    }
+}
+
+fn read_antigravity_line(line: &str, conversation: &mut Conversation, messages: &mut Vec<Message>) {
+    let Ok(step) = serde_json::from_str::<AntigravityStep>(line) else {
+        return;
+    };
+    // a step of the model: its tokens (a step written again is counted once)
+    if let Some(model) = step.model.filter(|m| !m.trim().is_empty()) {
+        let id = step
+            .step_index
+            .as_ref()
+            .map(|i| json_count(Some(i)).to_string());
+        conversation.count_reply(
+            id,
+            ModelUsage {
+                model,
+                input: json_count(step.input_tokens.as_ref()),
+                cache_read: json_count(step.cache_read_tokens.as_ref()),
+                output: json_count(step.output_tokens.as_ref()),
+                ..Default::default()
+            },
+        );
+    }
+    let content = step
+        .content
+        .as_ref()
+        .and_then(|c| c.as_str())
+        .unwrap_or_default();
+    let (role, text) = match step.kind.as_deref() {
+        Some("USER_INPUT") => {
+            let text = match content.find(ANTIGRAVITY_REQUEST) {
+                Some(at) => {
+                    let request = &content[at + ANTIGRAVITY_REQUEST.len()..];
+                    &request[..request
+                        .find(ANTIGRAVITY_REQUEST_END)
+                        .unwrap_or(request.len())]
+                },
+                None => {
+                    let end = ANTIGRAVITY_NOT_TYPED
+                        .iter()
+                        .filter_map(|block| content.find(block))
+                        .min()
+                        .unwrap_or(content.len());
+                    &content[..end]
+                },
+            };
+            ("user", text)
+        },
+        Some("PLANNER_RESPONSE") => ("assistant", content),
+        // (tool calls, their output, errors)
+        _ => return,
+    };
+    let text = text.trim();
+    if text.is_empty() {
+        return;
+    }
+    let time = parse_time(step.created_at.as_deref()).unwrap_or(conversation.updated);
+    messages.push(Message {
+        role,
+        time,
+        text: truncate_chars(text, MAX_MESSAGE_CHARS),
+    });
+}
+
+// OpenCode: its sessions are in a SQLite database, `<data>/opencode.db`, which is opened
+// read-only. It is partway through a change of schema: `session` + `message` + `part` and
+// `session_v2` + `session_message` + `session_part` are both in use, and a session may be in
+// either or both (read from `session_v2` when it has its messages). Only these tables are read:
+// the database also keeps accounts and their credentials. Each session is turned into lines - one
+// with its title and folder, then one per message, with the message's text parts - which
+// `read_opencode_line` reads like those of a transcript file. The sessions of subagents (those
+// with a parent) are left out, as Claude's subagents are.
+
+struct OpenCodeHistory {
+    database: PathBuf,
+    // opened by `transcripts`, for `read`
+    connection: RefCell<Option<Connection>>,
+}
+
+/// How long to wait for OpenCode while it writes to the database.
+const OPENCODE_BUSY_TIMEOUT: Duration = Duration::from_secs(2);
+/// The title OpenCode gives a session until it has one (the palette then shows its first prompt).
+const OPENCODE_NO_TITLE: &str = "New session - ";
+
+impl HistorySource for OpenCodeHistory {
+    fn agent(&self) -> AiAgent {
+        AiAgent::OpenCode
+    }
+    fn transcripts(&self) -> Option<Vec<Transcript>> {
+        if !self.database.is_file() {
+            return Some(vec![]);
+        }
+        let connection = Connection::open_with_flags(
+            &self.database,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .ok()?;
+        connection.busy_timeout(OPENCODE_BUSY_TIMEOUT).ok()?;
+        let transcripts = opencode_sessions(&connection, &self.database)?;
+        *self.connection.borrow_mut() = Some(connection);
+        Some(transcripts)
+    }
+    fn read(&self, transcript: &Transcript, _from: u64) -> Option<(String, u64)> {
+        let connection = self.connection.borrow();
+        let lines = opencode_lines(connection.as_ref()?, &transcript.id).ok()?;
+        Some((lines, transcript.size))
+    }
+    fn read_line(&self, line: &str, conversation: &mut Conversation, messages: &mut Vec<Message>) {
+        read_opencode_line(line, conversation, messages)
+    }
+}
+
+/// OpenCode's sessions (but subagents'), from both schemas; `None` if neither can be read.
+fn opencode_sessions(connection: &Connection, database: &Path) -> Option<Vec<Transcript>> {
+    let mut sessions: BTreeMap<String, Transcript> = BTreeMap::new();
+    let mut readable = false;
+    for (session_table, message_table) in
+        [("session_v2", "session_message"), ("session", "message")]
+    {
+        let query = format!(
+            "SELECT s.id, s.time_updated, \
+             (SELECT count(*) FROM {messages} m WHERE m.session_id = s.id) \
+             FROM {sessions} s WHERE s.parent_id IS NULL",
+            sessions = session_table,
+            messages = message_table,
+        );
+        let Ok(mut statement) = connection.prepare(&query) else {
+            continue;
+        };
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<i64>>(1)?.unwrap_or(0).max(0) as u64,
+                row.get::<_, i64>(2)?.max(0) as u64,
+            ))
+        });
+        let Ok(rows) = rows else {
+            continue;
+        };
+        readable = true;
+        for (id, updated, messages) in rows.flatten() {
+            let session = sessions.entry(id.clone()).or_insert_with(|| Transcript {
+                path: format!("{}#{}", database.display(), id),
+                id,
+                size: 0,
+                modified: 0,
+                whole: true,
+            });
+            session.size = session.size.max(messages);
+            session.modified = session.modified.max(updated);
+        }
+    }
+    readable.then(|| sessions.into_values().collect())
+}
+
+/// A session of OpenCode as lines (see `read_opencode_line`): its title and folder, then its
+/// messages with their text parts.
+fn opencode_lines(connection: &Connection, id: &str) -> rusqlite::Result<String> {
+    let mut lines = String::new();
+    let mut line = |value: serde_json::Value| {
+        lines.push_str(&value.to_string());
+        lines.push('\n');
+    };
+    for table in ["session_v2", "session"] {
+        let query = format!("SELECT title, directory FROM {} WHERE id = ?1", table);
+        let found = connection.query_row(&query, [id], |row| {
+            Ok((
+                row.get::<_, Option<String>>(0)?,
+                row.get::<_, Option<String>>(1)?,
+            ))
+        });
+        if let Ok((title, directory)) = found {
+            line(serde_json::json!({"type": "session", "title": title, "directory": directory}));
+            break;
+        }
+    }
+    let json = |text: String| serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
+    let parts_of = |query: &str| -> rusqlite::Result<HashMap<String, Vec<serde_json::Value>>> {
+        let mut parts: HashMap<String, Vec<serde_json::Value>> = HashMap::new();
+        let mut statement = connection.prepare(query)?;
+        let rows = statement.query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        for (message, data) in rows.flatten() {
+            parts.entry(message).or_default().push(json(data));
+        }
+        Ok(parts)
+    };
+    // the new schema: a message's text may be in it or in its parts
+    let messages = connection
+        .prepare(
+            "SELECT id, type, time_created, data FROM session_message \
+             WHERE session_id = ?1 ORDER BY seq",
+        )
+        .and_then(|mut statement| {
+            statement
+                .query_map([id], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, Option<i64>>(2)?,
+                        row.get::<_, String>(3)?,
+                    ))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()
+        })
+        .unwrap_or_default();
+    if !messages.is_empty() {
+        let mut parts = parts_of(
+            "SELECT message_id, data FROM session_part \
+             WHERE session_id = ?1 AND type = 'text' ORDER BY message_id, ordinal",
+        )
+        .unwrap_or_default();
+        for (message, kind, time, data) in messages {
+            let parts = parts.remove(&message).unwrap_or_default();
+            line(
+                serde_json::json!({"type": kind, "time": time, "data": json(data), "parts": parts}),
+            );
+        }
+        return Ok(lines);
+    }
+    // the old schema: a message's text is in its parts
+    let mut parts = parts_of(
+        "SELECT message_id, data FROM part \
+         WHERE session_id = ?1 AND json_extract(data, '$.type') = 'text' \
+         ORDER BY time_created, id",
+    )?;
+    let mut statement = connection.prepare(
+        "SELECT id, time_created, data FROM message \
+         WHERE session_id = ?1 ORDER BY time_created, id",
+    )?;
+    let rows = statement.query_map([id], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, Option<i64>>(1)?,
+            row.get::<_, String>(2)?,
+        ))
+    })?;
+    for (message, time, data) in rows.flatten() {
+        let parts = parts.remove(&message).unwrap_or_default();
+        line(
+            serde_json::json!({"type": "message", "time": time, "data": json(data), "parts": parts}),
+        );
+    }
+    Ok(lines)
+}
+
+/// Reads a line `opencode_lines` made: the session's title and folder, or a message (`data` is
+/// OpenCode's, in either schema), its tokens and what it cost.
+fn read_opencode_line(line: &str, conversation: &mut Conversation, messages: &mut Vec<Message>) {
+    let Ok(entry) = serde_json::from_str::<serde_json::Value>(line) else {
+        return;
+    };
+    fn text_of(value: &serde_json::Value) -> Option<&str> {
+        value.as_str().filter(|t| !t.trim().is_empty())
+    }
+    if entry["type"] == "session" {
+        if let Some(title) = text_of(&entry["title"]).filter(|t| !t.starts_with(OPENCODE_NO_TITLE))
+        {
+            conversation.title = Some(title.to_owned());
+        }
+        if let Some(directory) = text_of(&entry["directory"]) {
+            conversation.cwd = Some(windows_slashes(directory));
+        }
+        return;
+    }
+    let data = &entry["data"];
+    // (`role` in the old schema; the new one has the message's type)
+    let role = match data["role"].as_str().or(entry["type"].as_str()) {
+        Some("user") => "user",
+        Some("assistant") => "assistant",
+        // (what OpenCode added, eg. reminders, summaries of compacted messages)
+        _ => return,
+    };
+    let tokens = &data["tokens"];
+    if role == "assistant" && tokens.is_object() {
+        let model = text_of(&data["modelID"])
+            .or(text_of(&data["model"]["id"]))
+            .unwrap_or("opencode")
+            .to_owned();
+        let count = |value: &serde_json::Value| value.as_u64().unwrap_or(0);
+        let usage = ModelUsage {
+            model: model.clone(),
+            input: count(&tokens["input"]),
+            cache_write_5m: count(&tokens["cache"]["write"]),
+            cache_read: count(&tokens["cache"]["read"]),
+            output: count(&tokens["output"]) + count(&tokens["reasoning"]),
+            cost: data["cost"].as_f64(),
+            ..Default::default()
+        };
+        conversation.usage_of(&model).add(&usage, 1);
+    }
+    let is_text = |item: &&serde_json::Value| {
+        item["type"] == "text" && item["synthetic"] != true && item["ignored"] != true
+    };
+    let mut texts: Vec<&str> = text_of(&data["text"]).into_iter().collect();
+    for items in [&data["content"], &entry["parts"]] {
+        if let Some(items) = items.as_array() {
+            texts.extend(
+                items
+                    .iter()
+                    .filter(is_text)
+                    .filter_map(|i| text_of(&i["text"])),
+            );
+        }
+    }
+    let text = texts.join("\n");
+    let text = text.trim();
+    if text.is_empty() {
+        return;
+    }
+    let time = entry["time"]
+        .as_u64()
+        .map_or(conversation.updated, |milliseconds| milliseconds / 1000);
+    messages.push(Message {
+        role,
+        time,
+        text: truncate_chars(text, MAX_MESSAGE_CHARS),
+    });
 }
 
 // Searching
@@ -2140,6 +2840,7 @@ mod tests {
             codex: None,
             archive: Some(root.join("cache").join(ARCHIVE_DIR)),
             mirror: Some(root.join("mirror")),
+            ..Default::default()
         };
         let dir = root.join("cache").join(INDEX_DIR);
         let conversations = |dir: &Path| -> Vec<Conversation> {
@@ -2265,6 +2966,7 @@ mod tests {
             codex: Some(codex.clone()),
             archive: None,
             mirror: None,
+            ..Default::default()
         };
         let dir = root.join("cache").join(INDEX_DIR);
         index(&dir, &sources).unwrap();
@@ -2466,6 +3168,7 @@ mod tests {
             codex: None,
             archive: None,
             mirror: None,
+            ..Default::default()
         };
         let dir = root.join("cache").join(INDEX_DIR);
         index(&dir, &sources).unwrap();
@@ -2590,6 +3293,7 @@ mod tests {
                 cache_write_1h: 50,
                 cache_read: 200,
                 output: 37,
+                cost: None,
             }]
         );
         // Codex: the model of the turn, and the session's tokens so far
@@ -2611,6 +3315,299 @@ mod tests {
                 ..Default::default()
             }]
         );
+    }
+
+    #[test]
+    fn antigravity_steps_are_read_without_what_it_adds_to_the_prompt() {
+        let mut conversation = Conversation::default();
+        let mut messages = vec![];
+        for line in [
+            r#"{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-14T23:55:42Z","content":"<USER_REQUEST>\nPolish the gizmo\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: 2026-12-14T15:55:42-08:00.\n</ADDITIONAL_METADATA>\n<USER_SETTINGS_CHANGE>\nThe user changed setting `Model Selection`.\n</USER_SETTINGS_CHANGE>"}"#,
+            r#"{"step_index":1,"source":"SYSTEM","type":"ERROR_MESSAGE","status":"DONE","error":"API error (attempt 1): Error 503","created_at":"2026-12-14T23:55:57Z"}"#,
+            r#"{"step_index":2,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-14T23:56:00Z","model":"gemini-4-hydrogen-high","input_tokens":9826,"cache_read_tokens":0,"output_tokens":78,"tool_calls":[{"name":"run_command","args":{"CommandLine":"echo hello"}}]}"#,
+            r#"{"step_index":3,"source":"MODEL","type":"RUN_COMMAND","status":"DONE","created_at":"2026-12-14T23:56:01Z","content":{"output":"hello"}}"#,
+            r#"{"step_index":4,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-14T23:56:02Z","model":"gemini-4-hydrogen-high","input_tokens":"10000","cache_read_tokens":"9000","output_tokens":"5","content":"Polished."}"#,
+            // (the same step again: counted once)
+            r#"{"step_index":4,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-14T23:56:02Z","model":"gemini-4-hydrogen-high","input_tokens":10000,"cache_read_tokens":9000,"output_tokens":5}"#,
+            r#"{"step_index":5,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-14T23:57:00Z","content":"and the widget\n<ADDITIONAL_METADATA>\nx\n</ADDITIONAL_METADATA>"}"#,
+            "not json",
+        ] {
+            read_antigravity_line(line, &mut conversation, &mut messages);
+        }
+        let read: Vec<(&str, &str)> = messages.iter().map(|m| (m.role, m.text.as_str())).collect();
+        assert_eq!(
+            read,
+            [
+                ("user", "Polish the gizmo"),
+                ("assistant", "Polished."),
+                ("user", "and the widget")
+            ]
+        );
+        assert_eq!(
+            messages[0].time,
+            parse_time(Some("2026-12-14T23:55:42Z")).unwrap()
+        );
+        assert_eq!(
+            conversation.usage,
+            [ModelUsage {
+                model: "gemini-4-hydrogen-high".to_owned(),
+                input: 19826,
+                cache_read: 9000,
+                output: 83,
+                ..Default::default()
+            }]
+        );
+    }
+
+    #[test]
+    fn antigravity_conversations_have_their_titles_and_folders() {
+        let root = temp_dir("antigravity");
+        let home = root.join("antigravity-cli");
+        let step = |text: &str| {
+            serde_json::json!({"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT",
+                "created_at": "2026-12-14T08:00:00Z",
+                "content": format!("<USER_REQUEST>\n{}\n</USER_REQUEST>", text)})
+            .to_string()
+                + "\n"
+        };
+        for (id, file, text) in [
+            ("aaa", "transcript_full.jsonl", "Plan the gizmo"),
+            ("bbb", "transcript.jsonl", "Name the widget"),
+            ("ccc", "transcript_full.jsonl", "Say hi"),
+            ("eee", "transcript_full.jsonl", "hello again"),
+        ] {
+            let logs = home
+                .join("brain")
+                .join(id)
+                .join(".system_generated")
+                .join("logs");
+            fs::create_dir_all(&logs).unwrap();
+            fs::write(logs.join(file), step(text)).unwrap();
+        }
+        // (a conversation with no transcript)
+        fs::create_dir_all(home.join("brain").join("ddd").join("scratch")).unwrap();
+        fs::create_dir_all(home.join("cache")).unwrap();
+        fs::write(
+            home.join("cache").join("conversation_metadata.json"),
+            serde_json::json!({"conversations": {
+                "aaa": {"summary": {"ID": "aaa", "Title": "Gizmo plan", "Preview": "Plan the gizmo",
+                    "WorkspaceURIs": ["file:///C:/Users/me/My%20repos/gizmo"], "Archived": false}},
+                "bbb": {"summary": {"ID": "bbb", "Title": "", "WorkspaceURIs": null}}
+            }})
+            .to_string(),
+        )
+        .unwrap();
+        fs::create_dir_all(home.join("annotations")).unwrap();
+        fs::write(
+            home.join("annotations").join("bbb.pbtxt"),
+            "title:\"Widget \\\"names\\\" \\342\\234\\223\"\n",
+        )
+        .unwrap();
+        fs::write(
+            home.join("annotations").join("eee.pbtxt"),
+            "title:\"New Conversation\"",
+        )
+        .unwrap();
+        fs::write(
+            home.join("cache").join("last_conversations.json"),
+            serde_json::json!({"C:\\repos\\widget": "bbb", "C:\\other": "aaa"}).to_string(),
+        )
+        .unwrap();
+        let sources = Sources {
+            antigravity: Some(home.clone()),
+            ..Default::default()
+        };
+        let dir = root.join("cache").join(INDEX_DIR);
+        index(&dir, &sources).unwrap();
+        let conversations: Vec<Conversation> =
+            serde_json::from_slice(&fs::read(dir.join(CONVERSATIONS_FILE)).unwrap()).unwrap();
+        let find = |id: &str| conversations.iter().find(|c| c.id == id).unwrap();
+        assert_eq!(conversations.len(), 4);
+        assert!(conversations.iter().all(|c| c.agent == "antigravity"));
+        let gizmo = find("aaa");
+        assert_eq!(gizmo.title.as_deref(), Some("Gizmo plan"));
+        assert_eq!(gizmo.cwd.as_deref(), Some("C:\\Users\\me\\My repos\\gizmo"));
+        assert_eq!(gizmo.first_prompt.as_deref(), Some("Plan the gizmo"));
+        let widget = find("bbb");
+        assert_eq!(widget.title.as_deref(), Some("Widget \"names\" ✓"));
+        assert_eq!(widget.cwd.as_deref(), Some("C:\\repos\\widget"));
+        assert!(widget.transcript.ends_with("transcript.jsonl"));
+        // (no title: the palette shows the first prompt)
+        assert_eq!(find("ccc").title, None);
+        assert_eq!(find("eee").title, None);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn file_uris_are_paths() {
+        assert_eq!(
+            path_of_file_uri("file:///C:/Users/me").as_deref(),
+            Some("C:\\Users\\me")
+        );
+        assert_eq!(
+            path_of_file_uri("file:///home/me/a%20b").as_deref(),
+            Some("/home/me/a b")
+        );
+        assert_eq!(path_of_file_uri("https://example.com"), None);
+    }
+
+    #[test]
+    fn opencode_messages_are_read_from_either_schema() {
+        let mut conversation = Conversation::default();
+        let mut messages = vec![];
+        for line in [
+            r#"{"type":"session","title":"Feedback options","directory":"C:/repos/wallpaper"}"#,
+            // the old schema: the text in the parts
+            r#"{"type":"message","time":1787763562840,"data":{"role":"user","time":{"created":1787763562840},"model":{"providerID":"opencode","modelID":"big-pickle"}},"parts":[{"type":"text","text":"the feedback options don't work"},{"type":"text","text":"<system-reminder>opened a file</system-reminder>","synthetic":true}]}"#,
+            r#"{"type":"message","time":1787763562866,"data":{"role":"assistant","cost":0.25,"tokens":{"total":8710,"input":6762,"output":156,"reasoning":4,"cache":{"write":10,"read":1792}},"modelID":"big-pickle","providerID":"opencode"},"parts":[]}"#,
+            // the new schema: the text in the message, or in its parts
+            r#"{"type":"user","time":1787763600000,"data":{"text":"and the email one","time":{"created":1787763600000}},"parts":[]}"#,
+            r#"{"type":"assistant","time":1787763601000,"data":{"agent":"build","model":{"providerID":"opencode","id":"big-pickle"},"content":[{"type":"reasoning","text":"hmm"},{"type":"tool","name":"read"},{"type":"text","text":"Fixed both."}],"cost":0.5,"tokens":{"input":100,"output":20,"reasoning":0,"cache":{"read":50,"write":0}}},"parts":[]}"#,
+            r#"{"type":"assistant","time":1787763602000,"data":{"model":{"id":"mimo-v2.6-flash-free"},"content":[],"cost":0,"tokens":{"input":40,"output":2,"cache":{"read":0,"write":0}}},"parts":[{"type":"text","text":"hi"}]}"#,
+            r#"{"type":"synthetic","time":1787763603000,"data":{"text":"<system-reminder>x</system-reminder>"},"parts":[]}"#,
+            r#"{"type":"idle","time":1787763604000,"data":{"outcome":"succeeded"},"parts":[]}"#,
+        ] {
+            read_opencode_line(line, &mut conversation, &mut messages);
+        }
+        assert_eq!(conversation.title.as_deref(), Some("Feedback options"));
+        assert_eq!(conversation.cwd.as_deref(), Some("C:\\repos\\wallpaper"));
+        let read: Vec<(&str, u64, &str)> = messages
+            .iter()
+            .map(|m| (m.role, m.time, m.text.as_str()))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                ("user", 1787763562, "the feedback options don't work"),
+                ("user", 1787763600, "and the email one"),
+                ("assistant", 1787763601, "Fixed both."),
+                ("assistant", 1787763602, "hi"),
+            ]
+        );
+        assert_eq!(
+            conversation.usage,
+            [
+                ModelUsage {
+                    model: "big-pickle".to_owned(),
+                    input: 6862,
+                    cache_write_5m: 10,
+                    cache_read: 1842,
+                    output: 180,
+                    cost: Some(0.75),
+                    ..Default::default()
+                },
+                ModelUsage {
+                    model: "mimo-v2.6-flash-free".to_owned(),
+                    input: 40,
+                    output: 2,
+                    cost: Some(0.0),
+                    ..Default::default()
+                }
+            ]
+        );
+        // a session OpenCode has not named yet
+        let mut untitled = Conversation::default();
+        read_opencode_line(
+            r#"{"type":"session","title":"New session - 2026-08-24T07:39:30.124Z","directory":"C:/repos"}"#,
+            &mut untitled,
+            &mut messages,
+        );
+        assert_eq!(untitled.title, None);
+    }
+
+    #[test]
+    fn opencode_sessions_are_indexed_from_both_schemas_once() {
+        let root = temp_dir("opencode");
+        let data = root.join("opencode");
+        fs::create_dir_all(&data).unwrap();
+        let database = Connection::open(data.join("opencode.db")).unwrap();
+        database
+            .execute_batch(
+                r#"
+                CREATE TABLE session (id TEXT PRIMARY KEY, parent_id TEXT, title TEXT, directory TEXT, time_created INTEGER, time_updated INTEGER);
+                CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
+                CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
+                CREATE TABLE session_v2 (id TEXT PRIMARY KEY, parent_id TEXT, title TEXT, directory TEXT, time_created INTEGER, time_updated INTEGER);
+                CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, time_updated INTEGER, data TEXT);
+                CREATE TABLE session_part (message_id TEXT, session_id TEXT, ordinal INTEGER, type TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
+                -- in the old schema only
+                INSERT INTO session VALUES ('ses_old', NULL, 'Old gizmo', 'C:/repos/old', 1000, 2000000);
+                INSERT INTO message VALUES ('msg_1', 'ses_old', 1000000, 1000000, '{"role":"user"}');
+                INSERT INTO part VALUES ('prt_1', 'msg_1', 'ses_old', 1000000, 1000000, '{"type":"text","text":"Fix the old gizmo"}');
+                INSERT INTO part VALUES ('prt_2', 'msg_1', 'ses_old', 1000000, 1000000, '{"type":"step-start"}');
+                -- in both: read from the new one
+                INSERT INTO session VALUES ('ses_both', NULL, 'Both widget', 'C:/repos/both', 1000, 3000000);
+                INSERT INTO message VALUES ('msg_2', 'ses_both', 3000000, 3000000, '{"role":"user"}');
+                INSERT INTO part VALUES ('prt_3', 'msg_2', 'ses_both', 3000000, 3000000, '{"type":"text","text":"Rename the widget"}');
+                INSERT INTO session_v2 VALUES ('ses_both', NULL, 'Both widget', 'C:/repos/both', 1000, 3000000);
+                INSERT INTO session_message VALUES ('msg_2', 'ses_both', 'user', 0, 3000000, 3000000, '{"text":"Rename the widget"}');
+                INSERT INTO session_message VALUES ('msg_3', 'ses_both', 'assistant', 1, 3000001, 3000001, '{"model":{"id":"big-pickle"},"content":[],"cost":0.1,"tokens":{"input":5,"output":1,"cache":{"read":0,"write":0}}}');
+                INSERT INTO session_part VALUES ('msg_3', 'ses_both', 0, 'text', 3000001, 3000001, '{"type":"text","text":"Renamed."}');
+                -- a subagent's: left out
+                INSERT INTO session_v2 VALUES ('ses_child', 'ses_both', 'Find code (@explore subagent)', 'C:/repos/both', 1000, 3000000);
+                INSERT INTO session_message VALUES ('msg_4', 'ses_child', 'user', 0, 3000000, 3000000, '{"text":"Find the code"}');
+                "#,
+            )
+            .unwrap();
+        drop(database);
+        let sources = Sources {
+            opencode: Some(data.clone()),
+            ..Default::default()
+        };
+        let dir = root.join("cache").join(INDEX_DIR);
+        index(&dir, &sources).unwrap();
+        let read = || -> Vec<Conversation> {
+            serde_json::from_slice(&fs::read(dir.join(CONVERSATIONS_FILE)).unwrap()).unwrap()
+        };
+        let conversations = read();
+        let found: Vec<(&str, &str, Option<&str>, u64)> = conversations
+            .iter()
+            .map(|c| {
+                (
+                    c.agent.as_str(),
+                    c.id.as_str(),
+                    c.title.as_deref(),
+                    c.messages,
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("opencode", "ses_both", Some("Both widget"), 2),
+                ("opencode", "ses_old", Some("Old gizmo"), 1),
+            ]
+        );
+        assert_eq!(conversations[0].usage[0].cost, Some(0.1));
+        assert_eq!(conversations[1].cwd.as_deref(), Some("C:\\repos\\old"));
+        assert_eq!(
+            conversations[1].first_prompt.as_deref(),
+            Some("Fix the old gizmo")
+        );
+        // a session that changed is read again, whole
+        let database = Connection::open(data.join("opencode.db")).unwrap();
+        database
+            .execute_batch(
+                r#"
+                INSERT INTO session_message VALUES ('msg_5', 'ses_both', 'user', 2, 4000000, 4000000, '{"text":"and the gadget"}');
+                UPDATE session_v2 SET time_updated = 4000000 WHERE id = 'ses_both';
+                "#,
+            )
+            .unwrap();
+        drop(database);
+        index(&dir, &sources).unwrap();
+        let conversations = read();
+        assert_eq!(conversations[0].messages, 3);
+        assert_eq!(conversations[0].usage[0].cost, Some(0.1));
+        assert_eq!(
+            conversations[0].last_prompt.as_deref(),
+            Some("and the gadget")
+        );
+        // a database that cannot be read keeps what was read of it
+        fs::write(data.join("opencode.db"), "not a database").unwrap();
+        index(&dir, &sources).unwrap();
+        assert!(read().iter().all(|c| !c.transcript_gone));
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

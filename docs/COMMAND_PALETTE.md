@@ -164,7 +164,8 @@ the palette's cache folder (`zellij_claude_session_stats.ps1`, or `.sh`): `<r>` 
 
 Agents:
 "Show agents" (its message is `show_agents`) lists every conversation with an AI agent on this
-machine - Claude Code and Codex, in Zellij or not, now or months ago - and searches what was said
+machine - Claude Code, Codex, Antigravity CLI (`agy`) and OpenCode, in Zellij or not, now or
+months ago - and searches what was said
 in them. It is apart from the AI tasks, which are prompts to run.
 - The header says which filters are on ("All conversations", or eg. "Claude · ~/source/repos/zellij
   · by creation"), and on the right what it is doing (reading the conversations, searching, how
@@ -187,7 +188,7 @@ in them. It is apart from the AI tasks, which are prompts to run.
     highlighted.
   - Sort: live first (then the latest; the best match first while searching), last updated, or
     created.
-  - Agent: all, or Claude or Codex, with how many each has.
+  - Agent: all, or one of the agents there are conversations with, with how many each has.
   - Show: all, or only the ones that run now.
   - Folder: all folders, the current one (the focused pane's working directory, with the folders
     under it), or one typed: on this row, typing (part of a path, eg. `zellij`, `~/src`) keeps the
@@ -209,7 +210,8 @@ in them. It is apart from the AI tasks, which are prompts to run.
   if it is archived) - in yazi if it is installed, else in a new terminal pane - and deleting it,
   or all the conversations shown (narrowed by the filters and the search): after asking, their
   transcripts (with their folders) are deleted and the index forgets them; those that run are
-  left out. <Alt s> switches between searching titles and the
+  left out, and so are Antigravity's and OpenCode's (they keep more of a conversation than the
+  transcript, so they are deleted in the agent). <Alt s> switches between searching titles and the
   entire conversation, <Alt z> turns fuzzy on and off, without opening the filters. These and the
   columns are kept from one time to the next (in the cache folder's `agent_search`); the other
   filters are reset when the palette closes.
@@ -217,7 +219,8 @@ in them. It is apart from the AI tasks, which are prompts to run.
   last active (the time and how long ago), how many messages, its id and transcript, then the
   tokens it used (in - with how many were read from the cache and written to it - and out), what
   they would cost at API prices, and both by model. Claude's prices are those of the usage meter;
-  Codex's are GPT-5's, an estimate for the models after it. <Enter> opens the preview, <Ctrl Enter>
+  Codex's are GPT-5's, an estimate for the models after it; OpenCode's cost is the one it counted
+  itself; Antigravity's is not known ("?"). <Enter> opens the preview, <Ctrl Enter>
   goes to it (or continues it), <Ctrl r> continues it in a new tab, <Esc> goes back.
 - Typing `in:<path>` (`in:"<path with spaces>"`) with the words keeps only the conversations in a
   folder whose path has it (eg. `in:repos/zellij`, `in:~/src`).
@@ -245,8 +248,10 @@ in them. It is apart from the AI tasks, which are prompts to run.
   when the words were found apart, only messages with all of them match), <Esc> goes back to the list as it was.
 - <Enter> in the preview, or <Ctrl Enter> on the list, goes to the conversation if it runs in a
   pane Zellij can reach (in this session or another one), and otherwise continues it in a new tab
-  (`claude --resume <id>`, `codex resume <id>`) - as a fork (`--fork-session`) if it runs
-  elsewhere, so that two agents never write to one conversation. <Ctrl r> always continues it in
+  (`claude --resume <id>`, `codex resume <id>`, `agy --conversation <id>`,
+  `opencode --session <id>`) - as a fork (`--fork-session`) if it runs elsewhere, so that two
+  agents never write to one conversation (Antigravity and OpenCode cannot fork: one of theirs
+  that runs is not continued). <Ctrl r> always continues it in
   a new tab.
 
 The palette cannot read the agents' files, so `zellij --agents <cache folder> index` (which the
@@ -262,14 +267,20 @@ conversation whose transcript was removed (eg. by Claude Code's `cleanupPeriodDa
 by default) stays in the index, with its messages, so it can still be found and previewed, but
 not continued (its details say "transcript deleted"). The index also counts the tokens of each
 conversation: in Claude Code's transcripts, each reply's usage (a reply written in several parts
-is counted once); in Codex's, the session's last total. Indexing runs `zellij --agents <cache folder> index [--archive-after <days>]`, continuing an
+is counted once); in Codex's, the session's last total; in Antigravity's, each step of the model;
+in OpenCode's, each reply, with what OpenCode says it cost. Indexing runs `zellij --agents <cache folder> index [--archive-after <days>]`, continuing an
 archived conversation `... restore claude <id>`, deleting `... delete` (the conversations listed
 in the cache folder's `agent_delete`). Searching runs `zellij --agents <cache folder> search
 [--fuzzy] [--in <folder>]... [--phrase <text>]... -- <words>`; which Claude
 Code processes run now comes from Claude Code's own files (`sessions/` in its config folder), read
 by `zellij --agents <cache folder> live` every few seconds, and what they do and where they run
 from the hooks of "Track Claude sessions" (below), when they are installed. They are read from
-`$CLAUDE_CONFIG_DIR` (or `~/.claude`) and `$CODEX_HOME` (or `~/.codex`).
+`$CLAUDE_CONFIG_DIR` (or `~/.claude`), `$CODEX_HOME` (or `~/.codex`), `~/.gemini/antigravity-cli`
+(the transcripts in `brain/`, the titles and folders in `cache/conversation_metadata.json`) and
+`$XDG_DATA_HOME/opencode` (or `~/.local/share/opencode`, on Windows too: its database
+`opencode.db`, opened read-only, of which only the session and message tables are read - both of
+the schemas it is moving between; a session changed is read again whole, and the sessions of
+subagents are left out).
 
 Tracking Claude sessions:
 "Track Claude sessions (install hooks)" (or the last entry of the task list, while they are not

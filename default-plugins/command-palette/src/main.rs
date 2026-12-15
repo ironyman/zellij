@@ -6559,7 +6559,7 @@ impl State {
                 MenuAction::AgentOpenTranscriptFolder,
             ));
         }
-        if entry.live.is_none() && entry.indexed {
+        if entry.live.is_none() && entry.indexed && agents::can_delete(&entry.agent) {
             entries.push((
                 "Delete this conversation".to_owned(),
                 "",
@@ -6590,12 +6590,13 @@ impl State {
     ) {
         let conversations: Vec<(String, String, String)> = entries
             .iter()
-            .filter(|e| e.live.is_none() && e.indexed)
+            .filter(|e| e.live.is_none() && e.indexed && agents::can_delete(&e.agent))
             .map(|e| (e.agent.clone(), e.id.clone(), e.title.clone()))
             .collect();
         if conversations.is_empty() {
             self.status = Some(Status::Error(
-                "nothing to delete (those that run are not)".to_owned(),
+                "nothing to delete (those that run are not, nor Antigravity's and OpenCode's)"
+                    .to_owned(),
             ));
             return;
         }
@@ -6995,13 +6996,21 @@ impl State {
                     count(stats.tokens_out())
                 ),
             ));
-            let (cost, all_known) = stats.cost();
+            let (cost, all_known) = entry.cost();
             let codex = stats.models.iter().any(|m| m.model.starts_with("gpt-"));
             lines.push((
                 "Cost".to_owned(),
                 format!(
-                    "≈ ${:.2} at API prices{}{}",
-                    cost,
+                    "{}{}{}",
+                    if entry.cost_is_counted() {
+                        format!(
+                            "${:.2}, as {} counted it",
+                            cost,
+                            agents::agent_label(&entry.agent)
+                        )
+                    } else {
+                        format!("≈ ${:.2} at API prices", cost)
+                    },
                     if codex { " (GPT-5's, an estimate)" } else { "" },
                     if all_known {
                         ""
@@ -7026,7 +7035,7 @@ impl State {
                     "", "input", "written", "read", "output", "cost"
                 ),
             ));
-            for model in &stats.models {
+            for model in &entry.usage {
                 lines.push((
                     String::new(),
                     format!(

@@ -1,5 +1,5 @@
-//! The Agents page: every conversation with an AI agent on this machine (Claude Code and Codex),
-//! the ones running now first, searched by what was said in them. It is apart from the AI tasks,
+//! The Agents page: every conversation with an AI agent on this machine (Claude Code, Codex,
+//! Antigravity and OpenCode), the ones running now first, searched by what was said in them. It is apart from the AI tasks,
 //! which are prompts to run.
 //!
 //! The palette cannot read the agents' files (it sees only its cache folder), so Zellij does:
@@ -14,6 +14,7 @@ use std::fs;
 
 use serde::Deserialize;
 use zellij_tile::prelude::run_command_with_env_variables_and_cwd;
+use zellij_utils::ai_agents::AiAgent;
 
 use crate::claude_sessions::{self, Session, SessionState};
 use crate::tasks::{self, HostCacheDir};
@@ -55,7 +56,7 @@ pub struct Conversation {
 }
 
 /// The tokens a conversation used with a model (as `zellij --agents index` counts them).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct ModelUsage {
     pub model: String,
     #[serde(default)]
@@ -68,6 +69,9 @@ pub struct ModelUsage {
     pub cache_read: u64,
     #[serde(default)]
     pub output: u64,
+    // what they cost in dollars, as the agent counted it (OpenCode does)
+    #[serde(default)]
+    pub cost: Option<f64>,
 }
 
 impl ModelUsage {
@@ -81,6 +85,11 @@ impl ModelUsage {
             cache_read: self.cache_read,
             output: self.output,
         }
+    }
+    /// What they cost in dollars: as the agent counted it, else at API prices if the model's
+    /// prices are known.
+    pub fn cost(&self) -> Option<f64> {
+        self.cost.or_else(|| self.tokens().cost())
     }
 }
 
@@ -876,6 +885,24 @@ impl Entry {
             ..Default::default()
         }
     }
+    /// What it cost in dollars (see `ModelUsage::cost`), and whether that is all of it (the
+    /// prices of some models may not be known).
+    pub fn cost(&self) -> (f64, bool) {
+        let costs: Vec<Option<f64>> = self
+            .usage
+            .iter()
+            .filter(|u| u.tokens().total_input() + u.output > 0 || u.cost.is_some())
+            .map(ModelUsage::cost)
+            .collect();
+        (
+            costs.iter().flatten().sum(),
+            costs.iter().all(Option::is_some),
+        )
+    }
+    /// Whether the agent counted what it cost (else it is estimated from API prices).
+    pub fn cost_is_counted(&self) -> bool {
+        !self.usage.is_empty() && self.usage.iter().all(|u| u.cost.is_some())
+    }
 }
 
 /// A path with the home folder as `~` (`C:\Users\<name>`, `/home/<name>`, `/Users/<name>`).
@@ -900,7 +927,7 @@ fn folder_name(path: &str) -> Option<&str> {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Filters {
     pub live_only: bool,
-    // "claude", "codex"
+    // the agent's name (see `AiAgent::name`)
     pub agent: Option<String>,
     pub folder: FolderFilter,
     pub sort: Sort,
@@ -1056,11 +1083,16 @@ pub fn agent_counts(entries: &[Entry]) -> Vec<(String, usize)> {
 }
 
 pub fn agent_label(agent: &str) -> &str {
-    match agent {
-        "claude" => "Claude",
-        "codex" => "Codex",
-        other => other,
-    }
+    AiAgent::from_name(agent).map_or(agent, |agent| agent.label())
+}
+
+/// Whether deleting a conversation of this agent deletes it (Antigravity and OpenCode keep more
+/// of it than the transcript the index reads).
+pub fn can_delete(agent: &str) -> bool {
+    matches!(
+        AiAgent::from_name(agent),
+        Some(AiAgent::Claude | AiAgent::Codex)
+    )
 }
 
 /// Every conversation: those in the index, with what runs now (from the hooks of Claude
@@ -1223,25 +1255,28 @@ fn title_of(title: Option<&str>, first_prompt: Option<&str>) -> String {
 }
 
 /// The command that continues a conversation in a new tab: as a fork (a new conversation with the
-/// same history) if it runs now, so that two agents do not write to one conversation.
+/// same history) if it runs now, so that two agents do not write to one conversation - not at
+/// all if it runs and the agent cannot fork (Antigravity, OpenCode).
 pub fn resume_command(entry: &Entry) -> Option<(String, Vec<String>)> {
     if entry.transcript_gone && entry.live.is_none() {
         return None;
     }
-    match entry.agent.as_str() {
-        "claude" => {
-            let mut args = vec!["--resume".to_owned(), entry.id.clone()];
+    let agent = AiAgent::from_name(&entry.agent)?;
+    let id = entry.id.clone();
+    let args = match agent {
+        AiAgent::Claude => {
+            let mut args = vec!["--resume".to_owned(), id];
             if entry.live.is_some() {
                 args.push("--fork-session".to_owned());
             }
-            Some((tasks::DEFAULT_AGENT.to_owned(), args))
+            return Some((tasks::DEFAULT_AGENT.to_owned(), args));
         },
-        "codex" => Some((
-            "codex".to_owned(),
-            vec!["resume".to_owned(), entry.id.clone()],
-        )),
-        _ => None,
-    }
+        AiAgent::Codex => vec!["resume".to_owned(), id],
+        _ if entry.live.is_some() => return None,
+        AiAgent::Antigravity => vec!["--conversation".to_owned(), id],
+        AiAgent::OpenCode => vec!["--session".to_owned(), id],
+    };
+    Some((agent.program().to_owned(), args))
 }
 
 /// A snippet from a little before the first of the words in it, so that the words show in a
@@ -1366,6 +1401,71 @@ mod tests {
             messages: 2,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn each_agent_continues_its_conversations_and_forks_only_where_it_can() {
+        let entry = |agent: &str, live: bool| Entry {
+            agent: agent.to_owned(),
+            id: "x1".to_owned(),
+            live: live.then_some((LiveState::Idle, None)),
+            ..Default::default()
+        };
+        let command = |agent: &str, live: bool| resume_command(&entry(agent, live));
+        let args = |args: &[&str]| args.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            command("claude", true),
+            Some((
+                "claude".to_owned(),
+                args(&["--resume", "x1", "--fork-session"])
+            ))
+        );
+        assert_eq!(
+            command("codex", false),
+            Some(("codex".to_owned(), args(&["resume", "x1"])))
+        );
+        assert_eq!(
+            command("antigravity", false),
+            Some(("agy".to_owned(), args(&["--conversation", "x1"])))
+        );
+        assert_eq!(
+            command("opencode", false),
+            Some(("opencode".to_owned(), args(&["--session", "x1"])))
+        );
+        // (they cannot fork: one that runs is not continued twice)
+        assert_eq!(command("antigravity", true), None);
+        assert_eq!(command("opencode", true), None);
+        assert_eq!(command("someone", false), None);
+        assert_eq!(agent_label("antigravity"), "Antigravity");
+        assert_eq!(agent_label("opencode"), "OpenCode");
+        assert_eq!(agent_label("someone"), "someone");
+        assert!(can_delete("claude") && can_delete("codex"));
+        assert!(!can_delete("antigravity") && !can_delete("opencode"));
+    }
+
+    #[test]
+    fn the_cost_an_agent_counted_is_used_over_api_prices() {
+        let usage = |model: &str, cost: Option<f64>| ModelUsage {
+            model: model.to_owned(),
+            input: 1_000_000,
+            cost,
+            ..Default::default()
+        };
+        let opencode = Entry {
+            usage: vec![
+                usage("big-pickle", Some(0.5)),
+                usage("mimo-free", Some(0.0)),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(opencode.cost(), (0.5, true));
+        assert!(opencode.cost_is_counted());
+        let claude = Entry {
+            usage: vec![usage("claude-opus-5-5", None), usage("gemini-4", None)],
+            ..Default::default()
+        };
+        assert_eq!(claude.cost(), (4.0, false));
+        assert!(!claude.cost_is_counted());
     }
 
     #[test]
