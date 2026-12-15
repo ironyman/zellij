@@ -7459,7 +7459,9 @@ impl State {
                 text = text.color_range(3, title_start + position..title_start + position + 1);
             }
             if compact {
-                let detail_start = 1 + mark.chars().count() + title_width + 2;
+                // (where the title ends as shown: cut short, it ends before `title_width`, and the
+                // columns after it must not be dimmed from the middle of one)
+                let detail_start = 1 + left_len.min(mark.chars().count() + title_width + 2);
                 if detail_start < badge_start {
                     text = text.dim_range(detail_start..badge_start);
                     for range in agents::word_ranges(&line, words) {
