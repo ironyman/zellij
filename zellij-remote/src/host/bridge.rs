@@ -131,9 +131,13 @@ fn status_answer(
 fn answer_unconnected(config: &Config, request: rpc::Request, phase: Value) -> bool {
     match request.command.as_str() {
         "status" => {
-            let _ = request
-                .reply
-                .send(status_answer(config, false, &HashMap::new(), &HashMap::new(), phase));
+            let _ = request.reply.send(status_answer(
+                config,
+                false,
+                &HashMap::new(),
+                &HashMap::new(),
+                phase,
+            ));
             false
         },
         "stop" => {
@@ -165,6 +169,8 @@ pub fn set_owner(session: Option<String>) {
 /// What the bridge knows about the tasks and sessions.
 struct Watch {
     files: state::Files,
+    /// Claude Code's sessions, from its own files (see `claude_live`)
+    live: Option<super::claude_live::LiveSessions>,
     host: Value,
     notify_sessions: bool,
     modified: (Option<SystemTime>, Option<SystemTime>),
@@ -180,6 +186,14 @@ impl Watch {
     fn poll(&mut self, force: bool) {
         let modified = self.files.modified();
         if !force && self.loaded && modified == self.modified {
+            // (Claude's own files are not among the palette's: they are read each time)
+            if self.live.is_some() {
+                let tasks = self.tasks.clone();
+                let sessions = self.load_sessions(&tasks);
+                if sessions != self.sessions {
+                    self.sessions_changed(sessions);
+                }
+            }
             return;
         }
         self.modified = modified;
@@ -187,10 +201,7 @@ impl Watch {
             log!("{:#}", e);
             self.tasks.clone()
         });
-        let sessions = self.files.load_sessions().unwrap_or_else(|e| {
-            log!("{:#}", e);
-            self.sessions.clone()
-        });
+        let sessions = self.load_sessions(&tasks);
         if self.loaded {
             self.found.extend(notify::task_changes(&self.tasks, &tasks));
             if self.notify_sessions {
@@ -206,6 +217,30 @@ impl Watch {
         self.tasks = tasks;
         self.sessions = sessions;
         self.loaded = true;
+    }
+
+    /// Claude Code's sessions, from its own files, as the palette lists them: those running in a
+    /// Zellij pane, and those that ended lately (see `claude_live`).
+    fn load_sessions(&mut self, tasks: &[Task]) -> Vec<ClaudeSession> {
+        let Some(live) = self.live.as_mut() else {
+            return vec![];
+        };
+        let mut sessions = live.load();
+        super::claude_live::link_task_runs(&mut sessions, tasks);
+        sessions
+    }
+
+    fn sessions_changed(&mut self, sessions: Vec<ClaudeSession>) {
+        if self.notify_sessions {
+            let titles = &mut self.titles;
+            self.found.extend(notify::session_changes(
+                &self.sessions,
+                &sessions,
+                &mut |s| titles.get(s),
+            ));
+        }
+        self.titles.forget_others(&sessions);
+        self.sessions = sessions;
     }
 
     fn state(&mut self) -> Value {
@@ -236,6 +271,9 @@ pub async fn run(files: Files, zellij: String) -> Result<()> {
         files: state::Files {
             cache_dir: files.cache_dir.clone(),
         },
+        live: super::claude_live::LiveSessions::default_dir()
+            .filter(|dir| dir.join("sessions").is_dir())
+            .map(super::claude_live::LiveSessions::new),
         host: json!({"name": config.name, "os": std::env::consts::OS, "version": env!("CARGO_PKG_VERSION")}),
         notify_sessions: config.notify_sessions,
         modified: (None, None),
@@ -427,6 +465,8 @@ impl Drop for Peer {
 
 struct Subscription {
     device: String,
+    /// When it was made (the higher, the newer), see `make_room`.
+    number: u64,
     task: JoinHandle<()>,
     /// (only when attached with a size)
     resize: Option<mpsc::UnboundedSender<PaneSize>>,
@@ -830,7 +870,10 @@ impl<'a> Bridge<'a> {
         }
         let name = self.name(device);
         let bye = json!({"t": "bye", "reason": "disconnected by the computer"});
-        if let Err(e) = self.send(sink, device, &bye).await {
+        // (over the relay: a direct path goes with the peer right below, its writer stopped
+        // before it would get to the message - and the device, seeing only that the direct
+        // connection was lost, would go on relaying to a bridge that no longer knows it)
+        if let Err(e) = self.send_by(sink, device, &bye, false).await {
             log!("{}: could not say goodbye: {:#}", name, e);
         }
         self.peers.remove(device);
@@ -920,6 +963,22 @@ impl<'a> Bridge<'a> {
         S: SinkExt<Message> + Unpin,
         S::Error: std::error::Error + Send + Sync + 'static,
     {
+        self.send_by(sink, device, message, true).await
+    }
+
+    /// Sends a message to a device, over its direct path if it has one and `direct`, else
+    /// through the relay.
+    async fn send_by<S>(
+        &mut self,
+        sink: &mut S,
+        device: &str,
+        message: &Value,
+        direct: bool,
+    ) -> Result<()>
+    where
+        S: SinkExt<Message> + Unpin,
+        S::Error: std::error::Error + Send + Sync + 'static,
+    {
         let Some(peer) = self.peers.get_mut(device) else {
             return Ok(());
         };
@@ -927,10 +986,11 @@ impl<'a> Bridge<'a> {
             return Ok(());
         };
         for frame in session.seal_message(message.to_string().as_bytes()) {
-            let sent = peer
-                .direct
-                .as_ref()
-                .map_or(false, |direct| direct.send(frame.clone()));
+            let sent = direct
+                && peer
+                    .direct
+                    .as_ref()
+                    .map_or(false, |path| path.send(frame.clone()));
             if !sent {
                 let relayed = json!({"t": "relay", "to": device, "d": encode(&frame)});
                 sink.send(Message::text(relayed.to_string())).await?;
@@ -1224,16 +1284,7 @@ impl<'a> Bridge<'a> {
         if size.is_some() && !self.shared.allow_pane_input {
             bail!("changing panes is turned off on this computer");
         }
-        self.subscriptions.retain(|_, s| !s.task.is_finished());
-        if self
-            .subscriptions
-            .values()
-            .filter(|s| s.device == device)
-            .count()
-            >= MAX_SUBSCRIPTIONS_PER_DEVICE
-        {
-            bail!("too many attached panes");
-        }
+        self.make_room(device, out);
         let mut subscription = self
             .shared
             .zellij
@@ -1287,6 +1338,7 @@ impl<'a> Bridge<'a> {
             sub.clone(),
             Subscription {
                 device: device.to_owned(),
+                number: self.next_subscription,
                 task,
                 resize,
             },
@@ -1307,16 +1359,7 @@ impl<'a> Bridge<'a> {
         let (path, context) = chat_source(&self.shared, sessions, device, params)?;
         let limits = transcript::Limits::brief(params["everything"].as_bool().unwrap_or(false));
         let mut end = params["after"].as_u64().unwrap_or(0);
-        self.subscriptions.retain(|_, s| !s.task.is_finished());
-        if self
-            .subscriptions
-            .values()
-            .filter(|s| s.device == device)
-            .count()
-            >= MAX_SUBSCRIPTIONS_PER_DEVICE
-        {
-            bail!("too many attached panes and followed sessions");
-        }
+        self.make_room(device, out);
         self.next_subscription += 1;
         let sub = format!("s{}", self.next_subscription);
         let (out, device_id, sub_id) = (out.clone(), device.to_owned(), sub.clone());
@@ -1366,6 +1409,7 @@ impl<'a> Bridge<'a> {
             sub.clone(),
             Subscription {
                 device: device.to_owned(),
+                number: self.next_subscription,
                 task,
                 resize: None,
             },
@@ -1387,6 +1431,37 @@ impl<'a> Bridge<'a> {
                 Ok(json!({}))
             },
             _ => bail!("no such subscription"),
+        }
+    }
+
+    /// Makes room for one more subscription of a device: past `MAX_SUBSCRIPTIONS_PER_DEVICE`, its
+    /// oldest ones end (it is told they closed). A device can lose track of a subscription - the
+    /// answer to its attach lost when the link went, or a pane closed on it while it was
+    /// reconnecting - and those were never detached: they added up until it could attach nothing
+    /// ("too many attached panes"), short of reconnecting.
+    fn make_room(&mut self, device: &str, out: &mpsc::UnboundedSender<Outgoing>) {
+        self.subscriptions.retain(|_, s| !s.task.is_finished());
+        loop {
+            let of_device = self
+                .subscriptions
+                .iter()
+                .filter(|(_, s)| s.device == device);
+            if of_device.clone().count() < MAX_SUBSCRIPTIONS_PER_DEVICE {
+                return;
+            }
+            let Some(oldest) = of_device
+                .min_by_key(|(_, s)| s.number)
+                .map(|(sub, _)| sub.clone())
+            else {
+                return;
+            };
+            if let Some(subscription) = self.subscriptions.remove(&oldest) {
+                subscription.task.abort();
+            }
+            let _ = out.send((
+                device.to_owned(),
+                json!({"t": "stream", "sub": oldest, "kind": "closed", "error": "replaced by a newer one (too many attached panes)"}),
+            ));
         }
     }
 
@@ -1546,6 +1621,7 @@ async fn handle(
             | "pane.focus"
             | "zellij.new_tab"
             | "zellij.new_agent_tab"
+            | "zellij.start_session"
     );
     if types_into_panes && !shared.allow_pane_input {
         bail!("not allowed");
@@ -1629,6 +1705,15 @@ async fn handle(
         },
         "zellij.sessions" => Ok(json!({"sessions": zellij.sessions().await?})),
         "zellij.panes" => Ok(json!({"panes": zellij.panes(param(params, "session")?).await?})),
+        "zellij.start_session" => {
+            // (no name: one made up, as Zellij would)
+            let session = match params["session"].as_str().map(str::trim) {
+                Some(name) if !name.is_empty() => name.to_owned(),
+                _ => new_session_name(),
+            };
+            zellij.start_session(&session).await?;
+            Ok(json!({"session": session}))
+        },
         "zellij.new_tab" | "zellij.new_agent_tab" => {
             let text = |key: &str| {
                 params[key]
@@ -1647,7 +1732,9 @@ async fn handle(
                     .new_agent_tab(session, param(params, "agent")?, cwd.as_deref())
                     .await?
             } else {
-                zellij.new_tab(session, text("name"), cwd.as_deref()).await?
+                zellij
+                    .new_tab(session, text("name"), cwd.as_deref())
+                    .await?
             };
             Ok(json!({"panes": panes}))
         },
@@ -1744,6 +1831,15 @@ async fn handle(
             })
             .await?
         },
+        "fs.list" => {
+            let text = params["path"].as_str().unwrap_or("").to_owned();
+            let home = shared.home.clone();
+            // (it reads a folder: off the bridge's threads)
+            tokio::task::spawn_blocking(move || {
+                super::folders::list(&text, std::path::Path::new(&home))
+            })
+            .await?
+        },
         "file.read" => {
             let token = param(params, "token")?.to_owned();
             let offset = params["offset"].as_u64().unwrap_or(0);
@@ -1760,9 +1856,27 @@ async fn handle(
     }
 }
 
+/// A name for a session started from a device without one: `phone-` and four letters or digits.
+fn new_session_name() -> String {
+    use rand_core::{OsRng, RngCore};
+    const CHARS: &[u8] = b"abcdefghijkmnpqrstuvwxyz23456789";
+    let suffix: String = (0..4)
+        .map(|_| CHARS[(OsRng.next_u32() as usize) % CHARS.len()] as char)
+        .collect();
+    format!("phone-{}", suffix)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_made_up_session_name_is_one_zellij_takes() {
+        let name = new_session_name();
+        assert!(name.starts_with("phone-") && name.len() == 10, "{}", name);
+        assert!(super::super::zellij::check_session_name(&name).is_ok());
+        assert_ne!(name, new_session_name());
+    }
 
     #[test]
     fn pushes_say_only_what_is_allowed() {

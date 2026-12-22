@@ -20,8 +20,10 @@
 //! `zellij bridge <command>` runs these with the palette's cache folder.
 
 pub mod bridge;
+pub mod claude_live;
 pub mod config;
 pub mod files;
+pub mod folders;
 pub mod notify;
 pub mod rpc;
 pub mod state;

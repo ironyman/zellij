@@ -153,6 +153,7 @@ Bridge -> device: `{t: "state", state}` on every change, `{t: "notify", notifica
 | `zellij.panes` | `{session}` | `{panes: [{id, kind, title, tab_name, tab_position, command, cwd, focused, floating, exited, rows, columns}]}` |
 | `zellij.new_tab` | `{session, name?, cwd?}` | `{panes}`: the new tab's panes, terminals first (`cwd` on the host, `~` its home folder) |
 | `zellij.new_agent_tab` | `{session, agent, cwd?}` | `{panes}`: a new tab running an AI agent (`claude`, `codex`, `opencode` or `antigravity`) in `cwd`, else the focused pane's folder; an error when it isn't installed |
+| `zellij.start_session` | `{session?}` | `{session}`: starts the session in the background, with no terminal attached, and returns once it runs: an exited one comes back from its saved layout (its panes' commands run again as the computer's resurrection settings say), another name is a new session; without a name, one is made up (`phone-` and four letters or digits). Nothing to do for a session that runs. Needs the computer's "type into panes" permission |
 | `pane.attach` | `{session, pane, scrollback?, columns?, rows?}` | `{sub}`, then `stream` messages; with `columns` and `rows`, the pane's tab is fitted to that size, as for a terminal of that size |
 | `pane.resize` | `{sub, columns, rows}` | `{}` (a pane attached with a size, at another size) |
 | `pane.detach` | `{sub}` | `{}` |
@@ -164,6 +165,7 @@ Bridge -> device: `{t: "state", state}` on every change, `{t: "notify", notifica
 | `session.entry` | `{id, agent?, offset}` | `{messages}`: the messages of the transcript line at `offset` (a message's `offset`), whole - texts not cut, images with their `data` |
 | `file.find` | `{session, pane, row?, column?}` | `{files: [{token, name, text, path, kind, mime, size, row, column, under}]}`: the images, videos and text files whose paths the pane shows (resolved against its folder), nearest to `row` and `column` first (`under`: the one there) |
 | `file.read` | `{token, offset, length}` | `{data, size, eof}`: up to 256 KiB of a file `file.find` offered to this device (`data` in base64) |
+| `fs.list` | `{path}` | `{path, parent, separator, home, entries: [{name, dir, size, modified}], more}`: the names in a folder on the computer (`~` and an empty path are the home folder; a relative path is in it), the folders first, at most 2000; for picking where a new tab or session starts. Never what a file holds |
 
 The state: `{host: {name, os, version}, updated, tasks: [...], sessions: [...]}`; task ids (64-bit
 on the host) are strings, times are seconds since the epoch. A task has `id, prompt, cwd, agent,

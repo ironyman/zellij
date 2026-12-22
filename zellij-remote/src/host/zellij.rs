@@ -15,6 +15,8 @@ const MAX_MESSAGE_CHARS: usize = 16_000;
 /// (generous: a busy session can take a few seconds to take a command, and a command that
 /// timed out may still have been carried out - typed twice, if it is sent again)
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long a session started in the background has to show up as running.
+const START_SESSION_TIMEOUT: Duration = Duration::from_secs(10);
 /// The AI agents Zellij can open in a tab (`zellij action new-agent-tab`)
 pub const AI_AGENTS: [&str; 4] = ["claude", "codex", "opencode", "antigravity"];
 
@@ -134,6 +136,34 @@ impl Zellij {
             bail!("zellij {}: {}", args.first().unwrap_or(&""), message.trim());
         }
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
+    /// Starts a session in the background, with no terminal attached: an exited one comes back
+    /// from its saved layout (its panes' commands run again as the resurrection settings say),
+    /// any other name is a new session. Nothing to do for one that runs. Returns once it runs.
+    pub async fn start_session(&self, session: &str) -> Result<()> {
+        let session = check_session_name(session)?;
+        let running = |sessions: &[Value]| {
+            sessions
+                .iter()
+                .any(|s| s["name"] == session && s["exited"] == false)
+        };
+        if running(&self.sessions().await?) {
+            return Ok(());
+        }
+        self.run(None, &["attach", "--create-background", session])
+            .await?;
+        // (the command returns once it asked for the session: the server may still be starting)
+        let deadline = tokio::time::Instant::now() + START_SESSION_TIMEOUT;
+        loop {
+            if running(&self.sessions().await?) {
+                return Ok(());
+            }
+            if tokio::time::Instant::now() >= deadline {
+                bail!("session {} did not start", session);
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
     }
 
     pub async fn sessions(&self) -> Result<Vec<Value>> {

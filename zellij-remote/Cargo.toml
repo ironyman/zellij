@@ -11,7 +11,7 @@ description = "Zellij Remote: end-to-end encrypted, hole punched links between Z
 [features]
 default = ["host"]
 # the bridge: the side that runs next to Zellij (drives it through its CLI)
-host = ["dep:kdl", "dep:qrcode"]
+host = ["dep:kdl", "dep:qrcode", "dep:sysinfo"]
 
 [dependencies]
 anyhow = "1.0"
@@ -27,6 +27,7 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sha2 = "0.10"
 subtle = "2.6"
+sysinfo = { version = "0.39.5", default-features = false, features = ["system"], optional = true }
 tokio = { version = "1.40", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util", "process", "fs", "signal", "io-std"] }
 tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect", "handshake", "__rustls-tls"] }
 ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
