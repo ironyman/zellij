@@ -260,18 +260,48 @@ fn shared_event_context(
 
 #[derive(Debug, Default)]
 pub(crate) struct HoverGenerations {
-    latest: HashMap<(PluginId, ClientId), u64>,
+    latest: HashMap<(PluginId, ClientId, u8), u64>,
+}
+
+/// Events that say how things are now (where the mouse hovers, the panes, the tabs): a plugin
+/// only needs the latest of each kind, so one queued behind a newer one of its kind is skipped.
+/// Otherwise, while the layout changes with every step of a drag, every plugin would update
+/// and render for every step, piling up behind the pointer. Their kind, for `HoverGenerations`.
+pub(crate) fn latest_only_kind(event: &Event) -> Option<u8> {
+    match event {
+        Event::Mouse(zellij_utils::data::Mouse::Hover(..))
+        | Event::MouseWithModifiers(zellij_utils::data::Mouse::Hover(..), _) => Some(0),
+        Event::PaneUpdate(..) => Some(1),
+        Event::TabUpdate(..) => Some(2),
+        _ => None,
+    }
 }
 
 impl HoverGenerations {
+    #[allow(dead_code)] // (tests)
     pub fn queue(&mut self, plugin_id: PluginId, client_id: ClientId) -> u64 {
-        let generation = self.latest.entry((plugin_id, client_id)).or_insert(0);
+        self.queue_kind(plugin_id, client_id, 0)
+    }
+    #[allow(dead_code)] // (tests)
+    pub fn is_superseded(&self, plugin_id: PluginId, client_id: ClientId, generation: u64) -> bool {
+        self.is_superseded_kind(plugin_id, client_id, 0, generation)
+    }
+    /// Notes an event of `kind` (see `latest_only_kind`) queued for a plugin: its generation.
+    pub fn queue_kind(&mut self, plugin_id: PluginId, client_id: ClientId, kind: u8) -> u64 {
+        let generation = self.latest.entry((plugin_id, client_id, kind)).or_insert(0);
         *generation += 1;
         *generation
     }
-    pub fn is_superseded(&self, plugin_id: PluginId, client_id: ClientId, generation: u64) -> bool {
+    /// Whether a newer event of `kind` was queued for the plugin after the one of `generation`.
+    pub fn is_superseded_kind(
+        &self,
+        plugin_id: PluginId,
+        client_id: ClientId,
+        kind: u8,
+        generation: u64,
+    ) -> bool {
         self.latest
-            .get(&(plugin_id, client_id))
+            .get(&(plugin_id, client_id, kind))
             .map(|latest| *latest != generation)
             .unwrap_or(false)
     }
@@ -1252,11 +1282,20 @@ impl WasmBridge {
             .set_size(pid, new_rows, new_columns);
         if let Some(instance_id) = self.shared_slot_owner.get(&pid).copied() {
             let _s = shutdown_sender.clone();
+            let resize = super::shared::note_slot_resize(pid);
             self.plugin_executor.execute_for_plugin(
                 instance_id,
                 move |senders, plugin_map, _connected_clients, _plugin_cache, _engine| {
                     let _s = _s;
-                    resize_job(senders, plugin_map, instance_id, pid, new_rows, new_columns);
+                    resize_job(
+                        senders,
+                        plugin_map,
+                        instance_id,
+                        pid,
+                        new_rows,
+                        new_columns,
+                        resize,
+                    );
                 },
             );
             return Ok(());
@@ -1401,16 +1440,16 @@ impl WasmBridge {
                         || event_type == EventType::PermissionRequestResult)
                         && Self::message_is_directed_at_plugin(pid, cid, plugin_id, client_id)
                     {
-                        let hover_generation = if is_hover(&event) {
-                            Some(
-                                self.latest_hovers
-                                    .lock()
-                                    .unwrap()
-                                    .queue(*plugin_id, *client_id),
+                        let hover_generation = latest_only_kind(&event).map(|kind| {
+                            (
+                                kind,
+                                self.latest_hovers.lock().unwrap().queue_kind(
+                                    *plugin_id,
+                                    *client_id,
+                                    kind,
+                                ),
                             )
-                        } else {
-                            None
-                        };
+                        });
                         let latest_hovers = self.latest_hovers.clone();
                         // Execute directly on pinned thread (no async I/O needed for event processing)
                         plugin_executor.execute_for_plugin(*plugin_id, {
@@ -1426,11 +1465,11 @@ impl WasmBridge {
                                   _plugin_cache,
                                   _engine| {
                                 let _s = _s; // guard to allow the task to complete before cleanup/shutdown
-                                if let Some(generation) = hover_generation {
+                                if let Some((kind, generation)) = hover_generation {
                                     let superseded = latest_hovers
                                         .lock()
                                         .unwrap()
-                                        .is_superseded(plugin_id, client_id, generation);
+                                        .is_superseded_kind(plugin_id, client_id, kind, generation);
                                     if superseded {
                                         return;
                                     }
@@ -3886,11 +3925,43 @@ impl WasmBridge {
         }
         for (instance_id, events) in batches {
             let _s = shutdown_sender.clone();
+            // (the events that only the latest of matters: skipped if a newer one of their kind
+            // was queued behind them, see `latest_only_kind`)
+            let generations: Vec<Option<(ClientId, u8, u64)>> = events
+                .iter()
+                .map(|(event, context, _)| {
+                    latest_only_kind(event).map(|kind| {
+                        let client_id = context.client_id.unwrap_or(0);
+                        let generation = self.latest_hovers.lock().unwrap().queue_kind(
+                            instance_id,
+                            client_id,
+                            kind,
+                        );
+                        (client_id, kind, generation)
+                    })
+                })
+                .collect();
+            let latest_hovers = self.latest_hovers.clone();
             self.plugin_executor.execute_for_plugin(
                 instance_id,
                 move |senders, plugin_map, _connected_clients, _plugin_cache, _engine| {
                     let _s = _s;
-                    apply_events_job(senders, plugin_map, instance_id, events);
+                    let events: Vec<SharedEventBatchEntry> = {
+                        let latest = latest_hovers.lock().unwrap();
+                        events
+                            .into_iter()
+                            .zip(generations)
+                            .filter(|(_, generation)| match generation {
+                                Some((client_id, kind, generation)) => !latest
+                                    .is_superseded_kind(instance_id, *client_id, *kind, *generation),
+                                None => true,
+                            })
+                            .map(|(entry, _)| entry)
+                            .collect()
+                    };
+                    if !events.is_empty() {
+                        apply_events_job(senders, plugin_map, instance_id, events);
+                    }
                 },
             );
         }
@@ -4522,6 +4593,7 @@ fn change_host_dir_of_running_plugin(
     Ok(())
 }
 
+#[allow(dead_code)] // (tests)
 pub(crate) fn is_hover(event: &Event) -> bool {
     matches!(
         event,

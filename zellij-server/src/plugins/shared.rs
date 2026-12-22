@@ -811,6 +811,32 @@ pub fn client_job(
     }
 }
 
+/// The latest resize asked for of each slot (see `note_slot_resize`).
+static LATEST_SLOT_RESIZE: Mutex<Option<std::collections::HashMap<PluginId, u64>>> =
+    Mutex::new(None);
+static SLOT_RESIZES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Notes a resize of a slot: its number, for `resize_job` to tell whether a newer one is queued
+/// behind it (a pane resized with the mouse is resized for every cell the pointer crosses; each
+/// resize renders the plugin, and those would pile up behind the pointer).
+pub fn note_slot_resize(slot_id: PluginId) -> u64 {
+    let resize = SLOT_RESIZES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    if let Ok(mut latest) = LATEST_SLOT_RESIZE.lock() {
+        latest
+            .get_or_insert_with(std::collections::HashMap::new)
+            .insert(slot_id, resize);
+    }
+    resize
+}
+
+fn is_latest_slot_resize(slot_id: PluginId, resize: u64) -> bool {
+    LATEST_SLOT_RESIZE
+        .lock()
+        .ok()
+        .and_then(|latest| latest.as_ref().and_then(|l| l.get(&slot_id).copied()))
+        .map_or(true, |latest| latest == resize)
+}
+
 pub fn resize_job(
     senders: ThreadSenders,
     plugin_map: Arc<Mutex<PluginMap>>,
@@ -818,7 +844,12 @@ pub fn resize_job(
     slot_id: PluginId,
     rows: usize,
     columns: usize,
+    resize: u64,
 ) {
+    // (a newer resize of the slot is queued: that one renders it)
+    if !is_latest_slot_resize(slot_id, resize) {
+        return;
+    }
     let Some((running_plugin, _subscriptions)) = lookup(&plugin_map, instance_id) else {
         return;
     };

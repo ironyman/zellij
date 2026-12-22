@@ -501,7 +501,19 @@ pub trait ServerOsApi: Send + Sync {
     fn clear_terminal_id(&self, terminal_id: u32) -> Result<()>;
     fn cache_resizes(&mut self) {}
     fn apply_cached_resizes(&mut self) {}
+    /// The resizes cached (see `cache_resizes`), no longer cached, for the caller to make (see
+    /// `resize_terminal_now`): `None` if this does not cache them.
+    fn take_cached_resizes(&mut self) -> Option<Vec<(u32, TerminalSize)>> {
+        None
+    }
+    /// Resizes a terminal now, even while resizes are cached.
+    fn resize_terminal_now(&self, id: u32, size: TerminalSize) -> Result<()> {
+        self.set_terminal_size_using_terminal_id(id, size.0, size.1, size.2, size.3)
+    }
 }
+
+/// A terminal's size: columns, rows, and its width and height in pixels if known.
+pub type TerminalSize = (u16, u16, Option<u16>, Option<u16>);
 
 impl ServerOsApi for ServerOsInputOutput {
     fn set_terminal_size_using_terminal_id(
@@ -833,6 +845,14 @@ impl ServerOsApi for ServerOsInputOutput {
         if self.cached_resizes.lock().unwrap().is_none() {
             *self.cached_resizes.lock().unwrap() = Some(BTreeMap::new());
         }
+    }
+    fn take_cached_resizes(&mut self) -> Option<Vec<(u32, TerminalSize)>> {
+        let taken = self.cached_resizes.lock().unwrap().take();
+        Some(taken.map(|cached| cached.into_iter().collect()).unwrap_or_default())
+    }
+    fn resize_terminal_now(&self, id: u32, size: TerminalSize) -> Result<()> {
+        self.pty_backend
+            .set_terminal_size(id, size.0, size.1, size.2, size.3)
     }
     fn apply_cached_resizes(&mut self) {
         let mut cached_resizes = self.cached_resizes.lock().unwrap().take();

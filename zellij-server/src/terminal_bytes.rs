@@ -65,6 +65,7 @@ impl TerminalBytes {
                         bytes.len(),
                     );
                     self.activity_flag.store(true, Ordering::Relaxed);
+                    crate::pty_writer::note_terminal_output(self.terminal_id);
                     if self.debug {
                         let _ = debug_to_file(&bytes, self.terminal_id as i32);
                     }
