@@ -1776,9 +1776,27 @@ impl State {
                     panel.changes_commit = Some(std::mem::take(&mut panel.input));
                     return true;
                 },
-                // the diff of the selected file beside or under the files (or no longer)
+                // the diff of the selected file in a pane of its own (a new file: the file)
                 BareKey::Tab if key.has_no_modifiers() && panel.changes_commit.is_none() => {
-                    self.toggle_inline_diff(panel);
+                    let selected = self
+                        .picker_matches(Picker::Changes, panel)
+                        .get(panel.selected)
+                        .map(|item| item.target.clone());
+                    if let Some(Target::Change {
+                        path,
+                        root,
+                        untracked,
+                        ..
+                    }) = selected
+                    {
+                        // (a docked page stays: see `close`)
+                        close(slot_id);
+                        if untracked {
+                            changes::open_file(&path);
+                        } else {
+                            changes::open_diff(&root, &path);
+                        }
+                    }
                     return true;
                 },
                 // (while a diff is shown, it follows the selected file)
@@ -2191,20 +2209,8 @@ impl State {
                         close(slot_id);
                         open_project(&path, ProjectApp::Tab);
                     },
-                    Target::Change {
-                        path,
-                        root,
-                        untracked,
-                        ..
-                    } => {
-                        // (a docked page stays: see `close`)
-                        close(slot_id);
-                        if untracked {
-                            changes::open_file(&path);
-                        } else {
-                            changes::open_diff(&root, &path);
-                        }
-                    },
+                    // (the diff in the page; Tab opens it in a pane)
+                    Target::Change { .. } => self.toggle_inline_diff(panel),
                     target => {
                         // close first so that the palette does not stay behind in the tab we leave
                         close(slot_id);
@@ -4070,7 +4076,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                             } else if picker == Picker::Changes && panel.changes_commit.is_some() {
                                 "  (type the commit's message: <Enter> commits all the changes, <Esc> cancels)"
                             } else if picker == Picker::Changes {
-                                "  <Tab> diff  <PgUp/PgDn> scroll it  <Ctrl e> edit  <Alt c> commit"
+                                "  <Tab> diff in a pane  <PgUp/PgDn> scroll it  <Ctrl e> edit  <Alt c> commit"
                             } else {
                                 ""
                             },
