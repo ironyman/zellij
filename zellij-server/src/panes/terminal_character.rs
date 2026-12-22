@@ -1493,6 +1493,9 @@ pub fn render_first_run_banner(
     rows: usize,
     style: &Style,
     run_command: Option<&RunCommand>,
+    // (a resurrected session asks whether to restart this program: whether to remember the
+    // answer, toggled with TAB)
+    remember: Option<(&str, bool)>,
 ) -> String {
     let middle_row = rows / 2;
     let middle_column = columns / 2;
@@ -1560,9 +1563,36 @@ pub fn render_first_run_banner(
                 RESET_STYLES,
                 bold_text
             );
+            let remember_line = match remember {
+                Some((program, checked)) => {
+                    let mark = if checked { "x" } else { " " };
+                    let text = format!(
+                        "<TAB> [{}] remember for {} (ENTER: always run, ESC: never)",
+                        mark, program
+                    );
+                    let start = middle_column
+                        .saturating_sub(zellij_utils::graphemes::display_width(&text) / 2);
+                    format!(
+                        "\u{1b}[{};{}H{}<{}TAB{}{}> [{}{}{}] remember for {}{}{} (ENTER: always run, ESC: never)",
+                        middle_row + 4,
+                        start,
+                        bold_text,
+                        controls_color,
+                        RESET_STYLES,
+                        bold_text,
+                        controls_color,
+                        mark,
+                        RESET_STYLES,
+                        command_color_text,
+                        program,
+                        RESET_STYLES,
+                    )
+                },
+                None => String::new(),
+            };
             format!(
-                "\u{1b}[?25l{}{}{}{}",
-                RESET_STYLES, waiting_to_run_line, controls_line, RESET_STYLES
+                "\u{1b}[?25l{}{}{}{}{}",
+                RESET_STYLES, waiting_to_run_line, controls_line, remember_line, RESET_STYLES
             )
         },
         None => {

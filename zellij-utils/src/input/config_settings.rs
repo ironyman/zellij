@@ -135,6 +135,9 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         auto_layout,
         session_serialization,
         serialize_pane_viewport,
+        resurrect_run_commands,
+        resurrect_auto_commands,
+        resurrect_ignored_commands,
         scrollback_lines_to_serialize,
         styled_underlines,
         serialization_interval,
@@ -271,6 +274,10 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
             display_text(serialize_pane_viewport),
         ),
         (
+            SettingKey::ResurrectRunCommands,
+            display_text(resurrect_run_commands),
+        ),
+        (
             SettingKey::ScrollbackLinesToSerialize,
             display_text(scrollback_lines_to_serialize),
         ),
@@ -394,6 +401,14 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
             display_text(agent_panes_group_by_path),
         ),
         (SettingKey::AgentPanesPath, agent_panes_path.clone()),
+        (
+            SettingKey::ResurrectAutoCommands,
+            resurrect_auto_commands.clone(),
+        ),
+        (
+            SettingKey::ResurrectIgnoredCommands,
+            resurrect_ignored_commands.clone(),
+        ),
         (
             SettingKey::ShortenExePathTitles,
             display_text(shorten_exe_path_titles),
@@ -1062,6 +1077,15 @@ pub fn copy_setting(target: &mut Config, source: &Config, key: SettingKey) {
         },
         SettingKey::SerializePaneViewport => {
             options.serialize_pane_viewport = from.serialize_pane_viewport
+        },
+        SettingKey::ResurrectRunCommands => {
+            options.resurrect_run_commands = from.resurrect_run_commands
+        },
+        SettingKey::ResurrectAutoCommands => {
+            options.resurrect_auto_commands = from.resurrect_auto_commands.clone()
+        },
+        SettingKey::ResurrectIgnoredCommands => {
+            options.resurrect_ignored_commands = from.resurrect_ignored_commands.clone()
         },
         SettingKey::ScrollbackLinesToSerialize => {
             options.scrollback_lines_to_serialize = from.scrollback_lines_to_serialize

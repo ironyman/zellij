@@ -264,7 +264,10 @@ pub fn resolve_attach(
         }
         match (session_name.as_ref(), resurrection_layout) {
             (Some(session_name), Some(mut resurrection_layout)) if !session_exists => {
-                if args.force_run_commands {
+                // (without it, the server restarts the panes' commands as
+                // resurrect_auto_commands and resurrect_ignored_commands say)
+                let force_run_commands = args.force_run_commands;
+                if force_run_commands {
                     resurrection_layout.recursively_add_start_suspended(Some(false));
                 }
                 ClientInfo::Resurrect(
@@ -274,7 +277,7 @@ pub fn resolve_attach(
                         &zellij_utils::sessions::resolve_session_id(session_name)
                             .unwrap_or_else(|| session_name.to_string()),
                     ),
-                    args.force_run_commands,
+                    force_run_commands,
                     new_session_cwd,
                 )
             },

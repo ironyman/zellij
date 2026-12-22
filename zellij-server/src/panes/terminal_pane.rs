@@ -58,6 +58,7 @@ const END_KEY: &[u8] = &[27, 91, 70];
 pub const BRACKETED_PASTE_BEGIN: &[u8] = &[27, 91, 50, 48, 48, 126];
 pub const BRACKETED_PASTE_END: &[u8] = &[27, 91, 50, 48, 49, 126];
 const ENTER_NEWLINE: &[u8] = &[10];
+const TAB: &[u8] = &[9];
 const ESC: &[u8] = &[27];
 const ENTER_CARRIAGE_RETURN: &[u8] = &[13];
 const SPACE: &[u8] = &[32];
@@ -162,6 +163,9 @@ pub struct TerminalPane {
     // set when this pane views the last command's output in a pager (the name of the pager); the
     // bottom row then shows the pager's keys instead of terminal content
     output_viewer: Option<String>,
+    /// Whether the answer to a resurrected session's "restart this?" is to be remembered (the
+    /// checkbox in the banner of a pane held for it, see `zellij_utils::resurrect_policy`)
+    remember_answer: bool,
     banner: Option<String>, // a banner to be rendered inside this TerminalPane, used for panes
     // held on startup and can possibly be used to display some errors
     pane_frame_color_override: Option<(PaletteColor, Option<String>)>,
@@ -512,6 +516,13 @@ impl Pane for TerminalPane {
                 .unwrap_or(false)
             {
                 Some(AdjustedInput::CloseThisPane)
+            } else if key_with_modifier
+                .as_ref()
+                .map(|k| k.is_key_without_modifier(BareKey::Tab))
+                .unwrap_or(raw_input_bytes.as_slice() == TAB)
+            {
+                self.toggle_remember_answer();
+                None
             } else {
                 match raw_input_bytes.as_slice() {
                     ENTER_CARRIAGE_RETURN | ENTER_NEWLINE | SPACE => self.handle_held_run(),
@@ -1838,6 +1849,7 @@ impl TerminalPane {
             search_term: String::new(),
             is_held: None,
             output_viewer: None,
+            remember_answer: false,
             banner: None,
             pane_frame_color_override: None,
             has_bell_notification: false,
@@ -1989,11 +2001,23 @@ impl TerminalPane {
     fn render_first_run_banner(&mut self) {
         let columns = self.get_content_columns();
         let rows = self.get_content_rows();
+        let remember = self.asks_to_restart().map(|run_command| {
+            (
+                zellij_utils::resurrect_policy::program_name(&run_command.command),
+                self.remember_answer,
+            )
+        });
         let banner = match &self.is_held {
-            Some((_exit_status, _is_first_run, run_command)) => {
-                render_first_run_banner(columns, rows, &self.style, Some(run_command))
-            },
-            None => render_first_run_banner(columns, rows, &self.style, None),
+            Some((_exit_status, _is_first_run, run_command)) => render_first_run_banner(
+                columns,
+                rows,
+                &self.style,
+                Some(run_command),
+                remember
+                    .as_ref()
+                    .map(|(name, checked)| (name.as_str(), *checked)),
+            ),
+            None => render_first_run_banner(columns, rows, &self.style, None, None),
         };
         self.banner = Some(banner.clone());
         self.handle_pty_bytes(banner.as_bytes().to_vec());
@@ -2111,24 +2135,65 @@ impl TerminalPane {
         }
     }
     fn handle_held_run(&mut self) -> Option<AdjustedInput> {
-        self.is_held.take().map(|(_, _, run_command)| {
+        self.is_held.take().map(|(_, is_first_run, run_command)| {
             self.is_held = None;
             self.grid.reset_terminal_state();
             self.set_should_render(true);
             self.remove_banner();
-            AdjustedInput::ReRunCommandInThisPane(run_command.clone())
+            let save = self.answer_resurrect_question(is_first_run, &run_command, true);
+            AdjustedInput::then_save_config(
+                save,
+                AdjustedInput::ReRunCommandInThisPane(run_command.clone()),
+            )
         })
     }
     fn handle_held_drop_to_shell(&mut self) -> Option<AdjustedInput> {
-        self.is_held.take().map(|(_, _, run_command)| {
+        self.is_held.take().map(|(_, is_first_run, run_command)| {
             // Drop to shell in the same working directory as the command was run
             let working_dir = run_command.cwd.clone();
             self.is_held = None;
             self.grid.reset_terminal_state();
             self.set_should_render(true);
             self.remove_banner();
-            AdjustedInput::DropToShellInThisPane { working_dir }
+            let save = self.answer_resurrect_question(is_first_run, &run_command, false);
+            AdjustedInput::then_save_config(
+                save,
+                AdjustedInput::DropToShellInThisPane { working_dir },
+            )
         })
+    }
+    /// Whether this pane waits for its command because a resurrected session asks whether to
+    /// restart it (rather than because a layout or the user said so): its banner then has a
+    /// checkbox to remember the answer.
+    fn asks_to_restart(&self) -> Option<&RunCommand> {
+        match &self.is_held {
+            Some((_, true, run_command))
+                if zellij_utils::resurrect_policy::is_asking_about(run_command) =>
+            {
+                Some(run_command)
+            },
+            _ => None,
+        }
+    }
+    fn toggle_remember_answer(&mut self) {
+        if self.asks_to_restart().is_some() {
+            self.remember_answer = !self.remember_answer;
+            self.remove_banner();
+            self.render_first_run_banner();
+        }
+    }
+    /// The config to save, when the answer to "restart this?" is to be remembered.
+    fn answer_resurrect_question(
+        &mut self,
+        is_first_run: bool,
+        run_command: &RunCommand,
+        run: bool,
+    ) -> Option<String> {
+        let remember = std::mem::take(&mut self.remember_answer);
+        if !is_first_run {
+            return None;
+        }
+        zellij_utils::resurrect_policy::answer(run_command, run, remember)
     }
 }
 

@@ -2492,6 +2492,12 @@ pub struct Options {
     pub agent_panes_path: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(string, optional, tag="235")]
     pub expand_blinking_tabs: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(bool, optional, tag="236")]
+    pub resurrect_run_commands: ::core::option::Option<bool>,
+    #[prost(string, optional, tag="237")]
+    pub resurrect_auto_commands: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag="238")]
+    pub resurrect_ignored_commands: ::core::option::Option<::prost::alloc::string::String>,
 }
 /// Pane-targeting action messages
 #[allow(clippy::derive_partial_eq_without_eq)]

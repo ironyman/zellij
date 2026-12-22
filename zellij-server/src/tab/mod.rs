@@ -1286,11 +1286,24 @@ pub enum AdjustedInput {
     ReRunCommandInThisPane(RunCommand),
     PermissionRequestResult(Vec<PermissionType>, PermissionStatus),
     CloseThisPane,
-    DropToShellInThisPane { working_dir: Option<PathBuf> },
+    DropToShellInThisPane {
+        working_dir: Option<PathBuf>,
+    },
     WriteKeyToPlugin(KeyWithModifier),
     GuestModalSelectionChanged,
     GuestModalZoom,
     GuestModalDescend,
+    /// Save this config (KDL) to the config file, then do the other
+    SaveConfig(String, Box<AdjustedInput>),
+}
+
+impl AdjustedInput {
+    pub fn then_save_config(config: Option<String>, input: AdjustedInput) -> AdjustedInput {
+        match config {
+            Some(config) => AdjustedInput::SaveConfig(config, Box::new(input)),
+            None => input,
+        }
+    }
 }
 pub fn get_next_terminal_position(
     tiled_panes: &TiledPanes,
@@ -5830,12 +5843,31 @@ impl Tab {
                 .any(|byte| *byte != b'\r' && *byte != b'\n');
         match pane_id {
             PaneId::Terminal(active_terminal_id) => {
-                match active_pane.adjust_input_to_terminal(
+                let adjusted_input = active_pane.adjust_input_to_terminal(
                     key_with_modifier,
                     raw_input_bytes,
                     raw_input_bytes_are_kitty,
                     client_id,
-                ) {
+                );
+                // (eg. "remember the answer" to a resurrected session's "restart this?")
+                let adjusted_input = match adjusted_input {
+                    Some(AdjustedInput::SaveConfig(config, then)) => {
+                        let saving_client = client_id
+                            .or_else(|| self.connected_clients.borrow().iter().next().copied());
+                        if let Some(client_id) = saving_client {
+                            let _ = self.senders.send_to_server(
+                                crate::ServerInstruction::Reconfigure {
+                                    client_id,
+                                    config,
+                                    write_config_to_disk: true,
+                                },
+                            );
+                        }
+                        Some(*then)
+                    },
+                    adjusted_input => adjusted_input,
+                };
+                match adjusted_input {
                     Some(AdjustedInput::WriteBytesToTerminal(adjusted_input)) => {
                         if client_id.is_some() {
                             self.typed_input.record(active_terminal_id, Instant::now());

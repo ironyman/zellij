@@ -104,6 +104,12 @@ pub struct CliAssets {
 }
 
 impl CliAssets {
+    /// Whether the layout is a saved session's, being resurrected.
+    pub fn is_resurrection(&self) -> bool {
+        matches!(&self.layout, Some(LayoutInfo::File(path, _))
+            if crate::resurrect_policy::is_resurrection_layout(path))
+    }
+
     pub fn load_config_and_layout(&self) -> (Config, Layout) {
         let mut config = {
             if self.should_ignore_config {
@@ -151,6 +157,18 @@ impl CliAssets {
 
         if self.force_run_layout_commands {
             layout.recursively_add_start_suspended(Some(false));
+        } else if self.is_resurrection()
+            && config_with_merged_layout_opts
+                .options
+                .resurrect_run_commands
+                .unwrap_or(true)
+        {
+            // (agents and the like start again, the others ask in their pane)
+            let policy = crate::resurrect_policy::ResurrectPolicy::from_options(
+                &config_with_merged_layout_opts.options,
+            );
+            let asked = layout.apply_resurrect_policy(&policy);
+            crate::resurrect_policy::ask_about(policy, asked);
         }
 
         config_with_merged_layout_opts.themes = config_with_merged_layout_opts

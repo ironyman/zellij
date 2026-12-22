@@ -1220,6 +1220,9 @@ impl From<crate::input::options::Options>
             auto_layout: options.auto_layout,
             session_serialization: options.session_serialization,
             serialize_pane_viewport: options.serialize_pane_viewport,
+            resurrect_run_commands: options.resurrect_run_commands,
+            resurrect_auto_commands: options.resurrect_auto_commands,
+            resurrect_ignored_commands: options.resurrect_ignored_commands,
             scrollback_lines_to_serialize: options.scrollback_lines_to_serialize.map(|s| s as u32),
             styled_underlines: options.styled_underlines,
             serialization_interval: options.serialization_interval,
@@ -1414,6 +1417,9 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Options>
             auto_layout: options.auto_layout,
             session_serialization: options.session_serialization,
             serialize_pane_viewport: options.serialize_pane_viewport,
+            resurrect_run_commands: options.resurrect_run_commands,
+            resurrect_auto_commands: options.resurrect_auto_commands,
+            resurrect_ignored_commands: options.resurrect_ignored_commands,
             scrollback_lines_to_serialize: options
                 .scrollback_lines_to_serialize
                 .map(|s| s as usize),

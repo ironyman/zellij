@@ -25,6 +25,7 @@ pub mod plugin_api;
 pub mod position;
 pub mod prompt;
 pub mod remote;
+pub mod resurrect_policy;
 pub mod session_events;
 pub mod session_history;
 pub mod session_serialization;

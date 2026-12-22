@@ -642,6 +642,26 @@ pub struct Options {
     #[serde(default)]
     pub serialize_pane_viewport: Option<bool>,
 
+    /// Whether a resurrected session restarts the commands its panes were running as
+    /// `resurrect_auto_commands` and `resurrect_ignored_commands` say (AI agents resume their
+    /// conversations), rather than waiting for ENTER in each pane, default is true
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub resurrect_run_commands: Option<bool>,
+
+    /// The programs a resurrected session restarts right away, separated by spaces, default is
+    /// "claude codex agy opencode yazi ranger top htop btop". Others ask (ENTER runs, ESC
+    /// drops to a shell) and can remember the answer here or in `resurrect_ignored_commands`
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub resurrect_auto_commands: Option<String>,
+
+    /// The programs a resurrected session does not restart (their panes come back as a shell in
+    /// the same folder), separated by spaces
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub resurrect_ignored_commands: Option<String>,
+
     /// Scrollback lines to serialize along with the pane viewport when serializing sessions, 0
     /// defaults to the scrollback size. If this number is higher than the scrollback size, it will
     /// also default to the scrollback size
@@ -1180,6 +1200,13 @@ impl Options {
         let serialize_pane_viewport = other
             .serialize_pane_viewport
             .or(self.serialize_pane_viewport);
+        let resurrect_run_commands = other.resurrect_run_commands.or(self.resurrect_run_commands);
+        let resurrect_auto_commands = other
+            .resurrect_auto_commands
+            .or_else(|| self.resurrect_auto_commands.clone());
+        let resurrect_ignored_commands = other
+            .resurrect_ignored_commands
+            .or_else(|| self.resurrect_ignored_commands.clone());
         let scrollback_lines_to_serialize = other
             .scrollback_lines_to_serialize
             .or(self.scrollback_lines_to_serialize);
@@ -1350,6 +1377,9 @@ impl Options {
             auto_layout,
             session_serialization,
             serialize_pane_viewport,
+            resurrect_run_commands,
+            resurrect_auto_commands,
+            resurrect_ignored_commands,
             scrollback_lines_to_serialize,
             styled_underlines,
             serialization_interval,
@@ -1478,6 +1508,14 @@ impl Options {
             merge_bool(other.session_serialization, self.session_serialization);
         let serialize_pane_viewport =
             merge_bool(other.serialize_pane_viewport, self.serialize_pane_viewport);
+        let resurrect_run_commands =
+            merge_bool(other.resurrect_run_commands, self.resurrect_run_commands);
+        let resurrect_auto_commands = other
+            .resurrect_auto_commands
+            .or_else(|| self.resurrect_auto_commands.clone());
+        let resurrect_ignored_commands = other
+            .resurrect_ignored_commands
+            .or_else(|| self.resurrect_ignored_commands.clone());
 
         let default_mode = other.default_mode.or(self.default_mode);
         let default_shell = other.default_shell.or_else(|| self.default_shell.clone());
@@ -1690,6 +1728,9 @@ impl Options {
             auto_layout,
             session_serialization,
             serialize_pane_viewport,
+            resurrect_run_commands,
+            resurrect_auto_commands,
+            resurrect_ignored_commands,
             scrollback_lines_to_serialize,
             styled_underlines,
             serialization_interval,

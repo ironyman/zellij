@@ -606,6 +606,26 @@ context_menu {
 //
 // serialize_pane_viewport true
 
+// Whether a resurrected session (eg. after the computer started again) runs the commands its
+// panes were running as resurrect_auto_commands and resurrect_ignored_commands say (AI agents
+// resume their conversations). Off: every pane waits for ENTER
+// Options:
+//   - true (default)
+//   - false
+//
+// resurrect_run_commands false
+
+// The programs a resurrected session runs again right away (by name, separated by spaces).
+// Shells always come back. Others ask in their pane: ENTER runs, ESC gives a shell in the same
+// folder, and TAB remembers the answer here or in resurrect_ignored_commands
+//
+// resurrect_auto_commands "claude codex agy opencode yazi ranger top htop btop"
+
+// The programs a resurrected session does not run again: their panes come back as a shell in
+// the same folder (by name, separated by spaces)
+//
+// resurrect_ignored_commands "cargo npm"
+
 // Scrollback lines to serialize along with the pane viewport when serializing sessions, 0
 // defaults to the scrollback size. If this number is higher than the scrollback size, it will
 // also default to the scrollback size. This does nothing if `serialize_pane_viewport` is not true.

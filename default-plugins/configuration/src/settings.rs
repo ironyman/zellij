@@ -1261,6 +1261,27 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
             "true",
             Everyone,
         ),
+        SettingKey::ResurrectRunCommands => info(
+            "Restart apps on resurrect",
+            "When a saved session comes back, restart the panes' commands as the two lists below say (AI agents resume their conversations); off: every pane waits for ENTER",
+            Toggle,
+            "true",
+            Everyone,
+        ),
+        SettingKey::ResurrectAutoCommands => info(
+            "Always restart",
+            "Programs a resurrected session restarts right away, separated by spaces. Others ask in their pane (ENTER runs, ESC gives a shell; TAB remembers the answer here or below)",
+            Text(TextCheck::AnyText),
+            "claude codex agy opencode yazi ranger top htop btop",
+            Everyone,
+        ),
+        SettingKey::ResurrectIgnoredCommands => info(
+            "Never restart",
+            "Programs a resurrected session does not restart, separated by spaces: their panes come back as a shell in the same folder",
+            Text(TextCheck::AnyText),
+            "",
+            Everyone,
+        ),
         SettingKey::SerializePaneViewport => info(
             "Save pane contents",
             "Save visible pane contents with the session",
@@ -2255,6 +2276,9 @@ pub fn placement(key: SettingKey) -> (Category, &'static str) {
         SessionName | AttachToSession => (C::Sessions, "Session name"),
         SessionSerialization
         | SerializePaneViewport
+        | ResurrectRunCommands
+        | ResurrectAutoCommands
+        | ResurrectIgnoredCommands
         | ScrollbackLinesToSerialize
         | SerializationInterval
         | PostCommandDiscoveryHook => (C::Sessions, "Resurrection"),

@@ -1,6 +1,6 @@
 ---
 source: zellij-utils/src/kdl/mod.rs
-assertion_line: 12326
+assertion_line: 12455
 expression: fake_config_stringified
 ---
 
@@ -369,6 +369,26 @@ web_client {
 //   - false (default)
 // 
 // serialize_pane_viewport false
+ 
+// Whether a resurrected session (eg. after the computer restarted) restarts the commands
+// its panes were running as resurrect_auto_commands and resurrect_ignored_commands say
+// (AI agents resume their conversations), rather than waiting for ENTER in each pane
+// Options:
+//   - true (default)
+//   - false
+// 
+// resurrect_run_commands false
+ 
+// The programs a resurrected session restarts right away (by name, separated by spaces).
+// Others ask: ENTER runs, ESC drops to a shell, and the answer can be remembered here
+// or in resurrect_ignored_commands
+// 
+// resurrect_auto_commands "claude codex agy opencode yazi ranger top htop btop"
+ 
+// The programs a resurrected session does not restart: their panes come back as a shell
+// in the same folder (by name, separated by spaces)
+// 
+// resurrect_ignored_commands "cargo npm"
  
 // Scrollback lines to serialize along with the pane viewport when serializing sessions, 0
 // defaults to the scrollback size. If this number is higher than the scrollback size, it will

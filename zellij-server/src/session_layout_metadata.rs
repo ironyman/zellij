@@ -209,12 +209,17 @@ impl SessionLayoutMetadata {
         command_name: &String,
         args: &Vec<String>,
     ) -> bool {
-        default_shell
-            .as_ref()
-            .map(|c| c.display().to_string())
-            .as_ref()
-            == Some(command_name)
-            && args.is_empty()
+        if !args.is_empty() {
+            return false;
+        }
+        if default_shell.map(|c| c.display().to_string()).as_ref() == Some(command_name) {
+            return true;
+        }
+        // On Windows the default shell is seldom told by the environment (no SHELL, and COMSPEC
+        // is cmd.exe while the panes run the configured shell, eg. pwsh), so a pane left at its
+        // shell's prompt was saved as a command pane running that shell, and came back held
+        // ("press ENTER to run"): a shell with no arguments is the default shell's pane.
+        cfg!(windows) && is_plain_shell(command_name)
     }
 }
 
@@ -733,6 +738,20 @@ impl ClientMetadata {
 /// alias counts as the plugin it resolved to: a base layout keeps the
 /// default `devtools` alias where a live pane runs `zellij:devtools`. One
 /// that never resolved is counted, so a layout can only look changed.
+/// Whether a command is one of the interactive shells (by its file name, eg. `pwsh.exe`).
+fn is_plain_shell(command: &str) -> bool {
+    let name = command
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(command)
+        .to_ascii_lowercase();
+    let stem = name.strip_suffix(".exe").unwrap_or(&name);
+    matches!(
+        stem,
+        "pwsh" | "powershell" | "cmd" | "bash" | "sh" | "zsh" | "fish" | "nu" | "elvish" | "xonsh"
+    )
+}
+
 fn is_transient_tool(run: Option<&Run>) -> bool {
     let Some(Run::Plugin(plugin)) = run else {
         return false;
@@ -759,6 +778,37 @@ fn is_transient_tool(run: Option<&Run>) -> bool {
 mod tests {
     use super::*;
     use zellij_utils::pane_size::PaneGeom;
+
+    #[test]
+    fn interactive_shells_are_told_by_their_file_name() {
+        assert!(is_plain_shell(
+            "C:\\Users\\tests\\AppData\\Local\\Microsoft\\WindowsApps\\pwsh.exe"
+        ));
+        assert!(is_plain_shell("C:\\WINDOWS\\system32\\cmd.EXE"));
+        assert!(is_plain_shell("/bin/zsh"));
+        assert!(!is_plain_shell("C:\\bin\\btop.exe"));
+        assert!(!is_plain_shell("bashtop"));
+    }
+
+    #[test]
+    fn a_shell_with_no_arguments_is_the_default_shells_pane_on_windows() {
+        let cmd_exe = PathBuf::from("C:\\WINDOWS\\system32\\cmd.exe");
+        let pwsh = "C:\\Program Files\\PowerShell\\7\\pwsh.exe".to_owned();
+        assert_eq!(
+            SessionLayoutMetadata::is_default_shell(Some(&cmd_exe), &pwsh, &vec![]),
+            cfg!(windows)
+        );
+        assert!(!SessionLayoutMetadata::is_default_shell(
+            Some(&cmd_exe),
+            &pwsh,
+            &vec!["-c".to_owned(), "ls".to_owned()]
+        ));
+        assert!(SessionLayoutMetadata::is_default_shell(
+            Some(&cmd_exe),
+            &"C:\\WINDOWS\\system32\\cmd.exe".to_owned(),
+            &vec![]
+        ));
+    }
 
     #[test]
     fn a_layout_with_a_transient_tool_still_sees_a_pane_opened_next_to_it() {

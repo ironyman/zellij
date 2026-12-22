@@ -1594,3 +1594,114 @@ pub fn q_closes_a_running_more_viewer_at_once() {
         Some(AdjustedInput::WriteBytesToTerminal(_))
     ));
 }
+
+#[test]
+pub fn a_resurrected_pane_asks_to_restart_and_remembers_the_answer() {
+    use crate::tab::AdjustedInput;
+    use zellij_utils::input::command::RunCommand;
+    use zellij_utils::resurrect_policy::{ask_about, is_asking_about, ResurrectPolicy};
+
+    let mut fake_win_size = PaneGeom::default();
+    fake_win_size.cols.set_inner(121);
+    fake_win_size.rows.set_inner(20);
+    let mut terminal_pane = TerminalPane::new(
+        1,
+        fake_win_size,
+        Style::default(),
+        0,
+        String::new(),
+        Rc::new(RefCell::new(LinkHandler::new())),
+        Rc::new(RefCell::new(None)),
+        Rc::new(RefCell::new(SixelImageStore::default())),
+        Rc::new(RefCell::new(KittyImageStore::default())),
+        Rc::new(RefCell::new(Palette::default())),
+        Rc::new(RefCell::new(HashMap::new())),
+        None,
+        None,
+        false,
+        true,
+        true,
+        true,
+        false,
+        None,
+    );
+    let command = RunCommand {
+        command: std::path::PathBuf::from("cargo"),
+        args: vec!["watch".to_owned()],
+        hold_on_start: true,
+        ..Default::default()
+    };
+    ask_about(ResurrectPolicy::default(), vec![command.clone()]);
+    terminal_pane.hold(None, true, command.clone());
+    let screen = format!("{:?}", terminal_pane.grid);
+    assert!(screen.contains("Waiting to run: cargo watch"), "{}", screen);
+    assert!(
+        screen.contains("<TAB> [ ] remember for cargo"),
+        "{}",
+        screen
+    );
+
+    assert!(terminal_pane
+        .adjust_input_to_terminal(&None, vec![9], false, Some(1))
+        .is_none());
+    let screen = format!("{:?}", terminal_pane.grid);
+    assert!(
+        screen.contains("<TAB> [x] remember for cargo"),
+        "{}",
+        screen
+    );
+
+    match terminal_pane.adjust_input_to_terminal(&None, vec![13], false, Some(1)) {
+        Some(AdjustedInput::SaveConfig(config, then)) => {
+            assert!(
+                config.contains("resurrect_auto_commands \"claude"),
+                "{}",
+                config
+            );
+            assert!(config.contains(" cargo\""), "{}", config);
+            assert!(matches!(*then, AdjustedInput::ReRunCommandInThisPane(ref c) if *c == command));
+        },
+        other => panic!("{:?}", other),
+    }
+    assert!(!is_asking_about(&command));
+}
+
+#[test]
+pub fn a_pane_held_by_its_layout_has_no_remember_checkbox() {
+    use zellij_utils::input::command::RunCommand;
+
+    let mut fake_win_size = PaneGeom::default();
+    fake_win_size.cols.set_inner(121);
+    fake_win_size.rows.set_inner(20);
+    let mut terminal_pane = TerminalPane::new(
+        1,
+        fake_win_size,
+        Style::default(),
+        0,
+        String::new(),
+        Rc::new(RefCell::new(LinkHandler::new())),
+        Rc::new(RefCell::new(None)),
+        Rc::new(RefCell::new(SixelImageStore::default())),
+        Rc::new(RefCell::new(KittyImageStore::default())),
+        Rc::new(RefCell::new(Palette::default())),
+        Rc::new(RefCell::new(HashMap::new())),
+        None,
+        None,
+        false,
+        true,
+        true,
+        true,
+        false,
+        None,
+    );
+    let command = RunCommand {
+        command: std::path::PathBuf::from("make"),
+        args: vec!["serve".to_owned()],
+        hold_on_start: true,
+        ..Default::default()
+    };
+    terminal_pane.hold(None, true, command);
+    let screen = format!("{:?}", terminal_pane.grid);
+    assert!(screen.contains("Waiting to run: make serve"), "{}", screen);
+    assert!(!screen.contains("remember"), "{}", screen);
+}

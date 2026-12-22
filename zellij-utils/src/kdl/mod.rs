@@ -3389,25 +3389,23 @@ impl Options {
             };
         let compact_tabs =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "compact_tabs").map(|(v, _)| v);
-        let expand_blinking_tabs = match kdl_property_first_arg_as_string_or_error!(
-            kdl_options,
-            "expand_blinking_tabs"
-        ) {
-            Some((string, entry)) => {
-                if !crate::input::options::EXPAND_BLINKING_TABS_CHOICES.contains(&string) {
-                    return Err(kdl_parsing_error!(
-                        format!(
+        let expand_blinking_tabs =
+            match kdl_property_first_arg_as_string_or_error!(kdl_options, "expand_blinking_tabs") {
+                Some((string, entry)) => {
+                    if !crate::input::options::EXPAND_BLINKING_TABS_CHOICES.contains(&string) {
+                        return Err(kdl_parsing_error!(
+                            format!(
                             "Invalid value for expand_blinking_tabs: '{}' (expected one of: {})",
                             string,
                             crate::input::options::EXPAND_BLINKING_TABS_CHOICES.join(", ")
                         ),
-                        entry
-                    ));
-                }
-                Some(string.to_owned())
-            },
-            None => None,
-        };
+                            entry
+                        ));
+                    }
+                    Some(string.to_owned())
+                },
+                None => None,
+            };
         let task_manager =
             match kdl_property_first_arg_as_string_or_error!(kdl_options, "task_manager") {
                 Some((string, entry)) => {
@@ -3649,6 +3647,15 @@ impl Options {
         let serialize_pane_viewport =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "serialize_pane_viewport")
                 .map(|(v, _)| v);
+        let resurrect_run_commands =
+            kdl_property_first_arg_as_bool_or_error!(kdl_options, "resurrect_run_commands")
+                .map(|(v, _)| v);
+        let resurrect_auto_commands =
+            kdl_property_first_arg_as_string_or_error!(kdl_options, "resurrect_auto_commands")
+                .map(|(v, _)| v.to_owned());
+        let resurrect_ignored_commands =
+            kdl_property_first_arg_as_string_or_error!(kdl_options, "resurrect_ignored_commands")
+                .map(|(v, _)| v.to_owned());
         let scrollback_lines_to_serialize =
             kdl_property_first_arg_as_i64_or_error!(kdl_options, "scrollback_lines_to_serialize")
                 .map(|(v, _)| v as usize);
@@ -4059,6 +4066,9 @@ impl Options {
             auto_layout,
             session_serialization,
             serialize_pane_viewport,
+            resurrect_run_commands,
+            resurrect_auto_commands,
+            resurrect_ignored_commands,
             scrollback_lines_to_serialize,
             styled_underlines,
             serialization_interval,
@@ -5586,6 +5596,71 @@ impl Options {
         };
         if let Some(session_serialization) = self.session_serialization {
             let mut node = create_node(session_serialization);
+            if add_comments {
+                node.set_leading(format!("{}\n", comment_text));
+            }
+            Some(node)
+        } else if add_comments {
+            let mut node = create_node(false);
+            node.set_leading(format!("{}\n// ", comment_text));
+            Some(node)
+        } else {
+            None
+        }
+    }
+    fn resurrect_auto_commands_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}\n{}\n{}\n{}\n{}",
+            " ",
+            "// The programs a resurrected session restarts right away (by name, separated by spaces).",
+            "// Others ask: ENTER runs, ESC drops to a shell, and the answer can be remembered here",
+            "// or in resurrect_ignored_commands",
+            "// ",
+        );
+        string_option_to_kdl(
+            "resurrect_auto_commands",
+            &self.resurrect_auto_commands,
+            crate::resurrect_policy::DEFAULT_AUTO_COMMANDS,
+            comment_text,
+            add_comments,
+        )
+    }
+    fn resurrect_ignored_commands_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}\n{}\n{}\n{}",
+            " ",
+            "// The programs a resurrected session does not restart: their panes come back as a shell",
+            "// in the same folder (by name, separated by spaces)",
+            "// ",
+        );
+        string_option_to_kdl(
+            "resurrect_ignored_commands",
+            &self.resurrect_ignored_commands,
+            "cargo npm",
+            comment_text,
+            add_comments,
+        )
+    }
+    fn resurrect_run_commands_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!(
+            "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
+            " ",
+            "// Whether a resurrected session (eg. after the computer restarted) restarts the commands",
+            "// its panes were running as resurrect_auto_commands and resurrect_ignored_commands say",
+            "// (AI agents resume their conversations), rather than waiting for ENTER in each pane",
+            "// Options:",
+            "//   - true (default)",
+            "//   - false",
+            "// ",
+        );
+
+        let create_node = |node_value: bool| -> KdlNode {
+            let mut node = KdlNode::new("resurrect_run_commands");
+            node.push(KdlValue::Bool(node_value));
+            node
+        };
+        if let Some(resurrect_run_commands) = self.resurrect_run_commands {
+            let mut node = create_node(resurrect_run_commands);
             if add_comments {
                 node.set_leading(format!("{}\n", comment_text));
             }
@@ -7344,6 +7419,15 @@ impl Options {
         }
         if let Some(serialize_pane_viewport) = self.serialize_pane_viewport_to_kdl(add_comments) {
             nodes.push(serialize_pane_viewport);
+        }
+        if let Some(resurrect_run_commands) = self.resurrect_run_commands_to_kdl(add_comments) {
+            nodes.push(resurrect_run_commands);
+        }
+        if let Some(node) = self.resurrect_auto_commands_to_kdl(add_comments) {
+            nodes.push(node);
+        }
+        if let Some(node) = self.resurrect_ignored_commands_to_kdl(add_comments) {
+            nodes.push(node);
         }
         if let Some(scrollback_lines_to_serialize) =
             self.scrollback_lines_to_serialize_to_kdl(add_comments)

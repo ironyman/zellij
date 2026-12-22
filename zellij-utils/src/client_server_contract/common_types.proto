@@ -1454,6 +1454,9 @@ message Options {
   optional bool agent_panes_group_by_path = 233;
   optional string agent_panes_path = 234;
   optional string expand_blinking_tabs = 235;
+  optional bool resurrect_run_commands = 236;
+  optional string resurrect_auto_commands = 237;
+  optional string resurrect_ignored_commands = 238;
 }
 
 enum OnForceClose {
