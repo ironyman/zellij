@@ -31,6 +31,8 @@ const KEYS: &[(&str, &str)] = &[
     ("y", "copy the path(s) to the clipboard"),
     (".", "show hidden files"),
     ("d", "detail: age and size"),
+    ("b", "show the contexts row (else the folder is in the title)"),
+    ("f", "follow the focused terminal's folder"),
     ("s  S", "sort by name, size, time, extension; reverse"),
     ("F5", "read the folder again"),
     ("Esc", "clear the filter, then the selection, then quit"),
@@ -41,17 +43,34 @@ pub fn render(state: &mut State, rows: usize, cols: usize) {
     state.rows = rows;
     state.cols = cols;
     state.now = now();
-    render_top(state, cols);
+    sync_title(state);
+    let top = if state.contexts_row {
+        render_top(state, cols);
+        1
+    } else {
+        0
+    };
     if let Mode::Help { scroll } = state.mode {
-        render_help(state, scroll, rows, cols);
+        render_help(state, scroll, top, rows, cols);
         return;
     }
-    let list_top = 1;
-    let list_rows = rows.saturating_sub(2);
+    let list_top = top;
+    let list_rows = rows.saturating_sub(top + 1);
     state.list_top = list_top;
     state.list_rows = list_rows;
     render_list(state, list_top, list_rows, cols);
     render_bottom(state, rows.saturating_sub(1), cols);
+}
+
+/// The folder is in the pane's title while the contexts row is hidden.
+fn sync_title(state: &mut State) {
+    let title = state.wanted_title();
+    if state.title.as_deref() == Some(title.as_str()) {
+        return;
+    }
+    #[cfg(target_family = "wasm")]
+    rename_plugin_pane(get_plugin_ids().plugin_id, &title);
+    state.title = Some(title);
 }
 
 fn render_top(state: &State, cols: usize) {
@@ -284,8 +303,8 @@ fn status_line(state: &State, cols: usize) -> Text {
     text
 }
 
-fn render_help(state: &State, scroll: usize, rows: usize, cols: usize) {
-    let height = rows.saturating_sub(2);
+fn render_help(state: &State, scroll: usize, top: usize, rows: usize, cols: usize) {
+    let height = rows.saturating_sub(top + 1);
     let scroll = scroll.min(KEYS.len().saturating_sub(height));
     let key_width = KEYS
         .iter()
@@ -295,7 +314,7 @@ fn render_help(state: &State, scroll: usize, rows: usize, cols: usize) {
     for (row, (key, what)) in KEYS.iter().skip(scroll).take(height).enumerate() {
         let line = format!(" {:<key_width$}  {}", key, what);
         let text = Text::from(pad(&truncate(&line, cols), cols)).color_range(3, 1..1 + key_width);
-        print_text_with_coordinates(text, 0, 1 + row, Some(cols), None);
+        print_text_with_coordinates(text, 0, top + row, Some(cols), None);
     }
     let footer = if state.is_picking() {
         "Picking for another plugin: Enter on a file (or ./) picks it.  Any key closes this."

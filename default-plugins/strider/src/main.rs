@@ -34,6 +34,17 @@ impl ZellijPlugin for State {
         self.dock_on_start = configuration
             .get("dock")
             .and_then(|side| side.parse::<DockSide>().ok());
+        // the row of contexts and the folder on top (else the folder is in the pane's title),
+        // and following the focused terminal's folder; `b` and `f` switch them, and that is kept
+        self.contexts_row = configuration
+            .get("contexts_row")
+            .map(|v| v == "true")
+            .unwrap_or(false);
+        self.follow_cwd = configuration
+            .get("follow_cwd")
+            .map(|v| v != "false")
+            .unwrap_or(true);
+        self.load_settings();
         subscribe(&[
             EventType::Key,
             EventType::Mouse,
@@ -42,21 +53,14 @@ impl ZellijPlugin for State {
             EventType::FailedToChangeHostFolder,
             EventType::RunCommandResult,
             EventType::PaneUpdate,
+            EventType::TabUpdate,
+            EventType::CwdChanged,
         ]);
         let start = configuration
             .get("caller_cwd")
             .map(|c| Platform::normalize(&PathBuf::from(c)))
             .unwrap_or_else(|| self.initial_cwd.clone());
-        // (no trailing slash but on a root, eg. "C:/")
-        let start = {
-            let text = start.to_string_lossy();
-            let trimmed = text.trim_end_matches('/');
-            if trimmed.is_empty() || trimmed.ends_with(':') {
-                start.clone()
-            } else {
-                PathBuf::from(trimmed)
-            }
-        };
+        let start = state::trimmed(start);
         self.contexts[0].path = start.clone();
         self.contexts[0].opened = true;
         if start != self.initial_cwd {
@@ -89,7 +93,16 @@ impl ZellijPlugin for State {
                         );
                     }
                 }
+                self.focus_changed(&pane_manifest)
+            },
+            Event::TabUpdate(tabs) => {
+                let active = tabs.iter().find(|tab| tab.active);
+                self.active_tab = active.map(|tab| tab.position);
+                self.floating_visible = active.map_or(false, |tab| tab.are_floating_panes_visible);
                 false
+            },
+            Event::CwdChanged(PaneId::Terminal(terminal), cwd, _) => {
+                self.terminal_cwd_changed(terminal, &cwd)
             },
             Event::FileSystemUpdate(paths) => {
                 self.scanned(paths);

@@ -151,7 +151,22 @@ pub struct State {
     pub list_rows: usize,
     // the time (seconds since the Unix epoch) the listing was drawn at, for the ages
     pub now: u64,
+    /// Whether the row of contexts and the folder is drawn on top (`b`); without it, the folder
+    /// is in the pane's title
+    pub contexts_row: bool,
+    /// Whether it goes to the folder of the terminal pane last focused (`f`)
+    pub follow_cwd: bool,
+    // the terminal pane last focused (focusing this pane or another plugin leaves it be)
+    pub followed_terminal: Option<u32>,
+    // the focused tab's position and whether its floating panes are shown (see `TabUpdate`)
+    pub active_tab: Option<usize>,
+    pub floating_visible: bool,
+    // the title last given to the pane
+    pub title: Option<String>,
 }
+
+/// Where the settings changed with keys (`b`, `f`) are kept, in the plugin's cache folder.
+const SETTINGS_FILE: &str = "/cache/settings";
 
 impl Default for Mode {
     fn default() -> Self {
@@ -317,6 +332,98 @@ impl State {
             None => self.clamp_cursor(),
         }
         self.clamp_cursor();
+    }
+
+    // ---- the settings ----
+
+    /// Takes the settings kept from an earlier `b` or `f` (over those of the configuration).
+    pub fn load_settings(&mut self) {
+        let Ok(text) = std::fs::read_to_string(SETTINGS_FILE) else {
+            return;
+        };
+        for line in text.lines() {
+            match line.split_once('=') {
+                Some(("contexts_row", value)) => self.contexts_row = value.trim() == "true",
+                Some(("follow_cwd", value)) => self.follow_cwd = value.trim() == "true",
+                _ => {},
+            }
+        }
+    }
+    fn save_settings(&self) {
+        let text = format!(
+            "contexts_row={}\nfollow_cwd={}\n",
+            self.contexts_row, self.follow_cwd
+        );
+        if let Err(e) = std::fs::write(SETTINGS_FILE, text) {
+            eprintln!("Failed to keep the settings: {}", e);
+        }
+    }
+    /// The title its pane should have: the folder when the contexts row (which shows it) is
+    /// hidden.
+    pub fn wanted_title(&self) -> String {
+        if self.contexts_row {
+            return "Files".to_owned();
+        }
+        let folder = if self.in_drives {
+            "Drives".to_owned()
+        } else {
+            self.host_path(self.path())
+        };
+        format!("Files: {}", folder)
+    }
+
+    // ---- following the focused terminal ----
+
+    /// The panes or tabs changed: the terminal pane focused now, if another, is followed.
+    pub fn focus_changed(&mut self, manifest: &PaneManifest) -> bool {
+        let Some(panes) = self.active_tab.and_then(|tab| manifest.panes.get(&tab)) else {
+            return false;
+        };
+        let focused = panes
+            .iter()
+            .filter(|pane| pane.is_focused && !pane.is_suppressed && pane.is_selectable)
+            .find(|pane| pane.is_floating == self.floating_visible)
+            .or_else(|| panes.iter().find(|p| p.is_focused && !p.is_floating));
+        let Some(focused) = focused else {
+            return false;
+        };
+        // (this pane or another plugin: the terminal followed stays)
+        if focused.is_plugin || self.followed_terminal == Some(focused.id) {
+            return false;
+        }
+        self.followed_terminal = Some(focused.id);
+        self.follow_terminal(focused.id)
+    }
+    /// The working folder of a terminal pane changed: gone to if it is the one followed.
+    pub fn terminal_cwd_changed(&mut self, terminal: u32, cwd: &Path) -> bool {
+        if self.followed_terminal != Some(terminal) {
+            return false;
+        }
+        self.follow_path(cwd)
+    }
+    fn follow_terminal(&mut self, terminal: u32) -> bool {
+        if !self.may_follow() {
+            return false;
+        }
+        match get_pane_cwd(PaneId::Terminal(terminal)) {
+            Ok(cwd) => self.follow_path(&cwd),
+            Err(_) => false,
+        }
+    }
+    /// Not while something is typed or asked, or a file is picked for another plugin.
+    fn may_follow(&self) -> bool {
+        self.follow_cwd && self.mode == Mode::Normal && !self.is_picking()
+    }
+    fn follow_path(&mut self, cwd: &Path) -> bool {
+        if !self.may_follow() {
+            return false;
+        }
+        let path = trimmed(Platform::normalize(cwd));
+        if !self.in_drives && path == self.path() {
+            return false;
+        }
+        self.go_to(path, None);
+        true
     }
 
     // ---- moving around ----
@@ -786,6 +893,33 @@ impl State {
                 self.clamp_cursor();
             },
             BareKey::Char('d') if plain => self.detail = !self.detail,
+            BareKey::Char('b') if plain => {
+                self.contexts_row = !self.contexts_row;
+                self.save_settings();
+                self.status = Some(Status::Info(
+                    if self.contexts_row {
+                        "contexts row shown"
+                    } else {
+                        "contexts row hidden: the folder is in the title"
+                    }
+                    .to_owned(),
+                ));
+            },
+            BareKey::Char('f') if plain => {
+                self.follow_cwd = !self.follow_cwd;
+                self.save_settings();
+                self.status = Some(Status::Info(
+                    if self.follow_cwd {
+                        "following the focused terminal's folder"
+                    } else {
+                        "not following the focused terminal's folder"
+                    }
+                    .to_owned(),
+                ));
+                if let Some(terminal) = self.followed_terminal.filter(|_| self.follow_cwd) {
+                    self.follow_terminal(terminal);
+                }
+            },
             BareKey::Char('s') if plain => {
                 self.remember_cursor();
                 self.sort = self.sort.next();
@@ -878,7 +1012,7 @@ impl State {
                 let Ok(line) = usize::try_from(line) else {
                     return Outcome::Nothing;
                 };
-                if line == 0 {
+                if line == 0 && self.contexts_row {
                     // the contexts, drawn first: " 1  2  3  4 "
                     let index = column / 3;
                     if index < CONTEXTS && self.mode == Mode::Normal {
@@ -952,9 +1086,76 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
     }
 }
 
+
+/// Without a trailing slash, but on a root (eg. "C:/" or "/").
+pub fn trimmed(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy();
+    let trimmed = text.trim_end_matches('/');
+    if trimmed.is_empty() || trimmed.ends_with(':') {
+        path.clone()
+    } else {
+        PathBuf::from(trimmed)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn pane(id: u32, is_plugin: bool, is_focused: bool, is_floating: bool) -> PaneInfo {
+        PaneInfo {
+            id,
+            is_plugin,
+            is_focused,
+            is_floating,
+            is_selectable: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn the_terminal_last_focused_is_followed_whatever_plugin_is_focused_after() {
+        let mut state = State {
+            active_tab: Some(0),
+            // (not following, so that no folder is asked for in the tests)
+            follow_cwd: false,
+            ..Default::default()
+        };
+        let mut manifest = PaneManifest::default();
+        manifest
+            .panes
+            .insert(0, vec![pane(1, false, true, false), pane(7, true, false, true)]);
+        state.focus_changed(&manifest);
+        assert_eq!(state.followed_terminal, Some(1));
+        // this pane (a floating plugin) focused: still terminal 1
+        state.floating_visible = true;
+        manifest
+            .panes
+            .insert(0, vec![pane(1, false, true, false), pane(7, true, true, true)]);
+        state.focus_changed(&manifest);
+        assert_eq!(state.followed_terminal, Some(1));
+        // another terminal focused
+        state.floating_visible = false;
+        manifest.panes.insert(
+            0,
+            vec![pane(1, false, false, false), pane(2, false, true, false)],
+        );
+        state.focus_changed(&manifest);
+        assert_eq!(state.followed_terminal, Some(2));
+        // its folder changes are followed, not those of the others (when following is off,
+        // nothing moves)
+        assert!(!state.terminal_cwd_changed(1, Path::new("/elsewhere")));
+        assert!(!state.terminal_cwd_changed(2, Path::new("/elsewhere")));
+    }
+
+    #[test]
+    fn the_title_has_the_folder_while_the_contexts_row_is_hidden() {
+        let mut state = State::default();
+        state.contexts[0].path = PathBuf::from("/home/me/src");
+        assert_eq!(state.wanted_title(), "Files: /home/me/src");
+        state.contexts_row = true;
+        assert_eq!(state.wanted_title(), "Files");
+    }
 
     fn entry(name: &str, is_dir: bool, size: u64) -> Entry {
         Entry {

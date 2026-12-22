@@ -111,6 +111,14 @@ size), <s> the order (name, size, time, extension), <.> hidden files. <?> lists 
 editor is the `scrollback_editor` option if set, else `EDITOR` or `VISUAL`, else the first of nvim,
 vim, vi, edit (Windows) and nano on the PATH.
 
+Two settings, each switched by a key (which is remembered, over the configuration):
+- <b> (`contexts_row`, off by default): the row of contexts and the folder on top. Without it the
+  folder is in the pane's title.
+- <f> (`follow_cwd`, on by default): the file manager goes to the folder of the terminal pane last
+  focused, and follows it as it changes. Focusing the file manager (or another plugin) leaves the
+  terminal followed as it is; nothing moves while something is typed or asked, or while picking a
+  file for another plugin.
+
 Launching a task manager:
 The "Launch task manager" command opens the first of btop, htop, bottom (btm) or top that is
 installed in a floating pane (also from the menus of the CPU and memory meters). To bind it to a
