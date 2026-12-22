@@ -106,24 +106,6 @@ pub struct CliArgs {
     #[clap(short, long, value_parser)]
     pub debug: bool,
 
-    /// Save the Claude Code hook event on stdin for the command palette to the events folder in
-    /// the given cache folder, with the run of an AI task it was installed for, if any (the hook
-    /// the palette installs - see "Track Claude sessions")
-    #[clap(long, hide = true, num_args = 1..=2, value_names = ["CACHE_DIR", "RUN"])]
-    pub claude_session_hook: Option<Vec<String>>,
-
-    /// Print the given Claude Code processes (`<pid>:<start time>`, as the hook saved them) that
-    /// are no longer running, as `gone <pid>:<start time>` lines (what the command palette runs
-    /// to end the sessions that went away without telling)
-    #[clap(long, hide = true, num_args = 0.., value_names = ["PROCESS"])]
-    pub claude_session_processes: Option<Vec<String>>,
-
-    /// Print the given Claude Code transcripts whose last message is the user interrupting Claude,
-    /// as `interrupted <time> <transcript>` lines (what the command palette runs to tell that a
-    /// session stopped working: Claude Code runs no hook then)
-    #[clap(long, hide = true, num_args = 0.., value_names = ["TRANSCRIPT"])]
-    pub claude_session_interrupts: Option<Vec<String>>,
-
     /// The conversations of the AI agents on this machine, for the command palette's Agents page:
     /// `--agents <CACHE_DIR> index|search <QUERY>|live` (see `agent_history`)
     #[clap(long, hide = true, num_args = 1.., allow_hyphen_values = true, value_names = ["CACHE_DIR", "COMMAND"])]

@@ -22,7 +22,7 @@ use zellij_tile::prelude::*;
 use zellij_utils::input::command::RunCommandAction;
 use zellij_utils::input::layout::RunPluginOrAlias;
 
-use claude_sessions::{Session, SessionStats, SettingsOp, SettingsOutcome};
+use claude_sessions::{Session, SessionStats};
 use commands::{Command, CommandKind};
 use detected_paths::{PathAction, PathMenu};
 use pickers::{Item, Picker, Target};
@@ -44,7 +44,6 @@ const BRIDGE_PANEL_INTERVAL: f64 = 4.0;
 const OFFSET_CHECK_EVERY: u64 = 240;
 // how often the processes of the live Claude sessions are checked (whether they are still
 // running), in checks
-const CLAUDE_PROCESS_CHECK_EVERY: u64 = 6;
 
 const MODE_ORDER: &[InputMode] = &[
     InputMode::Normal,
@@ -410,10 +409,8 @@ struct State {
     pending_notifications: Vec<(String, String, Option<String>)>,
     // where the hooks of a run write how it goes, once known
     host_cache_dir: Option<tasks::HostCacheDir>,
-    // the Claude sessions on this machine, as last read from disk (see `claude_sessions`)
+    // the Claude sessions running in this Zellij session's panes (see `sessions_from_panes`)
     claude_sessions: Vec<Session>,
-    // whether the hooks that track them are installed, once known
-    claude_hooks_installed: Option<bool>,
     // the stats of sessions, by id, as last added up (when their details were shown)
     session_stats: BTreeMap<String, StatsState>,
     // the git projects, as last read from disk (the sessions record them, see `projects`)
@@ -532,7 +529,6 @@ impl Default for State {
             pending_notifications: vec![],
             host_cache_dir: None,
             claude_sessions: vec![],
-            claude_hooks_installed: None,
             session_stats: BTreeMap::new(),
             projects: vec![],
             project_stats: BTreeMap::new(),
@@ -579,7 +575,6 @@ const LOADED_MESSAGE: &str = "loaded";
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 struct Loaded {
     tasks: Vec<Task>,
-    claude_sessions: Vec<Session>,
     projects: Vec<zellij_utils::git_projects::GitProject>,
 }
 
@@ -590,7 +585,6 @@ impl<'de> ZellijWorker<'de> for LoadWorker {
         }
         let loaded = Loaded {
             tasks: tasks::load(),
-            claude_sessions: claude_sessions::load(),
             projects: projects::load(),
         };
         match serde_json::to_string(&loaded) {
@@ -761,16 +755,7 @@ impl State {
                 .as_deref()
                 .and_then(|id| id.trim().parse().ok())
                 .map(|plugin_id| (plugin_id, None));
-            // (a session started since the last check would be missing until the next one)
-            if self.ai_task_menu.is_some() {
-                self.update_claude_sessions();
-            }
             self.send_ai_task_menu();
-        } else if pipe_message.name == commands::CLAUDE_SESSION_EVENT_MESSAGE {
-            self.update_claude_sessions();
-            self.flush_notifications();
-            self.send_ai_task_menu();
-            return self.render_task_views();
         } else if pipe_message.name == commands::SHOW_KEYBINDINGS_MESSAGE {
             let mode = pipe_message
                 .payload
@@ -803,14 +788,12 @@ impl State {
                 match serde_json::from_str::<Loaded>(&payload) {
                     Ok(loaded) => {
                         self.tasks = loaded.tasks;
-                        self.claude_sessions = loaded.claude_sessions;
                         self.projects = loaded.projects;
                     },
                     Err(e) => {
                         // (read here rather than not at all)
                         eprintln!("Failed to read what the worker loaded: {}", e);
                         self.tasks = tasks::load();
-                        self.claude_sessions = claude_sessions::load();
                         self.projects = projects::load();
                     },
                 }
@@ -940,10 +923,8 @@ impl State {
                     tasks::handle_cache_dir_result(exit_code, &stdout, &context)
                 {
                     if let Some(cache_dir) = cache_dir {
-                        // the stats script, kept up to date, and whether the hooks are installed
-                        // (replacing ones that run the old hook script)
+                        // the stats script, kept up to date
                         claude_sessions::write_stats_script(cache_dir.windows);
-                        claude_sessions::start_settings_read(SettingsOp::Check, cache_dir.windows);
                         // the bridge to the Zellij Remote apps, once it is set up (it runs once,
                         // whichever session starts it)
                         if remote::autostart() {
@@ -957,16 +938,6 @@ impl State {
                     }
                     return RenderResponse::Nothing;
                 }
-                if let Some(gone) =
-                    claude_sessions::handle_process_check_result(exit_code, &stdout, &context)
-                {
-                    return self.end_gone_claude_processes(&gone);
-                }
-                if let Some(interrupts) =
-                    claude_sessions::handle_interrupt_check_result(exit_code, &stdout, &context)
-                {
-                    return self.mark_interrupted_claude_sessions(&interrupts);
-                }
                 if let Some((session_id, result)) =
                     claude_sessions::handle_stats_result(exit_code, &stdout, &stderr, &context)
                 {
@@ -976,26 +947,6 @@ impl State {
                     };
                     self.session_stats.insert(session_id, state);
                     return self.render_details();
-                }
-                let settings_outcome = match &self.host_cache_dir {
-                    Some(cache_dir) => {
-                        claude_sessions::handle_read_result(exit_code, &stderr, &context, cache_dir)
-                    },
-                    None => None,
-                }
-                .or_else(|| claude_sessions::handle_write_result(exit_code, &stderr, &context));
-                if let Some(outcome) = settings_outcome {
-                    match outcome {
-                        SettingsOutcome::Done { installed, message } => {
-                            self.claude_hooks_installed = Some(installed);
-                            if let Some(message) = message {
-                                self.status = Some(Status::Done(message));
-                            }
-                        },
-                        SettingsOutcome::Pending => {},
-                        SettingsOutcome::Failed(e) => self.status = Some(Status::Error(e)),
-                    }
-                    return self.render_panels();
                 }
                 if let Some(result) = usage::handle_result(&stdout, &stderr, &context, tasks::now())
                 {
@@ -1109,10 +1060,16 @@ impl State {
                 self.pane_manifest = pane_manifest;
                 self.remember_focused_terminals();
                 let runs_changed = self.track_runs();
+                let sessions_before = self.claude_sessions.clone();
+                self.update_claude_sessions();
+                let sessions_changed = self.claude_sessions != sessions_before;
                 // (a pane of an AI task may have closed)
                 self.send_ai_task_menu();
                 if runs_changed {
                     return self.render_panels();
+                }
+                if sessions_changed {
+                    return self.render_task_views();
                 }
                 self.render_picking(&[Picker::Panes, Picker::TabPanes])
             },
@@ -1827,15 +1784,6 @@ impl State {
                         });
                         return;
                     },
-                    CommandKind::TrackClaudeSessions(track) => {
-                        let op = if *track {
-                            SettingsOp::Install
-                        } else {
-                            SettingsOp::Uninstall
-                        };
-                        self.change_claude_hooks(op);
-                        return;
-                    },
                     CommandKind::Pick(picker) => {
                         let picker = *picker;
                         set_view(slot_id, panel, View::Pick(picker));
@@ -1923,7 +1871,6 @@ impl State {
                         let new_tab = false;
                         self.open_claude_session(&id, new_tab);
                     },
-                    Target::InstallClaudeHooks => self.change_claude_hooks(SettingsOp::Install),
                     Target::Agent { .. } => {
                         if let Some(entry) = self.selected_agent_entry(panel) {
                             self.open_agent_preview(slot_id, panel, &entry);
@@ -4172,9 +4119,6 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         }
         if picker == Picker::Tasks {
             matches.push(pickers::new_task_item(&panel.input));
-            if self.claude_hooks_installed == Some(false) && panel.input.is_empty() {
-                matches.push(pickers::track_sessions_item());
-            }
         }
         matches
     }
@@ -4280,19 +4224,15 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 delete_dead_session(&name).map(|()| self.rescan_sessions())
             },
             Target::Task(id) => tasks::delete(id).map(|tasks| self.tasks = tasks),
-            // forgets it (it is listed again on its next event)
-            Target::ClaudeSession(id) => {
-                claude_sessions::update(|sessions| sessions.retain(|s| s.id != id))
-                    .map(|sessions| self.claude_sessions = sessions)
-            },
+            // (it runs in a pane: close the pane to end it)
+            Target::ClaudeSession(_) => return,
             Target::Project(path) => {
                 projects::forget(&path).map(|projects| self.projects = projects)
             },
             Target::NewSession(_)
             | Target::Layout(_)
             | Target::NewTask(_)
-            | Target::Agent { .. }
-            | Target::InstallClaudeHooks => return,
+            | Target::Agent { .. } => return,
         };
         if let Err(e) = result {
             self.status = Some(Status::Error(e));
@@ -4463,16 +4403,6 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         if self.task_checks % OFFSET_CHECK_EVERY == 0 {
             tasks::start_offset_detection();
         }
-        if self.task_checks % CLAUDE_PROCESS_CHECK_EVERY == 0 {
-            claude_sessions::start_process_check(&self.claude_sessions);
-        }
-        // (on every check: an interruption runs no hook, see `start_interrupt_check`)
-        claude_sessions::start_interrupt_check(&self.claude_sessions);
-        // what the hooks of runs (and of Claude sessions) reported since
-        for report in tasks::take_status_reports() {
-            self.report_run(report.task_id, report.run, report.status);
-        }
-        self.update_claude_sessions();
         self.flush_notifications();
         self.start_bridge_if_set_up();
         // other sessions may have added, changed or run tasks
@@ -4663,7 +4593,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
     fn launch_task(&mut self, task: &Task, should_change_focus_to_new_tab: bool) {
         // the time it starts identifies the run (eg. in what its hooks report)
         let run = tasks::now();
-        let (program, args) = match task.launch_command(run, self.host_cache_dir.as_ref()) {
+        let (program, args) = match task.command() {
             Ok(command) => command,
             Err(e) => {
                 self.status = Some(Status::Error(e));
@@ -4818,21 +4748,12 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 .tracked_runs
                 .values()
                 .any(|tracked| tracked.pane == Some(pane.id));
-            let tracked_by_hooks = self.claude_sessions.iter().any(|session| {
-                session.is_live()
-                    && session.pane == Some(pane.id)
-                    && session.zellij_session == self.session_name
-            });
             let (agent, title) = match turn {
                 AgentTurn::Finished(agent) => (agent, format!("{} finished", agent.label())),
                 AgentTurn::Failed(agent) => (agent, format!("{} stopped (error)", agent.label())),
                 AgentTurn::NeedsInput(agent) => (agent, format!("{} needs input", agent.label())),
             };
-            let finished = !matches!(turn, AgentTurn::NeedsInput(_));
-            if is_task
-                || (finished && tracked_by_hooks)
-                || self.is_in_focused_pane(None, Some(pane.id))
-            {
+            if is_task || self.is_in_focused_pane(None, Some(pane.id)) {
                 continue;
             }
             // what it says (eg. the permission it asks for, or agy's reply), else the pane's title
@@ -5020,174 +4941,66 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             should_change_focus_to_new_tab,
         );
     }
-    /// Installs or removes the hooks that track Claude sessions (see `claude_sessions`).
-    fn change_claude_hooks(&mut self, op: SettingsOp) {
-        match &self.host_cache_dir {
-            Some(cache_dir) => {
-                self.status = Some(Status::Saving("Claude Code's settings".to_owned()));
-                claude_sessions::start_settings_read(op, cache_dir.windows);
-            },
-            None => {
-                self.status = Some(Status::Error(
-                    "the palette is still starting, try again in a moment".to_owned(),
-                ))
-            },
-        }
-    }
-    /// Reads what the hooks of Claude sessions reported since the last check, and ends the
-    /// sessions whose pane (or Zellij session) is gone - Claude does not always get to report
-    /// that (eg. its terminal was closed).
+    /// The Claude sessions running in this Zellij session's panes: the server tells which
+    /// conversation each agent pane holds (`PaneInfo::agent_conversation`), and the pane's
+    /// OSC 7501 status how it goes.
     fn update_claude_sessions(&mut self) {
         let now = tasks::now();
-        // (also those applied already, see `read_events`: applying them again changes nothing)
-        let events = claude_sessions::read_events(now);
-        let saved = claude_sessions::load();
-        let mut sessions = saved.clone();
-        for event in &events {
-            claude_sessions::apply(&mut sessions, event);
-        }
-        let gone = self.gone_claude_sessions(&sessions);
-        for (id, reason) in &gone {
-            claude_sessions::end(&mut sessions, id, reason, now);
-        }
-        claude_sessions::prune(&mut sessions, now);
-        let mut pruned_saved = saved;
-        claude_sessions::prune(&mut pruned_saved, now);
-        if sessions == pruned_saved {
-            self.claude_sessions = sessions;
-            return;
-        }
-        // the events that changed the sessions as they are on disk now
-        let mut applied = vec![];
-        match claude_sessions::update(|sessions| {
-            for event in &events {
-                if claude_sessions::apply(sessions, event) {
-                    applied.push(event.clone());
-                }
-            }
-            for (id, reason) in &gone {
-                claude_sessions::end(sessions, id, reason, now);
-            }
-            claude_sessions::prune(sessions, now);
-        }) {
-            Ok(sessions) => self.claude_sessions = sessions,
-            Err(e) => {
-                // (they are applied again on the next check)
-                applied.clear();
-                self.status = Some(Status::Error(e));
-            },
-        }
-        // tell when a session finished its turn (only the palette that applied the event first
-        // tells); runs of AI tasks are told about by `report_run`
-        if self.ai_notifications.as_deref() == Some("tasks") {
-            return;
-        }
-        for event in &applied {
-            let title = match (event.name.as_str(), &event.error) {
-                ("Stop", _) => "Claude finished".to_owned(),
-                ("StopFailure", Some(error)) => format!("Claude stopped (API error: {})", error),
-                ("StopFailure", None) => "Claude stopped (API error)".to_owned(),
-                _ => continue,
-            };
-            let Some(session) = self
-                .claude_sessions
-                .iter()
-                .find(|s| s.id == event.session_id)
+        let before = std::mem::take(&mut self.claude_sessions);
+        let mut sessions = vec![];
+        for pane in self.pane_manifest.panes.values().flatten() {
+            let Some(conversation) = pane
+                .agent_conversation
+                .as_ref()
+                .filter(|c| c.agent == "claude" && !pane.is_plugin && !pane.exited)
             else {
                 continue;
             };
-            if event.task_run.is_some() || session.task_run.is_some() {
-                continue;
-            }
-            if self.is_in_focused_pane(session.zellij_session.as_deref(), session.pane) {
-                continue;
-            }
-            // (no prompt: eg. `claude -p /usage`, run by the usage meters)
-            let Some(prompt) = &session.last_prompt else {
-                continue;
+            let record = pane.program_status.iter().find(|r| r.is_root());
+            let (state, activity) = match record.map(|r| r.state()) {
+                Some(ProgramState::Working) => (
+                    claude_sessions::SessionState::Working,
+                    record.and_then(|r| r.msg.clone()),
+                ),
+                Some(ProgramState::Blocked) => (
+                    claude_sessions::SessionState::NeedsInput,
+                    record.and_then(|r| r.msg.clone()),
+                ),
+                _ => (claude_sessions::SessionState::Idle, None),
             };
-            let prompt = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
-            let title = match &event.title {
-                Some(session_title) => format!("{}: {}", title, session_title),
-                None => title.to_owned(),
-            };
-            self.pending_notifications
-                .push((title, prompt, Some(tasks::DEFAULT_AGENT.to_owned())));
+            let earlier = before.iter().find(|s| s.id == conversation.id);
+            let task_run = self
+                .tracked_runs
+                .iter()
+                .find(|(_, tracked)| tracked.pane == Some(pane.id))
+                .map(|(task_id, tracked)| (*task_id, tracked.run));
+            let changed = earlier.map_or(true, |e| e.state != state || e.activity != activity);
+            sessions.push(Session {
+                id: conversation.id.clone(),
+                cwd: conversation.cwd.clone().unwrap_or_default(),
+                zellij_session: self.session_name.clone(),
+                pane: Some(pane.id),
+                state,
+                activity,
+                first_prompt: None,
+                last_prompt: None,
+                claude_title: conversation
+                    .title
+                    .clone()
+                    .or_else(|| Some(pane.title.clone()).filter(|t| !t.trim().is_empty())),
+                started: earlier.map_or(now, |e| e.started),
+                updated: if changed {
+                    now
+                } else {
+                    earlier.map_or(now, |e| e.updated)
+                },
+                last_event: 0,
+                transcript: None,
+                task_run,
+                process: None,
+            });
         }
-    }
-    /// The live Claude sessions whose pane is gone, and why. Only what we can see is checked:
-    /// panes of this Zellij session and of the others that are running, and Zellij sessions that
-    /// exited. (A Zellij session that is not listed may have been renamed - its panes still have
-    /// the old name.)
-    fn gone_claude_sessions(&self, sessions: &[Session]) -> Vec<(String, &'static str)> {
-        // (those whose process is not known, and that went quiet: nothing else may tell)
-        let mut gone = claude_sessions::quiet_sessions(sessions, tasks::now());
-        for session in sessions.iter().filter(|s| s.is_live()) {
-            let (Some(name), Some(pane)) = (&session.zellij_session, session.pane) else {
-                continue;
-            };
-            let has_pane = |manifest: &PaneManifest| {
-                manifest
-                    .panes
-                    .values()
-                    .flatten()
-                    .any(|p| !p.is_plugin && p.id == pane && !p.exited)
-            };
-            let reason = if Some(name) == self.session_name.as_ref() {
-                (!self.pane_manifest.panes.is_empty() && !has_pane(&self.pane_manifest))
-                    .then_some("pane closed")
-            } else if let Some(info) = self.sessions.iter().find(|s| &s.name == name) {
-                (!info.panes.panes.is_empty() && !has_pane(&info.panes)).then_some("pane closed")
-            } else if self.resurrectable_sessions.iter().any(|(n, _)| n == name) {
-                Some("Zellij session exited")
-            } else {
-                None
-            };
-            if let Some(reason) = reason {
-                if !gone.iter().any(|(id, _)| id == &session.id) {
-                    gone.push((session.id.clone(), reason));
-                }
-            }
-        }
-        gone
-    }
-    /// Ends the Claude sessions whose process is gone (see `claude_sessions::start_process_check`):
-    /// they went away without telling (eg. their terminal was closed).
-    fn end_gone_claude_processes(&mut self, gone: &[(u32, u64)]) -> RenderResponse {
-        let now = tasks::now();
-        let any_live = self
-            .claude_sessions
-            .iter()
-            .any(|s| s.is_live() && s.process.map_or(false, |p| gone.contains(&p)));
-        if !any_live {
-            return RenderResponse::Nothing;
-        }
-        match claude_sessions::update(|sessions| {
-            claude_sessions::end_gone_processes(sessions, gone, now);
-            claude_sessions::prune(sessions, now);
-        }) {
-            Ok(sessions) => self.claude_sessions = sessions,
-            Err(e) => self.status = Some(Status::Error(e)),
-        }
-        self.send_ai_task_menu();
-        self.render_task_views()
-    }
-    /// Makes the Claude sessions the user interrupted idle (see
-    /// `claude_sessions::start_interrupt_check`).
-    fn mark_interrupted_claude_sessions(&mut self, interrupts: &[(u64, String)]) -> RenderResponse {
-        // (on a copy first: most checks change nothing, and saving would then be for nothing)
-        let mut sessions = self.claude_sessions.clone();
-        if interrupts.is_empty() || !claude_sessions::mark_interrupted(&mut sessions, interrupts) {
-            return RenderResponse::Nothing;
-        }
-        match claude_sessions::update(|sessions| {
-            claude_sessions::mark_interrupted(sessions, interrupts);
-        }) {
-            Ok(sessions) => self.claude_sessions = sessions,
-            Err(e) => self.status = Some(Status::Error(e)),
-        }
-        self.send_ai_task_menu();
-        self.render_task_views()
+        self.claude_sessions = sessions;
     }
     /// Ctrl r on the task list: run the selected task again (rather than go to its last run), or
     /// continue the selected Claude session in a new tab.
@@ -8152,7 +7965,6 @@ fn go_to(target: Target) {
         Target::Task(_)
         | Target::NewTask(_)
         | Target::ClaudeSession(_)
-        | Target::InstallClaudeHooks
         | Target::Agent { .. }
         | Target::Project(_) => {},
     }

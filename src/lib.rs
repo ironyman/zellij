@@ -1,5 +1,4 @@
 mod agent_history;
-mod claude_session_hook;
 pub mod commands;
 mod double_click;
 #[cfg(target_os = "macos")]
@@ -86,16 +85,6 @@ fn main() {
         std::process::exit(0);
     }
 
-    // (before reading the configuration: Claude Code runs it on every event)
-    if let Some(args) = &opts.claude_session_hook {
-        claude_session_hook::run(args);
-    }
-    if let Some(processes) = &opts.claude_session_processes {
-        claude_session_hook::check_processes(processes);
-    }
-    if let Some(transcripts) = &opts.claude_session_interrupts {
-        claude_session_hook::check_interrupts(transcripts);
-    }
     if let Some(args) = &opts.agents {
         std::process::exit(agent_history::main(args));
     }

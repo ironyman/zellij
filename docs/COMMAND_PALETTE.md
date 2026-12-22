@@ -274,7 +274,7 @@ in the cache folder's `agent_delete`). Searching runs `zellij --agents <cache fo
 [--fuzzy] [--in <folder>]... [--phrase <text>]... -- <words>`; which Claude
 Code processes run now comes from Claude Code's own files (`sessions/` in its config folder), read
 by `zellij --agents <cache folder> live` every few seconds, and what they do and where they run
-from the hooks of "Track Claude sessions" (below), when they are installed. They are read from
+from the panes of this Zellij session (below). They are read from
 `$CLAUDE_CONFIG_DIR` (or `~/.claude`), `$CODEX_HOME` (or `~/.codex`), `~/.gemini/antigravity-cli`
 (the transcripts in `brain/`, the titles and folders in `cache/conversation_metadata.json`) and
 `$XDG_DATA_HOME/opencode` (or `~/.local/share/opencode`, on Windows too: its database
@@ -282,62 +282,37 @@ from the hooks of "Track Claude sessions" (below), when they are installed. They
 the schemas it is moving between; a session changed is read again whole, and the sessions of
 subagents are left out).
 
-Tracking Claude sessions:
-"Track Claude sessions (install hooks)" (or the last entry of the task list, while they are not
-tracked) adds hooks to Claude Code's user settings (`settings.json` in `$CLAUDE_CONFIG_DIR`, or
-`~/.claude`) so that every Claude Code session on this machine - in Zellij or not - is listed with
-the AI tasks. "Stop tracking Claude sessions (remove hooks)" removes them again. Only our hooks are
-added or removed: the rest of the file is kept as it was (in the same order), the previous version
-is saved next to it (`settings.json.zellij-backup`), and nothing is written if the file changed in
-the meantime. Claude Code reads its hooks when it starts, so sessions started (or resumed) after
-installing are tracked. Hooks installed by older versions (which ran a script in the cache folder,
-`zellij_claude_session_hook.ps1` or `.sh`) are replaced when the palette starts.
-
-The hooks run `zellij --claude-session-hook "<the palette's cache folder>"` (so `zellij` must be on
-the PATH; the folder is created if it was removed) in the background (`async`, so they never hold
-Claude up) on these events:
-SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Notification, Stop and SessionEnd. It saves
-the event (its first 8 KB) with the Zellij session and pane it ran in (`ZELLIJ_SESSION_NAME`,
-`ZELLIJ_PANE_ID`) to `claude_session_events`; the palette reads them within 10 seconds and keeps the
-sessions in `claude_sessions.kdl`. What that tells about a session:
-- its id, working directory, first prompt (its title in the list) and last prompt
-- running, the tool it runs (PreToolUse), or idle (Stop)
-- needs input: a permission prompt (Notification), a question (AskUserQuestion) or a plan approval
-  (ExitPlanMode) - until the tool ran (PostToolUse)
-- ended (SessionEnd, with why: exit, /clear, logout...). Claude does not always get to say so (eg.
-  its terminal was killed): a session in Zellij also ends when its pane is closed or exits, or its
-  Zellij session exits. Outside Zellij (or in a Zellij session that was renamed - its panes keep the
-  old name) there is no way to tell, and the session shows as it was last.
-- its transcript (`transcript_path`), and the run of an AI task it is: tasks run Claude with this
-  hook too, told the task and run (`<id>-<run>`), so that a task is linked to its session
+Claude sessions in panes:
+The Claude sessions running in this Zellij session's panes are listed with the AI tasks, with no
+hook: every few seconds Zellij looks at the processes under each pane, and for Claude Code reads
+`sessions/<pid>.json` in its config folder (`$CLAUDE_CONFIG_DIR`, or `~/.claude`) to know which
+conversation the pane holds and its title (the server's `agent_resume`, which also saves the
+conversation to resume a resurrected session). The palette gets it with the pane
+(`PaneInfo::agent_conversation`), and how the session goes from the pane's OSC 7501 status:
+- running (with what it does, eg. "Writing probe.txt"), needs input (with what it asks), or idle
 - what it used and changed is added up from the transcript when its details are shown (<Ctrl d>):
   the tokens of every reply by model - input, cache writes (5 minutes and 1 hour), cache reads and
   output - and the lines added and removed by the Edit and Write tools. The cost is what those
   tokens cost at API prices (fast mode at twice the price): with a subscription, what the session
   would have cost, not what was paid; `≥` when a model's prices are not known to the palette. Lines
-  changed by commands Claude ran (eg. a script, `git`) are not counted. A session tracked before
-  transcripts were recorded is found by its id (`projects/*/<id>.jsonl` in Claude's config folder).
-Not tracked: the conversation itself, and the process (there is no pid).
-Since tasks run Claude with this hook too, a task's run is tracked even without installing it. The
-usage checks (`claude -p /usage`) run without hooks, and a session that ended without a prompt
-is not listed. Ended sessions are forgotten after 7 days; <Ctrl x> forgets one right away.
+  changed by commands Claude ran (eg. a script, `git`) are not counted. The transcript is found by
+  the session's id (`projects/*/<id>.jsonl` in Claude's config folder).
+A session leaves the list when its pane closes or Claude exits. Conversations that ended, or run
+outside Zellij, are on the Agents page. Notifications ("Claude finished", "needs input") come from
+the OSC 7501 status of the panes, for every agent alike.
 
-<Enter> on a session goes to its pane, in this Zellij session or another running one. Otherwise (it
-ended, or runs outside Zellij) it continues the session in a new tab: `claude --resume <id>` in its
-directory - with `--fork-session` (a copy of the conversation as a new session) if it may still be
-running, so that two Claudes never write to one session. <Ctrl r> always continues it in a new tab
-this way. A session that is the run of a task is not listed on its own: the task shows what it does
+<Enter> on a session goes to its pane. <Ctrl r> continues it in a new tab instead:
+`claude --resume <id>` in its directory, with `--fork-session` (a copy of the conversation as a new
+session), so that two Claudes never write to one session. A session that is the run of a task is not listed on its own: the task shows what it does
 (eg. that it needs input).
 
 Runs:
 A task runs in a new tab of its own (named "AI: <prompt>"). Claude's session stays open there once
 it is done, to look at what it did or carry on. The palette follows each run:
 - running: the agent is working on the prompt (or on what was typed in its session since)
-- done: Claude finished its turn. Claude Code is started with hooks (`--settings`) that write this
-  to a status file in the palette's cache folder (`ai_task_status`); the palette reads it within 10
-  seconds. Typing more in the session makes it running again.
-- exited (with the exit code, if it was not 0): the agent quit, or its tab was closed. This is also
-  how runs of other agents (which get no hooks) end.
+- done: the agent finished its turn, as its pane's OSC 7501 status says. Typing more in the session
+  makes it running again.
+- exited (with the exit code, if it was not 0): the agent quit, or its tab was closed.
 When a run first finishes (or, with "every turn" in Notify, whenever Claude finishes a turn), a
 desktop notification says so: a toast on Windows (through PowerShell), `notify-send` on Linux,
 `osascript` on macOS. Editing a task keeps how its last run went. The `ai_notifications` option

@@ -2710,7 +2710,9 @@ struct ClaudeProcessFile {
     updated_at: Option<u64>,
     status: Option<String>,
     name: Option<String>,
-    kind: Option<String>,
+    // set once the session was handed over to a background job (see `live_sessions`)
+    #[serde(rename = "parkedJobId")]
+    parked_job_id: Option<String>,
 }
 
 fn live(sources: &Sources, out: &mut impl Write) -> Result<(), String> {
@@ -2743,11 +2745,10 @@ fn live_sessions(sources: &Sources) -> Vec<LiveSession> {
         else {
             continue;
         };
-        if process
-            .kind
-            .as_deref()
-            .map_or(false, |k| k != "interactive")
-        {
+        // (a session handed over to a background job, which goes on with the conversation as
+        // another session: Claude Code no longer updates its file, whose status stays as it was
+        // then - eg. busy, for days. The job itself, `kind` "bg", is listed: someone can prompt it)
+        if process.parked_job_id.is_some() {
             continue;
         }
         let started = process.started_at.unwrap_or(0) / 1000;
@@ -2776,6 +2777,38 @@ fn live_sessions(sources: &Sources) -> Vec<LiveSession> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A background job is live like any session (it can be prompted), the session handed over
+    /// to it is not (its file is no longer updated).
+    #[test]
+    fn live_sessions_are_the_running_ones_but_parked() {
+        let root = temp_dir("live");
+        let claude = root.join("claude");
+        fs::create_dir_all(claude.join("sessions")).unwrap();
+        let me = std::process::id();
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as u64;
+        let write = |name: &str, extra: &str| {
+            let json = format!(
+                r#"{{"pid":{},"sessionId":"{}","startedAt":{},"status":"busy"{}}}"#,
+                me, name, now_ms, extra
+            );
+            fs::write(claude.join("sessions").join(format!("{}.json", name)), json).unwrap();
+        };
+        write("job", r#","kind":"bg","jobId":"job""#);
+        write("parked", r#","kind":"interactive","parkedJobId":"job""#);
+        write("typed", r#","kind":"interactive""#);
+        let sources = Sources {
+            claude: Some(claude),
+            ..Default::default()
+        };
+        let mut ids: Vec<String> = live_sessions(&sources).into_iter().map(|s| s.id).collect();
+        ids.sort();
+        assert_eq!(ids, ["job", "typed"]);
+        let _ = fs::remove_dir_all(&root);
+    }
 
     fn temp_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(

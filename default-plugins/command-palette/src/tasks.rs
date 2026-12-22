@@ -73,171 +73,18 @@ impl RunStatus {
     }
 }
 
-/// Where the hooks of a run write how it goes (see `claude_hooks`): a file per run, named
-/// `<task id>-<run>`, holding `running` or `done`. The palette reads (and removes) them on every
-/// check. They are written to the cache folder, so whichever session sees them first records them
-/// in the tasks file for all.
-const STATUS_DIR: &str = "/cache/ai_task_status";
-
-/// The palette's cache folder as the system sees it (the hooks run outside of the plugin, where
-/// `/cache` means nothing), and how to write a file there.
+/// The palette's cache folder as the system sees it (the commands it runs run outside of the
+/// plugin, where `/cache` means nothing), and how to write a file there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostCacheDir {
     pub path: String,
     pub windows: bool,
 }
 
-impl HostCacheDir {
-    /// A path in the cache folder (eg. "ai_task_status/7-42"), as the system sees it.
-    pub fn file(&self, relative: &str) -> String {
-        let separator = if self.windows { "\\" } else { "/" };
-        format!(
-            "{}{}{}",
-            self.path.trim_end_matches(['/', '\\']),
-            separator,
-            relative.replace('/', separator)
-        )
-    }
-    fn status_file(&self, task_id: u64, run: u64) -> String {
-        let dir = STATUS_DIR.trim_start_matches("/cache/");
-        self.file(&format!("{}/{}-{}", dir, task_id, run))
-    }
-}
-
-/// What a hook reported about a run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct StatusReport {
-    pub task_id: u64,
-    pub run: u64,
-    pub status: RunStatus,
-}
-
-/// Reads a status file: its name (`<task id>-<run>`) and what it holds.
-fn parse_status_file(name: &str, contents: &str) -> Option<StatusReport> {
-    let (task_id, run) = name.split_once('-')?;
-    let status = match contents.trim() {
-        "running" => RunStatus::Running,
-        "done" => RunStatus::Done,
-        "failed" => RunStatus::Failed,
-        _ => return None,
-    };
-    Some(StatusReport {
-        task_id: task_id.parse().ok()?,
-        run: run.parse().ok()?,
-        status,
-    })
-}
-
-/// Takes the reports the hooks wrote since the last time.
-pub fn take_status_reports() -> Vec<StatusReport> {
-    let Ok(entries) = fs::read_dir(STATUS_DIR) else {
-        return vec![];
-    };
-    let mut reports = vec![];
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        let Ok(contents) = fs::read_to_string(entry.path()) else {
-            continue;
-        };
-        // a file still being written is read again on the next check
-        if let Some(report) = parse_status_file(&name, &contents) {
-            let _ = fs::remove_file(entry.path());
-            reports.push(report);
-        }
-    }
-    reports
-}
-
-/// A JSON string.
-fn json_string(s: &str) -> String {
-    let mut json = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '"' => json.push_str("\\\""),
-            '\\' => json.push_str("\\\\"),
-            c if (c as u32) < 0x20 => json.push_str(&format!("\\u{:04x}", c as u32)),
-            c => json.push(c),
-        }
-    }
-    json.push('"');
-    json
-}
-
-/// Settings (for `claude --settings`) with hooks that write how a run goes to its status file:
-/// `done` when Claude finished its turn, `running` when it is given more to do. They run in the
-/// background, so that they never hold up Claude.
-fn claude_hooks(cache_dir: &HostCacheDir, task_id: u64, run: u64) -> String {
-    let file = cache_dir.status_file(task_id, run);
-    let hook = |status: &str| {
-        let (command, args): (&str, Vec<String>) = if cache_dir.windows {
-            (
-                "powershell.exe",
-                vec![
-                    "-NoProfile".to_owned(),
-                    "-NonInteractive".to_owned(),
-                    "-Command".to_owned(),
-                    format!(
-                        "Set-Content -LiteralPath '{}' -Value '{}'",
-                        file.replace('\'', "''"),
-                        status
-                    ),
-                ],
-            )
-        } else {
-            // the file and status as arguments, so that nothing needs quoting
-            (
-                "sh",
-                vec![
-                    "-c".to_owned(),
-                    "printf '%s' \"$1\" > \"$2\"".to_owned(),
-                    "sh".to_owned(),
-                    status.to_owned(),
-                    file.clone(),
-                ],
-            )
-        };
-        let args: Vec<String> = args.iter().map(|arg| json_string(arg)).collect();
-        format!(
-            r#"{{"hooks":[{{"type":"command","command":{},"args":[{}],"async":true}}]}}"#,
-            json_string(command),
-            args.join(",")
-        )
-    };
-    // and the hook that tracks Claude sessions (see `claude_sessions`), told which run this is: so
-    // that the task is linked to its session (and shows what it does) even if those hooks are not
-    // installed (if they are, the run is reported twice, which changes nothing)
-    let session_hook = format!(
-        r#""hooks":[{{"type":"command","command":{},"async":true}}]"#,
-        json_string(&crate::claude_sessions::hook_command_for_run(
-            cache_dir, task_id, run
-        ))
-    );
-    let events: Vec<String> = crate::claude_sessions::HOOK_EVENTS
-        .iter()
-        .map(|event| {
-            let mut groups = match *event {
-                "Stop" => vec![hook("done")],
-                // (a turn that ends on an API error does not get a `Stop`)
-                "StopFailure" => vec![hook("failed")],
-                "UserPromptSubmit" => vec![hook("running")],
-                _ => vec![],
-            };
-            groups.push(if event.ends_with("ToolUse") {
-                format!(r#"{{"matcher":"*",{}}}"#, session_hook)
-            } else {
-                format!("{{{}}}", session_hook)
-            });
-            format!("{}:[{}]", json_string(event), groups.join(","))
-        })
-        .collect();
-    format!(r#"{{"hooks":{{{}}}}}"#, events.join(","))
-}
-
 /// Finds out where the cache folder is (see `HostCacheDir`), by running a command in it. The
 /// result arrives as a `RunCommandResult` event that should be passed to
 /// `handle_cache_dir_result`. Like the other detections, Windows first, then a POSIX `pwd`.
 pub fn start_cache_dir_detection() {
-    let _ = fs::create_dir_all(STATUS_DIR);
     run_cache_dir_detection(&["cmd.exe", "/c", "cd"], "windows");
 }
 
@@ -275,13 +122,6 @@ pub fn handle_cache_dir_result(
     Some(None)
 }
 
-/// Whether the program is Claude Code (eg. `claude`, `claude.exe`, `/usr/bin/claude`).
-fn is_claude(program: &str) -> bool {
-    let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
-    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
-    stem.eq_ignore_ascii_case("claude")
-}
-
 impl Task {
     /// Whether the scheduled time came and the task has not run since.
     pub fn is_pending(&self, now: u64) -> bool {
@@ -304,20 +144,7 @@ impl Task {
     pub fn command(&self) -> Result<(String, Vec<String>), String> {
         build_command(&self.agent, &self.prompt)
     }
-    /// The command for the run that starts at `run`: Claude gets hooks that report how it goes
-    /// (once it is known where they can write it).
-    pub fn launch_command(
-        &self,
-        run: u64,
-        cache_dir: Option<&HostCacheDir>,
-    ) -> Result<(String, Vec<String>), String> {
-        let (program, mut args) = self.command()?;
-        if let Some(cache_dir) = cache_dir.filter(|_| is_claude(&program)) {
-            args.insert(0, "--settings".to_owned());
-            args.insert(1, claude_hooks(cache_dir, self.id, run));
-        }
-        Ok((program, args))
-    }
+
     /// Records a status of the current run (a report about an earlier run is ignored). Returns
     /// whether to tell about it: when the run first finished, and (with `notify_every_turn`) every
     /// time Claude finishes a turn.
@@ -823,6 +650,22 @@ pub fn now() -> u64 {
         .unwrap_or(0)
 }
 
+/// Replaces a file that every Zellij session's palette saves, through a temporary file of its own
+/// (named after `new_id`), so that it is never seen half written.
+///
+/// The temporary file is not shared: on Windows, a file cannot be renamed while another process
+/// has it open, so with one name for all, a palette that was writing it (or a handle left open on
+/// it) made every other palette fail to save, for good - and the Claude sessions stopped
+/// following their events (eg. working forever after a `Stop`).
+pub fn save_replacing(path: &str, contents: &str) -> std::io::Result<()> {
+    let temporary = format!("{}.{}.tmp", path, new_id());
+    let saved = fs::write(&temporary, contents).and_then(|_| fs::rename(&temporary, path));
+    if saved.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    saved
+}
+
 /// An id that is unique across sessions (the creation time, in nanoseconds).
 pub fn new_id() -> u64 {
     SystemTime::now()
@@ -859,9 +702,7 @@ fn try_load() -> Result<Vec<Task>, String> {
 pub fn update(change: impl FnOnce(&mut Vec<Task>)) -> Result<Vec<Task>, String> {
     let mut tasks = try_load()?;
     change(&mut tasks);
-    let temporary = format!("{}.tmp", TASKS_FILE);
-    fs::write(&temporary, to_kdl(&tasks))
-        .and_then(|_| fs::rename(&temporary, TASKS_FILE))
+    save_replacing(TASKS_FILE, &to_kdl(&tasks))
         .map_err(|e| format!("failed to save the tasks: {}", e))?;
     Ok(tasks)
 }
@@ -1539,61 +1380,16 @@ mod tests {
     }
 
     #[test]
-    fn claude_runs_report_how_they_go() {
+    fn a_run_is_its_agent_with_the_prompt() {
         let task = Task {
             id: 7,
             prompt: "fix it".to_owned(),
             agent: "C:\\tools\\Claude.exe --model opus".to_owned(),
             ..Default::default()
         };
-        let windows = HostCacheDir {
-            path: "C:\\Users\\O'Brien\\cache\\".to_owned(),
-            windows: true,
-        };
-        let (program, args) = task.launch_command(42, Some(&windows)).unwrap();
+        let (program, args) = task.command().unwrap();
         assert_eq!(program, "C:\\tools\\Claude.exe");
-        assert_eq!(args[0], "--settings");
-        assert!(args[1].contains(
-            r#""command":"powershell.exe","args":["-NoProfile","-NonInteractive","-Command","Set-Content -LiteralPath 'C:\\Users\\O''Brien\\cache\\ai_task_status\\7-42' -Value 'done'"],"async":true"#
-        ), "{}", args[1]);
-        assert!(args[1].contains(r#""UserPromptSubmit""#));
-        // with the hook that tracks the session
-        let settings: serde_json::Value = serde_json::from_str(&args[1]).unwrap();
-        assert_eq!(settings["hooks"]["Stop"].as_array().unwrap().len(), 2);
-        assert_eq!(settings["hooks"]["PreToolUse"][0]["matcher"], "*");
-        assert_eq!(
-            settings["hooks"]["SessionEnd"][0]["hooks"][0]["command"],
-            "zellij --claude-session-hook \"C:\\Users\\O'Brien\\cache\" 7-42"
-        );
-        assert_eq!(&args[2..], ["--model", "opus", "fix it"]);
-        let unix = HostCacheDir {
-            path: "/home/me/.cache/zellij/zellij_command-palette/plugin_cache".to_owned(),
-            windows: false,
-        };
-        let (_, args) = task.launch_command(42, Some(&unix)).unwrap();
-        assert!(args[1].contains(
-            r#""command":"sh","args":["-c","printf '%s' \"$1\" > \"$2\"","sh","done","/home/me/.cache/zellij/zellij_command-palette/plugin_cache/ai_task_status/7-42"]"#
-        ), "{}", args[1]);
-        // without a place to report to, or for another agent: no hooks
-        assert_eq!(task.launch_command(42, None).unwrap().1.len(), 3);
-        let other = Task {
-            agent: "codex".to_owned(),
-            ..task.clone()
-        };
-        assert_eq!(
-            other.launch_command(42, Some(&unix)).unwrap().1,
-            vec!["fix it".to_owned()]
-        );
-        assert_eq!(
-            parse_status_file("7-42", "done\r\n"),
-            Some(StatusReport {
-                task_id: 7,
-                run: 42,
-                status: RunStatus::Done
-            })
-        );
-        assert_eq!(parse_status_file("7-42", ""), None);
-        assert_eq!(parse_status_file("notes.txt", "done"), None);
+        assert_eq!(args, ["--model", "opus", "fix it"]);
     }
 
     #[test]

@@ -116,8 +116,6 @@ pub enum Target {
     NewTask(String),
     // a Claude session (by id), listed with the tasks
     ClaudeSession(String),
-    // install the hooks that track Claude sessions
-    InstallClaudeHooks,
     // a git project, by path
     Project(String),
     // a conversation with an AI agent, see `agents`
@@ -547,17 +545,6 @@ fn session_task_item(
         more,
     };
     (state, item)
-}
-
-/// Offered at the end of the task list while Claude sessions are not tracked.
-pub fn track_sessions_item() -> Item {
-    Item {
-        label: "+ Track all Claude sessions on this machine".to_owned(),
-        detail: "installs hooks in Claude Code's settings".to_owned(),
-        badge: "install".to_owned(),
-        target: Target::InstallClaudeHooks,
-        more: vec![],
-    }
 }
 
 /// Offered at the end of the task list: a new task, with what was typed as its prompt.

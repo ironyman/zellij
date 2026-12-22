@@ -53,9 +53,8 @@ To run `test`, you will need the package `pkg-config` and a version of `openssl`
 ### Running a dev build from the PATH
 
 Some features call `zellij` by name rather than by its full path, so the binary you run must be
-on the `PATH`. Notably, the Claude session hooks the command palette installs ("Track Claude
-sessions") run `zellij --claude-session-hook ...`. If `zellij` is not found, Claude Code drops
-the hook's error silently, and no session is ever tracked (see docs/COMMAND_PALETTE.md).
+on the `PATH`. Notably, the command palette runs `zellij --agents ...` for its Agents page (see
+docs/COMMAND_PALETTE.md).
 
 When you run Zellij straight from the build folder (eg. after `scripts/build.sh` on macOS),
 link the binary into a folder on the `PATH`:

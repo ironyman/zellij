@@ -27,8 +27,6 @@ pub enum CommandKind {
     // the form that creates an AI task
     NewTask,
     ShowClaudeUsage,
-    // install (true) or remove the hooks that track Claude sessions, see `claude_sessions`
-    TrackClaudeSessions(bool),
     // the bridge to the Zellij Remote apps, see `remote`
     Remote(RemoteCommand),
     RemoteSetting(RemoteSetting),
@@ -94,9 +92,6 @@ pub const STOP_BRIDGE_MESSAGE: &str = "stop_bridge";
 /// they change), and of the message that sends them (see `State::send_ai_task_menu`).
 pub const AI_TASK_MENU_MESSAGE: &str = "ai_task_menu";
 pub const AI_TASK_MENU_ITEMS_MESSAGE: &str = "ai_task_menu_items";
-/// The name of the message that the hook of a Claude session sends when it saved an event (see
-/// `claude_sessions`), so that it is read now rather than on the next check.
-pub const CLAUDE_SESSION_EVENT_MESSAGE: &str = "claude_session_event";
 /// The names of the messages that switch the bottom bar between shown and hidden, and compact
 /// tabs on and off (eg. from the menu of the new tab button).
 pub const TOGGLE_BOTTOM_BAR_MESSAGE: &str = "toggle_bottom_bar";
@@ -395,16 +390,6 @@ pub fn all() -> Vec<Command> {
         name: "Show Claude usage",
         category: "ai",
         kind: CommandKind::ShowClaudeUsage,
-    });
-    commands.push(Command {
-        name: "Track Claude sessions (install hooks)",
-        category: "ai",
-        kind: CommandKind::TrackClaudeSessions(true),
-    });
-    commands.push(Command {
-        name: "Stop tracking Claude sessions (remove hooks)",
-        category: "ai",
-        kind: CommandKind::TrackClaudeSessions(false),
     });
     for (name, command) in [
         (
