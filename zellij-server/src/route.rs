@@ -460,6 +460,26 @@ fn route_action_with_origin(
         let _ = senders.send_to_screen(ScreenInstruction::TerminalEscapePressed(client_id));
     }
 
+    // a motion of a mouse drag (resizing panes, moving one): not waited for. A drag sends one for
+    // every cell the pointer crosses, each can resize panes (and their terminals), and waiting
+    // for each before reading the next would have them pile up here, to be handled long after
+    // the mouse stopped. Sent without waiting, those waiting in the screen's queue are skipped
+    // but the last (see `skip_queued_drag_motions`); the release still comes after them.
+    if let Action::MouseEvent { event } = &action {
+        let is_drag_motion = event.event_type == zellij_utils::input::mouse::MouseEventType::Motion
+            && (event.left || event.right || event.middle);
+        if is_drag_motion {
+            senders
+                .send_to_screen_priority(ScreenInstruction::MouseEvent(
+                    event.clone(),
+                    client_id,
+                    None,
+                ))
+                .with_context(err_context)?;
+            return Ok((false, None));
+        }
+    }
+
     // we use this oneshot channel to wait for an action to be "logically"
     // done, meaning that it traveled through all the threads it needed to travel through and the
     // app has confirmed that it is complete. Once this happens, we get a signal through the

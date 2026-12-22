@@ -43,6 +43,12 @@ const MAX_PENDING_BYTES: usize = 10 * 1024 * 1024;
 /// while still retrying stuck terminals.
 const PENDING_DRAIN_TIMEOUT: Duration = Duration::from_millis(10);
 
+/// Terminals are resized at most this often: a pane resized with the mouse is resized for every
+/// cell the pointer crosses, and each resize has the program in it draw itself again (on
+/// Windows, ConPTY repaints the whole screen), which piles up behind the pointer. The resizes in
+/// between are left out, the last always made (see `ApplyCachedResizes`).
+const MIN_RESIZE_INTERVAL: Duration = Duration::from_millis(50);
+
 /// A chunk of bytes waiting to be written to a terminal's stdin.
 struct PendingWrite {
     bytes: Vec<u8>,
@@ -53,13 +59,35 @@ struct PendingWrite {
 pub(crate) fn pty_writer_main(bus: Bus<PtyWriteInstruction>) -> Result<()> {
     let err_context = || "failed to write to pty".to_string();
     let mut pending: HashMap<u32, VecDeque<PendingWrite>> = HashMap::new();
+    // when the cached resizes were last made, and whether there are more waiting to be made
+    // (see `MIN_RESIZE_INTERVAL`)
+    let mut last_resizes: Option<std::time::Instant> = None;
+    let mut resizes_due = false;
 
     loop {
+        // the resizes held back, once it is time
+        if resizes_due
+            && last_resizes.map_or(true, |at| at.elapsed() >= MIN_RESIZE_INTERVAL)
+        {
+            if let Some(mut os_input) = bus.os_input.clone() {
+                os_input.apply_cached_resizes();
+            }
+            last_resizes = Some(std::time::Instant::now());
+            resizes_due = false;
+        }
         // If we have pending writes, use a short timeout so we can keep
         // draining. Otherwise, block until a new instruction arrives.
         let has_pending = pending.values().any(|q| !q.is_empty());
-        let event = if has_pending {
-            match bus.recv_timeout(PENDING_DRAIN_TIMEOUT) {
+        let resize_wait = resizes_due.then(|| {
+            MIN_RESIZE_INTERVAL.saturating_sub(last_resizes.map_or(MIN_RESIZE_INTERVAL, |at| at.elapsed()))
+        });
+        let timeout = match (has_pending, resize_wait) {
+            (true, Some(wait)) => Some(wait.min(PENDING_DRAIN_TIMEOUT)),
+            (true, None) => Some(PENDING_DRAIN_TIMEOUT),
+            (false, wait) => wait,
+        };
+        let event = if let Some(timeout) = timeout {
+            match bus.recv_timeout(timeout) {
                 Ok(pair) => Some(pair),
                 Err(channels::RecvTimeoutError::Timeout) => None,
                 Err(channels::RecvTimeoutError::Disconnected) => return Ok(()),
@@ -132,7 +160,15 @@ pub(crate) fn pty_writer_main(bus: Bus<PtyWriteInstruction>) -> Result<()> {
                     os_input.cache_resizes();
                 },
                 PtyWriteInstruction::ApplyCachedResizes => {
-                    os_input.apply_cached_resizes();
+                    // (made now, or once `MIN_RESIZE_INTERVAL` has passed since the last ones:
+                    // they go on being cached until then, the last size of each terminal kept)
+                    if last_resizes.map_or(true, |at| at.elapsed() >= MIN_RESIZE_INTERVAL) {
+                        os_input.apply_cached_resizes();
+                        last_resizes = Some(std::time::Instant::now());
+                        resizes_due = false;
+                    } else {
+                        resizes_due = true;
+                    }
                 },
                 PtyWriteInstruction::Exit => {
                     return Ok(());

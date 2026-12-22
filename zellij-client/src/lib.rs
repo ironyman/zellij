@@ -1532,10 +1532,16 @@ pub fn start_client(
     };
     let mut outer_grapheme_cluster_mode = OuterGraphemeClusterMode::default();
 
+    // an instruction taken off the queue while gathering frames to write together (see
+    // `ClientInstruction::Render`), to be handled next
+    let mut deferred_instruction = None;
     loop {
-        let (client_instruction, mut err_ctx) = receive_client_instructions
-            .recv()
-            .expect("failed to receive app instruction on channel");
+        let (client_instruction, mut err_ctx) = match deferred_instruction.take() {
+            Some(instruction) => instruction,
+            None => receive_client_instructions
+                .recv()
+                .expect("failed to receive app instruction on channel"),
+        };
 
         err_ctx.add_call(ContextType::Client((&client_instruction).into()));
 
@@ -1552,7 +1558,19 @@ pub fn start_client(
             ClientInstruction::Error(backtrace) => {
                 handle_error(backtrace, outer_grapheme_cluster_mode.is_enabled());
             },
-            ClientInstruction::Render(output) => {
+            ClientInstruction::Render(mut output) => {
+                // the frames that came while the last was written, written as one: the terminal
+                // draws the last state once rather than each in turn (eg. a frame for every step
+                // of a pane resized with the mouse, falling behind the pointer)
+                while let Ok(next) = receive_client_instructions.try_recv() {
+                    match next {
+                        (ClientInstruction::Render(more), _) => output.push_str(&more),
+                        other => {
+                            deferred_instruction = Some(other);
+                            break;
+                        },
+                    }
+                }
                 zellij_utils::startup_profile::mark_first_render();
                 // TEMP: render trace for diagnosing flicker
                 if let Ok(trace_path) = std::env::var("ZELLIJ_RENDER_TRACE") {
