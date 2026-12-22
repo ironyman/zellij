@@ -1007,6 +1007,9 @@ pub enum ScreenInstruction {
     ToggleDock(DockSide, Option<NotificationEnd>),
     /// Resizes the dock along `DockSide` (columns or rows), eg. its border dragged with the mouse
     ResizeDock(DockSide, usize),
+    /// Moves the border between two docked panes along `DockSide` (the first's index along the
+    /// dock), the second starting at the line (or column) given: dragged with the mouse
+    ResizeDockSplit(DockSide, usize, usize),
     /// Undocks the pane dragged away from its dock with the mouse, floating it at (column, line)
     UndockPaneAt(PaneId, usize, usize, ClientId),
     // (dragged with the mouse: see `Screen::dock_pane_at` and `Screen::move_in_dock`)
@@ -1651,6 +1654,7 @@ impl From<&ScreenInstruction> for ScreenContext {
             ScreenInstruction::UndockPane(..) => ScreenContext::UndockPane,
             ScreenInstruction::ToggleDock(..) => ScreenContext::ToggleDock,
             ScreenInstruction::ResizeDock(..) => ScreenContext::ResizeDock,
+            ScreenInstruction::ResizeDockSplit(..) => ScreenContext::ResizeDockSplit,
             ScreenInstruction::UndockPaneAt(..) => ScreenContext::UndockPaneAt,
             ScreenInstruction::DockPaneAt(..) => ScreenContext::DockPaneAt,
             ScreenInstruction::MoveInDock(..) => ScreenContext::MoveInDock,
@@ -16647,6 +16651,10 @@ pub(crate) fn screen_thread_main(
             },
             ScreenInstruction::ResizeDock(side, size) => {
                 screen.resize_dock(side, size);
+                screen.render(None)?;
+            },
+            ScreenInstruction::ResizeDockSplit(side, boundary, at) => {
+                screen.resize_dock_split(side, boundary, at);
                 screen.render(None)?;
             },
             ScreenInstruction::UndockPaneAt(pane_id, column, line, client_id) => {

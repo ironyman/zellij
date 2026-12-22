@@ -621,12 +621,15 @@ pub struct MouseHandler;
 /// A mouse gesture on a dock (see docs/DOCKS.md), held from the press to the release.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DockMouseGesture {
-    /// The border between a dock and the tabs dragged: resizes the dock.
+    /// The border between a dock and the tabs dragged: resizes the dock. Where it meets the
+    /// border of another dock across it (eg. the right dock's and the bottom dock's), that one
+    /// is resized too (`also`: its side, its size at the start and the last one asked for).
     Resize {
         side: DockSide,
         start: Position,
         start_size: usize,
         last_size: usize,
+        also: Option<(DockSide, usize, usize)>,
     },
     /// A docked pane dragged by its title: undocked as soon as it is pulled out of its dock (it
     /// then goes on being dragged, floating), or docked along another edge if let go on it; a
@@ -635,6 +638,17 @@ pub enum DockMouseGesture {
         pane_id: PaneId,
         side: DockSide,
         start: Position,
+    },
+    /// The border between two docked panes dragged (`boundary`: the first's index along the
+    /// dock, the second starting at `start_at`): moves it. Where it meets the dock's own border,
+    /// the dock is resized too (`dock`: its size at the start, and the last one asked for).
+    Split {
+        side: DockSide,
+        boundary: usize,
+        start: Position,
+        start_at: usize,
+        last_at: usize,
+        dock: Option<(usize, usize)>,
     },
     /// A docked pane pulled out of its dock, still dragged: waiting for the screen to undock it,
     /// to go on moving it as a floating pane.
@@ -694,6 +708,49 @@ impl MouseHandler {
                             }
                             return Ok(Some(MouseEffect::state_changed()));
                         },
+                        DockMouseGesture::Split {
+                            side,
+                            boundary,
+                            start,
+                            start_at,
+                            last_at,
+                            dock,
+                        } => {
+                            let delta = if side.is_vertical() {
+                                event.position.line() as isize - start.line() as isize
+                            } else {
+                                event.position.column() as isize - start.column() as isize
+                            };
+                            let at = (start_at as isize + delta).max(0) as usize;
+                            if at != last_at {
+                                let _ = tab.senders.send_to_screen(
+                                    ScreenInstruction::ResizeDockSplit(side, boundary, at),
+                                );
+                            }
+                            let dock = dock.map(|(start_size, last_size)| {
+                                let size = Self::dragged_dock_size(
+                                    side,
+                                    start,
+                                    start_size,
+                                    event.position,
+                                );
+                                if size != last_size {
+                                    let _ = tab
+                                        .senders
+                                        .send_to_screen(ScreenInstruction::ResizeDock(side, size));
+                                }
+                                (start_size, size)
+                            });
+                            tab.dock_mouse_gesture = Some(DockMouseGesture::Split {
+                                side,
+                                boundary,
+                                start,
+                                start_at,
+                                last_at: at,
+                                dock,
+                            });
+                            return Ok(Some(MouseEffect::default()));
+                        },
                         DockMouseGesture::Resize { .. } => {},
                     }
                     if let DockMouseGesture::Resize {
@@ -701,29 +758,41 @@ impl MouseHandler {
                         start,
                         start_size,
                         last_size,
+                        also,
                     } = gesture
                     {
                         let size = Self::dragged_dock_size(side, start, start_size, event.position);
                         if size != last_size {
-                            tab.dock_mouse_gesture = Some(DockMouseGesture::Resize {
-                                side,
-                                start,
-                                start_size,
-                                last_size: size,
-                            });
                             let _ = tab
                                 .senders
                                 .send_to_screen(ScreenInstruction::ResizeDock(side, size));
                         }
+                        let also = also.map(|(other, other_start, other_last)| {
+                            let other_size =
+                                Self::dragged_dock_size(other, start, other_start, event.position);
+                            if other_size != other_last {
+                                let _ = tab.senders.send_to_screen(
+                                    ScreenInstruction::ResizeDock(other, other_size),
+                                );
+                            }
+                            (other, other_start, other_size)
+                        });
+                        tab.dock_mouse_gesture = Some(DockMouseGesture::Resize {
+                            side,
+                            start,
+                            start_size,
+                            last_size: size,
+                            also,
+                        });
                     }
                     Ok(Some(MouseEffect::default()))
                 },
                 MouseEventType::Release => {
                     tab.dock_mouse_gesture = None;
                     match gesture {
-                        DockMouseGesture::Resize { .. } | DockMouseGesture::Undocking { .. } => {
-                            Ok(Some(MouseEffect::state_changed()))
-                        },
+                        DockMouseGesture::Resize { .. }
+                        | DockMouseGesture::Split { .. }
+                        | DockMouseGesture::Undocking { .. } => Ok(Some(MouseEffect::state_changed())),
                         DockMouseGesture::Drag {
                             pane_id,
                             side,
@@ -809,6 +878,19 @@ impl MouseHandler {
                 },
                 DockSide::Bottom => in_cols && (line == rect.y || (on_frame && line + 1 == rect.y)),
             };
+            // the border between two of its panes (and where it meets the dock's border: both)
+            if let Some((boundary, start_at)) =
+                Self::dock_split_at(tab, side, &rect, line, column, on_border)
+            {
+                return Some(DockMouseGesture::Split {
+                    side,
+                    boundary,
+                    start: *position,
+                    start_at,
+                    last_at: start_at,
+                    dock: on_border.then_some((size, size)),
+                });
+            }
             if pane.docked() == Some(side) && !pane.is_dock_placeholder() && line == pane.y() {
                 let on_title = match side {
                     DockSide::Bottom => {
@@ -826,12 +908,72 @@ impl MouseHandler {
                 }
             }
             if on_border {
+                // (where the border of a dock across this one meets it: that one too)
+                let also = DockSide::ALL
+                    .into_iter()
+                    .filter(|other| other.is_vertical() != side.is_vertical())
+                    .find_map(|other| {
+                        let size = tab.tiled_panes.dock_size(other)?;
+                        Self::near_dock_border(tab, other, line, column).then_some((
+                            other, size, size,
+                        ))
+                    });
                 return Some(DockMouseGesture::Resize {
                     side,
                     start: *position,
                     start_size: size,
                     last_size: size,
+                    also,
                 });
+            }
+        }
+        None
+    }
+
+    /// Whether (`line`, `column`) is on the border of the dock along `side`, or a cell from it:
+    /// the line its separator is drawn on, or the frame line of the panes next to it.
+    fn near_dock_border(tab: &Tab, side: DockSide, line: usize, column: usize) -> bool {
+        let Some(rect) = tab.tiled_panes.dock_rect(side) else {
+            return false;
+        };
+        let near = |a: usize, b: usize| a.abs_diff(b) <= 1;
+        match side {
+            DockSide::Right => {
+                line >= rect.y && line < rect.y + rect.rows && near(column + 1, rect.x)
+            },
+            DockSide::Left => {
+                line >= rect.y && line < rect.y + rect.rows && near(column, rect.x + rect.cols)
+            },
+            DockSide::Bottom => {
+                column + 1 >= rect.x && column <= rect.x + rect.cols && near(line + 1, rect.y)
+            },
+        }
+    }
+
+    /// The border between two panes docked along `side` at (`line`, `column`), if there is one:
+    /// the first's index along the dock, and where the second starts. It is the first's last row
+    /// (or column, for the bottom dock), across the dock or on its border (`on_border`: there the
+    /// second's first row, its title, is taken too, the two looking like one junction).
+    fn dock_split_at(
+        tab: &Tab,
+        side: DockSide,
+        rect: &Viewport,
+        line: usize,
+        column: usize,
+        on_border: bool,
+    ) -> Option<(usize, usize)> {
+        let ids = tab.tiled_panes.dock_pane_ids(side);
+        for (index, pair) in ids.windows(2).enumerate() {
+            let first = tab.tiled_panes.get_pane(pair[0])?;
+            let (end, at, across) = if side.is_vertical() {
+                let end = first.y() + first.rows().saturating_sub(1);
+                (end, line, column >= rect.x && column < rect.x + rect.cols)
+            } else {
+                let end = first.x() + first.cols().saturating_sub(1);
+                (end, column, line > rect.y && line < rect.y + rect.rows)
+            };
+            if (at == end && (across || on_border)) || (on_border && at == end + 1) {
+                return Some((index, end + 1));
             }
         }
         None

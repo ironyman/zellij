@@ -562,6 +562,7 @@ pub enum ScreenContext {
     UndockPane,
     ToggleDock,
     ResizeDock,
+    ResizeDockSplit,
     UndockPaneAt,
     DockPaneAt,
     MoveInDock,

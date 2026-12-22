@@ -119,6 +119,11 @@ impl Tab {
         let ids = ids.to_vec();
         self.change_docks(|tab| tab.tiled_panes.set_dock_order(side, &ids));
     }
+    /// Moves the border between two panes docked along `side` (see
+    /// `TiledPanes::resize_dock_split`).
+    pub(crate) fn resize_dock_split(&mut self, side: DockSide, boundary: usize, at: usize) {
+        self.change_docks(|tab| tab.tiled_panes.resize_dock_split(side, boundary, at));
+    }
     pub(crate) fn resize_dock(&mut self, side: DockSide, size: usize) -> bool {
         let (resized, homeless) = self.change_docks(|tab| tab.tiled_panes.resize_dock(side, size));
         self.float_homeless_dock_panes(homeless);

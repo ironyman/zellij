@@ -219,19 +219,37 @@ fn bounding_box<'a>(geoms: impl Iterator<Item = &'a PaneGeom>) -> Option<Viewpor
 }
 
 /// Splits `strip` between `count` docked panes along its length: their geometries in order.
-fn dock_member_geoms(strip: &Viewport, side: DockSide, count: usize) -> Vec<PaneGeom> {
+fn dock_member_geoms(strip: &Viewport, side: DockSide, shares: &[f64]) -> Vec<PaneGeom> {
     let length = if side.is_vertical() {
         strip.rows
     } else {
         strip.cols
     };
-    let count = count.max(1);
+    let count = shares.len().max(1);
+    let total: f64 = shares.iter().sum();
+    let even = shares.is_empty() || total <= 0.0;
+    // (where each member starts along the dock: by its share, the last ending where the dock does)
+    let boundary = |index: usize| -> usize {
+        if index >= count {
+            return length;
+        }
+        if even {
+            return length * index / count;
+        }
+        let before: f64 = shares[..index].iter().sum();
+        ((length as f64) * before / total).round() as usize
+    };
     (0..count)
         .map(|index| {
-            let start = length * index / count;
-            let end = length * (index + 1) / count;
+            let start = boundary(index).min(length);
+            let end = boundary(index + 1).max(start).min(length);
             let mut geom = PaneGeom::default();
-            let mut along = Dimension::percent(100.0 / count as f64);
+            let share = if even {
+                100.0 / count as f64
+            } else {
+                100.0 * shares[index] / total
+            };
+            let mut along = Dimension::percent(share);
             along.set_inner(end - start);
             if side.is_vertical() {
                 geom.x = strip.x;
@@ -309,9 +327,29 @@ impl TiledPanes {
         self.panes.values().any(|pane| pane.docked().is_some())
     }
     fn lay_out_dock(&mut self, side: DockSide, strip: &Viewport, ids: &[PaneId]) {
+        // (by the shares the members were given, as long as each has one: a pane newly docked
+        // there splits the dock evenly again)
+        let shares: Vec<f64> = match ids
+            .iter()
+            .map(|id| self.dock_shares.get(id).copied())
+            .collect::<Option<Vec<f64>>>()
+        {
+            Some(shares) => shares,
+            None => {
+                for id in ids {
+                    self.dock_shares.remove(id);
+                }
+                vec![]
+            },
+        };
+        let shares = if shares.is_empty() {
+            vec![1.0; ids.len()]
+        } else {
+            shares
+        };
         for (id, geom) in ids
             .iter()
-            .zip(dock_member_geoms(strip, side, ids.len()).into_iter())
+            .zip(dock_member_geoms(strip, side, &shares).into_iter())
         {
             if let Some(pane) = self.panes.get_mut(id) {
                 pane.set_geom(geom);
@@ -411,6 +449,53 @@ impl TiledPanes {
         self.lay_out_dock(side, &strip, &order);
         true
     }
+    /// Moves the border between the docked panes `boundary` and `boundary + 1` along `side`
+    /// (counted along the dock) so that the second starts at `at` (a line, or a column for the
+    /// bottom dock), each keeping a few rows (or columns). False if nothing changed.
+    pub fn resize_dock_split(&mut self, side: DockSide, boundary: usize, at: usize) -> bool {
+        const MIN_LENGTH: usize = 3;
+        let Some(strip) = self.dock_rect(side) else {
+            return false;
+        };
+        let ids = self.dock_pane_ids(side);
+        if boundary + 1 >= ids.len() {
+            return false;
+        }
+        let span = |pane: &Box<dyn Pane>| {
+            if side.is_vertical() {
+                (pane.y(), pane.rows())
+            } else {
+                (pane.x(), pane.cols())
+            }
+        };
+        let mut lengths: Vec<usize> = ids
+            .iter()
+            .filter_map(|id| self.panes.get(id).map(|pane| span(pane).1))
+            .collect();
+        if lengths.len() != ids.len() {
+            return false;
+        }
+        let Some((first_start, _)) = self.panes.get(&ids[boundary]).map(|pane| span(pane)) else {
+            return false;
+        };
+        let pair = lengths[boundary] + lengths[boundary + 1];
+        if pair < MIN_LENGTH * 2 {
+            return false;
+        }
+        let first = at
+            .saturating_sub(first_start)
+            .clamp(MIN_LENGTH, pair - MIN_LENGTH);
+        if first == lengths[boundary] {
+            return false;
+        }
+        lengths[boundary] = first;
+        lengths[boundary + 1] = pair - first;
+        for (id, length) in ids.iter().zip(lengths.iter()) {
+            self.dock_shares.insert(*id, *length as f64);
+        }
+        self.lay_out_dock(side, &strip, &ids);
+        true
+    }
     /// Takes a docked pane out of its dock, the other panes there taking its space, or the
     /// panes of the tab if it was the last. The caller is to offset the viewport again and run
     /// the layout solver (see `Tab::after_dock_change`).
@@ -418,6 +503,7 @@ impl TiledPanes {
         let side = self.panes.get(&pane_id)?.docked()?;
         let strip = self.dock_rect(side)?;
         let mut pane = self.extract_pane(pane_id)?;
+        self.dock_shares.remove(&pane_id);
         pane.set_docked(None);
         let rest = self.dock_pane_ids(side);
         if rest.is_empty() {
@@ -473,6 +559,10 @@ impl TiledPanes {
         };
         with_pane.set_docked(Some(side));
         let new_pane_id = with_pane.pid();
+        // (its share of the dock goes to the pane taking its place)
+        if let Some(share) = self.dock_shares.remove(&pane_id) {
+            self.dock_shares.insert(new_pane_id, share);
+        }
         let replaced = self.replace_pane(pane_id, with_pane)?;
         if self
             .panes

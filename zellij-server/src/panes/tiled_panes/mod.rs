@@ -101,6 +101,10 @@ pub struct TiledPanes {
     /// The sides of the docks in this tab, in the order they were carved out of it (see
     /// docks.rs): each later one is carved out of what the earlier ones left.
     dock_order: Vec<zellij_utils::data::DockSide>,
+    /// The share of its dock each docked pane (or placeholder) takes, along the dock, when the
+    /// border between docked panes was dragged (see docks.rs): kept as the dock is laid out
+    /// again (eg. resized, or put back after a layout was applied).
+    dock_shares: HashMap<PaneId, f64>,
 }
 
 impl TiledPanes {
@@ -154,6 +158,7 @@ impl TiledPanes {
             dimmed_clients: HashSet::new(),
             panes_with_logged_render_errors: HashSet::new(),
             dock_order: vec![],
+            dock_shares: HashMap::new(),
         }
     }
     pub fn set_client_dimmed(&mut self, client_id: ClientId, dimmed: bool) {

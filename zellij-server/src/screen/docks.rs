@@ -609,6 +609,15 @@ impl Screen {
         true
     }
     /// Gives the dock along `side` a new size in every tab.
+    /// Moves the border between two panes docked along `side`, in every tab (their placeholders
+    /// in the others).
+    pub(crate) fn resize_dock_split(&mut self, side: DockSide, boundary: usize, at: usize) {
+        for tab in self.tabs.values_mut() {
+            if tab.dock_size(side).is_some() {
+                tab.resize_dock_split(side, boundary, at);
+            }
+        }
+    }
     pub(crate) fn resize_dock(&mut self, side: DockSide, size: usize) {
         let Some(tab_id) = self.dock_tab_id() else {
             return;
