@@ -459,6 +459,8 @@ impl State {
             self.open_lazygit(None);
         } else if pipe_message.name == commands::OPEN_NVIM_MESSAGE {
             self.open_nvim(None);
+        } else if pipe_message.name == commands::OPEN_FILES_MESSAGE {
+            self.open_files(None);
         } else if pipe_message.name == commands::SHOW_KEYBINDINGS_MESSAGE {
             let mode = pipe_message
                 .payload
@@ -1119,6 +1121,17 @@ impl State {
                         self.open_lazygit(client_id);
                         return;
                     },
+                    CommandKind::OpenFiles => {
+                        let client_id = panel.client_id;
+                        close(slot_id);
+                        self.open_files(client_id);
+                        return;
+                    },
+                    CommandKind::ShowMonitor(message) => {
+                        let message = *message;
+                        self.hand_over(slot_id, message, None);
+                        return;
+                    },
                     // (the bridge's commands, and its panel, are the pages')
                     CommandKind::Remote(command) => {
                         let command = *command;
@@ -1507,6 +1520,37 @@ impl State {
         let cwd = PathBuf::from(self.default_task_cwd(client_id));
         let args = vec!["-p".to_owned(), cwd.display().to_string()];
         self.open_in_large_pane("lazygit", args, cwd);
+    }
+    /// Opens the file manager (Strider) in a large floating pane, in the working directory of the
+    /// focused pane.
+    fn open_files(&mut self, client_id: Option<ClientId>) {
+        let cwd = PathBuf::from(self.default_task_cwd(client_id));
+        let configuration = BTreeMap::from([(
+            "caller_cwd".to_owned(),
+            cwd.display().to_string(),
+        )]);
+        let plugin = match RunPluginOrAlias::from_url(
+            commands::FILES_URL,
+            &Some(configuration),
+            None,
+            Some(cwd.clone()),
+        ) {
+            Ok(plugin) => plugin,
+            Err(e) => {
+                eprintln!("Failed to open the file manager: {}", e);
+                return;
+            },
+        };
+        let action = Action::NewFloatingPluginPane {
+            plugin,
+            pane_name: Some("Files".to_owned()),
+            skip_cache: false,
+            cwd: Some(cwd),
+            coordinates: self.large_pane_coordinates(),
+            no_focus: false,
+            tab_id: None,
+        };
+        run_action(action, BTreeMap::new());
     }
     fn open_in_large_pane(&self, program: &str, args: Vec<String>, cwd: PathBuf) {
         let command = RunCommandAction {
@@ -2682,6 +2726,7 @@ impl State {
             | Picker::Projects
             | Picker::Agents
             | Picker::Changes
+            | Picker::Repos
             | Picker::Inbox
             | Picker::Status => vec![],
         }
@@ -3656,6 +3701,7 @@ fn render_input(panel: &Panel, cols: usize) {
         View::Pick(Picker::Tasks) => "type to search tasks, or the prompt of a new one",
         View::Pick(Picker::Agents) => "type to search conversations (in:<path> for a folder)",
         View::Pick(Picker::Projects) => "type to search projects",
+        View::Pick(Picker::Repos) => "type to search repos by name",
         View::Pick(Picker::Changes) => "type to search changed files (Alt c: commit)",
         View::Pick(Picker::Inbox) => "type to search what is waiting",
         View::Pick(Picker::Status) => "type to search the agents",

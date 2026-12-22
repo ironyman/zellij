@@ -152,6 +152,32 @@ pub(crate) fn separate_command_arguments(command: &mut PathBuf, args: &mut Vec<S
     }
 }
 
+/// The editors a file is opened in when neither the `scrollback_editor` option nor `EDITOR` or
+/// `VISUAL` says one: the first of these on the PATH.
+const FALLBACK_EDITORS: &[&str] = &["nvim", "vim", "vi", "edit", "nano"];
+
+/// The first of `FALLBACK_EDITORS` on the PATH (`edit` only on Windows), else vi - or Notepad,
+/// which Windows always has.
+fn fallback_editor() -> String {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let installed = |name: &str| {
+        let file_name = if cfg!(windows) {
+            format!("{}.exe", name)
+        } else {
+            name.to_owned()
+        };
+        std::env::split_paths(&path)
+            .filter(|dir| dir.is_absolute())
+            .any(|dir| dir.join(&file_name).is_file())
+    };
+    FALLBACK_EDITORS
+        .iter()
+        .filter(|name| cfg!(windows) || **name != "edit")
+        .find(|name| installed(name))
+        .map(|name| name.to_string())
+        .unwrap_or_else(|| if cfg!(windows) { "notepad" } else { "vi" }.into())
+}
+
 /// If a [`TerminalAction::OpenFile(file)`] is given, the text editor specified by environment variable `EDITOR`
 /// (or `VISUAL`, if `EDITOR` is not set) will be started in the new terminal, with the given
 /// file open.
@@ -161,24 +187,6 @@ pub(crate) fn separate_command_arguments(command: &mut PathBuf, args: &mut Vec<S
 /// be started in the new terminal.
 ///
 /// Returns (cmd, failover_cmd).
-/// The editor a file is opened in when neither `EDITOR` nor `VISUAL` says one: vi - which
-/// Windows doesn't have, so there the first terminal editor on the PATH, else Notepad.
-fn fallback_editor() -> String {
-    if !cfg!(windows) {
-        return "vi".into();
-    }
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    ["nvim", "vim", "hx", "micro", "nano", "vi"]
-        .iter()
-        .find(|name| {
-            std::env::split_paths(&path)
-                .filter(|dir| dir.is_absolute())
-                .any(|dir| dir.join(format!("{}.exe", name)).is_file())
-        })
-        .map(|name| name.to_string())
-        .unwrap_or_else(|| "notepad".into())
-}
-
 fn build_command(
     terminal_action: TerminalAction,
     default_editor: Option<PathBuf>,
@@ -212,6 +220,7 @@ fn build_command(
                 .expect("Not valid Utf8 Encoding");
             if let Some(line_number) = payload.line_number {
                 if command.ends_with("vim")
+                    || command.ends_with("vi")
                     || command.ends_with("nvim")
                     || command.ends_with("emacs")
                     || command.ends_with("nano")

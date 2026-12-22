@@ -870,6 +870,12 @@ fn host_run_plugin_command(mut caller: Caller<'_, PluginEnv>) {
                     PluginCommand::SetOverlaidSlot(slot_id, overlaid) => {
                         set_overlaid_slot(env, slot_id, overlaid)
                     },
+                    PluginCommand::WatchSystemDetail(watch) => {
+                        crate::system_stats::watch_detail(env.plugin_id, watch)
+                    },
+                    PluginCommand::KillProcess { pid, force } => {
+                        crate::system_stats::kill_process(pid, force)
+                    },
                     PluginCommand::OpenContextMenu {
                         target,
                         line,
@@ -7064,6 +7070,7 @@ fn required_permission(command: &PluginCommand) -> Option<PermissionType> {
         | PluginCommand::OpenCommandPaneBackground(..)
         | PluginCommand::OpenCommandPaneInPlaceOfPaneId(..)
         | PluginCommand::RunCommand(..)
+        | PluginCommand::KillProcess { .. }
         | PluginCommand::ExecCmd(..) => PermissionType::RunCommands,
         PluginCommand::WebRequest(..) => PermissionType::WebAccess,
         PluginCommand::Write(..)
@@ -7235,7 +7242,8 @@ fn required_permission(command: &PluginCommand) -> Option<PermissionType> {
         | PluginCommand::GetSessionList
         | PluginCommand::GetSessionSuggestions { .. }
         | PluginCommand::GetSessionPreview { .. }
-        | PluginCommand::GetSavedSessionPreview(..) => PermissionType::ReadApplicationState,
+        | PluginCommand::GetSavedSessionPreview(..)
+        | PluginCommand::WatchSystemDetail(..) => PermissionType::ReadApplicationState,
         PluginCommand::RebindKeys { .. }
         | PluginCommand::Reconfigure(..)
         | PluginCommand::ReadConfig

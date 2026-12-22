@@ -13,7 +13,8 @@ use crate::agent_panes::{self, AgentPanes, Row};
 
 use crate::meters::{
     message_palette, message_palette_with_payload, MeterMenu, MetersRanges, SystemMeters,
-    AGENTS_MESSAGE, AI_TASKS_MESSAGE, BRIDGE_STATUS_MESSAGE, LAZYGIT_MESSAGE, NVIM_MESSAGE,
+    AGENTS_MESSAGE, AI_TASKS_MESSAGE, BRIDGE_STATUS_MESSAGE, CPU_MESSAGE, FILES_MESSAGE,
+    GIT_CHANGES_MESSAGE, GIT_REPOS_MESSAGE, LAZYGIT_MESSAGE, MEMORY_MESSAGE, NVIM_MESSAGE,
     START_BRIDGE_MESSAGE, STOP_BRIDGE_MESSAGE, TASK_MANAGER_MESSAGE, YAZI_MESSAGE,
 };
 
@@ -131,16 +132,30 @@ impl MenuOf {
                 MenuItem::ShowAiTasks,
                 MenuItem::ShowClaudeUsage,
             ],
-            MenuOf(MeterMenu::Git) => {
-                vec![MenuItem::OpenLazygit, MenuItem::ShowGitProjects]
+            MenuOf(MeterMenu::Git) => vec![
+                MenuItem::ShowGitChanges,
+                MenuItem::ShowGitRepos,
+                MenuItem::OpenLazygit,
+                MenuItem::ShowGitProjects,
+            ],
+            MenuOf(MeterMenu::Disk) => {
+                vec![MenuItem::OpenFiles, MenuItem::OpenYazi, MenuItem::OpenNvim]
             },
-            MenuOf(MeterMenu::Disk) => vec![MenuItem::OpenYazi, MenuItem::OpenNvim],
             MenuOf(MeterMenu::Net) => vec![
                 MenuItem::ShowBridgeStatus,
                 MenuItem::StartBridge,
                 MenuItem::StopBridge,
             ],
-            MenuOf(MeterMenu::Cpu | MeterMenu::Ram) => vec![MenuItem::OpenTaskManager],
+            MenuOf(MeterMenu::Cpu) => vec![
+                MenuItem::ShowCpu,
+                MenuItem::ShowMemory,
+                MenuItem::OpenTaskManager,
+            ],
+            MenuOf(MeterMenu::Ram) => vec![
+                MenuItem::ShowMemory,
+                MenuItem::ShowCpu,
+                MenuItem::OpenTaskManager,
+            ],
         }
     }
     /// The lines of the menu: its items, and the lines that only show something among them. The
@@ -227,10 +242,15 @@ pub enum MenuItem {
     FullPath,
     // the AI agent pane at this index of `AgentPanes::listed`
     GoToAgentPane(usize),
+    ShowGitChanges,
+    ShowGitRepos,
     OpenLazygit,
     ShowGitProjects,
+    OpenFiles,
     OpenYazi,
     OpenNvim,
+    ShowCpu,
+    ShowMemory,
     OpenTaskManager,
     ShowBridgeStatus,
     StartBridge,
@@ -249,10 +269,15 @@ impl MenuItem {
             MenuItem::GroupByFolder => "Group by folder",
             MenuItem::FullPath => "Full path",
             MenuItem::GoToAgentPane(_) => "AI agent pane",
+            MenuItem::ShowGitChanges => "Show git changes",
+            MenuItem::ShowGitRepos => "Show git repos",
             MenuItem::OpenLazygit => "Open lazygit",
             MenuItem::ShowGitProjects => "Show git projects",
+            MenuItem::OpenFiles => "Open files",
             MenuItem::OpenYazi => "Open yazi",
             MenuItem::OpenNvim => "Open nvim",
+            MenuItem::ShowCpu => "Show CPU",
+            MenuItem::ShowMemory => "Show memory",
             MenuItem::OpenTaskManager => "Open task manager",
             MenuItem::ShowBridgeStatus => "Bridge status",
             MenuItem::StartBridge => "Start bridge",
@@ -265,7 +290,12 @@ impl MenuItem {
             MenuItem::ShowAgents => Some(AGENTS_MESSAGE),
             MenuItem::ShowAiTasks => Some(AI_TASKS_MESSAGE),
             MenuItem::ShowClaudeUsage => Some("show_claude_usage"),
+            MenuItem::ShowGitChanges => Some(GIT_CHANGES_MESSAGE),
+            MenuItem::ShowGitRepos => Some(GIT_REPOS_MESSAGE),
             MenuItem::OpenLazygit => Some(LAZYGIT_MESSAGE),
+            MenuItem::OpenFiles => Some(FILES_MESSAGE),
+            MenuItem::ShowCpu => Some(CPU_MESSAGE),
+            MenuItem::ShowMemory => Some(MEMORY_MESSAGE),
             MenuItem::OpenYazi => Some(YAZI_MESSAGE),
             MenuItem::OpenNvim => Some(NVIM_MESSAGE),
             MenuItem::OpenTaskManager => Some(TASK_MANAGER_MESSAGE),
@@ -1039,19 +1069,28 @@ not a task",
         assert_eq!(item_text(GroupByFolder, &data).0, "[ ] Group by folder");
         // the usage it shows is the selected agent's
         assert_eq!(item_text(ShowClaudeUsage, &data).0, "Show Claude usage");
+        // the built-in pages first (what clicking the meter does), then the programs they used
+        // to open
         assert_eq!(
             MenuOf(MeterMenu::Git).items(),
-            vec![OpenLazygit, ShowGitProjects]
+            vec![ShowGitChanges, ShowGitRepos, OpenLazygit, ShowGitProjects]
         );
-        // the CPU and memory meters' menus only do what clicking them does, for now
-        assert_eq!(MenuOf(MeterMenu::Disk).items(), vec![OpenYazi, OpenNvim]);
+        assert_eq!(
+            MenuOf(MeterMenu::Disk).items(),
+            vec![OpenFiles, OpenYazi, OpenNvim]
+        );
         assert_eq!(
             MenuOf(MeterMenu::Net).items(),
             vec![ShowBridgeStatus, StartBridge, StopBridge]
         );
-        for meter in [MeterMenu::Cpu, MeterMenu::Ram] {
-            assert_eq!(MenuOf(meter).items(), vec![OpenTaskManager]);
-        }
+        assert_eq!(
+            MenuOf(MeterMenu::Cpu).items(),
+            vec![ShowCpu, ShowMemory, OpenTaskManager]
+        );
+        assert_eq!(
+            MenuOf(MeterMenu::Ram).items(),
+            vec![ShowMemory, ShowCpu, OpenTaskManager]
+        );
         for meter in MeterMenu::ALL {
             let first = MenuOf(meter).items()[0];
             assert_eq!(first.palette_message(), Some(meter.click_message()));

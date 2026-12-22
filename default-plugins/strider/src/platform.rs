@@ -54,14 +54,6 @@ impl Platform {
         }
     }
 
-    /// Path separator character for the host platform.
-    pub fn separator(self) -> char {
-        match self {
-            Platform::Windows => '\\',
-            Platform::Unix => '/',
-        }
-    }
-
     /// Ensure bare drive letters like `C:` become `C:/`.
     /// WASM PathBuf's `parent()` strips the trailing slash, but on Windows
     /// `C:` means "current directory on drive C", not the drive root.

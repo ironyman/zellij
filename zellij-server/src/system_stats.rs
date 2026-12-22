@@ -7,14 +7,17 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use std::collections::HashMap;
-use sysinfo::{DiskRefreshKind, Disks, Networks, System};
+use std::collections::{BTreeSet, HashMap, VecDeque};
+use sysinfo::{
+    DiskRefreshKind, Disks, Networks, Pid, ProcessRefreshKind, ProcessesToUpdate, Signal, System,
+    UpdateKind,
+};
 use zellij_utils::ai_agents::AiAgent;
 use zellij_utils::claude_usage::{self, ClaudeUsage};
 use zellij_utils::consts::ZELLIJ_CACHE_DIR;
 use zellij_utils::data::{
-    AgentPanesPath, Event, SystemMeter, SystemMetersHideFrom, SystemMetersLabels,
-    SystemMetersPosition, SystemMetersStyle, SystemStats,
+    AgentPanesPath, Event, ProcessStat, SystemDetail, SystemMeter, SystemMetersHideFrom,
+    SystemMetersLabels, SystemMetersPosition, SystemMetersStyle, SystemStats,
 };
 use zellij_utils::git_projects;
 use zellij_utils::input::options::Options;
@@ -40,6 +43,63 @@ static FOCUSED_CWD: Mutex<Option<PathBuf>> = Mutex::new(None);
 static FOCUSED_TERMINAL: AtomicU32 = AtomicU32::new(u32::MAX);
 // set when the lines changed should be counted again on the next sample
 static GIT_CHANGES_STALE: AtomicBool = AtomicBool::new(false);
+
+// how many samples of the CPU and memory load are kept (about one a second), for the history a
+// task manager shows (see `SystemDetail`)
+const HISTORY_LENGTH: usize = 600;
+// how often the CPU frequency is read again while the detail is watched, in samples
+const CPU_FREQUENCY_EVERY: u64 = 5;
+
+/// The plugins watching `SystemDetail` (see `watch_detail`): it is sampled while there is one.
+static DETAIL_WATCHERS: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
+/// Wakes the sampling thread (eg. so that a plugin that starts watching gets the detail right
+/// away, also while no meter is shown and the thread waits for the settings to change).
+static WAKE_SAMPLER: Mutex<Option<mpsc::Sender<LoopMessage>>> = Mutex::new(None);
+
+/// The plugin `plugin_id` starts (or stops) watching `SystemDetail` (see
+/// `PluginCommand::WatchSystemDetail`). A plugin that is unloaded stops watching.
+pub fn watch_detail(plugin_id: u32, watch: bool) {
+    let changed = {
+        let mut watchers = DETAIL_WATCHERS.lock().unwrap();
+        if watch {
+            watchers.insert(plugin_id)
+        } else {
+            watchers.remove(&plugin_id)
+        }
+    };
+    if changed && watch {
+        if let Some(sender) = WAKE_SAMPLER.lock().unwrap().as_ref() {
+            let _ = sender.send(LoopMessage::Wake);
+        }
+    }
+}
+
+fn detail_is_watched() -> bool {
+    !DETAIL_WATCHERS.lock().unwrap().is_empty()
+}
+
+/// Ends the process `pid` (see `PluginCommand::KillProcess`): on Unix asks it to (SIGTERM) unless
+/// `force`d, which kills it (SIGKILL), as Windows always does.
+pub fn kill_process(pid: u32, force: bool) {
+    let mut system = System::new();
+    let pid = Pid::from_u32(pid);
+    system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
+    let Some(process) = system.process(pid) else {
+        log::warn!("Cannot end process {}: it is not running", pid);
+        return;
+    };
+    let ended = if force {
+        process.kill()
+    } else {
+        // (no SIGTERM on Windows)
+        process
+            .kill_with(Signal::Term)
+            .unwrap_or_else(|| process.kill())
+    };
+    if !ended {
+        log::warn!("Failed to end process {}", pid);
+    }
+}
 
 pub fn focused_cwd_changed(cwd: Option<PathBuf>) {
     *FOCUSED_CWD.lock().unwrap() = cwd;
@@ -125,15 +185,22 @@ impl MeterSettings {
     }
 }
 
+/// What wakes the sampling thread: new settings, or a plugin that started watching the detail.
+enum LoopMessage {
+    Settings(MeterSettings),
+    Wake,
+}
+
 /// Owns the sampling thread, which ends when this is dropped (along with the session).
 pub struct SystemStatsSampler {
-    settings_sender: mpsc::Sender<MeterSettings>,
+    settings_sender: mpsc::Sender<LoopMessage>,
     current_settings: MeterSettings,
 }
 
 impl SystemStatsSampler {
     pub fn start(senders: ThreadSenders, settings: MeterSettings) -> Self {
         let (settings_sender, settings_receiver) = mpsc::channel();
+        *WAKE_SAMPLER.lock().unwrap() = Some(settings_sender.clone());
         let initial_settings = settings.clone();
         let spawned = thread::Builder::new()
             .name("system_stats".to_string())
@@ -151,7 +218,7 @@ impl SystemStatsSampler {
     pub fn update_settings(&mut self, settings: MeterSettings) {
         if settings != self.current_settings {
             self.current_settings = settings.clone();
-            let _ = self.settings_sender.send(settings);
+            let _ = self.settings_sender.send(LoopMessage::Settings(settings));
         }
     }
 }
@@ -159,14 +226,17 @@ impl SystemStatsSampler {
 fn sample_loop(
     senders: ThreadSenders,
     mut settings: MeterSettings,
-    settings_receiver: mpsc::Receiver<MeterSettings>,
+    settings_receiver: mpsc::Receiver<LoopMessage>,
 ) {
     let mut sampler: Option<Sampler> = None;
     loop {
-        let stats = if settings.meters.is_empty() {
+        let detail = detail_is_watched();
+        let idle = settings.meters.is_empty() && !detail;
+        let mut events = vec![];
+        if idle {
             // also sent once when the meters are turned off, so that plugins clear them
             sampler = None;
-            SystemStats {
+            events.push(Event::SystemStats(SystemStats {
                 meters: vec![],
                 position: settings.position,
                 style: settings.style,
@@ -176,26 +246,35 @@ fn sample_loop(
                 agent_panes_group_by_path: settings.agent_panes_group_by_path,
                 agent_panes_path: settings.agent_panes_path,
                 ..Default::default()
-            }
+            }));
         } else {
-            sampler.get_or_insert_with(Sampler::new).sample(&settings)
-        };
-        let update = PluginInstruction::Update(vec![(None, None, Event::SystemStats(stats))]);
+            let sampler = sampler.get_or_insert_with(Sampler::new);
+            events.push(Event::SystemStats(sampler.sample(&settings)));
+            if detail {
+                events.push(Event::SystemDetail(sampler.sample_detail(&settings.meters)));
+            }
+        }
+        let update =
+            PluginInstruction::Update(events.into_iter().map(|e| (None, None, e)).collect());
         if senders.send_to_plugin(update).is_err() {
             return;
         }
-        let next_settings = if settings.meters.is_empty() {
-            // nothing to sample until the meters are turned on
+        let message = if idle {
+            // nothing to sample until the meters are turned on (or the detail is watched)
             settings_receiver
                 .recv()
                 .map_err(|_| RecvTimeoutError::Disconnected)
         } else {
             settings_receiver.recv_timeout(SAMPLE_INTERVAL)
         };
-        match next_settings {
-            Ok(new_settings) => {
+        match message {
+            Ok(message) => {
                 // only the latest settings matter
-                settings = settings_receiver.try_iter().last().unwrap_or(new_settings);
+                for message in std::iter::once(message).chain(settings_receiver.try_iter()) {
+                    if let LoopMessage::Settings(new_settings) = message {
+                        settings = new_settings;
+                    }
+                }
             },
             Err(RecvTimeoutError::Timeout) => {},
             Err(RecvTimeoutError::Disconnected) => return,
@@ -215,6 +294,13 @@ struct Sampler {
     usage_readers: HashMap<AiAgent, ClaudeUsageReader>,
     git_changes: GitChangesReader,
     last_sample: Instant,
+    // the CPU and memory load of the last samples, oldest first (see `SystemDetail`)
+    cpu_history: VecDeque<f32>,
+    memory_history: VecDeque<f32>,
+    // when the processes were last refreshed (their disk usage is since then), and how many
+    // times the detail was sampled
+    last_detail: Option<Instant>,
+    detail_samples: u64,
 }
 
 impl Sampler {
@@ -231,6 +317,108 @@ impl Sampler {
             usage_readers: HashMap::new(),
             git_changes: GitChangesReader::default(),
             last_sample: Instant::now(),
+            cpu_history: VecDeque::new(),
+            memory_history: VecDeque::new(),
+            last_detail: None,
+            detail_samples: 0,
+        }
+    }
+    fn sample_cpu(&mut self) -> f32 {
+        self.system.refresh_cpu_usage();
+        let percent = self.system.global_cpu_usage();
+        push_history(&mut self.cpu_history, percent);
+        percent
+    }
+    fn sample_memory(&mut self) {
+        self.system.refresh_memory();
+        let total = self.system.total_memory();
+        let percent = if total == 0 {
+            0.0
+        } else {
+            (self.system.used_memory() as f64 / total as f64 * 100.0) as f32
+        };
+        push_history(&mut self.memory_history, percent);
+    }
+    /// What a task manager shows (see `SystemDetail`). Right after `sample` with the same
+    /// `meters`: the CPU and memory are only refreshed if it did not already.
+    fn sample_detail(&mut self, meters: &[SystemMeter]) -> SystemDetail {
+        if !meters.contains(&SystemMeter::Cpu) {
+            self.sample_cpu();
+        }
+        if !meters.contains(&SystemMeter::Ram) {
+            self.sample_memory();
+        }
+        if self.detail_samples % CPU_FREQUENCY_EVERY == 0 {
+            self.system.refresh_cpu_frequency();
+        }
+        self.detail_samples += 1;
+        let elapsed = self
+            .last_detail
+            .map_or(1.0, |last| last.elapsed().as_secs_f64().max(0.001));
+        self.last_detail = Some(Instant::now());
+        let remove_dead_processes = true;
+        self.system.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            remove_dead_processes,
+            ProcessRefreshKind::nothing()
+                .with_cpu()
+                .with_memory()
+                .with_disk_usage()
+                .with_cmd(UpdateKind::OnlyIfNotSet),
+        );
+        let per_second = |bytes: u64| (bytes as f64 / elapsed) as u64;
+        let processes = self
+            .system
+            .processes()
+            .values()
+            // (threads are listed as processes of their own on Linux)
+            .filter(|process| process.thread_kind().is_none())
+            .map(|process| {
+                let disk = process.disk_usage();
+                ProcessStat {
+                    pid: process.pid().as_u32(),
+                    parent_pid: process.parent().map(|pid| pid.as_u32()),
+                    name: process.name().to_string_lossy().into_owned(),
+                    command: process
+                        .cmd()
+                        .iter()
+                        .map(|part| part.to_string_lossy())
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                    cpu_percent: process.cpu_usage(),
+                    memory_bytes: process.memory(),
+                    virtual_memory_bytes: process.virtual_memory(),
+                    disk_read_bytes_per_second: per_second(disk.read_bytes),
+                    disk_write_bytes_per_second: per_second(disk.written_bytes),
+                    run_time_seconds: process.run_time(),
+                    status: process.status().to_string(),
+                }
+            })
+            .collect();
+        let cpus = self.system.cpus();
+        let load_average = if cfg!(windows) {
+            None
+        } else {
+            let load = System::load_average();
+            Some((load.one, load.five, load.fifteen))
+        };
+        SystemDetail {
+            cpu_percent: self.system.global_cpu_usage(),
+            cpu_per_core: cpus.iter().map(|cpu| cpu.cpu_usage()).collect(),
+            cpu_brand: cpus
+                .first()
+                .map(|cpu| cpu.brand().trim().to_owned())
+                .unwrap_or_default(),
+            cpu_frequency_mhz: cpus.first().map_or(0, |cpu| cpu.frequency()),
+            memory_used_bytes: self.system.used_memory(),
+            memory_total_bytes: self.system.total_memory(),
+            swap_used_bytes: self.system.used_swap(),
+            swap_total_bytes: self.system.total_swap(),
+            uptime_seconds: System::uptime(),
+            load_average,
+            processes,
+            cpu_history: self.cpu_history.iter().copied().collect(),
+            memory_history: self.memory_history.iter().copied().collect(),
         }
     }
     fn sample(&mut self, settings: &MeterSettings) -> SystemStats {
@@ -269,11 +457,10 @@ impl Sampler {
         for meter in &settings.meters {
             match meter {
                 SystemMeter::Cpu => {
-                    self.system.refresh_cpu_usage();
-                    stats.cpu_percent = self.system.global_cpu_usage();
+                    stats.cpu_percent = self.sample_cpu();
                 },
                 SystemMeter::Ram => {
-                    self.system.refresh_memory();
+                    self.sample_memory();
                     stats.memory_used_bytes = self.system.used_memory();
                     stats.memory_total_bytes = self.system.total_memory();
                 },
@@ -323,6 +510,13 @@ impl Sampler {
         }
         stats
     }
+}
+
+fn push_history(history: &mut VecDeque<f32>, percent: f32) {
+    if history.len() >= HISTORY_LENGTH {
+        history.pop_front();
+    }
+    history.push_back(percent.clamp(0.0, 100.0));
 }
 
 /// The "% Disk Time" performance counter of the system drive (as shown by eg. the Resource

@@ -100,6 +100,7 @@ enum EventType {
     Diagnostics = 74;
     PluginApiTrace = 75;
     SystemStats = 172;
+    SystemDetail = 173;
 }
 
 message EventNameList {
@@ -175,6 +176,7 @@ message Event {
     api.diagnostics.DiagnosticsReport diagnostics_payload = 66;
     api.diagnostics.ApiTraceBatch plugin_api_trace_payload = 67;
     SystemStatsPayload system_stats_payload = 166;
+    SystemDetailPayload system_detail_payload = 167;
   }
 }
 
@@ -552,6 +554,37 @@ message SystemStatsPayload {
   string agent_panes_path = 21;
 }
 
+message SystemDetailPayload {
+  float cpu_percent = 1;
+  repeated float cpu_per_core = 2;
+  string cpu_brand = 3;
+  uint64 cpu_frequency_mhz = 4;
+  uint64 memory_used_bytes = 5;
+  uint64 memory_total_bytes = 6;
+  uint64 swap_used_bytes = 7;
+  uint64 swap_total_bytes = 8;
+  uint64 uptime_seconds = 9;
+  // the load averages over 1, 5 and 15 minutes, where the system has them
+  repeated double load_average = 10;
+  repeated ProcessStatPayload processes = 11;
+  repeated float cpu_history = 12;
+  repeated float memory_history = 13;
+}
+
+message ProcessStatPayload {
+  uint32 pid = 1;
+  optional uint32 parent_pid = 2;
+  string name = 3;
+  string command = 4;
+  float cpu_percent = 5;
+  uint64 memory_bytes = 6;
+  uint64 virtual_memory_bytes = 7;
+  uint64 disk_read_bytes_per_second = 8;
+  uint64 disk_write_bytes_per_second = 9;
+  uint64 run_time_seconds = 10;
+  string status = 11;
+}
+
 message HostTerminalThemeChangedPayload {
   HostTerminalThemeIndication mode = 1;
 }
@@ -712,6 +745,8 @@ message FileMetadata {
   bool is_file = 3;
   bool is_symlink = 4;
   uint64 len = 5;
+  // when it was last modified, in seconds since the Unix epoch, if known
+  optional uint64 modified = 6;
 }
 
 message CustomMessagePayload {

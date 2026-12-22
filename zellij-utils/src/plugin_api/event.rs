@@ -48,13 +48,14 @@ pub use super::generated_api::api::{
         PluginInfo as ProtobufPluginInfo,
         PluginSettingsEntriesPayload as ProtobufPluginSettingsEntriesPayload,
         PluginSettingsEntry as ProtobufPluginSettingsEntry,
+        ProcessStatPayload as ProtobufProcessStatPayload,
         PromptResultPayload as ProtobufPromptResultPayload,
         ResurrectableSession as ProtobufResurrectableSession, SelectedText as ProtobufSelectedText,
         SessionManifest as ProtobufSessionManifest,
         SoftKeyboardVisibilityChangedPayload as ProtobufSoftKeyboardVisibilityChangedPayload,
-        SyntaxError as ProtobufSyntaxError, SystemStatsPayload as ProtobufSystemStatsPayload,
-        TabInfo as ProtobufTabInfo, TabMetadata as ProtobufTabMetadata,
-        UserActionPayload as ProtobufUserActionPayload,
+        SyntaxError as ProtobufSyntaxError, SystemDetailPayload as ProtobufSystemDetailPayload,
+        SystemStatsPayload as ProtobufSystemStatsPayload, TabInfo as ProtobufTabInfo,
+        TabMetadata as ProtobufTabMetadata, UserActionPayload as ProtobufUserActionPayload,
         WebServerStatusPayload as ProtobufWebServerStatusPayload, WebSharing as ProtobufWebSharing,
         *,
     },
@@ -74,8 +75,9 @@ use crate::data::{
     LayoutInfo, LayoutMetadata, ModeInfo, Mouse, NestedSessionEndReason, NestedSessionKeybinds,
     NestedSessionKeybindsError, NestedSessionKeybindsResponse, PaneContents, PaneId, PaneInfo,
     PaneManifest, PaneMetadata, PaneScrollbackResponse, PermissionStatus, PluginCapabilities,
-    PluginInfo, PluginSettingsEntry, SelectedText, SessionInfo, SettingKey, Style, StyledText,
-    SystemMeter, SystemStats, TabInfo, TabMetadata, WebServerStatus, WebSharing,
+    PluginInfo, PluginSettingsEntry, ProcessStat, SelectedText, SessionInfo, SettingKey, Style,
+    StyledText, SystemDetail, SystemMeter, SystemStats, TabInfo, TabMetadata, WebServerStatus,
+    WebSharing,
 };
 #[allow(hidden_glob_reexports)]
 use crate::data::{HostId, LiveViewRelease, MirrorClosedReason, MirrorState, PaneAddress};
@@ -1120,6 +1122,45 @@ impl TryFrom<ProtobufEvent> for Event {
                 },
                 _ => Err("Malformed payload for SystemStats Event"),
             },
+            Some(ProtobufEventType::SystemDetail) => match protobuf_event.payload {
+                Some(ProtobufEventPayload::SystemDetailPayload(p)) => {
+                    Ok(Event::SystemDetail(SystemDetail {
+                        cpu_percent: p.cpu_percent,
+                        cpu_per_core: p.cpu_per_core,
+                        cpu_brand: p.cpu_brand,
+                        cpu_frequency_mhz: p.cpu_frequency_mhz,
+                        memory_used_bytes: p.memory_used_bytes,
+                        memory_total_bytes: p.memory_total_bytes,
+                        swap_used_bytes: p.swap_used_bytes,
+                        swap_total_bytes: p.swap_total_bytes,
+                        uptime_seconds: p.uptime_seconds,
+                        load_average: match p.load_average.as_slice() {
+                            [one, five, fifteen] => Some((*one, *five, *fifteen)),
+                            _ => None,
+                        },
+                        processes: p
+                            .processes
+                            .into_iter()
+                            .map(|p| ProcessStat {
+                                pid: p.pid,
+                                parent_pid: p.parent_pid,
+                                name: p.name,
+                                command: p.command,
+                                cpu_percent: p.cpu_percent,
+                                memory_bytes: p.memory_bytes,
+                                virtual_memory_bytes: p.virtual_memory_bytes,
+                                disk_read_bytes_per_second: p.disk_read_bytes_per_second,
+                                disk_write_bytes_per_second: p.disk_write_bytes_per_second,
+                                run_time_seconds: p.run_time_seconds,
+                                status: p.status,
+                            })
+                            .collect(),
+                        cpu_history: p.cpu_history,
+                        memory_history: p.memory_history,
+                    }))
+                },
+                _ => Err("Malformed payload for SystemDetail Event"),
+            },
             None => Err("Unknown Protobuf Event"),
         }
     }
@@ -1887,6 +1928,45 @@ impl TryFrom<Event> for ProtobufEvent {
                         ai_usage_agent: stats.ai_usage_agent.clone(),
                         agent_panes_group_by_path: stats.agent_panes_group_by_path,
                         agent_panes_path: stats.agent_panes_path.name().to_owned(),
+                    },
+                )),
+            }),
+            Event::SystemDetail(detail) => Ok(ProtobufEvent {
+                name: ProtobufEventType::SystemDetail as i32,
+                payload: Some(event::Payload::SystemDetailPayload(
+                    ProtobufSystemDetailPayload {
+                        cpu_percent: detail.cpu_percent,
+                        cpu_per_core: detail.cpu_per_core,
+                        cpu_brand: detail.cpu_brand,
+                        cpu_frequency_mhz: detail.cpu_frequency_mhz,
+                        memory_used_bytes: detail.memory_used_bytes,
+                        memory_total_bytes: detail.memory_total_bytes,
+                        swap_used_bytes: detail.swap_used_bytes,
+                        swap_total_bytes: detail.swap_total_bytes,
+                        uptime_seconds: detail.uptime_seconds,
+                        load_average: detail
+                            .load_average
+                            .map(|(one, five, fifteen)| vec![one, five, fifteen])
+                            .unwrap_or_default(),
+                        processes: detail
+                            .processes
+                            .into_iter()
+                            .map(|p| ProtobufProcessStatPayload {
+                                pid: p.pid,
+                                parent_pid: p.parent_pid,
+                                name: p.name,
+                                command: p.command,
+                                cpu_percent: p.cpu_percent,
+                                memory_bytes: p.memory_bytes,
+                                virtual_memory_bytes: p.virtual_memory_bytes,
+                                disk_read_bytes_per_second: p.disk_read_bytes_per_second,
+                                disk_write_bytes_per_second: p.disk_write_bytes_per_second,
+                                run_time_seconds: p.run_time_seconds,
+                                status: p.status,
+                            })
+                            .collect(),
+                        cpu_history: detail.cpu_history,
+                        memory_history: detail.memory_history,
                     },
                 )),
             }),
@@ -3181,6 +3261,7 @@ impl TryFrom<ProtobufEventType> for EventType {
             ProtobufEventType::SessionPreview => EventType::SessionPreview,
             ProtobufEventType::SavedSessionPreview => EventType::SavedSessionPreview,
             ProtobufEventType::SystemStats => EventType::SystemStats,
+            ProtobufEventType::SystemDetail => EventType::SystemDetail,
         })
     }
 }
@@ -3265,6 +3346,7 @@ impl TryFrom<EventType> for ProtobufEventType {
             EventType::SessionPreview => ProtobufEventType::SessionPreview,
             EventType::SavedSessionPreview => ProtobufEventType::SavedSessionPreview,
             EventType::SystemStats => ProtobufEventType::SystemStats,
+            EventType::SystemDetail => ProtobufEventType::SystemDetail,
         })
     }
 }
@@ -3341,6 +3423,7 @@ impl From<&ProtobufFileMetadata> for Option<FileMetadata> {
                 is_dir: protobuf_file_metadata.is_dir,
                 is_symlink: protobuf_file_metadata.is_symlink,
                 len: protobuf_file_metadata.len,
+                modified: protobuf_file_metadata.modified,
             })
         } else {
             None
@@ -3357,6 +3440,7 @@ impl From<Option<FileMetadata>> for ProtobufFileMetadata {
                 is_dir: file_metadata.is_dir,
                 is_symlink: file_metadata.is_symlink,
                 len: file_metadata.len,
+                modified: file_metadata.modified,
             },
             None => ProtobufFileMetadata {
                 metadata_is_set: false,

@@ -879,6 +879,25 @@ pub fn run_command(cmd: &[&str], context: BTreeMap<String, String>) {
     unsafe { host_run_plugin_command() };
 }
 
+/// Start (or stop) receiving `Event::SystemDetail` (what a task manager shows: per-core CPU,
+/// memory and swap, the processes, the history of the CPU and memory load) about once a second.
+/// Requires the `ReadApplicationState` permission (and a subscription to `EventType::SystemDetail`).
+pub fn watch_system_detail(watch: bool) {
+    let plugin_command = PluginCommand::WatchSystemDetail(watch);
+    let protobuf_plugin_command: ProtobufPluginCommand = plugin_command.try_into().unwrap();
+    object_to_stdout(&protobuf_plugin_command.encode_to_vec());
+    unsafe { host_run_plugin_command() };
+}
+
+/// End the process `pid` on the host machine: asks it to on Unix (SIGTERM), or kills it if
+/// `force` is set (and always on Windows). Requires the `RunCommands` permission.
+pub fn kill_process(pid: u32, force: bool) {
+    let plugin_command = PluginCommand::KillProcess { pid, force };
+    let protobuf_plugin_command: ProtobufPluginCommand = plugin_command.try_into().unwrap();
+    object_to_stdout(&protobuf_plugin_command.encode_to_vec());
+    unsafe { host_run_plugin_command() };
+}
+
 /// Run this command in the background on the host machine, providing environment variables and a
 /// cwd. Optionally being notified of its output if subscribed to the `RunCommandResult` Event
 pub fn run_command_with_env_variables_and_cwd(

@@ -16,7 +16,12 @@ const CRITICAL_PERCENT: f64 = 90.0;
 /// `tab_menu`).
 pub const AGENTS_MESSAGE: &str = "show_agents";
 pub const AI_TASKS_MESSAGE: &str = "show_ai_tasks";
+pub const GIT_CHANGES_MESSAGE: &str = "show_git_changes";
+pub const GIT_REPOS_MESSAGE: &str = "show_git_repos";
 pub const LAZYGIT_MESSAGE: &str = "open_lazygit";
+pub const FILES_MESSAGE: &str = "open_files";
+pub const CPU_MESSAGE: &str = "show_cpu";
+pub const MEMORY_MESSAGE: &str = "show_memory";
 pub const YAZI_MESSAGE: &str = "open_yazi";
 pub const NVIM_MESSAGE: &str = "open_nvim";
 pub const TASK_MANAGER_MESSAGE: &str = "launch_task_manager";
@@ -55,17 +60,19 @@ impl MeterMenu {
             SystemMeter::Net => MeterMenu::Net,
         }
     }
-    /// The message to the command palette that clicking the meter sends: the AI usage meters
-    /// show the Agents page (the AI tasks are in their menu), the disk and git meters open yazi
-    /// and lazygit in the working directory of the focused pane, the network meter shows the
-    /// status of the Zellij Remote bridge, and the others launch a task manager.
+    /// The message to the command palette that clicking the meter sends (the first item of its
+    /// menu): the AI usage meters show the Agents page (the AI tasks are in their menu), the git
+    /// meter the Git changes page and the disk meter the file manager (for the focused pane's
+    /// folder), the CPU and memory meters the CPU and Memory pages (a task manager), and the
+    /// network meter the status of the Zellij Remote bridge.
     pub fn click_message(self) -> &'static str {
         match self {
             MeterMenu::AiUsage => AGENTS_MESSAGE,
-            MeterMenu::Git => LAZYGIT_MESSAGE,
-            MeterMenu::Disk => YAZI_MESSAGE,
+            MeterMenu::Git => GIT_CHANGES_MESSAGE,
+            MeterMenu::Disk => FILES_MESSAGE,
             MeterMenu::Net => BRIDGE_STATUS_MESSAGE,
-            MeterMenu::Cpu | MeterMenu::Ram => TASK_MANAGER_MESSAGE,
+            MeterMenu::Cpu => CPU_MESSAGE,
+            MeterMenu::Ram => MEMORY_MESSAGE,
         }
     }
 }
@@ -91,14 +98,14 @@ impl MetersRanges {
         MetersRanges { all, targets }
     }
     /// Clicking a meter asks the command palette (which runs in the background) to do what the
-    /// meter does (eg. show the agents) - and between the meters, to launch a task manager.
+    /// meter does (eg. show the agents) - and between the meters, to show the CPU page.
     /// Returns whether `col` was on the meters.
     pub fn click(&self, col: usize) -> bool {
         let within = |(start, end): (usize, usize)| col >= start && col < end;
         if let Some((_, meter)) = self.targets.iter().find(|(range, _)| within(*range)) {
             message_palette(meter.click_message());
         } else if self.all.map_or(false, within) {
-            message_palette(TASK_MANAGER_MESSAGE);
+            message_palette(CPU_MESSAGE);
         } else {
             return false;
         }

@@ -1198,6 +1198,8 @@ pub struct FileMetadata {
     pub is_file: bool,
     pub is_symlink: bool,
     pub len: u64,
+    /// When it was last modified, in seconds since the Unix epoch, if known
+    pub modified: Option<u64>,
 }
 
 impl From<Metadata> for FileMetadata {
@@ -1207,6 +1209,11 @@ impl From<Metadata> for FileMetadata {
             is_file: metadata.is_file(),
             is_symlink: metadata.is_symlink(),
             len: metadata.len(),
+            modified: metadata
+                .modified()
+                .ok()
+                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|since| since.as_secs()),
         }
     }
 }
@@ -1583,6 +1590,49 @@ pub struct SystemStats {
     /// `agent_panes_path` options)
     pub agent_panes_group_by_path: bool,
     pub agent_panes_path: AgentPanesPath,
+}
+
+/// What a task manager shows, see `Event::SystemDetail`.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SystemDetail {
+    pub cpu_percent: f32,
+    /// The load of each logical CPU, in percent
+    pub cpu_per_core: Vec<f32>,
+    /// eg. "AMD Ryzen 9 7950X 16-Core Processor"
+    pub cpu_brand: String,
+    pub cpu_frequency_mhz: u64,
+    pub memory_used_bytes: u64,
+    pub memory_total_bytes: u64,
+    pub swap_used_bytes: u64,
+    pub swap_total_bytes: u64,
+    pub uptime_seconds: u64,
+    /// The load averages over 1, 5 and 15 minutes, where the system has them (not on Windows)
+    pub load_average: Option<(f64, f64, f64)>,
+    pub processes: Vec<ProcessStat>,
+    /// The CPU and memory load (in percent) of the last samples, about one a second, oldest
+    /// first: also from before the plugin started watching, as long as the meters were shown
+    pub cpu_history: Vec<f32>,
+    pub memory_history: Vec<f32>,
+}
+
+/// A process, as a task manager lists it (see `SystemDetail`).
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProcessStat {
+    pub pid: u32,
+    pub parent_pid: Option<u32>,
+    pub name: String,
+    /// Its command line, if it could be read
+    pub command: String,
+    /// Of one CPU, as in `top`: a process using two CPUs fully is at 200%
+    pub cpu_percent: f32,
+    pub memory_bytes: u64,
+    pub virtual_memory_bytes: u64,
+    pub disk_read_bytes_per_second: u64,
+    pub disk_write_bytes_per_second: u64,
+    /// How long it has been running
+    pub run_time_seconds: u64,
+    /// eg. "Run", "Sleep"
+    pub status: String,
 }
 
 // below this, network and disk throughput is not shown as relative to a peak (so that idle
@@ -1980,6 +2030,10 @@ pub enum Event {
     PluginApiTrace(crate::diagnostics::ApiTraceBatch),
     /// Resource usage of the system, see `SystemStats`.
     SystemStats(SystemStats),
+    /// What a task manager shows (per-core CPU, memory and swap, the processes, and the history
+    /// of the CPU and memory load), sent about once a second while a plugin watches it (see
+    /// `watch_system_detail`).
+    SystemDetail(SystemDetail),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -6153,6 +6207,14 @@ pub enum PluginCommand {
     CloseSlot(SlotId),
     SetCollapsedSlot(SlotId, bool),
     SetOverlaidSlot(SlotId, bool), // bool -> overlaid
+    /// Start (true) or stop watching `Event::SystemDetail`
+    WatchSystemDetail(bool),
+    /// End the process with this id (on Unix it is asked to, with SIGTERM; with `force`, or on
+    /// Windows, it is killed)
+    KillProcess {
+        pid: u32,
+        force: bool,
+    },
     OpenContextMenu {
         target: ContextMenuTarget,
         line: usize,

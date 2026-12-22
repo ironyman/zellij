@@ -63,13 +63,58 @@ The `git` meter (labelled GIT) shows the lines added and removed since the last 
 not, as `git diff HEAD --shortstat` counts them) in the repository of the focused terminal pane, eg.
 `GIT +12 -3`, with K and M suffixes past 3 digits. It is counted every 3 seconds, and right away when
 the focused pane goes to another folder; it is hidden when that pane is not in a repository.
-Clicking it opens lazygit there in a large floating pane - so does the "Open lazygit in current
-directory" command, or a key bound to the `open_lazygit` message.
+Clicking it shows the Git changes page (the `show_git_changes` message). Its menu (right click)
+also has "Open lazygit" - lazygit there in a large floating pane, as the "Open lazygit in current
+directory" command or a key bound to the `open_lazygit` message does - and "Show git projects".
+
+What clicking the meters does:
+Each meter opens a built-in page; its menu (right click) starts with that page, then what clicking
+it did before:
+- cpu: the CPU page (`show_cpu`), then "Show memory" and "Open task manager". Clicking between the
+  meters shows it too.
+- ram: the Memory page (`show_memory`), then "Show CPU" and "Open task manager".
+- disk: the file manager (Strider) in the focused pane's folder (`open_files`), then "Open yazi" and
+  "Open nvim".
+- git: the Git changes page, then "Show git repos", "Open lazygit" and "Show git projects".
+
+Git repos page:
+"Show git repos" (the `show_git_repos` message) lists the git repositories found from the folders
+the AI agents' conversations were in (as the Agent search index has them) and from the git
+projects, the most recently active first, with how many conversations were in each. Typing
+searches the repositories' folder names only. It stays current while it is open: new
+conversations' folders are looked up with `git rev-parse --show-toplevel`, a few at a time, and
+each answer is remembered. Enter opens the repository in a new tab; Ctrl k opens it with another
+app; Ctrl d shows details, as on the Git projects page.
+Each is also a command ("Show CPU", "Show memory", "Open files in current directory") and a message
+a key can be bound to (`MessagePlugin "zellij:command-palette" { name "show_cpu"; }`).
+
+CPU and Memory pages:
+A task manager modeled on htop. The CPU page shows the load of each CPU, the Memory page the memory
+and swap in use; both show a graph of that load over the last minutes (sampled once a second while
+the meters are shown, so it goes back to before the page opened) and the processes, with their
+CPU and memory use, resident and virtual memory, disk throughput and how long they have run.
+<Tab> (or <c>, <m>) switches between them. <s> or <F6> sorts by the next column, <P> <M> <T> <N>
+by CPU, memory, elapsed time or PID, <r> reverses the order, <t> or <F5> shows the processes as a
+tree, </> filters them by name, command line or PID, <Enter> shows the whole command line, <k> or
+<F9> ends the selected process (SIGTERM on Unix) and <K> kills it, both after asking. The server
+samples the processes only while one of these pages is open.
+
+File manager:
+Strider is a file manager modeled on nnn (it is also the `filepicker` other plugins use). Four
+contexts (<1>-<4>) each browse a folder; </> filters the listing as it is typed; <Space> selects
+(across folders), <p> and <v> copy or move the selection into the folder shown (asking before
+replacing anything), <x> deletes (after asking), <n> makes a file (or a folder, ending the name
+with /), <r> renames, <y> copies the path. <Enter> goes into a folder or opens a file in the editor
+in place of the file manager, which comes back when the editor quits; <o> opens it with the
+system's default application, <t> opens a shell in the folder. <d> switches the detail mode (age and
+size), <s> the order (name, size, time, extension), <.> hidden files. <?> lists every key. The
+editor is the `scrollback_editor` option if set, else `EDITOR` or `VISUAL`, else the first of nvim,
+vim, vi, edit (Windows) and nano on the PATH.
 
 Launching a task manager:
 The "Launch task manager" command opens the first of btop, htop, bottom (btm) or top that is
-installed in a floating pane. Clicking the system meters in the tab, status or compact bar does the
-same (except for the Claude usage meters, see above). To bind it to a key:
+installed in a floating pane (also from the menus of the CPU and memory meters). To bind it to a
+key:
 bind "Alt t" {
     MessagePlugin "zellij:command-palette" {
         name "launch_task_manager"

@@ -1,4 +1,3 @@
-
 /// This plugin: the pages of the command palette that keep track of things (AI tasks, agents,
 /// git, Zellij Remote), apart from it so that what they do never holds up the palette.
 pub const PAGES_URL: &str = "zellij:pages";
@@ -6,6 +5,10 @@ pub const PAGES_URL: &str = "zellij:pages";
 pub const PAGE_SHOWN_MESSAGE: &str = "page_shown";
 /// The name of the message that launches a task manager (eg. when the system meters are clicked).
 pub const LAUNCH_TASK_MANAGER_MESSAGE: &str = "launch_task_manager";
+/// The names of the messages that show the CPU and Memory pages (a task manager, see `monitor`),
+/// eg. when the CPU or memory meter is clicked.
+pub const SHOW_CPU_MESSAGE: &str = "show_cpu";
+pub const SHOW_MEMORY_MESSAGE: &str = "show_memory";
 /// The name of the message that opens the form creating an AI task.
 pub const NEW_TASK_MESSAGE: &str = "new_ai_task";
 /// The name of the message that shows Claude Code's `/usage` (eg. when the Claude usage meters

@@ -24,6 +24,8 @@ pub enum Picker {
     Agents,
     // the changed files of the focused terminal's git repository, see `changes`
     Changes,
+    // the git repositories the AI agents' conversations (and panes) were in, see `repos`
+    Repos,
     // the panes waiting for the user, see `inbox`
     Inbox,
     // the AI agents running in panes, by what they need, see `agent_status`
@@ -31,7 +33,7 @@ pub enum Picker {
 }
 
 impl Picker {
-    pub const ALL: [Picker; 11] = [
+    pub const ALL: [Picker; 12] = [
         Picker::Tabs,
         Picker::Panes,
         Picker::TabPanes,
@@ -41,6 +43,7 @@ impl Picker {
         Picker::Agents,
         Picker::Projects,
         Picker::Changes,
+        Picker::Repos,
         Picker::Inbox,
         Picker::Status,
     ];
@@ -52,6 +55,7 @@ impl Picker {
                 | Picker::Projects
                 | Picker::Agents
                 | Picker::Changes
+                | Picker::Repos
                 | Picker::Inbox
                 | Picker::Status
         )
@@ -67,6 +71,7 @@ impl Picker {
             Picker::Projects => "Git projects",
             Picker::Agents => "Agent search",
             Picker::Changes => "Git changes",
+            Picker::Repos => "Git repos",
             Picker::Inbox => "Inbox",
             Picker::Status => "Agent status",
         }
@@ -84,6 +89,7 @@ impl Picker {
             Picker::Projects => "show_git_projects",
             Picker::Agents => "show_agents",
             Picker::Changes => "show_git_changes",
+            Picker::Repos => "show_git_repos",
             Picker::Inbox => "show_inbox",
             Picker::Status => "show_agent_status",
         }
@@ -101,6 +107,7 @@ impl Picker {
             Picker::Projects => "projects",
             Picker::Agents => "conversations",
             Picker::Changes => "changed files",
+            Picker::Repos => "repos",
             Picker::Inbox => "waiting",
             Picker::Status => "agents",
         }
@@ -114,6 +121,7 @@ impl Picker {
             Picker::Projects => "new tab",
             Picker::Agents => "preview",
             Picker::Changes => "diff",
+            Picker::Repos => "new tab",
             Picker::Inbox | Picker::Status => "go to",
         }
     }
@@ -134,6 +142,7 @@ impl Picker {
             Picker::Projects => Some("forget"),
             Picker::Agents => None,
             Picker::Changes => None,
+            Picker::Repos => None,
             Picker::Inbox | Picker::Status => Some("mute"),
         }
     }

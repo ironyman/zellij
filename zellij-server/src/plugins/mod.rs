@@ -664,6 +664,7 @@ pub(crate) fn plugin_thread_main(
                 wasm_bridge.update_plugins(updates, shutdown_send.clone())?;
             },
             PluginInstruction::Unload(pid) => {
+                crate::system_stats::watch_detail(pid, false);
                 wasm_bridge.unload_plugin(pid)?;
             },
             PluginInstruction::Reload(

@@ -70,11 +70,12 @@ pub use super::generated_api::api::{
         HighlightStyle as ProtobufHighlightStyle, HttpVerb as ProtobufHttpVerb, IdAndNewName,
         KeyToRebind, KeyToUnbind, KeybindingEntry as ProtobufKeybindingEntry,
         KeybindingSourceKind as ProtobufKeybindingSourceKind,
-        KeybindsSelectionSnapshot as ProtobufKeybindsSelectionSnapshot, KillSessionsPayload,
-        KillSessionsResponse as ProtobufKillSessionsResponse, LeaderValue as ProtobufLeaderValue,
-        ListTokensResponse, LoadNewPluginPayload, MarkAllSeenPayload,
-        MenuItemEntry as ProtobufMenuItemEntry, MenuSectionEntries as ProtobufMenuSectionEntries,
-        MessageToPluginPayload, MouseTriggerInMode as ProtobufMouseTriggerInMode,
+        KeybindsSelectionSnapshot as ProtobufKeybindsSelectionSnapshot, KillProcessPayload,
+        KillSessionsPayload, KillSessionsResponse as ProtobufKillSessionsResponse,
+        LeaderValue as ProtobufLeaderValue, ListTokensResponse, LoadNewPluginPayload,
+        MarkAllSeenPayload, MenuItemEntry as ProtobufMenuItemEntry,
+        MenuSectionEntries as ProtobufMenuSectionEntries, MessageToPluginPayload,
+        MouseTriggerInMode as ProtobufMouseTriggerInMode,
         MousebindingEntry as ProtobufMousebindingEntry, MovePaneWithPaneIdInDirectionPayload,
         MovePaneWithPaneIdPayload, MovePayload, NewPluginArgs as ProtobufNewPluginArgs,
         NewTabPayload, NewTabResponse as ProtobufNewTabResponse, NewTabUnfocusedPayload,
@@ -2633,6 +2634,19 @@ impl TryFrom<ProtobufPluginCommand> for PluginCommand {
                 ),
                 _ => Err("Mismatched payload for SetOverlaidSlot"),
             },
+            Some(CommandName::WatchSystemDetail) => match protobuf_plugin_command.payload {
+                Some(Payload::WatchSystemDetailPayload(watch)) => {
+                    Ok(PluginCommand::WatchSystemDetail(watch))
+                },
+                _ => Err("Mismatched payload for WatchSystemDetail"),
+            },
+            Some(CommandName::KillProcess) => match protobuf_plugin_command.payload {
+                Some(Payload::KillProcessPayload(payload)) => Ok(PluginCommand::KillProcess {
+                    pid: payload.pid,
+                    force: payload.force,
+                }),
+                _ => Err("Mismatched payload for KillProcess"),
+            },
             Some(CommandName::OpenContextMenu) => match protobuf_plugin_command.payload {
                 Some(Payload::OpenContextMenuPayload(payload)) => {
                     let target = if payload.target_is_tab {
@@ -4898,6 +4912,17 @@ impl TryFrom<PluginCommand> for ProtobufPluginCommand {
             PluginCommand::CloseSlot(slot_id) => Ok(ProtobufPluginCommand {
                 name: CommandName::CloseSlot as i32,
                 payload: Some(Payload::CloseSlotPayload(slot_id)),
+            }),
+            PluginCommand::WatchSystemDetail(watch) => Ok(ProtobufPluginCommand {
+                name: CommandName::WatchSystemDetail as i32,
+                payload: Some(Payload::WatchSystemDetailPayload(watch)),
+            }),
+            PluginCommand::KillProcess { pid, force } => Ok(ProtobufPluginCommand {
+                name: CommandName::KillProcess as i32,
+                payload: Some(Payload::KillProcessPayload(KillProcessPayload {
+                    pid,
+                    force,
+                })),
             }),
             PluginCommand::SetOverlaidSlot(slot_id, overlaid) => Ok(ProtobufPluginCommand {
                 name: CommandName::SetOverlaidSlot as i32,

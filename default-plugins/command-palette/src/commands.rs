@@ -26,6 +26,10 @@ pub enum CommandKind {
     OpenYazi,
     // lazygit in the working directory of the focused pane
     OpenLazygit,
+    // the file manager (Strider) in the working directory of the focused pane
+    OpenFiles,
+    // the CPU or Memory page (a task manager) of the pages' plugin: its message
+    ShowMonitor(&'static str),
     // a page listing tabs, panes, sessions...
     Pick(Picker),
     // the form that creates an AI task
@@ -49,6 +53,8 @@ impl CommandKind {
             CommandKind::ShowClaudeUsage => Some(SHOW_CLAUDE_USAGE_MESSAGE),
             CommandKind::OpenYazi => Some(OPEN_YAZI_MESSAGE),
             CommandKind::OpenLazygit => Some(OPEN_LAZYGIT_MESSAGE),
+            CommandKind::OpenFiles => Some(OPEN_FILES_MESSAGE),
+            CommandKind::ShowMonitor(message) => Some(message),
             CommandKind::ToggleSetting(key) => TOGGLED_SETTINGS
                 .iter()
                 .find(|(_, _, k)| k == key)
@@ -68,6 +74,8 @@ impl CommandKind {
 }
 
 pub const PALETTE_URL: &str = "zellij:command-palette";
+/// The file manager.
+pub const FILES_URL: &str = "zellij:strider";
 /// The plugin of the pages that stay open (Agent status, Inbox, Git changes, AI tasks, Agent
 /// search, Git projects, Zellij Remote): one of its own, so that what they do (often, and in the
 /// background) never keeps the palette from opening.
@@ -78,6 +86,8 @@ pub const PAGES_URL: &str = "zellij:pages";
 pub fn is_pages_message(name: &str) -> bool {
     [
         LAUNCH_TASK_MANAGER_MESSAGE,
+        SHOW_CPU_MESSAGE,
+        SHOW_MEMORY_MESSAGE,
         NEW_TASK_MESSAGE,
         SHOW_CLAUDE_USAGE_MESSAGE,
         BRIDGE_STATUS_MESSAGE,
@@ -121,6 +131,13 @@ pub const PAGE_SHOWN_MESSAGE: &str = "page_shown";
 pub const OPEN_MESSAGE: &str = "open";
 /// The name of the message that launches a task manager (eg. when the system meters are clicked).
 pub const LAUNCH_TASK_MANAGER_MESSAGE: &str = "launch_task_manager";
+/// The names of the messages that show the CPU and Memory pages (a task manager, in the pages'
+/// plugin), eg. when the CPU or memory meter is clicked.
+pub const SHOW_CPU_MESSAGE: &str = "show_cpu";
+pub const SHOW_MEMORY_MESSAGE: &str = "show_memory";
+/// The name of the message that opens the file manager (Strider) in the working directory of the
+/// focused pane (eg. when the disk meter is clicked).
+pub const OPEN_FILES_MESSAGE: &str = "open_files";
 /// The name of the message that opens the form creating an AI task.
 pub const NEW_TASK_MESSAGE: &str = "new_ai_task";
 /// The name of the message that shows Claude Code's `/usage` (eg. when the Claude usage meters
@@ -454,6 +471,7 @@ pub fn all() -> Vec<Command> {
             Picker::Projects => "Show git projects",
             Picker::Agents => "Agent search (search all AI conversations)",
             Picker::Changes => "Show git changes (of the focused terminal's repository)",
+            Picker::Repos => "Show git repos (where the AI conversations were, latest first)",
             Picker::Inbox => "Show inbox (what is waiting for you)",
             Picker::Status => {
                 "Agent status (the AI agents in panes: needs you, done, working, idle)"
@@ -464,7 +482,7 @@ pub fn all() -> Vec<Command> {
             Picker::Panes | Picker::TabPanes => "pane",
             Picker::Sessions => "session",
             Picker::Tasks | Picker::Agents => "ai",
-            Picker::Projects | Picker::Changes => "git",
+            Picker::Projects | Picker::Changes | Picker::Repos => "git",
             Picker::Inbox => "pane",
             Picker::Status => "ai",
         },
@@ -510,6 +528,21 @@ pub fn all() -> Vec<Command> {
         name: "Rename session",
         category: "session",
         kind: CommandKind::RenameSession,
+    });
+    commands.push(Command {
+        name: "Show CPU",
+        category: "system",
+        kind: CommandKind::ShowMonitor(SHOW_CPU_MESSAGE),
+    });
+    commands.push(Command {
+        name: "Show memory",
+        category: "system",
+        kind: CommandKind::ShowMonitor(SHOW_MEMORY_MESSAGE),
+    });
+    commands.push(Command {
+        name: "Open files in current directory",
+        category: "system",
+        kind: CommandKind::OpenFiles,
     });
     commands.push(Command {
         name: "Launch task manager",
@@ -616,6 +649,9 @@ mod tests {
             SHOW_CLAUDE_USAGE_MESSAGE,
             OPEN_YAZI_MESSAGE,
             OPEN_LAZYGIT_MESSAGE,
+            OPEN_FILES_MESSAGE,
+            SHOW_CPU_MESSAGE,
+            SHOW_MEMORY_MESSAGE,
             TOGGLE_BOTTOM_BAR_MESSAGE,
             TOGGLE_COMPACT_TABS_MESSAGE,
         ] {

@@ -277,6 +277,8 @@ enum CommandName {
   RemoteConnections = 286;
   RequestDiagnostics = 287;
   SetOverlaidSlot = 357;
+  WatchSystemDetail = 358;
+  KillProcess = 359;
 }
 
 message PluginCommand {
@@ -491,6 +493,8 @@ message PluginCommand {
     string remote_connections_payload = 227;
     api.diagnostics.DiagnosticsRequest request_diagnostics_payload = 228;
     SetOverlaidSlotPayload set_overlaid_slot_payload = 300;
+    bool watch_system_detail_payload = 301;
+    KillProcessPayload kill_process_payload = 302;
   }
 }
 
@@ -771,6 +775,11 @@ message SetPopupSizePayload {
 message SetSelectableSlotPayload {
   uint32 slot_id = 1;
   bool selectable = 2;
+}
+
+message KillProcessPayload {
+  uint32 pid = 1;
+  bool force = 2;
 }
 
 message SetOverlaidSlotPayload {

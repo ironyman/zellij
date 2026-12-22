@@ -1,14 +1,10 @@
-mod file_list_view;
+mod ops;
 mod platform;
-mod search_view;
-mod shared;
+mod render;
 mod state;
 
 use platform::Platform;
-use shared::{
-    render_current_path, render_instruction_line, render_search_term, render_virtual_root_header,
-};
-use state::{refresh_directory, State};
+use state::{Outcome, State, Status};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use zellij_tile::prelude::*;
@@ -19,16 +15,17 @@ impl ZellijPlugin for State {
     fn load(&mut self, configuration: BTreeMap<String, String>) {
         let plugin_ids = get_plugin_ids();
         let initial_cwd_str = plugin_ids.initial_cwd.to_string_lossy().to_string();
-        let platform = Platform::detect(&initial_cwd_str);
-        self.platform = platform;
+        self.platform = Platform::detect(&initial_cwd_str);
         self.initial_cwd = Platform::normalize(&plugin_ids.initial_cwd);
-        self.file_list_view.platform = platform;
-        self.search_view.platform = platform;
-        let show_hidden_files = configuration
+        self.show_hidden = configuration
             .get("show_hidden_files")
             .map(|v| v == "true")
             .unwrap_or(false);
-        self.hide_hidden_files = !show_hidden_files;
+        // the age and size of each entry, unless turned off (`d` switches it)
+        self.detail = configuration
+            .get("detail")
+            .map(|v| v != "false")
+            .unwrap_or(true);
         self.close_on_selection = configuration
             .get("close_on_selection")
             .map(|v| v == "true")
@@ -40,35 +37,37 @@ impl ZellijPlugin for State {
         subscribe(&[
             EventType::Key,
             EventType::Mouse,
-            EventType::CustomMessage,
-            EventType::Timer,
             EventType::FileSystemUpdate,
             EventType::HostFolderChanged,
-            EventType::PermissionRequestResult,
+            EventType::FailedToChangeHostFolder,
+            EventType::RunCommandResult,
             EventType::PaneUpdate,
         ]);
-        self.file_list_view.clear_selected();
-
-        match configuration
+        let start = configuration
             .get("caller_cwd")
             .map(|c| Platform::normalize(&PathBuf::from(c)))
-        {
-            Some(caller_cwd) => {
-                self.file_list_view.path = caller_cwd;
-            },
-            None => {
-                self.file_list_view.path = self.initial_cwd.clone();
-            },
-        }
-        if self.initial_cwd != self.file_list_view.path {
-            change_host_folder(self.file_list_view.path.clone());
+            .unwrap_or_else(|| self.initial_cwd.clone());
+        // (no trailing slash but on a root, eg. "C:/")
+        let start = {
+            let text = start.to_string_lossy();
+            let trimmed = text.trim_end_matches('/');
+            if trimmed.is_empty() || trimmed.ends_with(':') {
+                start.clone()
+            } else {
+                PathBuf::from(trimmed)
+            }
+        };
+        self.contexts[0].path = start.clone();
+        self.contexts[0].opened = true;
+        if start != self.initial_cwd {
+            self.reload();
         } else {
+            self.loading = true;
             scan_host_folder(&"/host");
         }
     }
 
     fn update(&mut self, event: Event) -> bool {
-        let mut should_render = false;
         match event {
             Event::PaneUpdate(pane_manifest) => {
                 let own_id = get_plugin_ids().plugin_id;
@@ -90,92 +89,59 @@ impl ZellijPlugin for State {
                         );
                     }
                 }
+                false
             },
             Event::FileSystemUpdate(paths) => {
-                self.update_files(paths);
-                should_render = true;
+                self.scanned(paths);
+                true
             },
-            Event::HostFolderChanged(_new_host_folder) => {
+            Event::HostFolderChanged(_) => {
                 scan_host_folder(&"/host");
-                should_render = true;
+                false
             },
-            Event::Key(key) => match key.bare_key {
-                BareKey::Char(character) if key.has_no_modifiers() => {
-                    self.update_search_term(character);
-                    should_render = true;
-                },
-                BareKey::Backspace if key.has_no_modifiers() => {
-                    self.handle_backspace();
-                    should_render = true;
-                },
-                BareKey::Esc if key.has_no_modifiers() => {
-                    if self.is_in_virtual_root {
-                        self.exit_virtual_root();
-                    } else if self.is_searching {
-                        self.clear_search_term();
-                    } else {
-                        self.file_list_view.clear_selected();
+            Event::FailedToChangeHostFolder(error) => {
+                self.loading = false;
+                self.status = Some(Status::Error(
+                    error.unwrap_or_else(|| "cannot open this folder".to_owned()),
+                ));
+                // back to where it was
+                if let Some(previous) = self.contexts[self.active].previous.take() {
+                    self.contexts[self.active].path = previous;
+                    self.reload();
+                }
+                true
+            },
+            Event::RunCommandResult(exit_code, _stdout, stderr, context) => {
+                if let Some(done) = context.get(ops::CONTEXT_KEY) {
+                    self.ran(exit_code, &stderr, done.clone());
+                    return true;
+                }
+                if let Some(path) = context.get(ops::OPEN_CONTEXT_KEY) {
+                    // (xdg-open is missing or failed: macOS has `open`)
+                    if exit_code != Some(0) && !path.is_empty() {
+                        ops::open_with_default_app_again(path);
                     }
-                    should_render = true;
-                },
-                BareKey::Char('c') if key.has_modifiers(&[KeyModifier::Ctrl]) => {
-                    self.clear_search_term_or_descend();
-                },
-                BareKey::Up if key.has_no_modifiers() => {
-                    self.move_selection_up();
-                    should_render = true;
-                },
-                BareKey::Down if key.has_no_modifiers() => {
-                    self.move_selection_down();
-                    should_render = true;
-                },
-                BareKey::Right | BareKey::Tab | BareKey::Enter if key.has_no_modifiers() => {
-                    self.traverse_dir();
-                    should_render = true;
-                },
-                BareKey::Right if key.has_no_modifiers() => {
-                    self.traverse_dir();
-                    should_render = true;
-                },
-                BareKey::Left if key.has_no_modifiers() => {
-                    if !self.is_in_virtual_root {
-                        self.descend_to_previous_path();
-                    }
-                    should_render = true;
-                },
-                BareKey::Char('e') if key.has_modifiers(&[KeyModifier::Ctrl]) => {
-                    should_render = true;
-                    self.toggle_hidden_files();
-                    refresh_directory(&self.file_list_view.path);
-                },
-                _ => (),
+                }
+                false
             },
-            Event::Mouse(mouse_event) => match mouse_event {
-                Mouse::ScrollDown(_) => {
-                    self.move_selection_down();
-                    should_render = true;
+            Event::Key(key) => match self.handle_key(key) {
+                Outcome::Render => true,
+                Outcome::Nothing => false,
+                Outcome::Quit => {
+                    self.quit();
+                    false
                 },
-                Mouse::ScrollUp(_) => {
-                    self.move_selection_up();
-                    should_render = true;
-                },
-                Mouse::LeftClick(line, _) => {
-                    self.handle_left_click(line);
-                    should_render = true;
-                },
-                Mouse::Hover(line, _) => {
-                    if line >= 0 {
-                        self.handle_mouse_hover(line);
-                        should_render = true;
-                    }
-                },
-                _ => {},
             },
-            _ => {
-                dbg!("Unknown event {:?}", event);
+            Event::Mouse(mouse) => match self.handle_mouse(mouse) {
+                Outcome::Render => true,
+                Outcome::Nothing => false,
+                Outcome::Quit => {
+                    self.quit();
+                    false
+                },
             },
-        };
-        should_render
+            _ => false,
+        }
     }
 
     fn pipe(&mut self, pipe_message: PipeMessage) -> bool {
@@ -186,8 +152,7 @@ impl ZellijPlugin for State {
                 .map(|v| v == "true")
                 .unwrap_or(false);
             if open_directly {
-                // Standalone mode: selecting a file opens it directly,
-                // then the plugin closes itself.
+                // Standalone mode: opening a file opens it in place of this pane, which closes.
                 self.close_on_selection = true;
             } else {
                 // Filepicker callback mode: send result back to caller.
@@ -199,6 +164,8 @@ impl ZellijPlugin for State {
                 }
                 self.handling_filepick_request_from =
                     Some((pipe_message.source, pipe_message.args));
+                // (the cursor starts on "this folder")
+                self.contexts[self.active].cursor = 0;
             }
             true
         } else {
@@ -207,27 +174,26 @@ impl ZellijPlugin for State {
     }
 
     fn render(&mut self, rows: usize, cols: usize) {
-        self.current_rows = Some(rows);
-        let rows_for_list = rows.saturating_sub(6);
-        if self.is_in_virtual_root {
-            render_search_term("");
-            render_virtual_root_header(cols);
-            self.render_virtual_root(rows_for_list, cols);
-        } else {
-            render_search_term(&self.search_term);
-            render_current_path(
-                &self.file_list_view.path,
-                self.file_list_view.path_is_dir,
-                self.handling_filepick_request_from.is_some(),
-                cols,
-                self.platform,
-            );
-            if self.is_searching {
-                self.search_view.render(rows_for_list, cols);
-            } else {
-                self.file_list_view.render(rows_for_list, cols);
-            }
+        if rows == 0 || cols == 0 {
+            return;
         }
-        render_instruction_line(rows, cols);
+        render::render(self, rows, cols);
+    }
+}
+
+impl State {
+    /// Closes this pane - a docked file tree stays, as does a pane picking for a CLI pipe until
+    /// it is answered (it is told nothing was picked).
+    fn quit(&mut self) {
+        if self.docked {
+            return;
+        }
+        #[allow(unused_variables)]
+        if let Some((PipeSource::Cli(pipe_id), _)) = &self.handling_filepick_request_from {
+            #[cfg(target_family = "wasm")]
+            unblock_cli_pipe_input(pipe_id);
+        }
+        #[cfg(target_family = "wasm")]
+        close_self();
     }
 }

@@ -5,10 +5,12 @@ mod changes;
 mod claude_sessions;
 mod commands;
 mod inbox;
+mod monitor;
 mod notify;
 mod pickers;
 mod projects;
 mod remote;
+mod repos;
 mod settings;
 mod tasks;
 mod text_edit;
@@ -84,6 +86,8 @@ enum View {
         back_input: String,
         back_selected: usize,
     },
+    // the CPU and Memory pages: a task manager, see `monitor`
+    Monitor(monitor::Monitor),
     // whether to delete these conversations (agent, id, title): <y> deletes them
     AgentDelete {
         conversations: Vec<(String, String, String)>,
@@ -496,6 +500,12 @@ struct State {
     // the messages of the conversation previewed, by (agent, id, when it was updated, how many
     // messages it had), read from the index
     agent_messages: Option<((String, String, u64, u64), Vec<agents::Message>)>,
+    // what the CPU and Memory pages show (see `monitor`), and whether it is watched (while one
+    // of them is open)
+    system_detail: Option<SystemDetail>,
+    system_detail_watched: bool,
+    // the git repository of each folder the conversations were in (see `repos`)
+    repos: repos::Repos,
 }
 
 /// A run of an AI task started from this session: its tab, then (once it shows up) its pane.
@@ -588,6 +598,9 @@ impl Default for State {
             agent_live_reading: false,
             agent_live_read_at: 0,
             agent_messages: None,
+            system_detail: None,
+            system_detail_watched: false,
+            repos: repos::Repos::default(),
         }
     }
 }
@@ -652,6 +665,8 @@ impl ZellijSharedPlugin for State {
             EventType::PastedText,
             // what the worker read, see `LoadWorker`
             EventType::CustomMessage,
+            // what the CPU and Memory pages show, while one is open (see `monitor`)
+            EventType::SystemDetail,
         ]);
         self.compact_lists = agents::load_compact();
         self.agent_settings = agents::SearchSettings::load();
@@ -690,15 +705,18 @@ impl ZellijSharedPlugin for State {
     fn slot_removed(&mut self, slot_id: SlotId) {
         self.panels.remove(&slot_id);
         self.sync_editing_lock();
+        self.sync_system_detail_watch();
     }
     fn pipe(&mut self, pipe_message: PipeMessage, context: EventContext) -> RenderResponse {
         let response = self.handle_pipe(pipe_message, context);
         self.sync_editing_lock();
+        self.sync_system_detail_watch();
         response
     }
     fn update(&mut self, event: Event, context: EventContext) -> RenderResponse {
         let response = self.handle_event(event, context);
         self.sync_editing_lock();
+        self.sync_system_detail_watch();
         // (after any event: it may have opened a page, or brought one into view)
         self.set_wake_up();
         response
@@ -731,6 +749,11 @@ impl ZellijSharedPlugin for State {
         }
         if panel.view == View::Pick(Picker::Changes) {
             self.refresh_git_changes();
+        }
+        if panel.view == View::Pick(Picker::Repos) {
+            self.projects = projects::load();
+            self.refresh_agents();
+            self.resolve_repos();
         }
         if matches!(
             panel.view,
@@ -777,8 +800,11 @@ impl State {
         if self.bridge_panel_open() && self.bridge_panel_turns.take_due(now) {
             self.read_bridge_status();
         }
-        if self.agents_page_open() {
+        if self.agents_page_open() || self.picker_open(Picker::Repos) {
             self.refresh_agents();
+        }
+        if self.picker_open(Picker::Repos) {
+            self.resolve_repos();
         }
         if self.picker_open(Picker::Changes) {
             self.refresh_git_changes();
@@ -849,6 +875,31 @@ impl State {
             self.editing_lock = editing;
         }
     }
+    /// The server samples what the CPU and Memory pages show only while one is open.
+    fn sync_system_detail_watch(&mut self) {
+        let watched = self
+            .panels
+            .values()
+            .any(|panel| matches!(panel.view, View::Monitor(_)));
+        if watched != self.system_detail_watched {
+            watch_system_detail(watched);
+            self.system_detail_watched = watched;
+        }
+    }
+    /// The panes showing a CPU or Memory page.
+    fn monitor_slots(&self) -> RenderResponse {
+        let slots: Vec<SlotId> = self
+            .panels
+            .iter()
+            .filter(|(_, panel)| matches!(panel.view, View::Monitor(_)))
+            .map(|(slot_id, _)| *slot_id)
+            .collect();
+        if slots.is_empty() {
+            RenderResponse::Nothing
+        } else {
+            RenderResponse::Slots(slots)
+        }
+    }
     fn handle_pipe(&mut self, pipe_message: PipeMessage, _context: EventContext) -> RenderResponse {
         // (the palette's place, when it closed for this page: see `open_pane`)
         self.handed_over_place = place_from_args(&pipe_message.args, &pipe_message.source);
@@ -880,6 +931,10 @@ impl State {
                 // (eg. the menu of the Claude usage meters lists the tasks)
                 self.send_ai_task_menu();
                 self.render_panels()
+            },
+            Event::SystemDetail(detail) => {
+                self.system_detail = Some(detail);
+                self.monitor_slots()
             },
             Event::Key(key) => match context.slot_id {
                 Some(slot_id) => self.with_panel(slot_id, |state, panel| {
@@ -934,9 +989,18 @@ impl State {
                 if notify::handle_result(exit_code, &context) {
                     return RenderResponse::Nothing;
                 }
+                if self.repos.handle_result(exit_code, &stdout, &context) {
+                    self.resolve_repos();
+                    return self.render_picking(&[Picker::Repos]);
+                }
                 if let Some(outcome) = agents::handle_result(exit_code, &stdout, &stderr, &context)
                 {
-                    return self.handle_agents_outcome(outcome);
+                    let response = self.handle_agents_outcome(outcome);
+                    if self.picker_open(Picker::Repos) {
+                        // (new folders to ask git about)
+                        self.resolve_repos();
+                    }
+                    return response;
                 }
                 if let Some(read) =
                     remote::handle_status_result(exit_code, &stdout, &stderr, &context)
@@ -1252,6 +1316,8 @@ impl State {
                     self.opening_place = Some(place);
                     place.coordinates()
                 },
+                // (a task manager shows a lot)
+                None if matches!(view, View::Monitor(_)) => self.large_pane_coordinates(),
                 None => self.palette_coordinates(),
             },
             no_focus: false,
@@ -1263,6 +1329,18 @@ impl State {
     /// For panes that show a lot (a task manager, yazi): most of the tab, and no smaller than what
     /// a task manager needs (if the tab is big enough), centered.
     fn large_pane_coordinates(&self) -> Option<FloatingPaneCoordinates> {
+        let (x, y, width, height) = self.large_pane_rect()?;
+        FloatingPaneCoordinates::new(
+            Some(x.to_string()),
+            Some(y.to_string()),
+            Some(width.to_string()),
+            Some(height.to_string()),
+            None,
+            None,
+        )
+    }
+    /// Where `large_pane_coordinates` puts a pane: (x, y, width, height).
+    fn large_pane_rect(&self) -> Option<(usize, usize, usize, usize)> {
         // the size the task manager itself gets, plus the pane frame
         const MIN_TASK_MANAGER_COLUMNS: usize = 60 + 2;
         const MIN_TASK_MANAGER_ROWS: usize = 24 + 2;
@@ -1277,14 +1355,7 @@ impl State {
         let height = (tab_rows * 9 / 10).max(MIN_TASK_MANAGER_ROWS).min(tab_rows);
         let x = tab_columns.saturating_sub(width) / 2;
         let y = tab_rows.saturating_sub(height) / 2;
-        FloatingPaneCoordinates::new(
-            Some(x.to_string()),
-            Some(y.to_string()),
-            Some(width.to_string()),
-            Some(height.to_string()),
-            None,
-            None,
-        )
+        Some((x, y, width, height))
     }
     /// Centered at half the size of the tab (like other floating panes), but no smaller than
     /// what the palette needs.
@@ -1293,6 +1364,25 @@ impl State {
         let name = pipe_message.name.as_str();
         if let Some(picker) = Picker::from_message(name).filter(|picker| picker.in_pages()) {
             return self.open_from_mode(View::Pick(picker), None, Some(self.input_mode));
+        }
+        if name == commands::SHOW_CPU_MESSAGE || name == commands::SHOW_MEMORY_MESSAGE {
+            let tab = if name == commands::SHOW_CPU_MESSAGE {
+                monitor::Tab::Cpu
+            } else {
+                monitor::Tab::Memory
+            };
+            // (a task manager shows a lot: a large pane, not the palette's place)
+            let large = self.large_pane_rect();
+            if let (Some(place), Some((x, y, width, height))) =
+                (self.handed_over_place.as_mut(), large)
+            {
+                (place.x, place.y, place.width, place.height) = (x, y, width, height);
+            }
+            return self.open_from_mode(
+                View::Monitor(monitor::Monitor::new(tab)),
+                None,
+                Some(self.input_mode),
+            );
         }
         if name == commands::LAUNCH_TASK_MANAGER_MESSAGE {
             return self.launch_task_manager();
@@ -1388,6 +1478,13 @@ impl State {
             let action = panel.bridge.handle_mouse(mouse, &self.bridge);
             self.do_bridge_action(slot_id, panel, action);
             return true;
+        }
+        if let (View::Monitor(monitor), Mouse::LeftClick(line, column)) = (&mut panel.view, mouse)
+        {
+            let outcome = monitor.click(line, column);
+            if outcome != monitor::Outcome::Nothing {
+                return self.monitor_outcome(slot_id, panel, outcome);
+            }
         }
         let is_list = !panel.hits.is_empty()
             || panel.keys_shown.is_some()
@@ -1502,6 +1599,12 @@ impl State {
             let action = panel.bridge.handle_key(&key, &self.bridge);
             self.do_bridge_action(slot_id, panel, action);
             return true;
+        }
+        if let View::Monitor(monitor) = &mut panel.view {
+            let mut selected = panel.selected;
+            let outcome = monitor.handle_key(&key, &mut selected, self.system_detail.as_ref());
+            panel.selected = selected;
+            return self.monitor_outcome(slot_id, panel, outcome);
         }
         if matches!(panel.view, View::TaskForm(_)) {
             return self.handle_task_form_key(slot_id, panel, &key);
@@ -1828,9 +1931,11 @@ impl State {
                 return true;
             }
         }
-        if panel.view == View::Pick(Picker::Projects) {
+        if matches!(panel.view, View::Pick(Picker::Projects | Picker::Repos)) {
             match key.bare_key {
-                BareKey::Tab if key.has_no_modifiers() => {
+                BareKey::Tab
+                    if key.has_no_modifiers() && panel.view == View::Pick(Picker::Projects) =>
+                {
                     panel.project_sort = panel.project_sort.next();
                     panel.selected = 0;
                     panel.scroll_offset = 0;
@@ -1901,6 +2006,32 @@ impl State {
         }
         true
     }
+    /// Does what a key or click on a CPU or Memory page asked for.
+    fn monitor_outcome(
+        &mut self,
+        slot_id: SlotId,
+        panel: &mut Panel,
+        outcome: monitor::Outcome,
+    ) -> bool {
+        match outcome {
+            monitor::Outcome::Nothing => false,
+            monitor::Outcome::Render => true,
+            monitor::Outcome::Close => {
+                self.close_panel(slot_id, panel);
+                false
+            },
+            monitor::Outcome::Retitled => {
+                update_title(slot_id, &panel.view);
+                panel.selected = 0;
+                panel.scroll_offset = 0;
+                true
+            },
+            monitor::Outcome::Kill { pid, force } => {
+                kill_process(pid, force);
+                true
+            },
+        }
+    }
     fn move_selection(&self, panel: &mut Panel, delta: isize) {
         let len = match &panel.view {
             View::TaskForm(_)
@@ -1910,6 +2041,7 @@ impl State {
             | View::AgentFilters { .. }
             | View::AgentDetails { .. }
             | View::AgentDelete { .. }
+            | View::Monitor(_)
             | View::Menu(_) => 0,
             View::Pick(picker) => self.picker_matches(*picker, panel).len(),
         };
@@ -1977,6 +2109,7 @@ impl State {
             | View::AgentFilters { .. }
             | View::AgentDetails { .. }
             | View::AgentDelete { .. }
+            | View::Monitor(_)
             | View::Menu(_) => {},
         }
     }
@@ -2625,6 +2758,24 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             panel.bridge.render(&self.bridge, rows, cols);
             return;
         }
+        if let View::Monitor(monitor) = &mut panel.view {
+            let mut hits = vec![];
+            let (mut selected, mut scroll) = (panel.selected, panel.scroll_offset);
+            monitor.render(
+                self.system_detail.as_ref(),
+                &mut selected,
+                &mut scroll,
+                &mut hits,
+                rows,
+                cols,
+            );
+            panel.selected = selected;
+            panel.scroll_offset = scroll;
+            for (y, index) in hits {
+                panel.add_hit(y, 1, index);
+            }
+            return;
+        }
         if let View::TaskForm(form) = &mut panel.view {
             self.render_task_form(form, rows, cols);
             self.render_footer(panel, rows, cols);
@@ -2675,6 +2826,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             | View::AgentFilters { .. }
             | View::AgentDetails { .. }
             | View::AgentDelete { .. }
+            | View::Monitor(_)
             | View::Menu(_) => {},
         }
         self.render_footer(panel, rows, cols);
@@ -2704,6 +2856,12 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             let title = format!(" {} ", picker.title());
             let count = self.picker_items(picker, panel).len();
             let mut line = format!("{} {} {}", title, count, picker.noun());
+            if picker == Picker::Repos {
+                line.push_str(" · from the AI conversations' folders and the git projects");
+                if self.repos.resolving() {
+                    line.push_str(" · looking for more…");
+                }
+            }
             if picker == Picker::Sessions {
                 if let Some(name) = &self.session_name {
                     line.push_str(&format!(" · current: {}", name));
@@ -2776,8 +2934,11 @@ dd bs=1 count=1 >/dev/null 2>&1"#
     }
     /// Ctrl r, Ctrl e or Ctrl y on the git projects: opens the selected one with that app.
     fn open_selected_project(&mut self, slot_id: SlotId, panel: &mut Panel, app: ProjectApp) {
+        let View::Pick(picker) = panel.view else {
+            return;
+        };
         let Some(item) = self
-            .picker_matches(Picker::Projects, panel)
+            .picker_matches(picker, panel)
             .get(panel.selected)
             .cloned()
         else {
@@ -2959,6 +3120,8 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                                 "  <Ctrl Enter> go to/resume  <Tab> filters  <Ctrl d> details  <Ctrl k> more  <Alt a> this agent  <Alt w> this folder  <Alt s> titles/text  <Alt z> fuzzy  <Alt r> regex  <Alt c> case  <Ctrl r> resume/fork  <Alt d> compact/detailed"
                             } else if picker == Picker::Projects {
                                 "  <Tab> sort  <Ctrl k> open with…  <Ctrl d> details"
+                            } else if picker == Picker::Repos {
+                                "  <Ctrl k> open with…  <Ctrl d> details"
                             } else if picker == Picker::Changes && panel.changes_commit.is_some() {
                                 "  (type the commit's message: <Enter> commits all the changes, <Esc> cancels)"
                             } else if picker == Picker::Changes {
@@ -3092,6 +3255,10 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 .map(|(_, item)| item)
                 .collect(),
             Picker::Projects => projects::items(&self.projects, panel.project_sort, tasks::now()),
+            Picker::Repos => {
+                self.repos
+                    .items(&self.repo_activity(), &self.projects, tasks::now())
+            },
             Picker::Agents => self.agent_items(panel),
             Picker::Changes => self
                 .git_changes
@@ -3124,6 +3291,10 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         // (in the order of its sections, see `agent_status_rows`; in `git status`'s order)
         if picker == Picker::Status || picker == Picker::Changes {
             return self.picker_items(picker, panel);
+        }
+        // (by the repository's name only, latest first)
+        if picker == Picker::Repos {
+            return repos::matching(self.picker_items(picker, panel), &panel.input);
         }
         let mut items = self.picker_items(picker, panel);
         // compact: the first row under each one next to it instead
@@ -4557,7 +4728,8 @@ dd bs=1 count=1 >/dev/null 2>&1"#
     /// Ctrl d on the task list: everything about the selected task or session, and what its Claude
     /// session used (added up from its transcript now).
     fn show_selected_details(&mut self, slot_id: SlotId, panel: &mut Panel) {
-        let View::Pick(picker @ (Picker::Tasks | Picker::Projects)) = panel.view else {
+        let View::Pick(picker @ (Picker::Tasks | Picker::Projects | Picker::Repos)) = panel.view
+        else {
             return;
         };
         let Some(item) = self
@@ -5396,6 +5568,7 @@ impl State {
                 matches!(
                     panel.view,
                     View::Pick(Picker::Agents)
+                        | View::Pick(Picker::Repos)
                         | View::AgentPreview(_)
                         | View::AgentFilters { .. }
                         | View::AgentDetails { .. }
@@ -5551,6 +5724,20 @@ impl State {
         self.render_agent_views()
     }
     /// Every conversation, the ones that run first.
+    /// The folders the conversations were in, with when each was last active there.
+    fn repo_activity(&self) -> Vec<repos::Activity> {
+        let entries = self.all_agent_entries();
+        repos::activity(
+            entries
+                .iter()
+                .filter_map(|entry| Some((entry.cwd.as_deref()?, entry.updated))),
+        )
+    }
+    /// Asks git which repositories the folders of the conversations are in (those not known).
+    fn resolve_repos(&mut self) {
+        let activity = self.repo_activity();
+        self.repos.resolve(&activity);
+    }
     fn all_agent_entries(&self) -> Vec<agents::Entry> {
         agents::entries(
             &self.agent_conversations,
@@ -7708,6 +7895,21 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
     let mut keys: Vec<(&'static str, String)> = vec![];
     match &panel.view {
         View::Bridge => {},
+        View::Monitor(_) => {
+            keys.extend([
+                ("<Tab> <c> <m>", "the CPU or the memory page".to_owned()),
+                ("<↑↓> <j> <PgUp> <PgDn>", "select a process".to_owned()),
+                ("<s> <F6>", "sort by the next column".to_owned()),
+                ("<P> <M> <T> <N>", "sort by CPU, memory, elapsed time, PID".to_owned()),
+                ("<r> <I>", "reverse the order".to_owned()),
+                ("<t> <F5>", "tree: each process under its parent".to_owned()),
+                ("</> <F3> <F4>", "filter by name, command line or PID".to_owned()),
+                ("<Enter>", "show the whole command line".to_owned()),
+                ("<k> <F9>", "end the process (asks first)".to_owned()),
+                ("<K> <Shift F9>", "kill the process (asks first)".to_owned()),
+                ("<Esc> <q> <F10>", "close".to_owned()),
+            ]);
+        },
         View::Pick(picker) => {
             if *picker == Picker::Tasks {
                 keys.push((
@@ -7791,6 +7993,17 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
                     "only the conversations in the selected one's folder (again: all)".to_owned(),
                 ));
                 keys.push(("<Alt d>", "compact / detailed rows".to_owned()));
+            } else if *picker == Picker::Repos {
+                keys.push((
+                    "<type>",
+                    "search the repositories by their folder's name".to_owned(),
+                ));
+                keys.push(("<Ctrl k>", "open with… (VS Code, nvim, yazi)".to_owned()));
+                keys.extend(project_keys());
+                keys.push((
+                    "<Ctrl d>",
+                    "details: branch, uncommitted changes, lines changed lately".to_owned(),
+                ));
             } else if *picker == Picker::Projects {
                 keys.push(("<Tab>", "sort by recently opened / name".to_owned()));
                 keys.push(("<Ctrl k>", "open with… (VS Code, nvim, yazi)".to_owned()));
@@ -8033,6 +8246,7 @@ fn title_of(view: &View) -> &'static str {
         | View::AgentDetails { .. }
         | View::AgentDelete { .. } => "Agent search",
         View::Menu(_) => "Pages",
+        View::Monitor(monitor) => monitor.tab.title(),
     }
 }
 
@@ -8049,6 +8263,7 @@ fn render_input(panel: &Panel, cols: usize) {
         View::Pick(Picker::Tasks) => "type to search tasks, or the prompt of a new one",
         View::Pick(Picker::Agents) => "type to search conversations (in:<path> for a folder)",
         View::Pick(Picker::Projects) => "type to search projects",
+        View::Pick(Picker::Repos) => "type to search repos by name",
         View::Pick(Picker::Changes) => "type to search changed files (Alt c: commit)",
         View::Pick(Picker::Inbox) => "type to search what is waiting",
         View::Pick(Picker::Status) => "type to search the agents",
