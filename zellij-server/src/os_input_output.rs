@@ -848,7 +848,11 @@ impl ServerOsApi for ServerOsInputOutput {
     }
     fn take_cached_resizes(&mut self) -> Option<Vec<(u32, TerminalSize)>> {
         let taken = self.cached_resizes.lock().unwrap().take();
-        Some(taken.map(|cached| cached.into_iter().collect()).unwrap_or_default())
+        Some(
+            taken
+                .map(|cached| cached.into_iter().collect())
+                .unwrap_or_default(),
+        )
     }
     fn resize_terminal_now(&self, id: u32, size: TerminalSize) -> Result<()> {
         self.pty_backend
@@ -900,6 +904,8 @@ impl ResizeCache {
             .unwrap_or_else(|e| {
                 log::error!("Failed to cache resizes: {}", e);
             });
+        // (plugins too: each resize renders the plugin; there's no plugin thread in some tests)
+        let _ = senders.send_to_plugin(crate::plugins::PluginInstruction::StartCachingResizes);
         ResizeCache { senders }
     }
 }
@@ -911,6 +917,9 @@ impl Drop for ResizeCache {
             .unwrap_or_else(|e| {
                 log::error!("Failed to apply cached resizes: {}", e);
             });
+        let _ = self
+            .senders
+            .send_to_plugin(crate::plugins::PluginInstruction::ApplyCachedResizes);
     }
 }
 

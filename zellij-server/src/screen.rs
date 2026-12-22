@@ -12253,8 +12253,13 @@ pub(crate) fn screen_thread_main(
                             }
                         }
                         if tab.has_plugin(plugin_id) {
-                            tab.handle_plugin_bytes(plugin_id, client_id, vte_bytes.clone())
-                                .context("failed to process plugin bytes")?;
+                            tab.handle_plugin_bytes_rendered_at(
+                                plugin_id,
+                                client_id,
+                                vte_bytes.clone(),
+                                plugin_render_asset.rendered_size,
+                            )
+                            .context("failed to process plugin bytes")?;
                             rendered_in_tab = true;
                             break;
                         }

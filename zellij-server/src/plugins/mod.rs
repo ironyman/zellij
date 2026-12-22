@@ -98,6 +98,11 @@ pub enum PluginInstruction {
     ),
     ReloadPluginWithId(u32),
     Resize(PluginId, usize, usize), // plugin_id, columns, rows
+    // until `ApplyCachedResizes`, only the latest size of each plugin is kept (the layout code
+    // can resize a pane several times over to make one change, and each resize renders the
+    // plugin): see `ResizeCache`
+    StartCachingResizes,
+    ApplyCachedResizes,
     AddClient(ClientId),
     RemoveClient(ClientId),
     UpdatePluginTabIndices(Vec<(PluginId, usize)>),
@@ -317,7 +322,9 @@ impl From<&PluginInstruction> for PluginContext {
             PluginInstruction::Unload(..) => PluginContext::Unload,
             PluginInstruction::Reload(..) => PluginContext::Reload,
             PluginInstruction::ReloadPluginWithId(..) => PluginContext::ReloadPluginWithId,
-            PluginInstruction::Resize(..) => PluginContext::Resize,
+            PluginInstruction::Resize(..)
+            | PluginInstruction::StartCachingResizes
+            | PluginInstruction::ApplyCachedResizes => PluginContext::Resize,
             PluginInstruction::Exit => PluginContext::Exit,
             PluginInstruction::AddClient(_) => PluginContext::AddClient,
             PluginInstruction::RemoveClient(_) => PluginContext::RemoveClient,
@@ -465,6 +472,10 @@ pub(crate) fn plugin_thread_main(
         );
     }
 
+    // the latest size of each plugin resized while resizes are cached, and how many caches are
+    // held (see `StartCachingResizes`)
+    let mut cached_resizes: BTreeMap<PluginId, (usize, usize)> = BTreeMap::new();
+    let mut resize_caches_held: usize = 0;
     loop {
         let (event, mut err_ctx) = bus.recv().expect("failed to receive event on channel");
         err_ctx.add_call(ContextType::Plugin((&event).into()));
@@ -731,7 +742,27 @@ pub(crate) fn plugin_thread_main(
                 wasm_bridge.reload_plugin_with_id(plugin_id).non_fatal();
             },
             PluginInstruction::Resize(pid, new_columns, new_rows) => {
-                wasm_bridge.resize_plugin(pid, new_columns, new_rows, shutdown_send.clone())?;
+                if resize_caches_held > 0 {
+                    cached_resizes.insert(pid, (new_columns, new_rows));
+                } else {
+                    wasm_bridge.resize_plugin(pid, new_columns, new_rows, shutdown_send.clone())?;
+                }
+            },
+            PluginInstruction::StartCachingResizes => {
+                resize_caches_held += 1;
+            },
+            PluginInstruction::ApplyCachedResizes => {
+                resize_caches_held = resize_caches_held.saturating_sub(1);
+                if resize_caches_held == 0 {
+                    for (pid, (new_columns, new_rows)) in std::mem::take(&mut cached_resizes) {
+                        wasm_bridge.resize_plugin(
+                            pid,
+                            new_columns,
+                            new_rows,
+                            shutdown_send.clone(),
+                        )?;
+                    }
+                }
             },
             PluginInstruction::AddClient(client_id) => {
                 wasm_bridge.add_client(client_id)?;

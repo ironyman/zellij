@@ -602,6 +602,8 @@ pub trait Pane {
     fn set_geom_override(&mut self, pane_geom: PaneGeom);
     fn handle_pty_bytes(&mut self, _bytes: VteBytes) {}
     fn handle_plugin_bytes(&mut self, _client_id: ClientId, _bytes: VteBytes) {}
+    /// The size (rows, columns) a plugin rendered the bytes passed next at, if known.
+    fn set_incoming_render_size(&mut self, _rendered_size: Option<(usize, usize)>) {}
     fn show_cursor(&mut self, _client_id: ClientId, _cursor_position: Option<(usize, usize)>) {}
     /// Returns the cursor position and whether it is visible.
     /// The position is returned unconditionally (as long as the cursor is within
@@ -5420,6 +5422,16 @@ impl Tab {
         client_id: ClientId,
         bytes: VteBytes,
     ) -> Result<()> {
+        self.handle_plugin_bytes_rendered_at(pid, client_id, bytes, None)
+    }
+    /// The bytes a plugin rendered, at `rendered_size` (rows, columns) if known.
+    pub fn handle_plugin_bytes_rendered_at(
+        &mut self,
+        pid: u32,
+        client_id: ClientId,
+        bytes: VteBytes,
+        rendered_size: Option<(usize, usize)>,
+    ) -> Result<()> {
         if let Some(popup_pane) = self.popup_pane_mut(pid) {
             let has_content = !bytes.is_empty();
             popup_pane.handle_plugin_bytes(client_id, bytes);
@@ -5439,6 +5451,7 @@ impl Tab {
                     .map(|s_p| &mut s_p.1)
             })
         {
+            plugin_pane.set_incoming_render_size(rendered_size);
             plugin_pane.handle_plugin_bytes(client_id, bytes);
         }
         Ok(())

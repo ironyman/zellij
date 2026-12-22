@@ -12029,3 +12029,34 @@ fn commands_are_read_after_the_usual_prompts() {
     assert_eq!(command_after_prompt("PS C:\\> "), None);
     assert_eq!(command_after_prompt("no prompt here"), None);
 }
+
+#[test]
+pub fn change_size_without_reflow_cuts_rows_instead_of_wrapping_them() {
+    let mut vte_parser = vt_parser::Parser::new();
+    let mut grid = Grid::new(
+        4,
+        20,
+        Rc::new(RefCell::new(Palette::default())),
+        Rc::new(RefCell::new(HashMap::new())),
+        Rc::new(RefCell::new(LinkHandler::new())),
+        Rc::new(RefCell::new(None)),
+        Rc::new(RefCell::new(SixelImageStore::default())),
+        Rc::new(RefCell::new(KittyImageStore::default())),
+        Style::default(),
+        false,
+        true,
+        true,
+        true,
+        false,
+    );
+    vte_parser.feed(&mut grid, b"first row of text\r\nsecond row of text\r\nthird\r\nfourth");
+    grid.change_size_without_reflow(3, 10);
+    let rows: Vec<String> = grid.viewport.iter().map(row_to_string).collect();
+    // (each row cut to the new width, none wrapped onto the next; the last one cut off)
+    assert_eq!(rows, vec!["first row ", "second row", "third"]);
+    assert_eq!(grid.scrollback_position_and_length(), (0, 0));
+    // wider and taller again: blank rows below, nothing reflowed back
+    grid.change_size_without_reflow(5, 20);
+    let rows: Vec<String> = grid.viewport.iter().map(row_to_string).collect();
+    assert_eq!(rows, vec!["first row ", "second row", "third", "", ""]);
+}

@@ -1947,6 +1947,35 @@ impl Grid {
     pub fn note_change(&mut self) {
         self.change_counter = self.change_counter.wrapping_add(1);
     }
+    /// For panes whose program draws all of them again at their new size (plugins): cuts what
+    /// was drawn to the new size instead of reflowing it, so that narrowing the pane does not
+    /// wrap its rows onto the next ones (and then hide them) until the program draws again.
+    pub fn change_size_without_reflow(&mut self, new_rows: usize, new_columns: usize) {
+        if new_columns == 0 || new_rows == 0 || self.alternate_screen_state.is_some() {
+            return self.change_size(new_rows, new_columns);
+        }
+        self.invalidate_scroll_offset();
+        self.selection.reset();
+        if new_columns < self.width {
+            for row in self.viewport.iter_mut() {
+                row.truncate(new_columns);
+            }
+        }
+        if new_columns != self.width {
+            self.horizontal_tabstops = create_horizontal_tabstops(new_columns);
+        }
+        self.viewport.truncate(new_rows);
+        while self.viewport.len() < new_rows {
+            self.viewport.push_back(Row::new().canonical());
+        }
+        self.height = new_rows;
+        self.width = new_columns;
+        self.cursor.x = self.cursor.x.min(new_columns.saturating_sub(1));
+        self.cursor.y = self.cursor.y.min(new_rows.saturating_sub(1));
+        self.set_scroll_region_to_viewport_size();
+        self.output_buffer.update_all_lines();
+        self.note_change();
+    }
     /// The program is writing to the pane and may move the cursor itself, so where a reflow
     /// pulled it back from no longer tells us where the program thinks it is.
     pub fn forget_cursor_pulled_back_by_reflow(&mut self) {

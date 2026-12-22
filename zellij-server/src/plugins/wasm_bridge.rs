@@ -1328,15 +1328,20 @@ impl WasmBridge {
                     move |senders, _plugin_map, _connected_clients, _plugin_cache, _engine| {
                         let mut running_plugin = running_plugin.lock().unwrap();
                         let _s = _s; // guard to allow the task to complete before cleanup/shutdown
+                        // (a newer resize is queued behind this one: that one renders)
+                        if running_plugin.is_superseded(AtomicEvent::Resize, event_id) {
+                            return;
+                        }
+                        let first = running_plugin.none_applied(AtomicEvent::Resize);
                         if running_plugin.apply_event_id(AtomicEvent::Resize, event_id) {
                             let old_rows = running_plugin.rows;
                             let old_columns = running_plugin.columns;
                             running_plugin.rows = new_rows;
                             running_plugin.columns = new_columns;
 
-                            // in the below conditional, we check if event_id == 0 so that we'll
-                            // make sure to always render on the first resize event
-                            if old_rows != new_rows || old_columns != new_columns || event_id == 0 {
+                            // (always rendered on the first resize applied: the earlier ones may
+                            // have been skipped, see above)
+                            if old_rows != new_rows || old_columns != new_columns || first {
                                 let rendered_bytes = running_plugin
                                     .instance
                                     .clone()

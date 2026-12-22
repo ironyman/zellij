@@ -89,6 +89,8 @@ pub(crate) struct PluginPane {
     link_handler: Rc<RefCell<LinkHandler>>,
     character_cell_size: Rc<RefCell<Option<SizeInPixels>>>,
     vte_parsers: HashMap<ClientId, vt_parser::Parser>,
+    // the size (rows, columns) the plugin rendered the bytes coming next at, if known
+    incoming_render_size: Option<(usize, usize)>,
     grids: HashMap<ClientId, Grid>,
     cursor_visibility: HashMap<ClientId, Option<(usize, usize)>>,
     prev_pane_name: String,
@@ -158,6 +160,7 @@ impl PluginPane {
             sixel_image_store,
             kitty_image_store,
             vte_parsers: HashMap::new(),
+            incoming_render_size: None,
             grids: HashMap::new(),
             cursor_visibility: HashMap::new(),
             style,
@@ -231,6 +234,9 @@ impl Pane for PluginPane {
         self.geom_override = Some(pane_geom);
         self.resize_grids();
         self.set_should_render(true);
+    }
+    fn set_incoming_render_size(&mut self, rendered_size: Option<(usize, usize)>) {
+        self.incoming_render_size = rendered_size;
     }
     fn handle_plugin_bytes(&mut self, client_id: ClientId, bytes: VteBytes) {
         if let Some(loading_clients) = self.loading_only_for.as_mut() {
@@ -1031,7 +1037,8 @@ impl PluginPane {
         let content_rows = self.get_content_rows();
         let content_columns = self.get_content_columns();
         for grid in self.grids.values_mut() {
-            grid.change_size(content_rows, content_columns);
+            // (the plugin draws all of it again at the new size)
+            grid.change_size_without_reflow(content_rows, content_columns);
         }
         self.set_should_render(true);
     }
@@ -1064,6 +1071,15 @@ impl PluginPane {
                 .into();
         }
 
+        // rendered at another size (eg. before the plugin heard the pane was resized, a newer
+        // render on its way): cut at the pane's edge rather than wrapped, which past the last row
+        // would scroll it up and hide its top row until the next render
+        let content_size = (self.get_content_rows(), self.get_content_columns());
+        let stale = self
+            .incoming_render_size
+            .take()
+            .map_or(false, |size| size != content_size);
+
         let grid = get_or_create_grid!(self, client_id);
 
         grid.delete_viewport_and_scroll();
@@ -1075,7 +1091,14 @@ impl PluginPane {
             .entry(client_id)
             .or_insert_with(|| vt_parser::Parser::new());
 
+        let wrapped = !grid.disable_linewrap;
+        if stale {
+            grid.disable_linewrap = true;
+        }
         vte_parser.feed(grid, &vte_bytes);
+        if stale && wrapped {
+            grid.disable_linewrap = false;
+        }
 
         self.should_render.insert(client_id, true);
     }
@@ -1188,6 +1211,48 @@ mod loading_indication_tests {
         pane.progress_animation_offset();
         assert!(shown_to(&pane, 1).contains("about screen"));
         assert!(shown_to(&pane, 2).contains("second window"));
+    }
+
+    fn rows_of(pane: &PluginPane) -> Vec<String> {
+        pane.grids
+            .get(&1)
+            .unwrap()
+            .viewport
+            .iter()
+            .map(|row| {
+                row.columns
+                    .iter()
+                    .map(|c| c.character)
+                    .collect::<String>()
+                    .trim_end()
+                    .to_owned()
+            })
+            .collect()
+    }
+
+    // what a plugin draws: a top row, and a bottom row as wide as the pane it rendered for
+    fn drawn_at(rows: usize, cols: usize) -> Vec<u8> {
+        format!(
+            "\u{1b}[1;1Htop row\u{1b}[{};1H{}",
+            rows,
+            "b".repeat(cols)
+        )
+        .into_bytes()
+    }
+
+    #[test]
+    fn a_render_for_a_wider_pane_is_cut_rather_than_scrolling_the_pane() {
+        let mut pane = sized_plugin_pane(10, 4, Style::default());
+        // (rendered before the plugin heard the pane got narrower)
+        pane.set_incoming_render_size(Some((4, 20)));
+        pane.handle_plugin_bytes(1, drawn_at(4, 20));
+        let rows = rows_of(&pane);
+        assert_eq!(rows[0], "top row");
+        assert_eq!(rows[3], "bbbbbbbbbb");
+        // a render of the pane's size wraps as before
+        pane.set_incoming_render_size(Some((4, 10)));
+        pane.handle_plugin_bytes(1, b"\x1b[1;1H0123456789abc".to_vec());
+        assert_eq!(rows_of(&pane)[1], "abc");
     }
 
     fn sized_plugin_pane(cols: usize, rows: usize, style: Style) -> PluginPane {

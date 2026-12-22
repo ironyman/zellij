@@ -636,6 +636,18 @@ impl RunningPlugin {
             current_event_id
         }
     }
+    /// Whether a newer event of this kind was queued after the one of `event_id` (then that one
+    /// does what this one would: eg. a pane resized with the mouse is resized for every cell the
+    /// pointer crosses, and rendering for each would pile up behind the pointer).
+    pub fn is_superseded(&self, atomic_event: AtomicEvent, event_id: usize) -> bool {
+        self.next_event_ids
+            .get(&atomic_event)
+            .map_or(false, |next| *next > event_id.saturating_add(1))
+    }
+    /// Whether no event of this kind was applied yet.
+    pub fn none_applied(&self, atomic_event: AtomicEvent) -> bool {
+        !self.last_applied_event_ids.contains_key(&atomic_event)
+    }
     pub fn apply_event_id(&mut self, atomic_event: AtomicEvent, event_id: usize) -> bool {
         if &event_id >= self.last_applied_event_ids.get(&atomic_event).unwrap_or(&0) {
             self.last_applied_event_ids.insert(atomic_event, event_id);
