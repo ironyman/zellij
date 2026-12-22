@@ -159,7 +159,7 @@ const RESIZES: &[&str] = &[
     "Decrease down",
 ];
 const SEARCH_DIRECTIONS: &[&str] = &["down", "up"];
-const SEARCH_OPTIONS: &[&str] = &["CaseSensitivity", "WholeWord", "Wrap"];
+const SEARCH_OPTIONS: &[&str] = &["CaseSensitivity", "WholeWord", "Wrap", "Regex"];
 const COMMAND_BLOCK_ACTIONS: &[&str] = &[
     "RunAgain",
     "CopyOutput",

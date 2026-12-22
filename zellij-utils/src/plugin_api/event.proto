@@ -886,6 +886,8 @@ message PaneInfo {
     CommandState command_state = 29;
     repeated ProgramStatusRecord program_status = 30;
     bool is_pinned = 147;
+    optional string search_term = 149;
+    optional string search_modifiers = 150;
 }
 
 message IndexInPaneGroup {

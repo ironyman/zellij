@@ -99,8 +99,8 @@ l: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 m: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 
 == EightBit, simplified_ui false, EnterSearch
- 0 │ ENTERING SEARCH TERM   ENTER  When done                                                                                                                                                                                │
-   │aaaaaaaaaaaaaaaaaaaaaabcadddddddefffffffffffg...............................................................................................................................................................................│
+ 0 │ ENTERING SEARCH TERM   ENTER  When done  Alt c  Case sensitive  Alt r  Regex                                                                                                                                       │
+   │aaaaaaaaaaaaaaaaaaaaaabcadddddddefffffffffffgdddddddeffffffffffffffffgdddddddefffffffg......................................................................................................................................│
 
 a: fg=text_unselected.e0 bg=ribbon_selected.base bold
 b: fg=ribbon_selected.base bg=text_unselected.e0 bold
@@ -111,8 +111,8 @@ f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 
 == EightBit, simplified_ui false, Search
- 0 │ SEARCHING   ↓↑  Scroll  PgDn|PgUp  Scroll page  d|u  Scroll half page  n  Search down  p  Search up  c  Case sensitive  w  Wrap  o  Whole words                                                          │
-   │aaaaaaaaaaabcaddddeffffffffgdddddddddddefffffffffffffgdddddeffffffffffffffffffgdddefffffffffffffgdddefffffffffffgdddeffffffffffffffffgdddeffffffgdddefffffffffffffg.........................................................│
+ 0 │ SEARCHING   ↓↑  Scroll  PgDn|PgUp  Scroll page  d|u  Scroll half page  n  Search down  p  Search up  c  Case sensitive  w  Wrap  o  Whole words  r  Regex                                              │
+   │aaaaaaaaaaabcaddddeffffffffgdddddddddddefffffffffffffgdddddeffffffffffffffffffgdddefffffffffffffgdddefffffffffffgdddeffffffffffffffffgdddeffffffgdddefffffffffffffgdddefffffffg.............................................│
 
 a: fg=text_unselected.e0 bg=ribbon_selected.base bold
 b: fg=ribbon_selected.base bg=text_unselected.e0 bold
@@ -311,8 +311,8 @@ l: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 m: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 
 == RgbWithHover, simplified_ui false, EnterSearch
- 0 │ ENTERING SEARCH TERM   ENTER  When done                                                                                                                                                                                │
-   │aaaaaaaaaaaaaaaaaaaaaabcadddddddefffffffffffg...............................................................................................................................................................................│
+ 0 │ ENTERING SEARCH TERM   ENTER  When done  Alt c  Case sensitive  Alt r  Regex                                                                                                                                       │
+   │aaaaaaaaaaaaaaaaaaaaaabcadddddddefffffffffffgdddddddeffffffffffffffffgdddddddefffffffg......................................................................................................................................│
 
 a: fg=text_unselected.e0 bg=ribbon_selected.base bold
 b: fg=ribbon_selected.base bg=text_unselected.e0 bold
@@ -323,8 +323,8 @@ f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 
 == RgbWithHover, simplified_ui false, Search
- 0 │ SEARCHING   ↓↑  Scroll  PgDn|PgUp  Scroll page  d|u  Scroll half page  n  Search down  p  Search up  c  Case sensitive  w  Wrap  o  Whole words                                                          │
-   │aaaaaaaaaaabcaddddeffffffffgdddddddddddefffffffffffffgdddddeffffffffffffffffffgdddefffffffffffffgdddefffffffffffgdddeffffffffffffffffgdddeffffffgdddefffffffffffffg.........................................................│
+ 0 │ SEARCHING   ↓↑  Scroll  PgDn|PgUp  Scroll page  d|u  Scroll half page  n  Search down  p  Search up  c  Case sensitive  w  Wrap  o  Whole words  r  Regex                                              │
+   │aaaaaaaaaaabcaddddeffffffffgdddddddddddefffffffffffffgdddddeffffffffffffffffffgdddefffffffffffffgdddefffffffffffgdddeffffffffffffffffgdddeffffffgdddefffffffffffffgdddefffffffg.............................................│
 
 a: fg=text_unselected.e0 bg=ribbon_selected.base bold
 b: fg=ribbon_selected.base bg=text_unselected.e0 bold
@@ -497,8 +497,8 @@ g: fg=text_unselected.e2 bg=text_unselected.bg bold
 h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 
 == Rgb, simplified_ui true, EnterSearch
- 0 │ ENTERING SEARCH TERM     ENTER  When done                                                                                                                                                                                  │
-   │aaaaaaaaaaaaaaaaaaaaaabcadddddddeeeeeeeeeee.................................................................................................................................................................................│
+ 0 │ ENTERING SEARCH TERM     ENTER  When done  Alt c  Case sensitive  Alt r  Regex                                                                                                                                             │
+   │aaaaaaaaaaaaaaaaaaaaaabcadddddddeeeeeeeeeeedddddddeeeeeeeeeeeeeeeedddddddeeeeeee............................................................................................................................................│
 
 a: fg=text_unselected.e0 bg=ribbon_selected.base bold
 b: fg=ribbon_selected.base bg=text_unselected.e0 bold
@@ -507,8 +507,8 @@ d: fg=text_unselected.e2 bg=text_unselected.bg bold
 e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 
 == Rgb, simplified_ui true, Search
- 0 │ SEARCHING     ↓↑  Scroll  PgDn|PgUp  Scroll page  d|u  Scroll half page  n  Search down  p  Search up  c  Case sensitive  w  Wrap  o  Whole words                                                                          │
-   │aaaaaaaaaaabcaddddeeeeeeeedddddddddddeeeeeeeeeeeeedddddeeeeeeeeeeeeeeeeeedddeeeeeeeeeeeeedddeeeeeeeeeeedddeeeeeeeeeeeeeeeedddeeeeeedddeeeeeeeeeeeee.........................................................................│
+ 0 │ SEARCHING     ↓↑  Scroll  PgDn|PgUp  Scroll page  d|u  Scroll half page  n  Search down  p  Search up  c  Case sensitive  w  Wrap  o  Whole words  r  Regex                                                                │
+   │aaaaaaaaaaabcaddddeeeeeeeedddddddddddeeeeeeeeeeeeedddddeeeeeeeeeeeeeeeeeedddeeeeeeeeeeeeedddeeeeeeeeeeedddeeeeeeeeeeeeeeeedddeeeeeedddeeeeeeeeeeeeedddeeeeeee...............................................................│
 
 a: fg=text_unselected.e0 bg=ribbon_selected.base bold
 b: fg=ribbon_selected.base bg=text_unselected.e0 bold
@@ -661,8 +661,8 @@ g: fg=text_unselected.e2 bg=text_unselected.bg bold
 h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 
 == EightBit, simplified_ui true, EnterSearch
- 0 │ ENTERING SEARCH TERM     ENTER  When done                                                                                                                                                                                  │
-   │aaaaaaaaaaaaaaaaaaaaaabcadddddddeeeeeeeeeee.................................................................................................................................................................................│
+ 0 │ ENTERING SEARCH TERM     ENTER  When done  Alt c  Case sensitive  Alt r  Regex                                                                                                                                             │
+   │aaaaaaaaaaaaaaaaaaaaaabcadddddddeeeeeeeeeeedddddddeeeeeeeeeeeeeeeedddddddeeeeeee............................................................................................................................................│
 
 a: fg=text_unselected.e0 bg=ribbon_selected.base bold
 b: fg=ribbon_selected.base bg=text_unselected.e0 bold
@@ -671,8 +671,8 @@ d: fg=text_unselected.e2 bg=text_unselected.bg bold
 e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 
 == EightBit, simplified_ui true, Search
- 0 │ SEARCHING     ↓↑  Scroll  PgDn|PgUp  Scroll page  d|u  Scroll half page  n  Search down  p  Search up  c  Case sensitive  w  Wrap  o  Whole words                                                                          │
-   │aaaaaaaaaaabcaddddeeeeeeeedddddddddddeeeeeeeeeeeeedddddeeeeeeeeeeeeeeeeeedddeeeeeeeeeeeeedddeeeeeeeeeeedddeeeeeeeeeeeeeeeedddeeeeeedddeeeeeeeeeeeee.........................................................................│
+ 0 │ SEARCHING     ↓↑  Scroll  PgDn|PgUp  Scroll page  d|u  Scroll half page  n  Search down  p  Search up  c  Case sensitive  w  Wrap  o  Whole words  r  Regex                                                                │
+   │aaaaaaaaaaabcaddddeeeeeeeedddddddddddeeeeeeeeeeeeedddddeeeeeeeeeeeeeeeeeedddeeeeeeeeeeeeedddeeeeeeeeeeedddeeeeeeeeeeeeeeeedddeeeeeedddeeeeeeeeeeeeedddeeeeeee...............................................................│
 
 a: fg=text_unselected.e0 bg=ribbon_selected.base bold
 b: fg=ribbon_selected.base bg=text_unselected.e0 bold

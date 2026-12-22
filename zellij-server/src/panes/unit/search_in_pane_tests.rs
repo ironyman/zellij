@@ -559,3 +559,80 @@ pub fn whole_word_search_respects_non_ascii_neighbours() {
         vec![((0, 8), (0, 11)), ((0, 17), (0, 20))]
     );
 }
+
+#[test]
+pub fn searching_with_a_regex_finds_what_the_plain_term_finds() {
+    let mut plain = create_pane();
+    plain.update_search_term("tortor");
+    let expected = plain.grid.search_results.selections.clone();
+    assert!(!expected.is_empty());
+
+    let mut terminal_pane = create_pane();
+    terminal_pane.toggle_search_regex();
+    terminal_pane.update_search_term("t[or]+tor\\b");
+    assert_eq!(terminal_pane.grid.search_results.selections, expected);
+    assert_eq!(
+        terminal_pane.search_state(),
+        Some(("t[or]+tor\\b".to_owned(), "r".to_owned()))
+    );
+}
+
+#[test]
+pub fn toggling_regex_off_searches_for_the_term_as_text() {
+    let mut terminal_pane = create_pane();
+    terminal_pane.toggle_search_regex();
+    terminal_pane.update_search_term("tort.r");
+    assert!(!terminal_pane.grid.search_results.selections.is_empty());
+    terminal_pane.toggle_search_regex();
+    assert!(terminal_pane.grid.search_results.selections.is_empty());
+}
+
+#[test]
+pub fn an_invalid_regex_matches_nothing() {
+    let mut terminal_pane = create_pane();
+    terminal_pane.toggle_search_regex();
+    terminal_pane.update_search_term("tortor(");
+    assert!(terminal_pane.grid.search_results.selections.is_empty());
+}
+
+#[test]
+pub fn a_regex_follows_the_case_sensitivity_toggle() {
+    let mut plain = create_pane();
+    plain.update_search_term("tortor");
+    let expected = plain.grid.search_results.selections.clone();
+
+    let mut terminal_pane = create_pane();
+    terminal_pane.toggle_search_regex();
+    terminal_pane.update_search_term("TORT.R");
+    assert!(terminal_pane.grid.search_results.selections.is_empty());
+    terminal_pane.toggle_search_case_sensitivity();
+    assert_eq!(terminal_pane.grid.search_results.selections, expected);
+    assert_eq!(
+        terminal_pane.search_state().map(|(_, modifiers)| modifiers),
+        Some("c, r".to_owned())
+    );
+}
+
+#[test]
+pub fn modifiers_toggled_while_typing_apply_to_the_typed_term() {
+    let mut terminal_pane = create_pane_with_content("foo123\r\nFOO456\r\nfood", 40);
+    terminal_pane.update_search_term("\0");
+    for c in "foo\\d+".chars() {
+        terminal_pane.update_search_term(&c.to_string());
+    }
+    assert_eq!(found_ranges(&terminal_pane), vec![]);
+    terminal_pane.toggle_search_regex();
+    assert_eq!(found_ranges(&terminal_pane), vec![((0, 0), (0, 6))]);
+    terminal_pane.toggle_search_case_sensitivity();
+    assert_eq!(
+        found_ranges(&terminal_pane),
+        vec![((0, 0), (0, 6)), ((1, 0), (1, 6))]
+    );
+    // typing more keeps the modifiers
+    terminal_pane.update_search_term("\u{7f}");
+    terminal_pane.update_search_term("+");
+    assert_eq!(
+        found_ranges(&terminal_pane),
+        vec![((0, 0), (0, 6)), ((1, 0), (1, 6))]
+    );
+}

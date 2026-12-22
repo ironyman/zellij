@@ -59,6 +59,10 @@ pub fn one_line_ui(
                 if let Some(key_group_separator) = add_keygroup_separator(help, max_len) {
                     line_part_to_render.append(&key_group_separator);
                     max_len = max_len.saturating_sub(key_group_separator.len);
+                    if let Some(search) = render_search_term(help, max_len) {
+                        line_part_to_render.append(&search);
+                        max_len = max_len.saturating_sub(search.len);
+                    }
                     if let Some(keybinds) = keybinds(help, max_len) {
                         line_part_to_render.append(&keybinds);
                     }
@@ -1350,6 +1354,79 @@ fn add_shortcut_with_key_only(
     ret
 }
 
+thread_local! {
+    static SEARCH: std::cell::RefCell<Option<(String, Option<String>)>> =
+        std::cell::RefCell::new(None);
+}
+
+/// Render with the search term (and the search modifiers that are on, eg. "c, r") of the
+/// focused pane, shown after the mode name in the search modes
+pub fn with_search<T>(search: Option<(String, Option<String>)>, render: impl FnOnce() -> T) -> T {
+    SEARCH.with(|s| *s.borrow_mut() = search);
+    let result = render();
+    SEARCH.with(|s| *s.borrow_mut() = None);
+    result
+}
+
+/// The search term being typed (with a cursor after it) or searched for, and its modifiers
+fn render_search_term(help: &ModeInfo, max_len: usize) -> Option<LinePart> {
+    let typing = match help.mode {
+        InputMode::EnterSearch => true,
+        InputMode::Search => false,
+        _ => return None,
+    };
+    let (term, modifiers) = SEARCH.with(|s| s.borrow().clone())?;
+    if term.is_empty() && !typing {
+        return None;
+    }
+    let term = sanitize_display_text(&term);
+    let cursor = if typing { "\u{258f}" } else { "" };
+    let modifiers = modifiers
+        .filter(|m| !m.is_empty())
+        .map(|m| format!(" [{}]", m))
+        .unwrap_or_default();
+    // keep room for the keys after it: at most half the space left, showing the end of the
+    // term (where the typing happens)
+    let room = (max_len / 2).saturating_sub(display_width(&modifiers) + display_width(cursor) + 3);
+    if room < 4 {
+        return None;
+    }
+    let mut shown = term.clone();
+    if display_width(&shown) > room {
+        let mut tail = String::new();
+        for c in term.chars().rev() {
+            let next = format!("{}{}", c, tail);
+            if display_width(&next) + 1 > room {
+                break;
+            }
+            tail = next;
+        }
+        shown = format!("\u{2026}{}", tail);
+    }
+    let width = 1 + display_width(&shown) + display_width(cursor) + display_width(&modifiers) + 1;
+    let mut term_style = PaintStyle::new().fg(Ink::Emphasis(0)).bold();
+    let mut modifiers_style = PaintStyle::new().fg(Ink::Base).dimmed();
+    if help.session_dimmed.unwrap_or(false) {
+        term_style = term_style.dimmed();
+        modifiers_style = modifiers_style.dimmed();
+    }
+    let styled = PaintedLine(&[
+        PaintStyle::new().paint(" ".to_owned()),
+        term_style.paint(shown),
+        PaintStyle::new()
+            .fg(Ink::Emphasis(0))
+            .paint(cursor.to_owned()),
+        modifiers_style.paint(modifiers),
+        PaintStyle::new().paint(" ".to_owned()),
+    ])
+    .opaque();
+    Some(LinePart {
+        part: styled.to_string(),
+        len: width,
+        ..Default::default()
+    })
+}
+
 fn add_keygroup_separator(help: &ModeInfo, max_len: usize) -> Option<LinePart> {
     let mode_help_text = match help.mode {
         InputMode::RenamePane => Some("RENAMING PANE"),
@@ -1524,6 +1601,10 @@ fn get_keys_and_hints(mi: &ModeInfo) -> Vec<(String, String, Vec<KeyWithModifier
             action_key_group(&km, &[&[Action::ScrollToPreviousPrompt], &[Action::ScrollToNextPrompt]])),
     ]} else if mi.mode == IM::EnterSearch { vec![
         (s("When done"), s("Done"), action_key(&km, &[A::SwitchToMode{input_mode: IM::Search}])),
+        (s("Case sensitive"), s("Case"),
+            action_key(&km, &[A::SearchToggleOption{option: SOpt::CaseSensitivity}])),
+        (s("Regex"), s("Regex"),
+            action_key(&km, &[A::SearchToggleOption{option: SOpt::Regex}])),
         (s("Cancel"), s("Cancel"),
             action_key(&km, &[A::SearchInput{input: vec![27]}, A::SwitchToMode{input_mode: IM::Scroll}])),
     ]} else if mi.mode == IM::Search { vec![
@@ -1543,6 +1624,8 @@ fn get_keys_and_hints(mi: &ModeInfo) -> Vec<(String, String, Vec<KeyWithModifier
             action_key(&km, &[A::SearchToggleOption{option: SOpt::Wrap}])),
         (s("Whole words"), s("Whole"),
             action_key(&km, &[A::SearchToggleOption{option: SOpt::WholeWord}])),
+        (s("Regex"), s("Regex"),
+            action_key(&km, &[A::SearchToggleOption{option: SOpt::Regex}])),
     ]} else if mi.mode == IM::Session {
         let hints = crate::status_bar::session_hints::session_hints();
         let toggle_keys = crate::status_bar::session_hints::first_action_keys(&km, &A::ToggleSession);

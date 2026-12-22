@@ -1,5 +1,6 @@
 ---
 source: default-plugins/bars/src/render_tests/mode_hints.rs
+assertion_line: 31
 expression: report.finish()
 ---
 == Rgb, Default, Normal
@@ -152,8 +153,8 @@ c: fg=table_cell_unselected.e0 bold
    │a.cccccccddddddddddddddddddddddddddddddddddddddddddddddddddd.a│
  4 ││ <n>/<p>                                 - Search           ││
    │a.cccccccddddddddddddddddddddddddddddddddddddddddddddddddddd.a│
- 5 ││ <c>                                     - Other action     ││
-   │a.cccddddddddddddddddddddddddddddddddddddddddddddddddddddddd.a│
+ 5 ││ <c>/<Alt c>                             - Other action     ││
+   │a.cccccccccccddddddddddddddddddddddddddddddddddddddddddddddd.a│
  6 ││ <w>                                     - Other action     ││
    │a.cccddddddddddddddddddddddddddddddddddddddddddddddddddddddd.a│
  7 ││ <o>                                     - Other action     ││
@@ -414,8 +415,8 @@ c: fg=table_cell_unselected.e0 bold
    │a.cccccccddddddddddddddddddddddddddddddddddddddddddddddddddd.a│
  4 ││ <n>/<p>                                 - Search           ││
    │a.cccccccddddddddddddddddddddddddddddddddddddddddddddddddddd.a│
- 5 ││ <c>                                     - Other action     ││
-   │a.cccddddddddddddddddddddddddddddddddddddddddddddddddddddddd.a│
+ 5 ││ <c>/<Alt c>                             - Other action     ││
+   │a.cccccccccccddddddddddddddddddddddddddddddddddddddddddddddd.a│
  6 ││ <w>                                     - Other action     ││
    │a.cccddddddddddddddddddddddddddddddddddddddddddddddddddddddd.a│
  7 ││ <o>                                     - Other action     ││

@@ -1,5 +1,6 @@
 ---
 source: default-plugins/bars/src/render_tests/compact_bar.rs
+assertion_line: 340
 expression: report.finish()
 ---
 == Rgb, simplified_ui false, Pane
@@ -233,8 +234,8 @@ c: fg=table_cell_unselected.base bold
    │.bbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccc.│
  9 │ <n>/<p>                                 - Search           │
    │.bbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccc.│
-10 │ <c>                                     - Other action     │
-   │.bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccc.│
+10 │ <c>/<Alt c>                             - Other action     │
+   │.bbbbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccc.│
 11 │ <w>                                     - Other action     │
    │.bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccc.│
 12 │ <o>                                     - Other action     │
@@ -583,8 +584,8 @@ c: fg=table_cell_unselected.base bold
    │.bbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccc.│
  9 │ <n>/<p>                                 - Search           │
    │.bbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccc.│
-10 │ <c>                                     - Other action     │
-   │.bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccc.│
+10 │ <c>/<Alt c>                             - Other action     │
+   │.bbbbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccc.│
 11 │ <w>                                     - Other action     │
    │.bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccc.│
 12 │ <o>                                     - Other action     │
@@ -925,8 +926,8 @@ c: fg=table_cell_unselected.base bold
    │.bbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccc.│
  9 │ <n>/<p>                                 - Search           │
    │.bbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccc.│
-10 │ <c>                                     - Other action     │
-   │.bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccc.│
+10 │ <c>/<Alt c>                             - Other action     │
+   │.bbbbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccc.│
 11 │ <w>                                     - Other action     │
    │.bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccc.│
 12 │ <o>                                     - Other action     │

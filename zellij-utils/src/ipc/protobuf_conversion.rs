@@ -4536,6 +4536,7 @@ fn search_option_to_proto_i32(option: crate::input::actions::SearchOption) -> i3
         },
         crate::input::actions::SearchOption::Wrap => ProtoSearchOption::Wrap as i32,
         crate::input::actions::SearchOption::WholeWord => ProtoSearchOption::WholeWord as i32,
+        crate::input::actions::SearchOption::Regex => ProtoSearchOption::Regex as i32,
     }
 }
 
@@ -4602,6 +4603,7 @@ fn proto_i32_to_search_option(option: i32) -> Result<crate::input::actions::Sear
         x if x == ProtoSearchOption::CaseSensitivity as i32 => ProtoSearchOption::CaseSensitivity,
         x if x == ProtoSearchOption::WholeWord as i32 => ProtoSearchOption::WholeWord,
         x if x == ProtoSearchOption::Wrap as i32 => ProtoSearchOption::Wrap,
+        x if x == ProtoSearchOption::Regex as i32 => ProtoSearchOption::Regex,
         _ => return Err(anyhow!("Invalid SearchOption: {}", option)),
     };
     match proto_option {
@@ -4610,6 +4612,7 @@ fn proto_i32_to_search_option(option: i32) -> Result<crate::input::actions::Sear
         },
         ProtoSearchOption::Wrap => Ok(crate::input::actions::SearchOption::Wrap),
         ProtoSearchOption::WholeWord => Ok(crate::input::actions::SearchOption::WholeWord),
+        ProtoSearchOption::Regex => Ok(crate::input::actions::SearchOption::Regex),
         ProtoSearchOption::Unspecified => Err(anyhow!("Unspecified search option")),
     }
 }

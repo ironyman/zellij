@@ -2670,6 +2670,8 @@ impl TryFrom<ProtobufPaneInfo> for PaneInfo {
                 .map(|r| r.into())
                 .collect(),
             is_pinned: protobuf_pane_info.is_pinned,
+            search_term: protobuf_pane_info.search_term,
+            search_modifiers: protobuf_pane_info.search_modifiers,
         })
     }
 }
@@ -2725,6 +2727,8 @@ impl TryFrom<PaneInfo> for ProtobufPaneInfo {
                 .map(|r| r.into())
                 .collect(),
             is_pinned: pane_info.is_pinned,
+            search_term: pane_info.search_term,
+            search_modifiers: pane_info.search_modifiers,
         })
     }
 }
@@ -3995,6 +3999,8 @@ fn serialize_session_update_event_with_non_default_values() {
             command_state: Default::default(),
             program_status: Default::default(),
             is_pinned: false,
+            search_term: None,
+            search_modifiers: None,
         },
         PaneInfo {
             id: 1,
@@ -4028,6 +4034,8 @@ fn serialize_session_update_event_with_non_default_values() {
             command_state: Default::default(),
             program_status: Default::default(),
             is_pinned: false,
+            search_term: None,
+            search_modifiers: None,
         },
     ];
     panes.insert(0, panes_list);

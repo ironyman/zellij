@@ -10415,6 +10415,8 @@ impl PaneInfo {
             command_state: Default::default(),
             program_status: vec![],
             is_pinned: false,
+            search_term: None,
+            search_modifiers: None,
         };
         Ok((tab_position, pane_info))
     }
@@ -10571,6 +10573,8 @@ fn serialize_and_deserialize_session_info_with_data() {
             command_state: Default::default(),
             program_status: Default::default(),
             is_pinned: false,
+            search_term: None,
+            search_modifiers: None,
         },
         PaneInfo {
             id: 1,
@@ -10604,6 +10608,8 @@ fn serialize_and_deserialize_session_info_with_data() {
             command_state: Default::default(),
             program_status: Default::default(),
             is_pinned: false,
+            search_term: None,
+            search_modifiers: None,
         },
     ];
     let mut panes = HashMap::new();

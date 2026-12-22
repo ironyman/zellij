@@ -662,19 +662,7 @@ impl Pane for TerminalPane {
         {
             let mut modifier_text = String::new();
             if self.grid.search_results.has_modifiers_set() {
-                let mut modifiers = Vec::new();
-                modifier_text.push_str(" [");
-                if self.grid.search_results.case_insensitive {
-                    modifiers.push("c")
-                }
-                if self.grid.search_results.whole_word_only {
-                    modifiers.push("o")
-                }
-                if self.grid.search_results.wrap_search {
-                    modifiers.push("w")
-                }
-                modifier_text.push_str(&modifiers.join(", "));
-                modifier_text.push(']');
+                modifier_text = format!(" [{}]", self.grid.search_results.modifiers_text());
             }
             format!("SEARCHING: {}{}", self.search_term, modifier_text)
         } else {
@@ -1267,7 +1255,9 @@ impl Pane for TerminalPane {
     fn update_search_term(&mut self, needle: &str) {
         match needle {
             TERMINATING_STRING => {
+                // a new search: the modifiers are off again
                 self.search_term = String::new();
+                self.grid.clear_search();
             },
             DELETE_KEY | BACKSPACE_KEY => {
                 zellij_utils::graphemes::pop_cluster(&mut self.search_term);
@@ -1276,7 +1266,8 @@ impl Pane for TerminalPane {
                 self.search_term.push_str(c);
             },
         }
-        self.grid.clear_search();
+        // the modifiers toggled while typing stay on
+        self.grid.clear_search_results();
         if !self.search_term.is_empty() {
             self.grid.set_search_string(&self.search_term);
         }
@@ -1306,6 +1297,16 @@ impl Pane for TerminalPane {
     }
     fn toggle_search_wrap(&mut self) {
         self.grid.toggle_search_wrap();
+    }
+    fn toggle_search_regex(&mut self) {
+        self.grid.toggle_search_regex();
+        self.set_should_render(true);
+    }
+    fn search_state(&self) -> Option<(String, String)> {
+        Some((
+            self.search_term.clone(),
+            self.grid.search_results.modifiers_text(),
+        ))
     }
     fn clear_search(&mut self) {
         self.grid.clear_search();

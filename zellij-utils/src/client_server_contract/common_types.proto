@@ -1244,6 +1244,7 @@ enum SearchOption {
   SEARCH_OPTION_CASE_SENSITIVITY = 1;  // Changed from CASE_SENSITIVE to match Rust enum
   SEARCH_OPTION_WHOLE_WORD = 2;        // Changed from WHOLE_WORDS to match Rust enum
   SEARCH_OPTION_WRAP = 3;              // Unchanged - already matches
+  SEARCH_OPTION_REGEX = 124;
 }
 
 message PaneId {

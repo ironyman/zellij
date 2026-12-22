@@ -2558,9 +2558,9 @@ e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 
-== width 120
- 0 │ SEARCHING   ↓↑  Scroll  PgDn|PgUp  Scroll  d|u  Scroll  n  Down  p  Up  c  Case  w  Wrap  o  Whole   │
-   │aaaaaaaaaaabcaddddeffffffffgdddddddddddeffffffffgdddddeffffffffgdddeffffffgdddeffffgdddeffffffgdddeffffffgdddefffffffg..│
+== width 126
+ 0 │ SEARCHING   ↓↑  Scroll  PgDn|PgUp  Scroll  d|u  Scroll  n  Down  p  Up  c  Case  w  Wrap  o  Whole  ...    │
+   │aaaaaaaaaaabcaddddeffffffffgdddddddddddeffffffffgdddddeffffffffgdddeffffffgdddeffffgdddeffffffgdddeffffffgdddefffffffg........│
 
 a: fg=text_unselected.e0 bg=ribbon_selected.base bold
 b: fg=ribbon_selected.base bg=text_unselected.e0 bold
@@ -2570,9 +2570,21 @@ e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 
-== width 168
- 0 │ SEARCHING   ↓↑  Scroll  PgDn|PgUp  Scroll page  d|u  Scroll half page  n  Search down  p  Search up  c  Case sensitive  w  Wrap  o  Whole words      │
-   │aaaaaaaaaaabcaddddeffffffffgdddddddddddefffffffffffffgdddddeffffffffffffffffffgdddefffffffffffffgdddefffffffffffgdddeffffffffffffffffgdddeffffffgdddefffffffffffffg.....│
+== width 132
+ 0 │ SEARCHING   ↓↑  Scroll  PgDn|PgUp  Scroll  d|u  Scroll  n  Down  p  Up  c  Case  w  Wrap  o  Whole  r  Regex   │
+   │aaaaaaaaaaabcaddddeffffffffgdddddddddddeffffffffgdddddeffffffffgdddeffffffgdddeffffgdddeffffffgdddeffffffgdddefffffffgdddefffffffg..│
+
+a: fg=text_unselected.e0 bg=ribbon_selected.base bold
+b: fg=ribbon_selected.base bg=text_unselected.e0 bold
+c: fg=text_unselected.e0 bg=text_unselected.e0 bold
+d: fg=text_unselected.e2 bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+
+== width 180
+ 0 │ SEARCHING   ↓↑  Scroll  PgDn|PgUp  Scroll page  d|u  Scroll half page  n  Search down  p  Search up  c  Case sensitive  w  Wrap  o  Whole words  r  Regex      │
+   │aaaaaaaaaaabcaddddeffffffffgdddddddddddefffffffffffffgdddddeffffffffffffffffffgdddefffffffffffffgdddefffffffffffgdddeffffffffffffffffgdddeffffffgdddefffffffffffffgdddefffffffg.....│
 
 a: fg=text_unselected.e0 bg=ribbon_selected.base bold
 b: fg=ribbon_selected.base bg=text_unselected.e0 bold
@@ -2653,8 +2665,8 @@ d: fg=text_unselected.e2 bg=text_unselected.bg bold
 e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 
 == width 102
- 0 │ SEARCHING     ↓↑  Scroll  PgDn|PgUp  Scroll  d|u  Scroll  n  Down  p  Up  c  Case  w  Wrap  o  Whole │
-   │aaaaaaaaaaabcaddddeeeeeeeedddddddddddeeeeeeeedddddeeeeeeeedddeeeeeedddeeeedddeeeeeedddeeeeeedddeeeeeee│
+ 0 │ SEARCHING     ↓↑  Scroll  PgDn|PgUp  Scroll  d|u  Scroll  n  Down  p  Up  c  Case  w  Wrap  ...      │
+   │aaaaaaaaaaabcaddddeeeeeeeedddddddddddeeeeeeeedddddeeeeeeeedddeeeeeedddeeeedddeeeeeedddeeeeee..........│
 
 a: fg=text_unselected.e0 bg=ribbon_selected.base bold
 b: fg=ribbon_selected.base bg=text_unselected.e0 bold
@@ -2662,9 +2674,29 @@ c: fg=text_unselected.e0 bg=text_unselected.e0 bold
 d: fg=text_unselected.e2 bg=text_unselected.bg bold
 e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 
-== width 150
- 0 │ SEARCHING     ↓↑  Scroll  PgDn|PgUp  Scroll page  d|u  Scroll half page  n  Search down  p  Search up  c  Case sensitive  w  Wrap  o  Whole words    │
-   │aaaaaaaaaaabcaddddeeeeeeeedddddddddddeeeeeeeeeeeeedddddeeeeeeeeeeeeeeeeeedddeeeeeeeeeeeeedddeeeeeeeeeeedddeeeeeeeeeeeeeeeedddeeeeeedddeeeeeeeeeeeee...│
+== width 108
+ 0 │ SEARCHING     ↓↑  Scroll  PgDn|PgUp  Scroll  d|u  Scroll  n  Down  p  Up  c  Case  w  Wrap  o  Whole  ...  │
+   │aaaaaaaaaaabcaddddeeeeeeeedddddddddddeeeeeeeedddddeeeeeeeedddeeeeeedddeeeedddeeeeeedddeeeeeedddeeeeeee......│
+
+a: fg=text_unselected.e0 bg=ribbon_selected.base bold
+b: fg=ribbon_selected.base bg=text_unselected.e0 bold
+c: fg=text_unselected.e0 bg=text_unselected.e0 bold
+d: fg=text_unselected.e2 bg=text_unselected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+
+== width 114
+ 0 │ SEARCHING     ↓↑  Scroll  PgDn|PgUp  Scroll  d|u  Scroll  n  Down  p  Up  c  Case  w  Wrap  o  Whole  r  Regex   │
+   │aaaaaaaaaaabcaddddeeeeeeeedddddddddddeeeeeeeedddddeeeeeeeedddeeeeeedddeeeedddeeeeeedddeeeeeedddeeeeeeedddeeeeeee..│
+
+a: fg=text_unselected.e0 bg=ribbon_selected.base bold
+b: fg=ribbon_selected.base bg=text_unselected.e0 bold
+c: fg=text_unselected.e0 bg=text_unselected.e0 bold
+d: fg=text_unselected.e2 bg=text_unselected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+
+== width 162
+ 0 │ SEARCHING     ↓↑  Scroll  PgDn|PgUp  Scroll page  d|u  Scroll half page  n  Search down  p  Search up  c  Case sensitive  w  Wrap  o  Whole words  r  Regex      │
+   │aaaaaaaaaaabcaddddeeeeeeeedddddddddddeeeeeeeeeeeeedddddeeeeeeeeeeeeeeeeeedddeeeeeeeeeeeeedddeeeeeeeeeeedddeeeeeeeeeeeeeeeedddeeeeeedddeeeeeeeeeeeeedddeeeeeee.....│
 
 a: fg=text_unselected.e0 bg=ribbon_selected.base bold
 b: fg=ribbon_selected.base bg=text_unselected.e0 bold

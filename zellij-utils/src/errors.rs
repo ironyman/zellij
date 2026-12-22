@@ -473,6 +473,7 @@ pub enum ScreenContext {
     SearchUp,
     SearchToggleCaseSensitivity,
     SearchToggleWholeWord,
+    SearchToggleRegex,
     DetectedPath,
     CommandBlock,
     DetectedPathHintKey,

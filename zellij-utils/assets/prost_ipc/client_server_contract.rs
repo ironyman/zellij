@@ -3626,6 +3626,7 @@ pub enum SearchOption {
     WholeWord = 2,
     /// Unchanged - already matches
     Wrap = 3,
+    Regex = 124,
 }
 impl SearchOption {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -3638,6 +3639,7 @@ impl SearchOption {
             SearchOption::CaseSensitivity => "SEARCH_OPTION_CASE_SENSITIVITY",
             SearchOption::WholeWord => "SEARCH_OPTION_WHOLE_WORD",
             SearchOption::Wrap => "SEARCH_OPTION_WRAP",
+            SearchOption::Regex => "SEARCH_OPTION_REGEX",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -3647,6 +3649,7 @@ impl SearchOption {
             "SEARCH_OPTION_CASE_SENSITIVITY" => Some(Self::CaseSensitivity),
             "SEARCH_OPTION_WHOLE_WORD" => Some(Self::WholeWord),
             "SEARCH_OPTION_WRAP" => Some(Self::Wrap),
+            "SEARCH_OPTION_REGEX" => Some(Self::Regex),
             _ => None,
         }
     }

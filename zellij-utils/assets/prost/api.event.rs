@@ -1230,6 +1230,10 @@ pub struct PaneInfo {
     pub program_status: ::prost::alloc::vec::Vec<ProgramStatusRecord>,
     #[prost(bool, tag="147")]
     pub is_pinned: bool,
+    #[prost(string, optional, tag="149")]
+    pub search_term: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag="150")]
+    pub search_modifiers: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

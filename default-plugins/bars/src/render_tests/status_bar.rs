@@ -427,3 +427,38 @@ fn status_bar_hover() {
     report.add("unlock-first, normal", bar.hover_sweep(1, 200));
     assert_snapshot!(report.finish());
 }
+
+fn searched_pane(term: &str, modifiers: Option<&str>) -> PaneManifest {
+    let mut panes = std::collections::HashMap::new();
+    panes.insert(
+        0,
+        vec![PaneInfo {
+            id: 1,
+            is_focused: true,
+            search_term: Some(term.to_owned()),
+            search_modifiers: modifiers.map(|m| m.to_owned()),
+            ..Default::default()
+        }],
+    );
+    PaneManifest { panes }
+}
+
+#[test]
+fn status_bar_shows_the_search_term() {
+    let mut report = Report::new();
+    for (mode, term, modifiers) in [
+        (InputMode::EnterSearch, "", None),
+        (InputMode::EnterSearch, "fo(o|bar)", Some("c, r")),
+        (InputMode::Search, "fo(o|bar)", Some("c, r")),
+        (InputMode::Search, "plain", None),
+    ] {
+        let scene = Scene::default().with(|s| s.mode = mode);
+        let mut bar = Bar::status_bar(scene);
+        bar.send(Event::PaneUpdate(searched_pane(term, modifiers)));
+        report.add(
+            &format!("{:?}, {:?}, {:?}", mode, term, modifiers),
+            bar.screen(1, 160),
+        );
+    }
+    assert_snapshot!(report.finish());
+}

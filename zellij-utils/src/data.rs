@@ -4287,6 +4287,13 @@ pub struct PaneInfo {
     /// Whether a floating pane is pinned (stays on top, and shown while the floating panes are
     /// hidden)
     pub is_pinned: bool,
+    /// The search term of a terminal pane (typed in the EnterSearch mode, searched for in the
+    /// Search mode)
+    #[serde(default)]
+    pub search_term: Option<String>,
+    /// The search modifiers that are on, as their keys in the Search mode (eg. "c, r")
+    #[serde(default)]
+    pub search_modifiers: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]

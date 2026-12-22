@@ -1,0 +1,63 @@
+---
+source: default-plugins/bars/src/render_tests/status_bar.rs
+assertion_line: 463
+expression: report.finish()
+---
+== EnterSearch, "", None
+ 0 │ ENTERING SEARCH TERM   ▏  ENTER  When done  Alt c  Case sensitive  Alt r  Regex                                                                        │
+   │aaaaaaaaaaaaaaaaaaaaaabcadedfffffffghhhhhhhhhhhifffffffghhhhhhhhhhhhhhhhifffffffghhhhhhhi.......................................................................│
+
+a: fg=text_unselected.e0 bg=ribbon_selected.base bold
+b: fg=ribbon_selected.base bg=text_unselected.e0 bold
+c: fg=text_unselected.e0 bg=text_unselected.e0 bold
+d: bg=text_unselected.bg
+e: fg=text_unselected.e0 bg=text_unselected.bg
+f: fg=text_unselected.e2 bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+i: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+
+== EnterSearch, "fo(o|bar)", Some("c, r")
+ 0 │ ENTERING SEARCH TERM   fo(o|bar)▏ [c, r]  ENTER  When done  Alt c  Case sensitive  Alt r  Regex                                                        │
+   │aaaaaaaaaaaaaaaaaaaaaabcadeeeeeeeeefgggggggdhhhhhhhijjjjjjjjjjjkhhhhhhhijjjjjjjjjjjjjjjjkhhhhhhhijjjjjjjk.......................................................│
+
+a: fg=text_unselected.e0 bg=ribbon_selected.base bold
+b: fg=ribbon_selected.base bg=text_unselected.e0 bold
+c: fg=text_unselected.e0 bg=text_unselected.e0 bold
+d: bg=text_unselected.bg
+e: fg=text_unselected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.e0 bg=text_unselected.bg
+g: bg=text_unselected.bg dim
+h: fg=text_unselected.e2 bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+j: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+k: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+
+== Search, "fo(o|bar)", Some("c, r")
+ 0 │ SEARCHING   fo(o|bar) [c, r]  ↓↑  Scroll  PgDn|PgUp  Scroll  d|u  Scroll  n  Down  p  Up  c  Case  w  Wrap  o  Whole  r  Regex             │
+   │aaaaaaaaaaabcadeeeeeeeeefffffffdgggghiiiiiiiijggggggggggghiiiiiiiijggggghiiiiiiiijggghiiiiiijggghiiiijggghiiiiiijggghiiiiiijggghiiiiiiijggghiiiiiiij............│
+
+a: fg=text_unselected.e0 bg=ribbon_selected.base bold
+b: fg=ribbon_selected.base bg=text_unselected.e0 bold
+c: fg=text_unselected.e0 bg=text_unselected.e0 bold
+d: bg=text_unselected.bg
+e: fg=text_unselected.e0 bg=text_unselected.bg bold
+f: bg=text_unselected.bg dim
+g: fg=text_unselected.e2 bg=text_unselected.bg bold
+h: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+i: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+j: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+
+== Search, "plain", None
+ 0 │ SEARCHING   plain  ↓↑  Scroll  PgDn|PgUp  Scroll  d|u  Scroll  n  Down  p  Up  c  Case  w  Wrap  o  Whole  r  Regex                        │
+   │aaaaaaaaaaabcadeeeeedffffghhhhhhhhifffffffffffghhhhhhhhifffffghhhhhhhhifffghhhhhhifffghhhhifffghhhhhhifffghhhhhhifffghhhhhhhifffghhhhhhhi.......................│
+
+a: fg=text_unselected.e0 bg=ribbon_selected.base bold
+b: fg=ribbon_selected.base bg=text_unselected.e0 bold
+c: fg=text_unselected.e0 bg=text_unselected.e0 bold
+d: bg=text_unselected.bg
+e: fg=text_unselected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.e2 bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+i: fg=ribbon_unselected.bg bg=text_unselected.bg bold

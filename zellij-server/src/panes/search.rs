@@ -99,6 +99,11 @@ pub struct SearchResult {
     pub whole_word_only: bool, // TODO
     // Jump from the bottom to the top (or vice versa), if we run out of lines to search
     pub wrap_search: bool,
+    // The needle is a regular expression
+    pub regex: bool,
+    // The needle compiled as a regular expression (None while `regex` is off or the needle
+    // is not a valid regular expression, which then matches nothing)
+    compiled_regex: Option<regex::Regex>,
 }
 
 impl SearchResult {
@@ -144,11 +149,57 @@ impl SearchResult {
     }
 
     pub fn has_modifiers_set(&self) -> bool {
-        self.wrap_search || self.whole_word_only || self.case_insensitive
+        self.wrap_search || self.whole_word_only || self.case_insensitive || self.regex
+    }
+
+    /// The modifiers that are on, as their keys (eg. "c, r")
+    pub fn modifiers_text(&self) -> String {
+        let mut modifiers = Vec::new();
+        if self.case_insensitive {
+            modifiers.push("c")
+        }
+        if self.whole_word_only {
+            modifiers.push("o")
+        }
+        if self.wrap_search {
+            modifiers.push("w")
+        }
+        if self.regex {
+            modifiers.push("r")
+        }
+        modifiers.join(", ")
+    }
+
+    /// Compile the needle again after it or the modifiers changed
+    pub(crate) fn update_compiled_regex(&mut self) {
+        self.compiled_regex = if self.regex && !self.needle.is_empty() {
+            regex::RegexBuilder::new(&self.needle)
+                .case_insensitive(self.case_insensitive)
+                .multi_line(true)
+                .size_limit(1 << 20)
+                .build()
+                .ok()
+        } else {
+            None
+        };
+    }
+
+    fn find_regex_matches_in(&self, original: &str) -> Vec<(usize, usize)> {
+        let Some(regex) = self.compiled_regex.as_ref() else {
+            return Vec::new();
+        };
+        regex
+            .find_iter(original)
+            .map(|m| (m.start(), m.end()))
+            .filter(|(start, end)| self.accepts_match(original, *start, *end))
+            .collect()
     }
 
     fn find_matches_in(&self, haystack: &Haystack) -> Vec<(usize, usize)> {
         let original = haystack.text.as_str();
+        if self.regex {
+            return self.find_regex_matches_in(original);
+        }
         let mut found = Vec::new();
         let folded;
         let folded_needle;
@@ -379,8 +430,26 @@ impl Grid {
         self.search_results = Default::default();
     }
 
+    /// Clear the results while the search term is being typed: the modifiers (that can be
+    /// toggled while typing) stay on
+    pub fn clear_search_results(&mut self) {
+        let SearchResult {
+            case_insensitive,
+            whole_word_only,
+            wrap_search,
+            regex,
+            ..
+        } = self.search_results;
+        self.clear_search();
+        self.search_results.case_insensitive = case_insensitive;
+        self.search_results.whole_word_only = whole_word_only;
+        self.search_results.wrap_search = wrap_search;
+        self.search_results.regex = regex;
+    }
+
     pub fn set_search_string(&mut self, needle: &str) {
         self.search_results.needle = needle.to_string();
+        self.search_results.update_compiled_regex();
         self.search_viewport();
         // If the current viewport does not contain any hits,
         // we jump around until we find something. Starting
@@ -423,6 +492,7 @@ impl Grid {
 
     pub fn toggle_search_case_sensitivity(&mut self) {
         self.search_results.case_insensitive = !self.search_results.case_insensitive;
+        self.search_results.update_compiled_regex();
         for line in self.search_results.selections.drain(..) {
             self.output_buffer
                 .update_lines(line.start.line() as usize, line.end.line() as usize);
@@ -430,6 +500,24 @@ impl Grid {
         self.search_viewport();
         // Maybe the selection we had is now gone
         self.search_results.unset_active_selection_if_nonexistent();
+    }
+
+    pub fn toggle_search_regex(&mut self) {
+        self.search_results.regex = !self.search_results.regex;
+        self.search_results.update_compiled_regex();
+        for line in self.search_results.selections.drain(..) {
+            self.output_buffer
+                .update_lines(line.start.line() as usize, line.end.line() as usize);
+        }
+        self.search_results.active = None;
+        self.search_viewport();
+        if self.search_results.selections.is_empty() {
+            self.search_up();
+        }
+        if self.search_results.selections.is_empty() {
+            self.search_down();
+        }
+        self.search_results.active = None;
     }
 
     pub fn toggle_search_wrap(&mut self) {

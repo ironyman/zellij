@@ -143,9 +143,10 @@ keybinds {
         bind "u" { HalfPageScrollUp; }
         bind "n" { Search "down"; }
         bind "p" { Search "up"; }
-        bind "c" { SearchToggleOption "CaseSensitivity"; }
+        bind "c" "{secondary} c" { SearchToggleOption "CaseSensitivity"; }
         bind "w" { SearchToggleOption "Wrap"; }
         bind "o" { SearchToggleOption "WholeWord"; }
+        bind "r" "{secondary} r" { SearchToggleOption "Regex"; }
         bind "[" { ScrollToPreviousPrompt; }
         bind "]" { ScrollToNextPrompt; }
         bind "m" { SelectCommandAtScrollPosition; }
@@ -153,6 +154,9 @@ keybinds {
     entersearch {
         bind "Ctrl c" "Esc" { SwitchToMode "Scroll"; }
         bind "Enter" { SwitchToMode "Search"; }
+        // while typing the search term
+        bind "{secondary} c" { SearchToggleOption "CaseSensitivity"; }
+        bind "{secondary} r" { SearchToggleOption "Regex"; }
     }
     renametab {
         bind "Ctrl c" "Enter" { SwitchToMode "Locked"; }

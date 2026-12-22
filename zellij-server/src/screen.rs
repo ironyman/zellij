@@ -710,6 +710,7 @@ pub enum ScreenInstruction {
     SearchUp(ClientId, Option<NotificationEnd>),
     SearchToggleCaseSensitivity(ClientId, Option<NotificationEnd>),
     SearchToggleWholeWord(ClientId, Option<NotificationEnd>),
+    SearchToggleRegex(ClientId, Option<NotificationEnd>),
     SearchToggleWrap(ClientId, Option<NotificationEnd>),
     DetectedPath(DetectedPathAction, ClientId, Option<NotificationEnd>),
     /// see `Action::CommandBlock` (with the shell of new tabs)
@@ -1514,6 +1515,7 @@ impl From<&ScreenInstruction> for ScreenContext {
                 ScreenContext::SearchToggleCaseSensitivity
             },
             ScreenInstruction::SearchToggleWholeWord(..) => ScreenContext::SearchToggleWholeWord,
+            ScreenInstruction::SearchToggleRegex(..) => ScreenContext::SearchToggleRegex,
             ScreenInstruction::SearchToggleWrap(..) => ScreenContext::SearchToggleWrap,
             ScreenInstruction::DetectedPath(..) => ScreenContext::DetectedPath,
             ScreenInstruction::CommandBlock { .. } => ScreenContext::CommandBlock,
@@ -14470,6 +14472,8 @@ pub(crate) fn screen_thread_main(
                     client_id,
                     |tab: &mut Tab, client_id: ClientId| tab.update_search_term(c, client_id), ?
                 );
+                // the bottom bar shows the search term
+                screen.log_and_report_session_state()?;
                 screen.render(None)?;
             },
             ScreenInstruction::SearchDown(
@@ -14507,6 +14511,7 @@ pub(crate) fn screen_thread_main(
                     |tab: &mut Tab, client_id: ClientId| tab
                         .toggle_search_case_sensitivity(client_id)
                 );
+                screen.log_and_report_session_state()?;
                 screen.render(None)?;
             },
             ScreenInstruction::DetectedPath(
@@ -14551,6 +14556,7 @@ pub(crate) fn screen_thread_main(
                     client_id,
                     |tab: &mut Tab, client_id: ClientId| tab.toggle_search_wrap(client_id)
                 );
+                screen.log_and_report_session_state()?;
                 screen.render(None)?;
             },
             ScreenInstruction::SearchToggleWholeWord(
@@ -14563,6 +14569,20 @@ pub(crate) fn screen_thread_main(
                     client_id,
                     |tab: &mut Tab, client_id: ClientId| tab.toggle_search_whole_words(client_id)
                 );
+                screen.log_and_report_session_state()?;
+                screen.render(None)?;
+            },
+            ScreenInstruction::SearchToggleRegex(
+                client_id,
+                _completion_tx, // the action ends here, dropping this will release anything
+                                // waiting for it
+            ) => {
+                active_tab_and_connected_client_id!(
+                    screen,
+                    client_id,
+                    |tab: &mut Tab, client_id: ClientId| tab.toggle_search_regex(client_id)
+                );
+                screen.log_and_report_session_state()?;
                 screen.render(None)?;
             },
             ScreenInstruction::AddRedPaneFrameColorOverride(pane_ids, error_text) => {

@@ -106,6 +106,25 @@ impl ClientState {
             _ => false,
         }
     }
+    /// The search term and modifiers of the pane searched in: the focused pane of the active
+    /// tab that has a search term (a floating one first, as it is the focused one when the
+    /// floating panes are shown), else the focused pane
+    fn search_state(&self) -> Option<(String, Option<String>)> {
+        let active_tab = self.tabs.iter().find(|t| t.active).map(|t| t.position)?;
+        let panes = self.panes.as_ref()?.panes.get(&active_tab)?;
+        let with_term = |p: &&PaneInfo| {
+            p.is_focused
+                && !p.is_plugin
+                && p.search_term.as_deref().map_or(false, |t| !t.is_empty())
+        };
+        let pane = panes
+            .iter()
+            .filter(with_term)
+            .max_by_key(|p| p.is_floating)
+            .or(self.focused_pane.as_ref())?;
+        Some((pane.search_term.clone()?, pane.search_modifiers.clone()))
+    }
+
     fn refresh_focused_pane(&mut self) {
         let active_tab = self.tabs.iter().find(|t| t.active).map(|t| t.position);
         self.focused_pane = match (active_tab, self.panes.as_ref()) {
@@ -155,8 +174,10 @@ fn collapse_for<'a>(
         && mode_infos
             .clone()
             .all(|mode_info| mode_info.bottom_bar_style == Some(BottomBarStyle::Hidden));
-    let should_overlay =
-        should_collapse && !mode_infos.clone().all(|mode_info| bar_is_hidden_for(mode_info));
+    let should_overlay = should_collapse
+        && !mode_infos
+            .clone()
+            .all(|mode_info| bar_is_hidden_for(mode_info));
     (should_collapse, should_overlay)
 }
 
@@ -505,10 +526,11 @@ impl StatusBar {
                 client.refresh_focused_pane();
             },
             Event::PaneUpdate(panes) => {
+                let search_before = client.search_state();
                 client.panes = Some(panes.clone());
                 let before = client.focused_pane.clone();
                 client.refresh_focused_pane();
-                if before != client.focused_pane {
+                if before != client.focused_pane || search_before != client.search_state() {
                     should_render = true;
                 }
             },
@@ -564,11 +586,9 @@ impl StatusBar {
                 Mouse::RightClick(line, col) => {
                     match MenuRequest::for_meters(&slot_client.meters_ranges, *col, client_id) {
                         Some(request) => self.menu_request = Some(request),
-                        None => open_context_menu(
-                            ContextMenuTarget::Bar,
-                            (*line).max(0) as usize,
-                            *col,
-                        ),
+                        None => {
+                            open_context_menu(ContextMenuTarget::Bar, (*line).max(0) as usize, *col)
+                        },
                     }
                 },
                 Mouse::LeftClick(_, col) => {
@@ -697,7 +717,10 @@ impl StatusBar {
                 meters
             );
             for _ in 1..rows {
-                output.push_str(&format!("\n\r{}", crate::painting::transparent_spacer(cols)));
+                output.push_str(&format!(
+                    "\n\r{}",
+                    crate::painting::transparent_spacer(cols)
+                ));
             }
             let slot_client = self.slot_clients.entry((slot_id, client_id)).or_default();
             slot_client.clicks.clear();
@@ -712,7 +735,9 @@ impl StatusBar {
                 Some((meters, _)) => format!(
                     "{}{}{}",
                     line.part,
-                    crate::painting::transparent_spacer(cols_without_meters.saturating_sub(line.len)),
+                    crate::painting::transparent_spacer(
+                        cols_without_meters.saturating_sub(line.len)
+                    ),
                     meters
                 ),
                 None => line.part.clone(),
@@ -725,19 +750,22 @@ impl StatusBar {
             if offer_active {
                 hints.transient = Some(DESKTOP_OFFER_TEXT.to_owned());
             }
+            let search = client.search_state();
             let render_line = |hovered: Option<Vec<Action>>| {
-                with_hovered(hovered, || {
-                    session_hints::with_session_hints(hints.clone(), || {
-                        one_line_ui(
-                            &client.mode_info,
-                            active_tab,
-                            cols_without_meters,
-                            separator,
-                            client.base_mode_is_locked,
-                            client.text_copy_destination,
-                            client.display_system_clipboard_failure,
-                            meters.is_some() || hidden_style,
-                        )
+                one_line_ui::with_search(search.clone(), || {
+                    with_hovered(hovered.clone(), || {
+                        session_hints::with_session_hints(hints.clone(), || {
+                            one_line_ui(
+                                &client.mode_info,
+                                active_tab,
+                                cols_without_meters,
+                                separator,
+                                client.base_mode_is_locked,
+                                client.text_copy_destination,
+                                client.display_system_clipboard_failure,
+                                meters.is_some() || hidden_style,
+                            )
+                        })
                     })
                 })
             };
@@ -1412,7 +1440,10 @@ mod hover_tests {
         assert_eq!(collapse_for([&locked].into_iter(), false), (true, false));
         // drawn over the panes in a mode that lists its keys (by any client)
         assert_eq!(collapse_for([&pane].into_iter(), false), (true, true));
-        assert_eq!(collapse_for([&normal, &pane].into_iter(), false), (true, true));
+        assert_eq!(
+            collapse_for([&normal, &pane].into_iter(), false),
+            (true, true)
+        );
         // the meters need the bar's row
         assert_eq!(collapse_for([&normal].into_iter(), true), (false, false));
         assert_eq!(collapse_for([&pane].into_iter(), true), (false, false));
@@ -1426,7 +1457,10 @@ mod hover_tests {
             ..Default::default()
         };
         let unknown = ModeInfo::default();
-        assert_eq!(collapse_for([&hidden, &shown].into_iter(), false), (false, false));
+        assert_eq!(
+            collapse_for([&hidden, &shown].into_iter(), false),
+            (false, false)
+        );
         assert_eq!(collapse_for([&unknown].into_iter(), false), (false, false));
         // no clients: nothing to hide it from
         assert_eq!(collapse_for(std::iter::empty(), false), (false, false));

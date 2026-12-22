@@ -1932,6 +1932,9 @@ fn route_action_with_origin(
                 SearchOption::Wrap => {
                     ScreenInstruction::SearchToggleWrap(client_id, notification_end)
                 },
+                SearchOption::Regex => {
+                    ScreenInstruction::SearchToggleRegex(client_id, notification_end)
+                },
             };
             senders
                 .send_to_screen(instruction)
