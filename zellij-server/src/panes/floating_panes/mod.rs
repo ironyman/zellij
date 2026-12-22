@@ -42,6 +42,9 @@ pub struct FloatingPanes {
     live_views: crate::pane_mirror::SharedLiveViews,
     display_area: Rc<RefCell<Size>>,
     viewport: Rc<RefCell<Viewport>>,
+    // the columns of the left and right docks and the rows of the bottom one (see
+    // `set_dock_insets`): floating panes can be over the docks too
+    dock_insets: (usize, usize, usize),
     connected_clients: Rc<RefCell<HashSet<ClientId>>>,
     connected_clients_in_app: Rc<RefCell<HashMap<ClientId, bool>>>, // bool -> is_web_client
     client_display_slots: Rc<RefCell<HashMap<ClientId, usize>>>,
@@ -70,6 +73,21 @@ pub struct FloatingPanes {
 #[allow(clippy::borrowed_box)]
 #[allow(clippy::too_many_arguments)]
 impl FloatingPanes {
+    /// Where floating panes can be: the tab's viewport and its docks.
+    pub fn area(&self) -> Viewport {
+        let viewport = *self.viewport.borrow();
+        let (left, right, bottom) = self.dock_insets;
+        Viewport {
+            x: viewport.x.saturating_sub(left),
+            y: viewport.y,
+            cols: viewport.cols + left.min(viewport.x) + right,
+            rows: viewport.rows + bottom,
+        }
+    }
+    /// The space the docks take next to the viewport (left and right columns, bottom rows).
+    pub fn set_dock_insets(&mut self, insets: (usize, usize, usize)) {
+        self.dock_insets = insets;
+    }
     pub fn set_live_views(&mut self, live_views: crate::pane_mirror::SharedLiveViews) {
         self.live_views = live_views;
     }
@@ -94,6 +112,7 @@ impl FloatingPanes {
             live_views: Default::default(),
             display_area,
             viewport,
+            dock_insets: (0, 0, 0),
             connected_clients,
             connected_clients_in_app,
             client_display_slots,
@@ -391,7 +410,7 @@ impl FloatingPanes {
     }
     pub fn find_room_for_new_pane(&mut self) -> Option<PaneGeom> {
         let display_area = *self.display_area.borrow();
-        let viewport = *self.viewport.borrow();
+        let viewport = self.area();
         let floating_pane_grid = FloatingPaneGrid::new(
             &mut self.panes,
             &mut self.desired_pane_positions,
@@ -435,7 +454,7 @@ impl FloatingPanes {
         &mut self,
         floating_pane_layout: &FloatingPaneLayout,
     ) -> PaneGeom {
-        let viewport = *self.viewport.borrow();
+        let viewport = self.area();
         let mut fallback_position = PaneGeom {
             x: viewport.x,
             y: viewport.y,
@@ -450,7 +469,7 @@ impl FloatingPanes {
         mut position: PaneGeom,
         floating_pane_layout: &FloatingPaneLayout,
     ) -> PaneGeom {
-        let viewport = *self.viewport.borrow();
+        let viewport = self.area();
         position.apply_floating_pane_position(
             floating_pane_layout.x.clone(),
             floating_pane_layout.y.clone(),
@@ -820,7 +839,7 @@ impl FloatingPanes {
 
     pub fn resize(&mut self, new_screen_size: Size) {
         let display_area = *self.display_area.borrow();
-        let viewport = *self.viewport.borrow();
+        let viewport = self.area();
         let mut floating_pane_grid = FloatingPaneGrid::new(
             &mut self.panes,
             &mut self.desired_pane_positions,
@@ -862,7 +881,7 @@ impl FloatingPanes {
         // true => successfully resized
         let err_context = || format!("Failed to resize pane with id: {:?}", pane_id);
         let display_area = *self.display_area.borrow();
-        let viewport = *self.viewport.borrow();
+        let viewport = self.area();
         let mut floating_pane_grid = FloatingPaneGrid::new(
             &mut self.panes,
             &mut self.desired_pane_positions,
@@ -894,7 +913,7 @@ impl FloatingPanes {
     ) -> Result<()> {
         let err_context = || format!("Failed to resize pane {:?} with strategies", pane_id);
         let display_area = *self.display_area.borrow();
-        let viewport = *self.viewport.borrow();
+        let viewport = self.area();
         let mut floating_pane_grid = FloatingPaneGrid::new(
             &mut self.panes,
             &mut self.desired_pane_positions,
@@ -962,7 +981,7 @@ impl FloatingPanes {
         }
 
         let display_area = *self.display_area.borrow();
-        let viewport = *self.viewport.borrow();
+        let viewport = self.area();
         let active_pane_id = self
             .active_panes
             .get(&client_id)
@@ -1052,7 +1071,7 @@ impl FloatingPanes {
             return;
         }
         let display_area = *self.display_area.borrow();
-        let viewport = *self.viewport.borrow();
+        let viewport = self.area();
         let floating_pane_grid = FloatingPaneGrid::new(
             &mut self.panes,
             &mut self.desired_pane_positions,
@@ -1074,7 +1093,7 @@ impl FloatingPanes {
             return None;
         }
         let display_area = *self.display_area.borrow();
-        let viewport = *self.viewport.borrow();
+        let viewport = self.area();
         let floating_pane_grid = FloatingPaneGrid::new(
             &mut self.panes,
             &mut self.desired_pane_positions,
@@ -1157,7 +1176,7 @@ impl FloatingPanes {
             return false;
         };
         let display_area = *self.display_area.borrow();
-        let viewport = *self.viewport.borrow();
+        let viewport = self.area();
         let mut floating_pane_grid = FloatingPaneGrid::new(
             &mut self.panes,
             &mut self.desired_pane_positions,
@@ -1183,7 +1202,7 @@ impl FloatingPanes {
             return false;
         };
         let display_area = *self.display_area.borrow();
-        let viewport = *self.viewport.borrow();
+        let viewport = self.area();
         let mut floating_pane_grid = FloatingPaneGrid::new(
             &mut self.panes,
             &mut self.desired_pane_positions,
@@ -1209,7 +1228,7 @@ impl FloatingPanes {
             return false;
         };
         let display_area = *self.display_area.borrow();
-        let viewport = *self.viewport.borrow();
+        let viewport = self.area();
         let mut floating_pane_grid = FloatingPaneGrid::new(
             &mut self.panes,
             &mut self.desired_pane_positions,
@@ -1235,7 +1254,7 @@ impl FloatingPanes {
             return false;
         };
         let display_area = *self.display_area.borrow();
-        let viewport = *self.viewport.borrow();
+        let viewport = self.area();
         let mut floating_pane_grid = FloatingPaneGrid::new(
             &mut self.panes,
             &mut self.desired_pane_positions,
@@ -1260,12 +1279,13 @@ impl FloatingPanes {
         if self.fullscreen_pane_id.is_some() {
             return;
         }
+        let area = self.area();
         let new_position_id = {
             let pane_grid = FloatingPaneGrid::new(
                 &mut self.panes,
                 &mut self.desired_pane_positions,
                 *self.display_area.borrow(),
-                *self.viewport.borrow(),
+                area,
             );
             if search_backwards {
                 pane_grid.previous_selectable_pane_id(&pane_id)
@@ -1313,7 +1333,7 @@ impl FloatingPanes {
         let err_context = || format!("Failed to change_pane_coordinates");
 
         {
-            let viewport = { self.viewport.borrow().clone() };
+            let viewport = self.area();
             let pane = self.get_pane_mut(pane_id).with_context(err_context)?;
             let mut pane_geom = pane.position_and_size();
             if let Some(pinned) = new_coordinates.pinned.as_ref() {
@@ -1442,7 +1462,7 @@ impl FloatingPanes {
             let display_area = { *self.display_area.borrow() };
             self.expand_pane_over_area(pane_id, 0, 0, display_area.rows, display_area.cols);
         } else {
-            let viewport = { *self.viewport.borrow() };
+            let viewport = self.area();
             self.expand_pane_over_area(
                 pane_id,
                 viewport.x,
@@ -1741,7 +1761,7 @@ impl FloatingPanes {
     pub fn move_pane_to_position(&mut self, click_position: &Position) -> bool {
         // true => changed position
         let display_area = *self.display_area.borrow();
-        let viewport = *self.viewport.borrow();
+        let viewport = self.area();
         let Some((pane_id, _initial_position, previous_position)) =
             self.pane_being_moved_with_mouse
         else {
@@ -1965,7 +1985,7 @@ impl FloatingPanes {
     }
     pub fn next_selectable_pane_id_above(&mut self, pane_id: &PaneId) -> Option<PaneId> {
         let display_area = *self.display_area.borrow();
-        let viewport = *self.viewport.borrow();
+        let viewport = self.area();
         let floating_pane_grid = FloatingPaneGrid::new(
             &mut self.panes,
             &mut self.desired_pane_positions,
@@ -1976,7 +1996,7 @@ impl FloatingPanes {
     }
     pub fn next_selectable_pane_id_below(&mut self, pane_id: &PaneId) -> Option<PaneId> {
         let display_area = *self.display_area.borrow();
-        let viewport = *self.viewport.borrow();
+        let viewport = self.area();
         let floating_pane_grid = FloatingPaneGrid::new(
             &mut self.panes,
             &mut self.desired_pane_positions,
@@ -1987,7 +2007,7 @@ impl FloatingPanes {
     }
     pub fn next_selectable_pane_id_to_the_left(&mut self, pane_id: &PaneId) -> Option<PaneId> {
         let display_area = *self.display_area.borrow();
-        let viewport = *self.viewport.borrow();
+        let viewport = self.area();
         let floating_pane_grid = FloatingPaneGrid::new(
             &mut self.panes,
             &mut self.desired_pane_positions,
@@ -1998,7 +2018,7 @@ impl FloatingPanes {
     }
     pub fn next_selectable_pane_id_to_the_right(&mut self, pane_id: &PaneId) -> Option<PaneId> {
         let display_area = *self.display_area.borrow();
-        let viewport = *self.viewport.borrow();
+        let viewport = self.area();
         let floating_pane_grid = FloatingPaneGrid::new(
             &mut self.panes,
             &mut self.desired_pane_positions,

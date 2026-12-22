@@ -800,8 +800,14 @@ impl Tab {
         }
         self.reflow_popups_for_client(client_id, None);
     }
+    /// Where popups go: the tab between its bars (docks included: a menu opened in a dock, or
+    /// near one, goes over it).
     pub fn popup_bounds(&self) -> Viewport {
-        let viewport = *self.viewport.borrow();
+        let display_area: Viewport = (*self.display_area.borrow()).into();
+        let viewport = super::LayoutApplier::strip_ui_panes(
+            display_area,
+            &self.tiled_panes.ui_pane_geoms_without_docks(),
+        );
         if viewport.has_positive_size() {
             viewport
         } else {

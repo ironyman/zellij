@@ -160,6 +160,10 @@ context_menu {
             }
         }
         separator
+        item "Show left dock" toggled_label="Hide left dock" { ToggleDock "left"; }
+        item "Show right dock" toggled_label="Hide right dock" { ToggleDock "right"; }
+        item "Show bottom dock" toggled_label="Hide bottom dock" { ToggleDock "bottom"; }
+        separator
         item "Detach" { Detach; }
         item "Exit session" { Quit; }
     }

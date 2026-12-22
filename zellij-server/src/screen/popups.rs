@@ -171,11 +171,12 @@ fn context_menu_item_action(
     }
 }
 
-/// The entries without the dock items that don't apply to the clicked pane, docked along
-/// `docked` or not docked: undocking a docked pane, or docking it along another edge.
+/// The entries without the dock items that don't apply: docking is for a floating pane,
+/// undocking for a docked one (a tiled pane has neither).
 pub fn entries_for_dock(
     entries: Vec<ContextMenuEntry>,
     docked: Option<zellij_utils::data::DockSide>,
+    is_floating: bool,
 ) -> Vec<ContextMenuEntry> {
     entries
         .into_iter()
@@ -183,7 +184,9 @@ pub fn entries_for_dock(
             ContextMenuEntry::Separator => true,
             ContextMenuEntry::Item { actions, .. } => actions.iter().all(|action| match action {
                 ContextMenuAction::Action(Action::UndockPane { .. }) => docked.is_some(),
-                ContextMenuAction::Action(Action::DockPane { side, .. }) => docked != Some(*side),
+                ContextMenuAction::Action(Action::DockPane { .. }) => {
+                    is_floating && docked.is_none()
+                },
                 _ => true,
             }),
         })
@@ -830,7 +833,7 @@ impl Screen {
         let clicked_pane_dock = context
             .target_pane_id()
             .and_then(|pane_id| self.docked_side(pane_id.into()));
-        let entries = entries_for_dock(entries, clicked_pane_dock);
+        let entries = entries_for_dock(entries, clicked_pane_dock, context.pane_is_floating);
         let entries = match &detected_path {
             Some((_, path)) => {
                 let mut with_path = detected_path_menu_entries(path);

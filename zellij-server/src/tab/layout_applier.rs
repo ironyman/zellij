@@ -1213,14 +1213,22 @@ impl<'a> LayoutApplier<'a> {
         let ui_pane_geoms = tiled_panes.non_selectable_pane_geoms_inside_viewport();
         {
             let mut viewport = viewport.borrow_mut();
+            *viewport = LayoutApplier::strip_ui_panes(*viewport, &ui_pane_geoms);
+        }
+        tiled_panes.set_pane_frames(pane_frame_style);
+    }
+    /// `viewport` without the ui panes along its edges (`ui_pane_geoms`).
+    pub fn strip_ui_panes(viewport: Viewport, ui_pane_geoms: &[Viewport]) -> Viewport {
+        let mut viewport = viewport;
+        {
             // a ui pane only reaches the edge of the viewport once the panes outside it have
             // been stripped (eg. a status-bar stacked above a tab-bar at the bottom), and the
             // panes come in pane id order rather than from the edge inwards - so we repeat
             // until nothing more can be stripped. Every pass that changes the viewport shrinks
             // it, so this ends.
             loop {
-                let viewport_before_pass = *viewport;
-                for geom in &ui_pane_geoms {
+                let viewport_before_pass = viewport;
+                for geom in ui_pane_geoms {
                     let row_strips = ui_pane_geoms.iter().map(|g| ((g.y, g.rows), (g.x, g.cols)));
                     if let Some(remaining_rows) = LayoutApplier::shrink_by_edge_strip(
                         (viewport.y, viewport.rows),
@@ -1240,12 +1248,12 @@ impl<'a> LayoutApplier<'a> {
                         (viewport.x, viewport.cols) = remaining_cols;
                     }
                 }
-                if *viewport == viewport_before_pass {
+                if viewport == viewport_before_pass {
                     break;
                 }
             }
         }
-        tiled_panes.set_pane_frames(pane_frame_style);
+        viewport
     }
     fn shrink_by_edge_strip(
         (start, len): (usize, usize),

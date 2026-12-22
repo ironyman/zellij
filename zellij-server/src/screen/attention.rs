@@ -1056,6 +1056,7 @@ impl Screen {
             ContextMenuAction::Action(Action::ToggleStackListOrientationByPaneId { pane_id }) => {
                 self.stack_titles_are_in_a_row((*pane_id).into())
             },
+            ContextMenuAction::Action(Action::ToggleDock { side }) => self.dock_is_shown(*side),
             _ => false,
         })
     }

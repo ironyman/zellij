@@ -19838,6 +19838,7 @@ pub fn mouse_resize_of_a_closed_floating_pane_releases_the_mouse() {
         start_position: zellij_utils::position::Position::new(10, 10),
         start_geom,
         is_floating: true,
+        across_corner: None,
     });
     tab.close_pane(PaneId::Terminal(3), false, None);
     let motion = zellij_utils::input::mouse::MouseEvent::new_left_motion_event(
@@ -19851,6 +19852,7 @@ pub fn mouse_resize_of_a_closed_floating_pane_releases_the_mouse() {
         start_position: zellij_utils::position::Position::new(10, 10),
         start_geom,
         is_floating: true,
+        across_corner: None,
     });
     let release = zellij_utils::input::mouse::MouseEvent::new_left_release_event(
         zellij_utils::position::Position::new(12, 14),

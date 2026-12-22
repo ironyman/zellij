@@ -574,6 +574,18 @@ impl TiledPanes {
             })
             .collect()
     }
+    /// The ui panes (eg. the tab-bar and the status-bar, not the docks): what popups stay out of.
+    pub fn ui_pane_geoms_without_docks(&self) -> Vec<Viewport> {
+        self.panes
+            .values()
+            .filter(|p| {
+                (!p.selectable() || (p.borderless() && matches!(p.pid(), PaneId::Plugin(_))))
+                    && p.docked().is_none()
+                    && !self.panes_to_hide.is_covered(&p.pid())
+            })
+            .map(|p| p.position_and_size().into())
+            .collect()
+    }
     pub fn non_selectable_pane_geoms_inside_viewport(&self) -> Vec<Viewport> {
         self.panes
             .values()

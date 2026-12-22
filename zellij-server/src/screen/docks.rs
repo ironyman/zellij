@@ -186,6 +186,48 @@ impl Screen {
         self.log_and_report_session_state()?;
         self.render(None)
     }
+    /// Docks a pane along `side` at `index` among the panes docked there (eg. dragged next to
+    /// one of them).
+    pub(crate) fn dock_pane_at(
+        &mut self,
+        side: DockSide,
+        pane_id: PaneId,
+        index: usize,
+        client_id: ClientId,
+    ) -> Result<()> {
+        self.dock_pane(side, Some(pane_id), client_id)?;
+        self.move_in_dock(pane_id, index)
+    }
+    /// Moves a docked pane to `index` along its dock (its placeholders too, in the other tabs).
+    pub(crate) fn move_in_dock(&mut self, pane_id: PaneId, index: usize) -> Result<()> {
+        let (Some(tab_id), Some(side)) = (self.dock_tab_id(), self.docked_side(pane_id)) else {
+            return Ok(());
+        };
+        let Some(mut ids) = self.tabs.get(&tab_id).map(|tab| tab.dock_pane_ids(side)) else {
+            return Ok(());
+        };
+        let Some(at) = ids.iter().position(|id| *id == pane_id) else {
+            return Ok(());
+        };
+        let index = index.min(ids.len() - 1);
+        if at == index {
+            return Ok(());
+        }
+        ids.remove(at);
+        ids.insert(index, pane_id);
+        let placeholders: Vec<PaneId> = ids
+            .iter()
+            .filter_map(|id| self.docks.placeholder_ids.get(id).copied())
+            .collect();
+        for tab in self.tabs.values_mut() {
+            if tab.id == tab_id {
+                tab.set_dock_order(side, &ids);
+            } else if !tab.is_pending() {
+                tab.set_dock_order(side, &placeholders);
+            }
+        }
+        self.render(None)
+    }
     /// Adds the placeholders to every tab but `tab_id` (to the ones whose layout is applied).
     fn add_placeholders_to_other_tabs(
         &mut self,
@@ -211,6 +253,23 @@ impl Screen {
                     .is_err()
                 {
                     log::error!("No room in tab {} for the {} dock", tab.id, side);
+                }
+            }
+        }
+        // (in the order of the docked panes they stand for)
+        let mut sides: Vec<DockSide> = placeholders.iter().map(|(_, side, _)| *side).collect();
+        sides.dedup();
+        for side in sides {
+            let Some(ids) = self.tabs.get(&tab_id).map(|tab| tab.dock_pane_ids(side)) else {
+                continue;
+            };
+            let order: Vec<PaneId> = ids
+                .iter()
+                .filter_map(|id| self.docks.placeholder_ids.get(id).copied())
+                .collect();
+            for tab in self.tabs.values_mut() {
+                if tab.id != tab_id && !tab.is_pending() {
+                    tab.set_dock_order(side, &order);
                 }
             }
         }
@@ -397,10 +456,22 @@ impl Screen {
         {
             return;
         }
-        let docked = self
+        // (in their order along each dock, for a tab that has no placeholders yet to get them so)
+        let docked: Vec<(PaneId, DockSide)> = self
             .tabs
             .get(&source_tab_id)
-            .map(docked_panes_in)
+            .map(|tab| {
+                let docked = docked_panes_in(tab);
+                DockSide::ALL
+                    .iter()
+                    .flat_map(|side| {
+                        tab.dock_pane_ids(*side)
+                            .into_iter()
+                            .filter(|id| docked.contains(&(*id, *side)))
+                            .map(move |id| (id, *side))
+                    })
+                    .collect()
+            })
             .unwrap_or_default();
         for (pane_id, side) in docked {
             let placeholder_id = self.docks.placeholder_id_for(pane_id);
@@ -572,6 +643,16 @@ impl Screen {
         if let Some(other_tab_id) = other_tab_id {
             self.move_docks_to_tab(other_tab_id);
         }
+    }
+    /// Whether the dock along `side` has panes and is shown.
+    pub(crate) fn dock_is_shown(&self, side: DockSide) -> bool {
+        !self.docks.hidden.contains_key(&side)
+            && self
+                .dock_tab_id()
+                .and_then(|tab_id| self.tabs.get(&tab_id))
+                .map_or(false, |tab| {
+                    docked_panes_in(tab).iter().any(|(_, s)| *s == side)
+                })
     }
     /// The side `pane_id` is docked along, if it is docked (not hidden).
     pub(crate) fn docked_side(&self, pane_id: PaneId) -> Option<DockSide> {

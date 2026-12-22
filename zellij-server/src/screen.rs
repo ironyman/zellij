@@ -1009,6 +1009,9 @@ pub enum ScreenInstruction {
     ResizeDock(DockSide, usize),
     /// Undocks the pane dragged away from its dock with the mouse, floating it at (column, line)
     UndockPaneAt(PaneId, usize, usize, ClientId),
+    // (dragged with the mouse: see `Screen::dock_pane_at` and `Screen::move_in_dock`)
+    DockPaneAt(DockSide, PaneId, usize, ClientId),
+    MoveInDock(PaneId, usize),
     SetFloatingPanePinned(PaneId, bool),
     StackPanes(Vec<PaneId>, ClientId, Option<NotificationEnd>),
     ChangeFloatingPanesCoordinates(
@@ -1649,6 +1652,8 @@ impl From<&ScreenInstruction> for ScreenContext {
             ScreenInstruction::ToggleDock(..) => ScreenContext::ToggleDock,
             ScreenInstruction::ResizeDock(..) => ScreenContext::ResizeDock,
             ScreenInstruction::UndockPaneAt(..) => ScreenContext::UndockPaneAt,
+            ScreenInstruction::DockPaneAt(..) => ScreenContext::DockPaneAt,
+            ScreenInstruction::MoveInDock(..) => ScreenContext::MoveInDock,
             ScreenInstruction::SetFloatingPanePinned(..) => ScreenContext::SetFloatingPanePinned,
             ScreenInstruction::StackPanes(..) => ScreenContext::StackPanes,
             ScreenInstruction::ChangeFloatingPanesCoordinates(..) => {
@@ -2204,6 +2209,8 @@ pub(crate) struct Screen {
     client_kitty_host_state: Rc<RefCell<HashMap<ClientId, HostKittyState>>>,
     structured_render_clients: Rc<RefCell<HashMap<ClientId, StructuredClientState>>>,
     render_waits_for_ack: bool,
+    // when the clients were last rendered to (see `DRAG_FRAME_INTERVAL`)
+    last_render_to_clients: Option<Instant>,
     clipboard_paste_clients: HashMap<ClientId, Option<String>>,
     pending_client_vte_instructions: HashMap<ClientId, Vec<String>>,
     terminal_emulator_colors: Rc<RefCell<Palette>>,
@@ -2604,6 +2611,7 @@ impl Screen {
             client_kitty_host_state: Rc::new(RefCell::new(HashMap::new())),
             structured_render_clients: Rc::new(RefCell::new(HashMap::new())),
             render_waits_for_ack: false,
+            last_render_to_clients: None,
             clipboard_paste_clients: HashMap::new(),
             pending_client_vte_instructions: HashMap::new(),
             style: client_attributes.style,
@@ -4011,6 +4019,23 @@ impl Screen {
         Ok(())
     }
 
+    /// Whether every client (but watchers) has frames waiting to be written to it.
+    fn every_client_is_behind(&self) -> bool {
+        if !self.watcher_clients.is_empty() {
+            return false;
+        }
+        let connected = self.connected_clients.borrow();
+        if connected.is_empty() {
+            return false;
+        }
+        let Some(os_input) = self.bus.os_input.as_ref() else {
+            return false;
+        };
+        let backlogs = os_input.client_output_backlogs();
+        connected
+            .keys()
+            .all(|client_id| backlogs.get(client_id).map_or(false, |backlog| *backlog > 0))
+    }
     fn every_client_awaits_a_frame_ack(&self) -> bool {
         if !self.watcher_clients.is_empty() {
             return false;
@@ -6084,7 +6109,30 @@ impl Screen {
             self.render_waits_for_ack = true;
             return Ok(());
         }
+        // the mouse changing the layout (eg. resizing panes): a frame at most every
+        // `DRAG_FRAME_INTERVAL`, the rest left out - each redraws most of the screen, and a
+        // terminal that has them all to draw falls behind the pointer
+        if let Some(last) = self.last_render_to_clients {
+            let dragging = self.tabs.values().any(|tab| tab.layout_drag_is_held());
+            if dragging && last.elapsed() < DRAG_FRAME_INTERVAL {
+                let _ = self.bus.senders.send_to_background_jobs(
+                    BackgroundJob::RenderToClientsAt(last + DRAG_FRAME_INTERVAL),
+                );
+                return Ok(());
+            }
+        }
+        // every client still has frames waiting to be written to it (its terminal draws slower
+        // than they come, eg. a frame for every step of a pane resized with the mouse): this
+        // frame waits until they are written, so that it is the latest state that is drawn next
+        // rather than every frame in between, long after the mouse stopped
+        if self.every_client_is_behind() {
+            let _ = self.bus.senders.send_to_background_jobs(
+                BackgroundJob::RenderToClientsAt(Instant::now() + Duration::from_millis(5)),
+            );
+            return Ok(());
+        }
         self.render_waits_for_ack = false;
+        self.last_render_to_clients = Some(Instant::now());
         let _row_shifts = RowShiftsWhileRendering::new(self.row_shifts_possible());
         self.sync_attention_visibility();
         self.sync_plugin_visibility();
@@ -11788,6 +11836,9 @@ fn ui_update_needed(result: Result<bool>) -> bool {
     }
 }
 
+/// While the mouse changes the layout, the clients are rendered to at most this often.
+const DRAG_FRAME_INTERVAL: Duration = Duration::from_millis(33);
+
 /// A mouse drag (eg. resizing panes or a dock, moving a floating pane) sends a motion for every
 /// cell the pointer crosses, and each one can resize panes (and their terminals), which takes
 /// longer than the next one takes to come: they would pile up and go on being handled long after
@@ -16600,6 +16651,12 @@ pub(crate) fn screen_thread_main(
             },
             ScreenInstruction::UndockPaneAt(pane_id, column, line, client_id) => {
                 screen.undock_pane_at(pane_id, column, line, client_id)?;
+            },
+            ScreenInstruction::DockPaneAt(side, pane_id, index, client_id) => {
+                screen.dock_pane_at(side, pane_id, index, client_id)?;
+            },
+            ScreenInstruction::MoveInDock(pane_id, index) => {
+                screen.move_in_dock(pane_id, index)?;
             },
             ScreenInstruction::TogglePaneSticky(
                 client_id,

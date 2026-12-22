@@ -386,6 +386,31 @@ impl TiledPanes {
         *self.viewport.borrow_mut() = new_viewport;
         Ok(())
     }
+    /// Puts the panes docked along `side` in the order of `ids` (those not in it after them):
+    /// false if that is their order already. The caller is to run the layout solver (see
+    /// `Tab::after_dock_change`).
+    pub fn set_dock_order(&mut self, side: DockSide, ids: &[PaneId]) -> bool {
+        let Some(strip) = self.dock_rect(side) else {
+            return false;
+        };
+        let current = self.dock_pane_ids(side);
+        let mut order: Vec<PaneId> = ids
+            .iter()
+            .filter(|id| current.contains(id))
+            .copied()
+            .collect();
+        let rest: Vec<PaneId> = current
+            .iter()
+            .filter(|id| !order.contains(id))
+            .copied()
+            .collect();
+        order.extend(rest);
+        if order == current {
+            return false;
+        }
+        self.lay_out_dock(side, &strip, &order);
+        true
+    }
     /// Takes a docked pane out of its dock, the other panes there taking its space, or the
     /// panes of the tab if it was the last. The caller is to offset the viewport again and run
     /// the layout solver (see `Tab::after_dock_change`).

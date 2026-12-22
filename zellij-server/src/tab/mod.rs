@@ -3240,6 +3240,12 @@ impl Tab {
         self.floating_panes.forget_pane_being_moved_with_mouse();
         self.mouse_gesture_owner = None;
     }
+    /// Whether the mouse is changing the layout: resizing panes or a dock, moving a pane.
+    pub fn layout_drag_is_held(&self) -> bool {
+        self.pane_being_resized_with_mouse.is_some()
+            || self.dock_mouse_gesture.is_some()
+            || self.floating_panes.pane_is_being_moved_with_mouse()
+    }
     fn tab_wide_mouse_gesture_is_held(&self) -> bool {
         self.selecting_with_mouse_in_pane.is_some()
             || self.pane_being_resized_with_mouse.is_some()
@@ -6729,6 +6735,7 @@ impl Tab {
             &mut self.tiled_panes,
             self.pane_frame_style,
         );
+        self.sync_floating_dock_insets();
         if let Some(pane_id) = fullscreen_pane_to_restore {
             if self.tiled_panes.panes_contain(&pane_id) {
                 if fullscreen_covered_ui {
@@ -9618,11 +9625,12 @@ impl Tab {
         }
         if let Some(mut new_pane_geom) = self.floating_panes.find_room_for_new_pane() {
             if let Some(floating_pane_coordinates) = &floating_pane_coordinates {
-                let viewport = self.viewport.borrow();
+                // (the docks too: eg. a menu of the bar opened over a dock)
+                let area = self.floating_panes.area();
                 if let Some(pinned) = floating_pane_coordinates.pinned.as_ref() {
                     pane.set_pinned(*pinned);
                 }
-                new_pane_geom.adjust_coordinates(floating_pane_coordinates.clone(), *viewport);
+                new_pane_geom.adjust_coordinates(floating_pane_coordinates.clone(), area);
                 self.swap_layouts.set_is_floating_damaged();
             }
             pane.set_active_at(Instant::now());

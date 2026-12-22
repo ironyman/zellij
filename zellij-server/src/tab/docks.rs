@@ -26,8 +26,41 @@ impl Tab {
             &mut self.tiled_panes,
             self.pane_frame_style,
         );
+        self.sync_floating_dock_insets();
         self.set_should_clear_display_before_rendering();
         self.set_force_render();
+    }
+    /// Tells the floating panes where the docks are: they can be over them too (eg. a menu of
+    /// the bar opened over a dock).
+    pub(crate) fn sync_floating_dock_insets(&mut self) {
+        let viewport = *self.viewport.borrow();
+        let inset = |side: DockSide| self.tiled_panes.dock_size(side).unwrap_or(0);
+        let insets = (
+            if self.tiled_panes.dock_rect(DockSide::Left).map_or(false, |r| r.x < viewport.x) {
+                inset(DockSide::Left)
+            } else {
+                0
+            },
+            if self
+                .tiled_panes
+                .dock_rect(DockSide::Right)
+                .map_or(false, |r| r.x >= viewport.x + viewport.cols)
+            {
+                inset(DockSide::Right)
+            } else {
+                0
+            },
+            if self
+                .tiled_panes
+                .dock_rect(DockSide::Bottom)
+                .map_or(false, |r| r.y >= viewport.y + viewport.rows)
+            {
+                inset(DockSide::Bottom)
+            } else {
+                0
+            },
+        );
+        self.floating_panes.set_dock_insets(insets);
     }
     /// Runs `change` (a change to the docks) with fullscreen and collapsed panes undone, which
     /// come back after it over the new geometry (as `resize_whole_tab` does).
@@ -77,6 +110,14 @@ impl Tab {
             return None;
         }
         self.change_docks(|tab| tab.tiled_panes.take_from_dock(pane_id))
+    }
+    /// Puts the panes (or placeholders) docked along `side` in the order of `ids`.
+    pub(crate) fn set_dock_order(&mut self, side: DockSide, ids: &[PaneId]) {
+        if self.tiled_panes.dock_pane_ids(side).len() < 2 {
+            return;
+        }
+        let ids = ids.to_vec();
+        self.change_docks(|tab| tab.tiled_panes.set_dock_order(side, &ids));
     }
     pub(crate) fn resize_dock(&mut self, side: DockSide, size: usize) -> bool {
         let (resized, homeless) = self.change_docks(|tab| tab.tiled_panes.resize_dock(side, size));

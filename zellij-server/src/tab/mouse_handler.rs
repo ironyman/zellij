@@ -441,6 +441,9 @@ pub struct PaneResizeState {
     pub start_position: Position,
     pub start_geom: PaneGeom,
     pub is_floating: bool,
+    // a corner of tiled panes: the panes across it kept in line with the pane (see
+    // `MouseHandler::panes_across_corner`)
+    pub across_corner: Option<(Option<PaneId>, Option<PaneId>)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -869,9 +872,66 @@ impl MouseHandler {
             tab.dock_mouse_gesture = Some(DockMouseGesture::Undocking { pane_id });
             return Ok(MouseEffect::state_changed());
         }
+        // dragged along its dock: it goes where the pointer is among the others
+        let ids = tab.tiled_panes.dock_pane_ids(side);
+        if ids.len() > 1 {
+            let index = Self::dock_index_at(tab, side, &position, Some(pane_id));
+            if ids.iter().position(|id| *id == pane_id) != Some(index) {
+                let _ = tab
+                    .senders
+                    .send_to_screen(ScreenInstruction::MoveInDock(pane_id, index));
+                return Ok(MouseEffect::state_changed());
+            }
+        }
         Ok(MouseEffect::default())
     }
 
+    /// Where among the panes docked along `side` (but `dragged`) a pane let go at `position`
+    /// goes: before the first whose middle is past the pointer.
+    fn dock_index_at(
+        tab: &Tab,
+        side: DockSide,
+        position: &Position,
+        dragged: Option<PaneId>,
+    ) -> usize {
+        let along = if side.is_vertical() {
+            position.line().max(0) as usize
+        } else {
+            position.column()
+        };
+        tab.tiled_panes
+            .dock_pane_ids(side)
+            .into_iter()
+            .filter(|id| Some(*id) != dragged)
+            .filter_map(|id| tab.tiled_panes.get_pane(id))
+            .filter(|pane| {
+                let middle = if side.is_vertical() {
+                    pane.y() + pane.rows() / 2
+                } else {
+                    pane.x() + pane.cols() / 2
+                };
+                middle <= along
+            })
+            .count()
+    }
+    /// Docks a dragged pane along `side`: next to the panes docked there already, on the side of
+    /// them the pointer is on.
+    fn send_dock_pane(
+        tab: &Tab,
+        side: DockSide,
+        pane_id: PaneId,
+        position: &Position,
+        client_id: ClientId,
+    ) {
+        let has_dock = tab.tiled_panes.dock_rect(side).is_some();
+        let instruction = if has_dock {
+            let index = Self::dock_index_at(tab, side, position, Some(pane_id));
+            ScreenInstruction::DockPaneAt(side, pane_id, index, client_id)
+        } else {
+            ScreenInstruction::DockPane(side, Some(pane_id), client_id, None)
+        };
+        let _ = tab.senders.send_to_screen(instruction);
+    }
     /// The size of a dock whose border was dragged from `start` to `position`.
     fn dragged_dock_size(
         side: DockSide,
@@ -925,12 +985,7 @@ impl MouseHandler {
         }
         if let Some(edge_side) = Self::dock_edge_at(tab, &position) {
             if edge_side != side {
-                let _ = tab.senders.send_to_screen(ScreenInstruction::DockPane(
-                    edge_side,
-                    Some(pane_id),
-                    client_id,
-                    None,
-                ));
+                Self::send_dock_pane(tab, edge_side, pane_id, &position, client_id);
             }
             return Ok(MouseEffect::state_changed());
         }
@@ -1439,6 +1494,151 @@ impl MouseHandler {
         (pane_id, edge)
     }
 
+    /// For a corner of a tiled pane dragged with the mouse: the pane across its top or bottom
+    /// border whose side lines up with the pane's dragged side, and the pane across that side
+    /// whose top or bottom lines up with the pane's (eg. for the bottom right corner of the top
+    /// left pane of a grid: the bottom left pane and the top right one). Resizing the pane moves
+    /// only the borders it shares, so those may be left behind: see `align_across_corner`.
+    fn panes_across_corner(
+        tab: &Tab,
+        pane_id: PaneId,
+        edge: PaneEdge,
+    ) -> Option<(Option<PaneId>, Option<PaneId>)> {
+        let (vertical, horizontal) = Self::corner_edge_directions(edge)?;
+        let geom = tab.tiled_panes.get_pane(pane_id)?.position_and_size();
+        let (side, top_or_bottom) = Self::corner_borders(&geom, vertical, horizontal);
+        let mut below_or_above = None;
+        let mut beside = None;
+        for (id, pane) in tab.tiled_panes.get_panes() {
+            if *id == pane_id {
+                continue;
+            }
+            let other = pane.position_and_size();
+            let (other_side, other_top_or_bottom) =
+                Self::corner_borders(&other, vertical, horizontal);
+            // across the top or bottom border (it starts where the pane ends, or the other way
+            // around), its side in line - or a cell off, which looks the same where the borders
+            // meet (eg. sizes rounded differently on each side): the drag brings it in line
+            let in_line = |a: usize, b: usize| a.abs_diff(b) <= 1;
+            let across_top_or_bottom = match vertical {
+                Direction::Down => other.y == geom.y + geom.rows.as_usize(),
+                _ => other.y + other.rows.as_usize() == geom.y,
+            };
+            if across_top_or_bottom && in_line(other_side, side) {
+                below_or_above = Some(*id);
+            }
+            let across_side = match horizontal {
+                Direction::Right => other.x == geom.x + geom.cols.as_usize(),
+                _ => other.x + other.cols.as_usize() == geom.x,
+            };
+            if across_side && in_line(other_top_or_bottom, top_or_bottom) {
+                beside = Some(*id);
+            }
+        }
+        Some((below_or_above, beside))
+    }
+
+    /// Where the dragged side (`horizontal`) and top or bottom (`vertical`) of a pane are.
+    fn corner_borders(
+        geom: &PaneGeom,
+        vertical: Direction,
+        horizontal: Direction,
+    ) -> (usize, usize) {
+        let side = match horizontal {
+            Direction::Right => geom.x + geom.cols.as_usize(),
+            _ => geom.x,
+        };
+        let top_or_bottom = match vertical {
+            Direction::Down => geom.y + geom.rows.as_usize(),
+            _ => geom.y,
+        };
+        (side, top_or_bottom)
+    }
+
+    /// After a corner of a tiled pane was dragged: the panes across it whose borders were in
+    /// line with it (see `panes_across_corner`) moved along, so that dragging where borders
+    /// meet moves the whole of each border, resizing all the panes around it.
+    fn align_across_corner(
+        tab: &mut Tab,
+        pane_id: PaneId,
+        edge: PaneEdge,
+        (below_or_above, beside): (Option<PaneId>, Option<PaneId>),
+    ) {
+        let Some((vertical, horizontal)) = Self::corner_edge_directions(edge) else {
+            return;
+        };
+        let Some(geom) = tab
+            .tiled_panes
+            .get_pane(pane_id)
+            .map(|pane| pane.position_and_size())
+        else {
+            return;
+        };
+        let (side, top_or_bottom) = Self::corner_borders(&geom, vertical, horizontal);
+        // (resizes go by percentages of the tab, which can land a cell off: measured again)
+        const TRIES: usize = 3;
+        for _ in 0..TRIES {
+            let Some(other_id) = below_or_above else {
+                break;
+            };
+            if let Some(other) = tab.tiled_panes.get_pane(other_id) {
+                let (other_side, _) =
+                    Self::corner_borders(&other.position_and_size(), vertical, horizontal);
+                let delta_x = side as isize - other_side as isize;
+                if delta_x == 0 {
+                    break;
+                }
+                {
+                    let other_edge = match horizontal {
+                        Direction::Right => PaneEdge::Right,
+                        _ => PaneEdge::Left,
+                    };
+                    let strategies = edge_and_delta_to_strategies(other_edge, delta_x, 0);
+                    Self::resize_tiled_pane_with_strategies(
+                        tab,
+                        other_id,
+                        &strategies,
+                        (delta_x.abs() as f64, 0.0),
+                    )
+                    .non_fatal();
+                }
+            }
+        }
+        // (the pane itself, as the other one's resize may have moved it)
+        let top_or_bottom = tab
+            .tiled_panes
+            .get_pane(pane_id)
+            .map(|pane| Self::corner_borders(&pane.position_and_size(), vertical, horizontal).1)
+            .unwrap_or(top_or_bottom);
+        for _ in 0..TRIES {
+            let Some(other_id) = beside else {
+                break;
+            };
+            if let Some(other) = tab.tiled_panes.get_pane(other_id) {
+                let (_, other_top_or_bottom) =
+                    Self::corner_borders(&other.position_and_size(), vertical, horizontal);
+                let delta_y = top_or_bottom as isize - other_top_or_bottom as isize;
+                if delta_y == 0 {
+                    break;
+                }
+                {
+                    let other_edge = match vertical {
+                        Direction::Down => PaneEdge::Bottom,
+                        _ => PaneEdge::Top,
+                    };
+                    let strategies = edge_and_delta_to_strategies(other_edge, 0, delta_y);
+                    Self::resize_tiled_pane_with_strategies(
+                        tab,
+                        other_id,
+                        &strategies,
+                        (0.0, delta_y.abs() as f64),
+                    )
+                    .non_fatal();
+                }
+            }
+        }
+    }
+
     fn start_pane_resize_with_mouse(
         tab: &mut Tab,
         pane_id: PaneId,
@@ -1466,12 +1666,19 @@ impl MouseHandler {
                 .with_context(err_context)?
         };
 
+        // (where borders meet: the panes across the corner move along, see `align_across_corner`)
+        let across_corner = if is_floating {
+            None
+        } else {
+            Self::panes_across_corner(tab, pane_id, edge)
+        };
         tab.pane_being_resized_with_mouse = Some(PaneResizeState {
             pane_id,
             edge,
             start_position: position,
             start_geom,
             is_floating,
+            across_corner,
         });
 
         Ok(())
@@ -1522,6 +1729,9 @@ impl MouseHandler {
             };
 
         let strategies = edge_and_delta_to_strategies(edge, delta_x, delta_y);
+        let across_corner = tab
+            .pane_being_resized_with_mouse
+            .and_then(|state| state.across_corner);
 
         let resize_result = if is_floating {
             Self::resize_floating_pane_with_strategies(
@@ -1542,6 +1752,9 @@ impl MouseHandler {
             tab.pane_being_resized_with_mouse = None;
         }
         resize_result.with_context(err_context)?;
+        if let Some(across_corner) = across_corner {
+            Self::align_across_corner(tab, pane_id, edge, across_corner);
+        }
 
         if let Some(resize_state) = tab.pane_being_resized_with_mouse.as_mut() {
             resize_state.start_position = current_position;
@@ -2389,12 +2602,7 @@ impl MouseHandler {
             if let Some(side) = side {
                 tab.floating_panes.forget_pane_being_moved_with_mouse();
                 tab.floating_drag_start = None;
-                let _ = tab.senders.send_to_screen(ScreenInstruction::DockPane(
-                    side,
-                    Some(pane_id),
-                    client_id,
-                    None,
-                ));
+                Self::send_dock_pane(tab, side, pane_id, &position, client_id);
                 tab.dock_mouse_gesture = Some(DockMouseGesture::Drag {
                     pane_id,
                     side,
@@ -2432,15 +2640,8 @@ impl MouseHandler {
             pushed_into.or_else(|| Self::dock_edge_at(tab, &position)),
         ) {
             // dragged all the way to an edge of the screen, or pushed against one: docked along
-            // it (see docs/DOCKS.md)
-            tab.senders
-                .send_to_screen(ScreenInstruction::DockPane(
-                    side,
-                    Some(pane_id),
-                    client_id,
-                    None,
-                ))
-                .with_context(err_context)?;
+            // it (see docs/DOCKS.md), next to the panes there on the pointer's side
+            Self::send_dock_pane(tab, side, pane_id, &position, client_id);
             return Ok(MouseEffect::state_changed());
         }
         if never_moved {

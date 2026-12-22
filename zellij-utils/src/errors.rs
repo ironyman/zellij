@@ -563,6 +563,8 @@ pub enum ScreenContext {
     ToggleDock,
     ResizeDock,
     UndockPaneAt,
+    DockPaneAt,
+    MoveInDock,
     SetFloatingPanePinned,
     StackPanes,
     ChangeFloatingPanesCoordinates,
