@@ -12,6 +12,7 @@ mod remote;
 mod settings;
 mod tasks;
 mod text_edit;
+mod text_search;
 mod timers;
 mod usage;
 
@@ -113,6 +114,94 @@ struct AgentPreview {
     back_selected: usize,
     // the rows there were when last shown, to scroll by pages and to the matches
     rows_shown: usize,
+    // a search in the conversation being typed (`/`), the search before it (Esc puts it back:
+    // `words`, `all_of`, `scroll` and `match_row`), and the row it started at (it goes to the
+    // first match from there as it is typed)
+    typing: Option<String>,
+    before_typing: Option<BeforeTyping>,
+    search_origin: usize,
+    // a search done in the conversation (`/`; or one the list did with a regular expression or
+    // matching case), and how: it is what matches and is highlighted then, not `words`
+    searched: Option<String>,
+    options: text_search::Options,
+    // how many messages match, and which of them the one last gone to is (from 0), when shown
+    matches: usize,
+    match_index: Option<usize>,
+}
+
+/// A conversation's search before a new one was typed (Esc puts it back).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct BeforeTyping {
+    words: Vec<String>,
+    all_of: Vec<String>,
+    searched: Option<String>,
+    scroll: Option<usize>,
+    match_row: Option<usize>,
+}
+
+/// `AgentPreview::start_at`: the next message that matches, the previous one, and the first one
+/// from where the search being typed started.
+const NEXT_MATCH: usize = usize::MAX;
+const PREVIOUS_MATCH: usize = usize::MAX - 1;
+const FIRST_MATCH_FROM_ORIGIN: usize = usize::MAX - 2;
+
+impl AgentPreview {
+    /// Starts typing a new search in the conversation (`/`), from where it is scrolled to: what
+    /// was highlighted goes, until something is typed.
+    fn start_typing(&mut self) {
+        self.before_typing = Some(BeforeTyping {
+            words: std::mem::take(&mut self.words),
+            all_of: std::mem::take(&mut self.all_of),
+            searched: self.searched.take(),
+            scroll: self.scroll,
+            match_row: self.match_row,
+        });
+        self.search_origin = self.scroll.unwrap_or(0);
+        self.typing = Some(String::new());
+        self.search_typed();
+    }
+    /// What was typed so far searched for (as `options` say), highlighted, the first match from
+    /// where the search started gone to.
+    fn search_typed(&mut self) {
+        let typed = self.typing.clone().unwrap_or_default();
+        self.words.clear();
+        self.all_of.clear();
+        self.match_row = None;
+        if text_search::Matcher::new(&typed, self.options).is_none() {
+            self.searched = None;
+            self.start_at = None;
+            self.scroll = Some(self.search_origin);
+        } else {
+            self.searched = Some(typed);
+            self.start_at = Some(FIRST_MATCH_FROM_ORIGIN);
+        }
+    }
+    /// The options changed (<Alt z>, <Alt r>, <Alt c>): the search again, from where it is.
+    fn search_again(&mut self) {
+        if self.typing.is_some() {
+            self.search_typed();
+        } else if self.searched.is_some() {
+            self.search_origin = self.scroll.unwrap_or(0);
+            self.match_row = None;
+            self.start_at = Some(FIRST_MATCH_FROM_ORIGIN);
+        }
+    }
+    /// The search in the conversation, if there is one.
+    fn matcher(&self) -> Option<text_search::Matcher> {
+        text_search::Matcher::new(self.searched.as_deref()?, self.options)
+    }
+    /// Esc while typing a search: the search before it back, where it was.
+    fn cancel_typing(&mut self) {
+        self.typing = None;
+        if let Some(before) = self.before_typing.take() {
+            self.words = before.words;
+            self.all_of = before.all_of;
+            self.searched = before.searched;
+            self.scroll = before.scroll;
+            self.match_row = before.match_row;
+            self.start_at = None;
+        }
+    }
 }
 
 /// The secondary menu of an entry, and the page it was opened from (to go back to it as it was).
@@ -204,6 +293,10 @@ struct Panel {
     // back to), and how far down the diff shown under a file is scrolled
     changes_commit: Option<String>,
     diff_scroll: usize,
+    // where the open diff is drawn (its rows, from the page's top: line, column, rows, columns),
+    // and where the mouse pointer last was over the page: the wheel scrolls the diff over it
+    diff_rect: Option<(usize, usize, usize, usize)>,
+    pointer: Option<(isize, usize)>,
     // the Zellij Remote panel's sections and focus (`View::Bridge`)
     bridge: bridge_panel::BridgePanel,
     // the conversations shown on the Agents page
@@ -257,6 +350,8 @@ impl Default for Panel {
             header_hits: vec![],
             changes_commit: None,
             diff_scroll: 0,
+            diff_rect: None,
+            pointer: None,
             bridge: bridge_panel::BridgePanel::default(),
             agent_filters: agents::Filters::default(),
             agent_folder_here: None,
@@ -383,6 +478,8 @@ struct State {
     agent_search_input: String,
     // titles or full text, fuzzy or not
     agent_settings: agents::SearchSettings,
+    // how a search in a conversation is done (the last one's)
+    conversation_search: text_search::Options,
     // whether yazi is installed (to open folders with it), once known, and whether that is being
     // found out
     yazi: Option<bool>,
@@ -481,6 +578,7 @@ impl Default for State {
             agent_search_next: None,
             agent_search_input: String::new(),
             agent_settings: agents::SearchSettings::default(),
+            conversation_search: text_search::Options::default(),
             yazi: None,
             yazi_probing: false,
             agent_pending_resume: None,
@@ -1294,6 +1392,43 @@ impl State {
         let is_list = !panel.hits.is_empty()
             || panel.keys_shown.is_some()
             || matches!(panel.view, View::AgentPreview(_));
+        if let Some((line, column)) = mouse.position() {
+            panel.pointer = Some((line as isize, column));
+        }
+        if let Mouse::Hover(line, column) = mouse {
+            panel.pointer = Some((line, column));
+            return false;
+        }
+        // the wheel over the open diff of the "Git changes" page scrolls the diff
+        let over_diff = match (panel.pointer, panel.diff_rect) {
+            (Some((line, column)), Some((top, left, rows, cols))) => {
+                line >= top as isize
+                    && (line as usize) < top + rows
+                    && column >= left
+                    && column < left + cols
+            },
+            _ => false,
+        };
+        if over_diff && panel.keys_shown.is_none() {
+            match mouse {
+                Mouse::ScrollUp(lines) => {
+                    panel.diff_scroll = panel.diff_scroll.saturating_sub(lines.max(1));
+                    return true;
+                },
+                Mouse::ScrollDown(lines) => {
+                    let longest = self
+                        .git_changes
+                        .as_ref()
+                        .and_then(|repo| repo.diff.as_ref())
+                        .map_or(0, |lines| lines.len());
+                    let rows = panel.diff_rect.map_or(0, |(_, _, rows, _)| rows);
+                    panel.diff_scroll =
+                        (panel.diff_scroll + lines.max(1)).min(longest.saturating_sub(rows));
+                    return true;
+                },
+                _ => {},
+            }
+        }
         match mouse {
             // (a section header of the "Agent status" page: folds it, or unfolds it)
             Mouse::LeftClick(line, _column)
@@ -1498,6 +1633,14 @@ impl State {
                 },
                 BareKey::Char('z') if alt && !ctrl => {
                     self.change_agent_settings(panel, |s| s.fuzzy = !s.fuzzy);
+                    return true;
+                },
+                BareKey::Char('r') if alt && !ctrl => {
+                    self.change_agent_settings(panel, |s| s.regex = !s.regex);
+                    return true;
+                },
+                BareKey::Char('c') if alt && !ctrl => {
+                    self.change_agent_settings(panel, |s| s.case = s.case.next());
                     return true;
                 },
                 // only the conversations in the folder of the one selected (again: all of them)
@@ -2763,11 +2906,37 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                         } else {
                             "fork"
                         };
-                        preview_hints = format!(
-                            "<↑↓> <PgUp/PgDn> scroll  <Enter> {}  <n/N> next/prev match  <Ctrl r> {}  <Esc> back",
-                            action.label(),
-                            resume
-                        );
+                        // which match it is at, of how many
+                        let searching = preview.searched.is_some() || !preview.words.is_empty();
+                        let error = preview.matcher().and_then(|m| m.error().map(str::to_owned));
+                        let found = match (!searching, preview.match_index) {
+                            _ if error.is_some() => error.unwrap_or_default(),
+                            (true, _) => String::new(),
+                            (false, _) if preview.matches == 0 => "no match".to_owned(),
+                            (false, Some(index)) => {
+                                format!("match {} of {}", index + 1, preview.matches)
+                            },
+                            (false, None) => format!("{} matches", preview.matches),
+                        };
+                        preview_hints = match &preview.typing {
+                            Some(typed) => format!(
+                                "/{}▏  {}  [{}]  <Alt z> fuzzy  <Alt r> regex  <Alt c> case  <Enter> keep  <Esc> cancel",
+                                typed,
+                                found,
+                                preview.options.label()
+                            ),
+                            None if !found.is_empty() => format!(
+                                "{}  <n/N> next/prev  </> search  <↑↓> <PgUp/PgDn> scroll  <Enter> {}  <Ctrl r> {}  <Esc> back",
+                                found,
+                                action.label(),
+                                resume
+                            ),
+                            None => format!(
+                                "</> search  <↑↓> <PgUp/PgDn> scroll  <Enter> {}  <Ctrl r> {}  <Esc> back",
+                                action.label(),
+                                resume
+                            ),
+                        };
                         preview_hints.as_str()
                     },
                     View::Pick(picker) => {
@@ -2785,9 +2954,9 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                             } else if picker == Picker::Tasks {
                                 "  <Ctrl d> details  <Tab> filter  <Ctrl r> run again/resume  <Ctrl e> edit  <Alt d> compact/detailed"
                             } else if picker == Picker::Agents && panel.docked {
-                                "  <Ctrl Enter> details  <Tab> filters  <Ctrl k> more  <Alt a> this agent  <Alt w> this folder  <Alt s> titles/text  <Alt z> fuzzy  <Ctrl r> resume/fork  <Alt d> compact/detailed"
+                                "  <Ctrl Enter> details  <Tab> filters  <Ctrl k> more  <Alt a> this agent  <Alt w> this folder  <Alt s> titles/text  <Alt z> fuzzy  <Alt r> regex  <Alt c> case  <Ctrl r> resume/fork  <Alt d> compact/detailed"
                             } else if picker == Picker::Agents {
-                                "  <Ctrl Enter> go to/resume  <Tab> filters  <Ctrl d> details  <Ctrl k> more  <Alt a> this agent  <Alt w> this folder  <Alt s> titles/text  <Alt z> fuzzy  <Ctrl r> resume/fork  <Alt d> compact/detailed"
+                                "  <Ctrl Enter> go to/resume  <Tab> filters  <Ctrl d> details  <Ctrl k> more  <Alt a> this agent  <Alt w> this folder  <Alt s> titles/text  <Alt z> fuzzy  <Alt r> regex  <Alt c> case  <Ctrl r> resume/fork  <Alt d> compact/detailed"
                             } else if picker == Picker::Projects {
                                 "  <Tab> sort  <Ctrl k> open with…  <Ctrl d> details"
                             } else if picker == Picker::Changes && panel.changes_commit.is_some() {
@@ -2864,6 +3033,8 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                     .color_substring(3, "<Alt d>")
                     .color_substring(3, "<Alt s>")
                     .color_substring(3, "<Alt z>")
+                    .color_substring(3, "<Alt r>")
+                    .color_substring(3, "<Alt c>")
                     .color_substring(3, "<Alt w>")
                     .color_substring(3, "<Alt a>")
                     .color_substring(3, "<n/N>")
@@ -3078,7 +3249,8 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             .collect()
     }
     fn render_agent_status_header(&self, panel: &Panel, cols: usize) {
-        let title = format!(" {} ", Picker::Status.title());
+        // (the page's name is in the pane frame already)
+        let title = String::new();
         let rows = self.agent_status_all_rows(panel);
         let counts = agent_status::counts(&rows);
         let mut line = format!("{} {} agents", title, rows.len());
@@ -3421,7 +3593,10 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             panel.add_hit(2 + y, 1, index);
             y += 1;
         }
+        panel.diff_rect = None;
         if let (Some(path), Some(diff)) = (open, layout.diff) {
+            // (its rows: under the line with the file's name)
+            panel.diff_rect = Some((2 + diff.y + 1, diff.x, diff.rows, diff.cols));
             self.render_open_diff(panel, path, &diff);
         }
     }
@@ -3459,7 +3634,8 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         }
     }
     fn render_changes_header(&self, cols: usize) {
-        let title = format!(" {} ", Picker::Changes.title());
+        // (the page's name is in the pane frame already)
+        let title = String::new();
         let line = match &self.git_changes {
             None => format!("{} reading…", title),
             Some(repo) => match &repo.error {
@@ -5262,7 +5438,7 @@ impl State {
                 &cache_dir,
                 agents::Job::Live,
                 &agents::Query::default(),
-                false,
+                &agents::SearchHow::default(),
             );
         }
     }
@@ -5271,7 +5447,12 @@ impl State {
     /// searched as the page is drawn, without this.
     fn request_agent_search(&mut self, input: &str) {
         let query = agents::Query::parse(input);
-        if query.words.is_empty() || self.agent_settings.titles_only {
+        let how = agents::SearchHow::new(self.agent_settings, input);
+        let nothing = match &how.regex {
+            Some(pattern) => pattern.trim().is_empty(),
+            None => query.words.is_empty(),
+        };
+        if nothing || self.agent_settings.titles_only {
             self.agent_search_next = None;
             return;
         }
@@ -5279,15 +5460,14 @@ impl State {
             self.agent_search_next = Some(input.to_owned());
             return;
         }
-        let fuzzy = self.agent_settings.fuzzy;
-        let key = query.key(fuzzy);
+        let key = query.key(&how);
         if self.agent_search.as_ref().map_or(false, |(k, _)| *k == key) {
             return;
         }
         let Some(cache_dir) = &self.host_cache_dir else {
             return;
         };
-        agents::start(cache_dir, agents::Job::Search, &query, fuzzy);
+        agents::start(cache_dir, agents::Job::Search, &query, &how);
         self.agent_search_running = Some(key);
         self.agent_search_input = input.to_owned();
     }
@@ -5405,6 +5585,29 @@ impl State {
         all: Vec<agents::Entry>,
     ) -> Vec<agents::Entry> {
         let settings = self.agent_settings;
+        // (a regular expression, or matching case: titles as a search in a conversation does it;
+        // what was said, as `zellij --agents search` does)
+        if settings.regex || settings.case_sensitive(&query.input) {
+            let Some(matcher) = text_search::Matcher::new(
+                &agents::without_folders(&query.input),
+                settings.text_options(),
+            ) else {
+                return all;
+            };
+            if settings.titles_only {
+                return all
+                    .into_iter()
+                    .filter(|e| matcher.matches(&e.title))
+                    .collect();
+            }
+            return match &self.agent_search {
+                Some((_, Ok(results))) => agents::search_entries(&all, results),
+                _ => all
+                    .into_iter()
+                    .filter(|e| matcher.matches(&e.title))
+                    .collect(),
+            };
+        }
         if query.words.is_empty() {
             return all;
         }
@@ -6341,7 +6544,29 @@ impl State {
             back_input: panel.input.clone(),
             back_selected: panel.selected,
             rows_shown: 0,
+            typing: None,
+            before_typing: None,
+            search_origin: 0,
+            searched: None,
+            options: self.conversation_search,
+            matches: 0,
+            match_index: None,
         };
+        // (a search of the list with a regular expression, or matching case, is the
+        // conversation's: words would not find what it found)
+        let list_options = self.agent_settings.text_options();
+        let mut preview = preview;
+        if !self.agent_settings.titles_only
+            && (list_options.regex || self.agent_settings.case_sensitive(&panel.input))
+        {
+            let searched = agents::without_folders(&panel.input);
+            if text_search::Matcher::new(&searched, list_options).is_some() {
+                preview.words.clear();
+                preview.all_of.clear();
+                preview.searched = Some(searched);
+                preview.options = list_options;
+            }
+        }
         set_view(slot_id, panel, View::AgentPreview(preview));
     }
     /// Reads the messages of the conversation a preview shows, unless they were read already
@@ -6377,9 +6602,51 @@ impl State {
             return false;
         };
         let ctrl = key.has_modifiers(&[KeyModifier::Ctrl]);
+        // how it searches: fuzzy, a regular expression, matching case (kept for the next)
+        if key.has_modifiers(&[KeyModifier::Alt]) {
+            let options = &mut preview.options;
+            match key.bare_key {
+                BareKey::Char('z') => options.fuzzy = !options.fuzzy,
+                BareKey::Char('r') => options.regex = !options.regex,
+                BareKey::Char('c') => options.case = options.case.next(),
+                _ => return preview.typing.is_some(),
+            }
+            self.conversation_search = preview.options;
+            preview.search_again();
+            return true;
+        }
+        if let Some(typed) = preview.typing.as_mut() {
+            match key.bare_key {
+                // (kept: `n` and `N` go on through its matches)
+                BareKey::Enter => {
+                    preview.typing = None;
+                    preview.before_typing = None;
+                },
+                BareKey::Esc => preview.cancel_typing(),
+                BareKey::Char('c') if ctrl => close(slot_id),
+                BareKey::Char('u') if ctrl => {
+                    typed.clear();
+                    preview.search_typed();
+                },
+                BareKey::Backspace => {
+                    typed.pop();
+                    preview.search_typed();
+                },
+                BareKey::Char(c)
+                    if key.has_no_modifiers() || key.has_modifiers(&[KeyModifier::Shift]) =>
+                {
+                    typed.push(c);
+                    preview.search_typed();
+                },
+                _ => {},
+            }
+            return true;
+        }
         let page = preview.rows_shown.saturating_sub(1).max(1);
         let scroll = preview.scroll.unwrap_or(0);
         match key.bare_key {
+            // a new search, in the conversation
+            BareKey::Char('/') if key.has_no_modifiers() => preview.start_typing(),
             BareKey::Up if key.has_no_modifiers() => {
                 preview.scroll = Some(scroll.saturating_sub(1))
             },
@@ -6403,10 +6670,10 @@ impl State {
                 preview.scroll = Some(usize::MAX)
             },
             // the next or previous message that matches the search (found when it is shown)
-            BareKey::Char('n') if key.has_no_modifiers() => preview.start_at = Some(usize::MAX),
-            BareKey::Char('N') => preview.start_at = Some(usize::MAX - 1),
+            BareKey::Char('n') if key.has_no_modifiers() => preview.start_at = Some(NEXT_MATCH),
+            BareKey::Char('N') => preview.start_at = Some(PREVIOUS_MATCH),
             BareKey::Char('n') if key.has_modifiers(&[KeyModifier::Shift]) => {
-                preview.start_at = Some(usize::MAX - 1)
+                preview.start_at = Some(PREVIOUS_MATCH)
             },
             BareKey::Esc => {
                 let (input, selected) = (preview.back_input.clone(), preview.back_selected);
@@ -6939,11 +7206,16 @@ impl State {
         }
         let width = cols.saturating_sub(4).max(10);
         let mut lines: Vec<PreviewRow> = vec![];
-        // the row each message starts on, and which match the search
+        // the row each message starts on, and which match the search: the row of the first word
+        // of it found (what is gone to), and the row the message starts on
         let mut starts = vec![];
         let mut matching_rows = vec![];
+        let mut match_starts = vec![];
+        let matcher = preview.matcher();
         for message in messages {
-            let matches = if preview.all_of.is_empty() {
+            let matches = if let Some(matcher) = &matcher {
+                matcher.matches(&message.text)
+            } else if preview.all_of.is_empty() {
                 !preview.words.is_empty()
                     && !agents::word_ranges(&message.text, &preview.words).is_empty()
             } else {
@@ -6951,23 +7223,33 @@ impl State {
                     !agents::word_ranges(&message.text, std::slice::from_ref(word)).is_empty()
                 })
             };
-            starts.push(lines.len());
-            if matches {
-                matching_rows.push(lines.len());
-            }
+            let start = lines.len();
+            starts.push(start);
             lines.push(PreviewRow::Header {
                 user: message.user,
                 time: message.time,
                 matches,
             });
+            let mut first_found = None;
             for paragraph in message.text.lines() {
                 if paragraph.trim().is_empty() {
                     lines.push(PreviewRow::Text(String::new(), vec![]));
                     continue;
                 }
-                for (row, ranges) in wrap_with_words(paragraph, width, &preview.words) {
+                let rows = match &matcher {
+                    Some(matcher) => wrap_with_ranges(paragraph, width, |text| matcher.ranges(text)),
+                    None => wrap_with_words(paragraph, width, &preview.words),
+                };
+                for (row, ranges) in rows {
+                    if first_found.is_none() && !ranges.is_empty() {
+                        first_found = Some(lines.len());
+                    }
                     lines.push(PreviewRow::Text(row, ranges));
                 }
+            }
+            if matches {
+                matching_rows.push(first_found.unwrap_or(start));
+                match_starts.push(start);
             }
             lines.push(PreviewRow::Blank);
         }
@@ -6975,9 +7257,10 @@ impl State {
         let current = preview.scroll.unwrap_or(0).min(last_scroll);
         // where to start: the message that matched the search, the next or previous one that
         // matches (`n`, `N`), or the end
+        let jumped = preview.start_at.is_some();
         let scroll = match preview.start_at.take() {
             // (after the last, the first again; before the first, the last)
-            Some(usize::MAX) => {
+            Some(NEXT_MATCH) => {
                 let from = preview.match_row.unwrap_or(current);
                 let row = matching_rows
                     .iter()
@@ -6987,7 +7270,16 @@ impl State {
                 preview.match_row = row.or(preview.match_row);
                 row.unwrap_or(current)
             },
-            Some(at) if at == usize::MAX - 1 => {
+            Some(FIRST_MATCH_FROM_ORIGIN) => {
+                let row = matching_rows
+                    .iter()
+                    .copied()
+                    .find(|row| *row >= preview.search_origin)
+                    .or_else(|| matching_rows.first().copied());
+                preview.match_row = row;
+                row.unwrap_or(preview.search_origin)
+            },
+            Some(PREVIOUS_MATCH) => {
                 let from = preview.match_row.unwrap_or(current);
                 let row = matching_rows
                     .iter()
@@ -6999,16 +7291,48 @@ impl State {
                 row.unwrap_or(current)
             },
             Some(line) => {
-                let row = starts.get(line).copied();
+                // (the word found in it, if it matches)
+                let row = starts.get(line).copied().map(|start| {
+                    match_starts
+                        .iter()
+                        .position(|s| *s == start)
+                        .map_or(start, |index| matching_rows[index])
+                });
                 preview.match_row = row;
                 row.unwrap_or(last_scroll)
             },
             None => preview.scroll.unwrap_or(last_scroll),
+        };
+        // a match gone to: its message from the top if the word found is in view so, else the
+        // word a few rows down
+        let scroll = match preview.match_row.filter(|row| *row == scroll && jumped) {
+            Some(row) => {
+                let message_start = matching_rows
+                    .iter()
+                    .position(|r| *r == row)
+                    .map_or(row, |index| match_starts[index]);
+                if row < message_start + height.saturating_sub(2) {
+                    message_start
+                } else {
+                    row.saturating_sub(height / 3)
+                }
+            },
+            None => scroll,
         }
         .min(last_scroll);
         preview.scroll = Some(scroll);
+        preview.matches = matching_rows.len();
+        preview.match_index = preview
+            .match_row
+            .and_then(|row| matching_rows.iter().position(|r| *r == row));
         let agent = agents::agent_label(&entry.agent);
-        let match_row = preview.match_row;
+        // (the message of the match gone to: its header is marked)
+        let match_row = preview.match_row.and_then(|row| {
+            matching_rows
+                .iter()
+                .position(|r| *r == row)
+                .map(|index| match_starts[index])
+        });
         for (y, row) in lines.iter().skip(scroll).take(height).enumerate() {
             let text = match row {
                 PreviewRow::Header {
@@ -7079,7 +7403,18 @@ fn wrap_with_words(
     width: usize,
     words: &[String],
 ) -> Vec<(String, Vec<std::ops::Range<usize>>)> {
-    let found = agents::word_ranges(paragraph, words);
+    wrap_with_ranges(paragraph, width, |text| agents::word_ranges(text, words))
+}
+
+/// Wraps a paragraph to `width` columns, with where `found` finds things in each row (in the
+/// whole paragraph).
+fn wrap_with_ranges(
+    paragraph: &str,
+    width: usize,
+    found: impl Fn(&str) -> Vec<std::ops::Range<usize>>,
+) -> Vec<(String, Vec<std::ops::Range<usize>>)> {
+    let found_in = &found;
+    let found = found_in(paragraph);
     let mut from = 0;
     wrap_words(paragraph, width)
         .into_iter()
@@ -7096,7 +7431,7 @@ fn wrap_with_words(
                         .collect()
                 },
                 // (not as it is in the paragraph: eg. a word cut)
-                None => agents::word_ranges(&row, words),
+                None => found_in(&row),
             };
             (row, ranges)
         })
@@ -7446,6 +7781,11 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
                     "<Alt z>",
                     "fuzzy: close words too (typos; in titles, the letters in order)".to_owned(),
                 ));
+                keys.push(("<Alt r>", "what is typed is a regular expression".to_owned()));
+                keys.push((
+                    "<Alt c>",
+                    "case: smart (only with a capital) / match / ignore".to_owned(),
+                ));
                 keys.push((
                     "<Alt w>",
                     "only the conversations in the selected one's folder (again: all)".to_owned(),
@@ -7529,6 +7869,10 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
         View::AgentPreview(_) => {
             keys.push(("<↑↓> <PgUp> <PgDn>", "scroll".to_owned()));
             keys.push(("<Home> <End>", "the start / the end".to_owned()));
+            keys.push(("</>", "search in the conversation (<Enter> keeps it, <Esc> cancels)".to_owned()));
+            keys.push(("<Alt z>", "fuzzy: close words too (typos)".to_owned()));
+            keys.push(("<Alt r>", "a regular expression".to_owned()));
+            keys.push(("<Alt c>", "case: smart (only with a capital) / match / ignore".to_owned()));
             keys.push(("<n> <N>", "next / previous message that matches".to_owned()));
             keys.push((
                 "<Enter>",

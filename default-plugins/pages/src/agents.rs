@@ -228,24 +228,32 @@ impl Job {
 
 /// Runs a job; a search is for `query` (with `fuzzy`), which `Outcome::Searched` gives back as its
 /// `key`.
-pub fn start(cache_dir: &HostCacheDir, job: Job, query: &Query, fuzzy: bool) {
+pub fn start(cache_dir: &HostCacheDir, job: Job, query: &Query, how: &SearchHow) {
     let mut command = vec!["zellij", "--agents", cache_dir.path.as_str(), job.name()];
     if job == Job::Search {
-        if fuzzy {
-            command.push("--fuzzy");
+        if how.case_sensitive {
+            command.push("--case-sensitive");
         }
         for folder in &query.folders {
             command.extend(["--in", folder.as_str()]);
         }
-        for phrase in &query.phrases {
-            command.extend(["--phrase", phrase.as_str()]);
+        match &how.regex {
+            Some(pattern) => command.extend(["--regex", pattern.as_str()]),
+            None => {
+                if how.fuzzy {
+                    command.push("--fuzzy");
+                }
+                for phrase in &query.phrases {
+                    command.extend(["--phrase", phrase.as_str()]);
+                }
+                command.push("--");
+                command.extend(query.typed.iter().map(String::as_str));
+            },
         }
-        command.push("--");
-        command.extend(query.typed.iter().map(String::as_str));
     }
     let mut context = BTreeMap::new();
     context.insert(CONTEXT_KEY.to_owned(), job.name().to_owned());
-    context.insert("query".to_owned(), query.key(fuzzy));
+    context.insert("query".to_owned(), query.key(how));
     run_command_with_env_variables_and_cwd(
         &command,
         BTreeMap::new(),
@@ -399,7 +407,11 @@ pub fn handle_result(
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SearchSettings {
     pub titles_only: bool,
+    // (on unless turned off)
     pub fuzzy: bool,
+    // what is typed is a regular expression
+    pub regex: bool,
+    pub case: crate::text_search::Case,
     // what the rows show besides the title (kept with these)
     pub columns: Columns,
     // the Claude transcripts not active for so many days are moved to the archive (0: never)
@@ -468,7 +480,13 @@ impl SearchSettings {
             .unwrap_or_default();
         SearchSettings {
             titles_only: text.split_whitespace().any(|w| w == "titles"),
-            fuzzy: text.split_whitespace().any(|w| w == "fuzzy"),
+            fuzzy: !text.split_whitespace().any(|w| w == "nofuzzy"),
+            regex: text.split_whitespace().any(|w| w == "regex"),
+            case: match text.split_whitespace().find_map(|w| w.strip_prefix("case=")) {
+                Some("match") => crate::text_search::Case::Sensitive,
+                Some("ignore") => crate::text_search::Case::Insensitive,
+                _ => crate::text_search::Case::Smart,
+            },
             columns,
             archive_after: text
                 .split_whitespace()
@@ -479,8 +497,14 @@ impl SearchSettings {
     }
     pub fn save(self) {
         let mut words = vec![if self.titles_only { "titles" } else { "text" }.to_owned()];
-        if self.fuzzy {
-            words.push("fuzzy".to_owned());
+        words.push(if self.fuzzy { "fuzzy" } else { "nofuzzy" }.to_owned());
+        if self.regex {
+            words.push("regex".to_owned());
+        }
+        match self.case {
+            crate::text_search::Case::Sensitive => words.push("case=match".to_owned()),
+            crate::text_search::Case::Insensitive => words.push("case=ignore".to_owned()),
+            crate::text_search::Case::Smart => {},
         }
         let columns: Vec<String> = Columns::NAMES
             .iter()
@@ -494,17 +518,52 @@ impl SearchSettings {
         }
         let _ = std::fs::write(SEARCH_FILE, words.join(" "));
     }
-    /// What the header says about it: "full text", "titles · fuzzy".
+    /// What the header says about it: "full text · fuzzy · smart case", "titles · regex · …".
     pub fn label(self) -> String {
         format!(
-            "{}{}",
+            "{} · {}",
             if self.titles_only {
                 "titles"
             } else {
                 "full text"
             },
-            if self.fuzzy { " · fuzzy" } else { "" }
+            self.text_options().label()
         )
+    }
+    /// How text is matched (as a search in a conversation does it).
+    pub fn text_options(self) -> crate::text_search::Options {
+        crate::text_search::Options {
+            fuzzy: self.fuzzy,
+            regex: self.regex,
+            case: self.case,
+        }
+    }
+    /// Whether a search for `typed` matches case: always, never, or (smart) if it has a capital.
+    pub fn case_sensitive(self, typed: &str) -> bool {
+        match self.case {
+            crate::text_search::Case::Sensitive => true,
+            crate::text_search::Case::Insensitive => false,
+            crate::text_search::Case::Smart => without_folders(typed).chars().any(char::is_uppercase),
+        }
+    }
+}
+
+/// How a search of what was said is done: fuzzy, matching case, or with a regular expression
+/// (what was typed but the folders).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SearchHow {
+    pub fuzzy: bool,
+    pub case_sensitive: bool,
+    pub regex: Option<String>,
+}
+
+impl SearchHow {
+    pub fn new(settings: SearchSettings, input: &str) -> SearchHow {
+        SearchHow {
+            fuzzy: settings.fuzzy,
+            case_sensitive: settings.case_sensitive(input),
+            regex: settings.regex.then(|| without_folders(input)),
+        }
     }
 }
 
@@ -520,6 +579,8 @@ pub struct Query {
     pub phrases: Vec<String>,
     // the rest, as typed (the search puts the conversations that have all of it first)
     pub typed: Vec<String>,
+    // all that was typed (eg. for a regular expression)
+    pub input: String,
 }
 
 pub const FOLDER_PREFIX: &str = "in:";
@@ -528,7 +589,10 @@ impl Query {
     /// Reads `in:<path>` (`in:"<path with spaces>"`) as a folder, `"<text>"` as a phrase, the
     /// rest as words.
     pub fn parse(input: &str) -> Query {
-        let mut query = Query::default();
+        let mut query = Query {
+            input: input.to_owned(),
+            ..Query::default()
+        };
         let mut rest = input.trim_start();
         while !rest.is_empty() {
             if let Some(quoted) = rest.strip_prefix('"') {
@@ -581,15 +645,37 @@ impl Query {
         self.words.is_empty() && self.folders.is_empty()
     }
     /// Says which search this is (to tell whether a result is still the one wanted).
-    pub fn key(&self, fuzzy: bool) -> String {
+    pub fn key(&self, how: &SearchHow) -> String {
         format!(
-            "{}|{}|{}|{}",
-            fuzzy,
+            "{:?}|{}|{}|{}",
+            how,
             self.folders.join("\u{1f}"),
             self.phrases.join("\u{1f}"),
             self.typed.join(" ")
         )
     }
+}
+
+/// What was typed without the folders in it (`in:<path>`): eg. a regular expression.
+pub fn without_folders(input: &str) -> String {
+    let mut rest = input.trim_start();
+    let mut kept = vec![];
+    while !rest.is_empty() {
+        let (token, after) = if let Some(path) = rest.strip_prefix("in:\"") {
+            match path.find('"') {
+                Some(end) => (&rest[..end + 5], &path[end + 1..]),
+                None => (rest, ""),
+            }
+        } else {
+            let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+            (&rest[..end], &rest[end..])
+        };
+        if !token.starts_with(FOLDER_PREFIX) {
+            kept.push(token);
+        }
+        rest = after.trim_start();
+    }
+    kept.join(" ")
 }
 
 /// The words to look for in text: lowercase, without the punctuation around them (`word,` is
@@ -1549,7 +1635,12 @@ mod tests {
         let query = Query::parse("  Bridge in:repos/zellij  stop in:\"~/My Docs\" ");
         assert_eq!(query.words, ["bridge", "stop"]);
         assert_eq!(query.folders, ["repos/zellij", "~/My Docs"]);
-        assert_ne!(query.key(false), query.key(true));
+        let fuzzy = SearchHow {
+            fuzzy: true,
+            ..SearchHow::default()
+        };
+        assert_ne!(query.key(&SearchHow::default()), query.key(&fuzzy));
+        assert_eq!(without_folders("a in:\"x y\" b in:z"), "a b");
         assert!(Query::parse("in:").is_empty());
 
         let cwd = Some("C:\\Users\\me\\source\\repos\\zellij");

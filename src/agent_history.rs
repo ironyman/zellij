@@ -93,7 +93,7 @@ pub fn main(args: &[String]) -> i32 {
         Some("live") => live(&sources, &mut io::stdout().lock()),
         _ => Err(
             "usage: --agents <cache dir> index [--archive-after <days>]|search [--fuzzy] \
-                  [--in <folder>]... [--] <words>|live|restore <agent> <id>|delete"
+                  [--case-sensitive] [--in <folder>]... [--regex <pattern> | [--] <words>]|live|restore <agent> <id>|delete"
                 .to_owned(),
         ),
     };
@@ -1081,7 +1081,8 @@ struct ClaudeEntry {
 struct ClaudeAttachment {
     #[serde(rename = "type")]
     kind: String,
-    prompt: Option<String>,
+    // the text, or (eg. with a picture pasted) its parts
+    prompt: Option<Content>,
     origin: Option<serde_json::Value>,
 }
 
@@ -1233,7 +1234,10 @@ fn read_claude_line(line: &str, conversation: &mut Conversation, messages: &mut 
                     .origin
                     .as_ref()
                     .map_or(true, |origin| origin["kind"] == "human");
-            let text = attachment.prompt.unwrap_or_default();
+            let text = attachment
+                .prompt
+                .map(|prompt| prompt.text(&["text"]))
+                .unwrap_or_default();
             let text = text.trim();
             if entry.is_sidechain || !typed || text.is_empty() {
                 return;
@@ -2017,20 +2021,31 @@ struct Query {
     // the words as typed, together (as `phrase_key` gives it): the conversations with a message
     // that has all of it come first
     sentence: Option<String>,
+    // `--case-sensitive`: the words as typed (punctuation around them aside), each of which has
+    // to be there in its case
+    case_words: Vec<String>,
+    // `--regex <pattern>`: what the messages are searched for instead of words
+    regex: Option<String>,
+    case_sensitive: bool,
 }
 
 impl Query {
     fn parse(args: &[String]) -> Query {
         let mut query = Query::default();
         let mut typed = vec![];
+        let mut case_sensitive = false;
+        let mut phrases_typed = vec![];
         let mut args = args.iter();
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "--fuzzy" => query.fuzzy = true,
+                "--case-sensitive" => case_sensitive = true,
+                "--regex" => query.regex = args.next().cloned(),
                 "--in" => query.folders.extend(args.next().map(|f| folder_key(f))),
                 "--phrase" => {
                     if let Some(phrase) = args.next() {
                         let key = phrase_key(phrase);
+                        phrases_typed.push(phrase.clone());
                         if !key.is_empty() {
                             query.words.extend(words_of(phrase));
                             query.phrases.push(key);
@@ -2049,6 +2064,17 @@ impl Query {
             query.sentence = Some(sentence);
         }
         query.words.dedup();
+        query.case_sensitive = case_sensitive;
+        if case_sensitive {
+            query.case_words = typed
+                .iter()
+                .chain(&phrases_typed)
+                .flat_map(|t| t.split_whitespace())
+                .map(|w| w.trim_matches(is_edge_punctuation).to_owned())
+                .filter(|w| !w.is_empty())
+                .collect();
+            query.case_words.dedup();
+        }
         query
     }
 }
@@ -2124,6 +2150,8 @@ fn in_folder(cwd: Option<&str>, folders: &[String], home: Option<&str>) -> bool 
 /// Finds the words of a query in text, exactly or (fuzzy) a typo or two from a word of the text.
 struct Matcher<'q> {
     words: &'q [String],
+    // (matching case: see `Query::case_words`)
+    case_words: &'q [String],
     phrases: &'q [String],
     sentence: Option<&'q String>,
     fuzzy: bool,
@@ -2138,6 +2166,7 @@ impl<'q> Matcher<'q> {
     fn new(query: &'q Query) -> Self {
         Matcher {
             words: &query.words,
+            case_words: &query.case_words,
             phrases: &query.phrases,
             sentence: query.sentence.as_ref(),
             fuzzy: query.fuzzy,
@@ -2312,6 +2341,9 @@ struct Hit {
 }
 
 fn search(dir: &Path, query: &Query, out: &mut impl Write) -> Result<(), String> {
+    if let Some(pattern) = &query.regex {
+        return search_regex(dir, query, pattern, out);
+    }
     if query.words.is_empty() {
         return Ok(());
     }
@@ -2491,11 +2523,39 @@ fn match_conversation<'a>(
             hits.push((count, whole, line_number, role, time, escaped, near));
         }
     }
-    let whole = hits.iter().filter(|h| h.1).count();
     // (all the words - but a fuzzy search that found the sentence needs no more)
     if (found.iter().any(|f| !f) && near_found.is_empty()) || phrase_found.iter().any(|f| !f) {
         return None;
     }
+    // matching case: the messages with one of the words in its case, and each of them somewhere
+    let case_words = matcher.case_words;
+    if !case_words.is_empty() {
+        let about_raw = format!(
+            "{} {} {}",
+            c.title.as_deref().unwrap_or(""),
+            c.first_prompt.as_deref().unwrap_or(""),
+            c.cwd.as_deref().unwrap_or("")
+        );
+        let mut found_cased: Vec<bool> = case_words
+            .iter()
+            .map(|w| has_word_start(&about_raw, w))
+            .collect();
+        hits.retain(|hit| {
+            let text = unescape(hit.5);
+            let mut any = false;
+            for (i, word) in case_words.iter().enumerate() {
+                if has_word_start(&text, word) {
+                    found_cased[i] = true;
+                    any = true;
+                }
+            }
+            any
+        });
+        if found_cased.iter().any(|f| !f) {
+            return None;
+        }
+    }
+    let whole = hits.iter().filter(|h| h.1).count();
     let has_whole = sentence.is_some() && (whole > 0 || in_title_whole);
     let matches = hits.iter().filter(|h| h.0 == words.len()).count();
     // (what was found of the sentence, to highlight, first)
@@ -2547,6 +2607,124 @@ fn match_conversation<'a>(
             .collect(),
         terms,
         whole: has_whole,
+    })
+}
+
+/// `search` for a regular expression (`--regex`): the conversations with messages it matches,
+/// those with the most first, with what it matched (to highlight) as their terms.
+fn search_regex(
+    dir: &Path,
+    query: &Query,
+    pattern: &str,
+    out: &mut impl Write,
+) -> Result<(), String> {
+    if pattern.trim().is_empty() {
+        return Ok(());
+    }
+    let regex = regex::RegexBuilder::new(pattern)
+        .case_insensitive(!query.case_sensitive)
+        .size_limit(1 << 22)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .ok();
+    let conversations: Vec<Conversation> = match fs::read(dir.join(CONVERSATIONS_FILE)) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => vec![],
+        Err(e) => return Err(e.to_string()),
+    };
+    let threads = std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .min(conversations.len().max(1));
+    let mut results: Vec<(usize, SearchResult)> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads)
+            .map(|first| {
+                let (conversations, regex, home) = (&conversations, &regex, &home);
+                scope.spawn(move || {
+                    let mut found = vec![];
+                    for i in (first..conversations.len()).step_by(threads) {
+                        let c = &conversations[i];
+                        if !in_folder(c.cwd.as_deref(), &query.folders, home.as_deref()) {
+                            continue;
+                        }
+                        let text =
+                            fs::read_to_string(dir.join(TEXT_DIR).join(&c.text)).unwrap_or_default();
+                        if let Some(result) = match_regex(c, &text, regex) {
+                            found.push((i, result));
+                        }
+                    }
+                    found
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|w| w.join().unwrap_or_default())
+            .collect()
+    });
+    results.sort_by_key(|(i, _)| *i);
+    let mut results: Vec<SearchResult> = results.into_iter().map(|(_, r)| r).collect();
+    results.sort_by_key(|r| std::cmp::Reverse(r.score));
+    for result in results.into_iter().take(MAX_RESULTS) {
+        let line = serde_json::to_string(&result).map_err(|e| e.to_string())?;
+        writeln!(out, "{}", line).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn match_regex<'a>(
+    c: &'a Conversation,
+    text: &str,
+    regex: &regex::Regex,
+) -> Option<SearchResult<'a>> {
+    let about = format!(
+        "{} {} {}",
+        c.title.as_deref().unwrap_or(""),
+        c.first_prompt.as_deref().unwrap_or(""),
+        c.cwd.as_deref().unwrap_or("")
+    );
+    let in_title = regex.find_iter(&about).any(|m| !m.is_empty());
+    let mut terms = BTreeSet::new();
+    let mut hits = vec![];
+    for (line_number, line) in text.lines().enumerate() {
+        let Some((role, time, escaped)) = split_line(line) else {
+            continue;
+        };
+        let message = one_line(&unescape(escaped));
+        let mut first = None;
+        for m in regex.find_iter(&message).filter(|m| !m.is_empty()) {
+            first.get_or_insert(m.start());
+            if terms.len() < MAX_TERMS {
+                terms.insert(m.as_str().trim().to_lowercase());
+            }
+        }
+        if let Some(at) = first {
+            hits.push(Hit {
+                line: line_number,
+                role: role.to_owned(),
+                time,
+                snippet: snippet_around(&message, at),
+            });
+        }
+    }
+    if hits.is_empty() && !in_title {
+        return None;
+    }
+    let matches = hits.len();
+    let score = matches.min(20) as u64 * 10
+        + if matches > 0 { 1000 } else { 0 }
+        + in_title as u64 * 200;
+    hits.reverse();
+    hits.truncate(HITS_PER_RESULT);
+    Some(SearchResult {
+        agent: &c.agent,
+        id: &c.id,
+        score,
+        matches,
+        hits,
+        terms: terms.into_iter().filter(|t| !t.is_empty()).collect(),
+        whole: false,
     })
 }
 
@@ -3294,6 +3472,21 @@ mod tests {
             messages[0].time,
             parse_time(Some("2026-01-01T00:00:05Z")).unwrap()
         );
+    }
+
+    #[test]
+    fn a_message_sent_with_a_picture_while_claude_works_is_read() {
+        let mut conversation = Conversation::default();
+        let mut messages = vec![];
+        let line = serde_json::json!({"type": "attachment", "isSidechain": false,
+            "timestamp": "2026-01-01T00:00:05Z",
+            "attachment": {"type": "queued_command", "origin": {"kind": "human"},
+                "prompt": [{"type": "text", "text": "do you see the diff? [Image #1]"},
+                    {"type": "image", "source": {"type": "base64", "data": "AAAA"}}]}})
+        .to_string();
+        read_claude_line(&line, &mut conversation, &mut messages);
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].text, "do you see the diff? [Image #1]");
     }
 
     #[test]

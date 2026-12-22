@@ -3645,6 +3645,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "kdl",
+ "regex",
  "serde",
  "serde_json",
  "zellij-tile",
