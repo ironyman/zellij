@@ -662,15 +662,30 @@ impl MouseHandler {
                         },
                         DockMouseGesture::Undocking { pane_id } => {
                             // (undocked: dragged on as a floating pane, from here)
-                            if let Some(geom) = tab
+                            if let Some(cols) = tab
                                 .floating_panes
                                 .get_pane(pane_id)
-                                .map(|pane| pane.position_and_size())
+                                .map(|pane| pane.position_and_size().cols.as_usize())
                             {
-                                tab.dock_mouse_gesture = None;
-                                tab.floating_panes
-                                    .start_moving_pane_with_mouse(pane_id, event.position);
-                                tab.floating_drag_start = Some((pane_id, event.position, geom));
+                                // the screen placed it under the pointer as it was when it was
+                                // pulled out, and the pointer went on moving while it undocked
+                                // it (those motions are not the floating pane's): under the
+                                // pointer again, so that it does not trail behind it
+                                let coordinates = FloatingPaneCoordinates::default()
+                                    .with_x_fixed(event.position.column().saturating_sub(cols / 2))
+                                    .with_y_fixed(event.position.line().max(0) as usize);
+                                tab.change_floating_pane_coordinates(&pane_id, coordinates, false)
+                                    .non_fatal();
+                                if let Some(geom) = tab
+                                    .floating_panes
+                                    .get_pane(pane_id)
+                                    .map(|pane| pane.position_and_size())
+                                {
+                                    tab.dock_mouse_gesture = None;
+                                    tab.floating_panes
+                                        .start_moving_pane_with_mouse(pane_id, event.position);
+                                    tab.floating_drag_start = Some((pane_id, event.position, geom));
+                                }
                             }
                             return Ok(Some(MouseEffect::state_changed()));
                         },
