@@ -1,11 +1,14 @@
 // Claude Code sessions tracked by the palette's hooks: what each does, and messages to it.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../api/client.dart';
 import '../api/models.dart';
 import '../widgets.dart';
 import 'chat_screen.dart';
+import 'folder_picker.dart';
 import 'terminal_screen.dart';
 
 const _stateOrder = ['needs_input', 'working', 'idle', 'ended'];
@@ -120,8 +123,13 @@ const _agents = [
 ];
 
 /// Asks for a Zellij session, an AI agent and a folder, opens the agent in a new tab there, and
-/// then its pane.
-Future<void> openNewAgentSession(BuildContext context, RemoteClient client) async {
+/// then its chat (Claude, once the computer sees its conversation: with [onChat] if given, else
+/// as a page of its own) or else its pane.
+Future<void> openNewAgentSession(
+  BuildContext context,
+  RemoteClient client, {
+  void Function(String sessionId)? onChat,
+}) async {
   // (recent folders first, to pick from)
   final sessions = [...?client.state?.sessions]
     ..sort((a, b) => (b.updated ?? DateTime(0)).compareTo(a.updated ?? DateTime(0)));
@@ -129,7 +137,7 @@ Future<void> openNewAgentSession(BuildContext context, RemoteClient client) asyn
     for (final session in sessions)
       if (session.cwd.isNotEmpty) session.cwd,
   }.take(6).toList();
-  final asked = await showDialog<({String session, String agent, String cwd})>(
+  final asked = await showDialog<({String session, bool start, String agent, String cwd})>(
     context: context,
     builder: (_) => _NewAgentDialog(client: client, folders: folders),
   );
@@ -137,16 +145,36 @@ Future<void> openNewAgentSession(BuildContext context, RemoteClient client) asyn
   final messenger = ScaffoldMessenger.of(context);
   final navigator = Navigator.of(context);
   try {
-    final panes = await client.newAgentTab(asked.session, asked.agent, cwd: asked.cwd);
+    // (a new session: started first, in the background)
+    var session = asked.session;
+    if (asked.start) {
+      messenger.showSnackBar(SnackBar(content: Text(session.isEmpty ? 'Starting a session…' : 'Starting $session…')));
+      session = await client.startSession(session);
+      messenger.hideCurrentSnackBar();
+    }
+    final panes = await client.newAgentTab(session, asked.agent, cwd: asked.cwd);
     final pane = panes.where((p) => p.isTerminal).firstOrNull;
     if (pane == null) {
       messenger.showSnackBar(const SnackBar(content: Text('Opened a new tab')));
       return;
     }
+    if (asked.agent == 'claude') {
+      messenger.showSnackBar(const SnackBar(content: Text('Starting Claude…'), duration: _waitForChat));
+      final started = await _sessionInPane(client, session, pane.id);
+      messenger.hideCurrentSnackBar();
+      if (started != null) {
+        if (onChat != null) {
+          onChat(started.id);
+        } else {
+          navigator.push(MaterialPageRoute(builder: (_) => ChatScreen(client: client, sessionId: started.id)));
+        }
+        return;
+      }
+    }
     navigator.push(MaterialPageRoute(
       builder: (_) => TerminalScreen(
         client: client,
-        session: asked.session,
+        session: session,
         paneId: pane.id,
         title: pane.title,
         columns: pane.columns,
@@ -156,6 +184,34 @@ Future<void> openNewAgentSession(BuildContext context, RemoteClient client) asyn
   } catch (e) {
     messenger.showSnackBar(SnackBar(content: Text('Could not start it: $e')));
   }
+}
+
+/// How long a new Claude has to show up before its pane is opened instead of its chat.
+const _waitForChat = Duration(seconds: 20);
+
+/// The live Claude session in the pane of the Zellij session, once the computer reports it (it
+/// starts, writes which conversation it holds, and the computer looks for it every few seconds),
+/// or null if it does not within [_waitForChat].
+Future<ClaudeSession?> _sessionInPane(RemoteClient client, String session, String paneId) {
+  ClaudeSession? find() => client.state?.sessions
+      .where((s) => s.isLive && s.zellijSession == session && 'terminal_${s.pane}' == paneId)
+      .firstOrNull;
+  final found = find();
+  if (found != null) return Future.value(found);
+  final completer = Completer<ClaudeSession?>();
+  void check() {
+    final found = find();
+    if (found != null && !completer.isCompleted) completer.complete(found);
+  }
+
+  client.addListener(check);
+  final timer = Timer(_waitForChat, () {
+    if (!completer.isCompleted) completer.complete(null);
+  });
+  return completer.future.whenComplete(() {
+    client.removeListener(check);
+    timer.cancel();
+  });
 }
 
 class _NewAgentDialog extends StatefulWidget {
@@ -172,37 +228,53 @@ class _NewAgentDialog extends StatefulWidget {
 class _NewAgentDialogState extends State<_NewAgentDialog> {
   late final Future<List<ZellijSession>> _sessions = widget.client.zellijSessions();
   final _cwd = TextEditingController();
+  final _newName = TextEditingController();
+
+  /// The session picked: a running one, or [_newSession].
   String? _session;
+  List<ZellijSession> _known = const [];
+
+  /// Stands for "a new session" among the choices (no session name has a NUL in it).
+  static const _newSession = '\u0000new';
   String _agent = 'claude';
 
   @override
   void initState() {
     super.initState();
-    _session = _defaultSession(widget.client.lastSessions);
+    _known = widget.client.lastSessions ?? const [];
+    _session = _defaultSession(_known);
     _sessions.then((sessions) {
-      final running = sessions.where((s) => !s.exited);
-      if (mounted && !running.any((s) => s.name == _session)) {
-        setState(() => _session = _defaultSession(sessions));
-      }
+      if (!mounted) return;
+      setState(() {
+        _known = sessions;
+        if (_session == null || !sessions.any((s) => s.name == _session)) _session = _defaultSession(sessions);
+      });
     }, onError: (_) {});
   }
 
-  /// The current session, else the first running one.
+  /// The current session, else the first running one, else a new one.
   static String? _defaultSession(List<ZellijSession>? sessions) {
-    final running = (sessions ?? const <ZellijSession>[]).where((s) => !s.exited);
-    return (running.where((s) => s.current).firstOrNull ?? running.firstOrNull)?.name;
+    final running = sessions ?? const <ZellijSession>[];
+    return (running.where((s) => s.current).firstOrNull ?? running.firstOrNull)?.name ?? _newSession;
   }
 
   @override
   void dispose() {
     _cwd.dispose();
+    _newName.dispose();
     super.dispose();
   }
 
   void _open() {
     final session = _session;
     if (session == null) return;
-    Navigator.pop(context, (session: session, agent: _agent, cwd: _cwd.text.trim()));
+    final isNew = session == _newSession;
+    Navigator.pop(context, (
+      session: isNew ? _newName.text.trim() : session,
+      start: isNew,
+      agent: _agent,
+      cwd: _cwd.text.trim(),
+    ));
   }
 
   @override
@@ -215,23 +287,28 @@ class _NewAgentDialogState extends State<_NewAgentDialog> {
             future: _sessions,
             initialData: widget.client.lastSessions,
             builder: (context, snapshot) {
-              final running = (snapshot.data ?? const <ZellijSession>[]).where((s) => !s.exited).toList();
-              if (running.isEmpty) {
-                if (snapshot.connectionState != ConnectionState.done) return const LinearProgressIndicator();
-                return Text(snapshot.hasError ? '${snapshot.error}' : 'No running Zellij sessions.');
-              }
-              return DropdownButtonFormField<String>(
-                // (rebuilt with the default once the sessions are listed)
-                key: ValueKey(running.map((s) => s.name).join('/')),
-                initialValue: running.any((s) => s.name == _session) ? _session : null,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Zellij session'),
-                items: [
-                  for (final s in running)
-                    DropdownMenuItem(value: s.name, child: Text(s.name, overflow: TextOverflow.ellipsis)),
-                ],
-                onChanged: (value) => setState(() => _session = value),
-              );
+              if (snapshot.hasError && _known.isEmpty) return Text('${snapshot.error}');
+              final running = _known;
+              return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                DropdownButtonFormField<String>(
+                  // (rebuilt with the default once the sessions are listed)
+                  key: ValueKey(_known.map((s) => s.name).join('/')),
+                  initialValue: _session,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Zellij session'),
+                  items: [
+                    for (final s in running)
+                      DropdownMenuItem(value: s.name, child: Text(s.name, overflow: TextOverflow.ellipsis)),
+                    const DropdownMenuItem(value: _newSession, child: Text('New session')),
+                  ],
+                  onChanged: (value) => setState(() => _session = value),
+                ),
+                if (_session == _newSession)
+                  TextField(
+                    controller: _newName,
+                    decoration: const InputDecoration(labelText: 'New session\'s name', helperText: 'Optional: one is made up'),
+                  ),
+              ]);
             },
           ),
           const SizedBox(height: 16),
@@ -244,13 +321,10 @@ class _NewAgentDialogState extends State<_NewAgentDialog> {
               ),
           ]),
           const SizedBox(height: 8),
-          TextField(
+          FolderField(
+            client: widget.client,
             controller: _cwd,
-            decoration: const InputDecoration(
-              labelText: 'Folder (optional)',
-              helperText: 'On the computer; ~ is the home folder.\nBy default, the focused pane\'s.',
-              helperMaxLines: 2,
-            ),
+            helperText: 'On the computer; ~ is the home folder.\nBy default, the focused pane\'s.',
             onSubmitted: (_) => _open(),
           ),
           if (widget.folders.isNotEmpty) ...[

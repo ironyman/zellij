@@ -42,6 +42,7 @@ class _ZellijRemoteAppState extends State<ZellijRemoteApp> with WidgetsBindingOb
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     AppSettings.instance.addListener(_onSettings);
+    BackgroundService.onDisconnect = () => _client?.disconnect();
     // (pushes from every paired computer, not only the one connected to)
     for (final pairing in Pairings.instance.all) {
       widget.notifications.registerWith(pairing);
@@ -120,7 +121,8 @@ class _ZellijRemoteAppState extends State<ZellijRemoteApp> with WidgetsBindingOb
   /// notification saying how the link is doing.
   void _updateKeepAlive() {
     final client = _client;
-    if (client == null || !AppSettings.instance.keepAlive) {
+    // (disconnected by the user: nothing to keep up until they connect again)
+    if (client == null || client.disconnected || !AppSettings.instance.keepAlive) {
       BackgroundService.stop();
       return;
     }
@@ -193,6 +195,7 @@ class _ZellijRemoteAppState extends State<ZellijRemoteApp> with WidgetsBindingOb
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     AppSettings.instance.removeListener(_onSettings);
+    BackgroundService.onDisconnect = null;
     BackgroundService.stop();
     _notices?.cancel();
     _taps?.cancel();

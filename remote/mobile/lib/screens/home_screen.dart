@@ -196,7 +196,7 @@ class _HomeScreenState extends State<HomeScreen> {
             },
             onNewSession: () {
               Navigator.pop(context);
-              openNewAgentSession(context, client);
+              openNewAgentSession(context, client, onChat: _openChat);
             },
             title: _hostTitle(),
             menu: _linkMenu(),
@@ -242,7 +242,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 FilledButton.icon(
                   icon: const Icon(Icons.add),
                   label: const Text('New session'),
-                  onPressed: () => openNewAgentSession(context, client),
+                  onPressed: () => openNewAgentSession(context, client, onChat: _openChat),
                 ),
               ]),
             ),
@@ -310,7 +310,10 @@ class _HomeScreenState extends State<HomeScreen> {
     String? text;
     var warning = true;
     VoidCallback? action;
-    if (client.status == LinkStatus.offline) {
+    if (client.disconnected) {
+      text = 'Disconnected. Tap to connect.';
+      action = client.reconnect;
+    } else if (client.status == LinkStatus.offline) {
       text = '${client.linkDetail ?? 'Cannot reach the server, retrying…'} Tap to reconnect now.';
       action = client.reconnect;
     } else if (!client.hostOnline && client.status == LinkStatus.connected) {
@@ -451,23 +454,29 @@ class _SidebarState extends State<_Sidebar> {
   /// A row of the sidebar: rounded, highlighted when it is what is shown.
   Widget _row({required Widget leading, required String title, String? subtitle, required bool selected, VoidCallback? onTap, bool dim = false}) {
     final theme = Theme.of(context);
+    // (its own Material: a ListTile paints its selected color and ripple on the nearest one, which
+    // would otherwise be the drawer's, outside the list - and stay put while the list stretches
+    // on overscroll)
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
-      child: ListTile(
-        dense: subtitle != null,
-        selected: selected,
-        selectedTileColor: theme.colorScheme.surfaceContainerHighest,
-        selectedColor: theme.colorScheme.onSurface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        leading: leading,
-        title: Text(
-          title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: dim ? TextStyle(color: theme.colorScheme.outline) : null,
+      child: Material(
+        type: MaterialType.transparency,
+        child: ListTile(
+          dense: subtitle != null,
+          selected: selected,
+          selectedTileColor: theme.colorScheme.surfaceContainerHighest,
+          selectedColor: theme.colorScheme.onSurface,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          leading: leading,
+          title: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: dim ? TextStyle(color: theme.colorScheme.outline) : null,
+          ),
+          subtitle: subtitle == null ? null : Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+          onTap: onTap,
         ),
-        subtitle: subtitle == null ? null : Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-        onTap: onTap,
       ),
     );
   }
@@ -584,6 +593,8 @@ class _SidebarState extends State<_Sidebar> {
           }),
           title: session.name,
           subtitle: [
+            // (the Zellij session it runs in)
+            if (session.zellijSession case final zellij? when zellij.isNotEmpty) zellij,
             if (session.activity != null && session.isLive) session.activity!,
             if (session.updated != null) formatAgo(session.updated!),
           ].join(' · '),

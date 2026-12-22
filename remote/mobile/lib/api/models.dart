@@ -538,3 +538,65 @@ class TranscriptPiece {
         more: json['more'] == true,
       );
 }
+
+/// A folder on the computer, as `fs.list` tells it.
+class FolderListing {
+  FolderListing({
+    required this.path,
+    required this.parent,
+    required this.separator,
+    required this.home,
+    required this.entries,
+    required this.more,
+  });
+
+  final String path;
+
+  /// The folder it is in (none at the root of a drive).
+  final String? parent;
+
+  /// The computer's (`\` on Windows).
+  final String separator;
+  final String home;
+
+  /// The folders first, then by name.
+  final List<FolderEntry> entries;
+
+  /// Whether there were more entries than listed.
+  final bool more;
+
+  Iterable<FolderEntry> get folders => entries.where((e) => e.dir);
+
+  /// The path of an entry in it.
+  String pathOf(String name) => path.endsWith(separator) ? '$path$name' : '$path$separator$name';
+
+  factory FolderListing.fromJson(Map<String, dynamic> json) => FolderListing(
+        path: json['path'] as String? ?? '',
+        parent: json['parent'] as String?,
+        separator: json['separator'] as String? ?? '/',
+        home: json['home'] as String? ?? '',
+        entries: [
+          for (final e in json['entries'] as List? ?? const [])
+            FolderEntry.fromJson(Map<String, dynamic>.from(e as Map)),
+        ],
+        more: json['more'] == true,
+      );
+}
+
+class FolderEntry {
+  FolderEntry({required this.name, required this.dir, this.size, this.modified});
+
+  final String name;
+  final bool dir;
+  final int? size;
+  final DateTime? modified;
+
+  factory FolderEntry.fromJson(Map<String, dynamic> json) => FolderEntry(
+        name: json['name'] as String? ?? '',
+        dir: json['dir'] == true,
+        size: (json['size'] as num?)?.toInt(),
+        modified: json['modified'] is num
+            ? DateTime.fromMillisecondsSinceEpoch((json['modified'] as num).toInt() * 1000)
+            : null,
+      );
+}

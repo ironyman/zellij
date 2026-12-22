@@ -6,6 +6,7 @@ import '../api/client.dart';
 import '../api/models.dart';
 import '../app_settings.dart';
 import '../widgets.dart';
+import 'folder_picker.dart';
 import 'terminal_screen.dart';
 
 class ZellijScreen extends StatefulWidget {
@@ -18,7 +19,6 @@ class ZellijScreen extends StatefulWidget {
 
 class _ZellijScreenState extends State<ZellijScreen> {
   Future<List<ZellijSession>>? _sessions;
-  bool _showExited = false;
 
   @override
   void initState() {
@@ -62,6 +62,22 @@ class _ZellijScreenState extends State<ZellijScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return Stack(children: [
+      _sessionList(context),
+      Positioned(
+        right: 16,
+        bottom: 16,
+        child: FloatingActionButton.extended(
+          heroTag: 'new-zellij-session',
+          onPressed: _online ? () => startZellijSession(context, widget.client, onStarted: _reload) : null,
+          icon: const Icon(Icons.add),
+          label: const Text('New session'),
+        ),
+      ),
+    ]);
+  }
+
+  Widget _sessionList(BuildContext context) {
     return RefreshIndicator(
       onRefresh: () async {
         _reload();
@@ -85,33 +101,78 @@ class _ZellijScreenState extends State<ZellijScreen> {
               EmptyState(icon: Icons.error_outline, text: '${snapshot.error}\nPull to retry.'),
             ]);
           }
-          final all = snapshot.data!;
-          final sessions = all.where((s) => _showExited || !s.exited).toList();
-          final exited = all.where((s) => s.exited).length;
+          final sessions = snapshot.data!;
           return ListView(children: [
-            if (exited > 0)
-              SwitchListTile(
-                dense: true,
-                title: Text('Show exited sessions ($exited)'),
-                value: _showExited,
-                onChanged: (value) => setState(() => _showExited = value),
-              ),
             if (sessions.isEmpty) const EmptyState(icon: Icons.terminal, text: 'No running Zellij sessions.'),
             for (final session in sessions)
               ListTile(
-                leading: Icon(session.exited ? Icons.history : Icons.terminal),
+                leading: const Icon(Icons.terminal),
                 title: Text(session.name),
-                subtitle: session.exited ? const Text('Exited') : null,
-                enabled: !session.exited,
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute(builder: (_) => PanesScreen(client: widget.client, session: session.name)),
                 ),
               ),
+            // (room for the button)
+            const SizedBox(height: 88),
           ]);
         },
       ),
+    );
+  }
+}
+
+/// Starts a new Zellij session on the computer, in the background (its name asked for), and then
+/// opens its panes. [onStarted] is told once it runs (eg. to list the sessions again).
+Future<void> startZellijSession(BuildContext context, RemoteClient client, {VoidCallback? onStarted}) async {
+  final name = await showDialog<String>(context: context, builder: (_) => const _NewSessionDialog());
+  if (name == null || !context.mounted) return;
+  final messenger = ScaffoldMessenger.of(context);
+  final navigator = Navigator.of(context);
+  messenger.showSnackBar(SnackBar(content: Text(name.isEmpty ? 'Starting a session…' : 'Starting $name…')));
+  try {
+    final started = await client.startSession(name);
+    messenger.hideCurrentSnackBar();
+    onStarted?.call();
+    navigator.push(MaterialPageRoute(builder: (_) => PanesScreen(client: client, session: started)));
+  } catch (e) {
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(SnackBar(content: Text('Could not start it: $e')));
+  }
+}
+
+/// Asks for a new session's name (empty: the computer makes one up).
+class _NewSessionDialog extends StatefulWidget {
+  const _NewSessionDialog();
+
+  @override
+  State<_NewSessionDialog> createState() => _NewSessionDialogState();
+}
+
+class _NewSessionDialogState extends State<_NewSessionDialog> {
+  final _name = TextEditingController();
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('New Zellij session'),
+      content: TextField(
+        controller: _name,
+        autofocus: true,
+        decoration: const InputDecoration(labelText: 'Name', helperText: 'Optional: one is made up'),
+        onSubmitted: (_) => Navigator.pop(context, _name.text.trim()),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(context, _name.text.trim()), child: const Text('Start')),
+      ],
     );
   }
 }
@@ -127,7 +188,7 @@ Future<void> openNewTab(
 }) async {
   final asked = await showDialog<({String name, String cwd})>(
     context: context,
-    builder: (_) => _NewTabDialog(cwd: cwd ?? ''),
+    builder: (_) => _NewTabDialog(client: client, cwd: cwd ?? ''),
   );
   if (asked == null || !context.mounted) return;
   final messenger = ScaffoldMessenger.of(context);
@@ -156,7 +217,8 @@ Future<void> openNewTab(
 }
 
 class _NewTabDialog extends StatefulWidget {
-  const _NewTabDialog({required this.cwd});
+  const _NewTabDialog({required this.client, required this.cwd});
+  final RemoteClient client;
   final String cwd;
 
   @override
@@ -187,12 +249,10 @@ class _NewTabDialogState extends State<_NewTabDialog> {
           decoration: const InputDecoration(labelText: 'Name (optional)'),
           textInputAction: TextInputAction.next,
         ),
-        TextField(
+        FolderField(
+          client: widget.client,
           controller: _cwd,
-          decoration: const InputDecoration(
-            labelText: 'Folder (optional)',
-            helperText: 'On the computer; ~ is the home folder',
-          ),
+          helperText: 'On the computer; ~ is the home folder',
           onSubmitted: (_) => _open(),
         ),
       ]),

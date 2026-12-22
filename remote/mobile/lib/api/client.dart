@@ -187,9 +187,32 @@ class RemoteClient extends ChangeNotifier {
   /// Tries the direct connection again (eg. when the app comes back, or on the user's ask).
   void retryDirect() => _link?.retryDirect();
 
+  /// Set when the user disconnected (see [disconnect]), until they connect again.
+  bool disconnected = false;
+
+  /// Closes the link on the user's ask (the background notification's Disconnect button): it
+  /// stops retrying too, until [reconnect]. The panes followed wait to be attached again.
+  void disconnect() {
+    if (disconnected) return;
+    _sessionLost('disconnected');
+    _started = false;
+    _subscription?.cancel();
+    _subscription = null;
+    _link?.close();
+    _link = null;
+    disconnected = true;
+    path = null;
+    stage = 'offline';
+    status = LinkStatus.offline;
+    linkDetail = 'Disconnected';
+    hostOnline = false;
+    notifyListeners();
+  }
+
   /// Starts the link over, as restarting the app would: for when it seems stuck. What was asked
   /// of the last session fails, and the panes followed in it are attached again once connected.
   void reconnect() {
+    disconnected = false;
     final link = _link;
     if (link == null) {
       // (it never started: eg. the native client failed to)
@@ -453,13 +476,14 @@ class RemoteClient extends ChangeNotifier {
   List<ZellijSession>? lastSessions;
   final Map<String, List<ZellijPane>> lastPanes = {};
 
+  /// The running Zellij sessions (exited ones are left out: the phone does not offer them).
   Future<List<ZellijSession>> zellijSessions() async {
     final result = await request('zellij.sessions') as Map;
     final sessions = [
       for (final s in result['sessions'] as List) ZellijSession.fromJson(Map<String, dynamic>.from(s as Map)),
-    ];
+    ].where((s) => !s.exited).toList();
     lastSessions = sessions;
-    lastPanes.removeWhere((name, _) => !sessions.any((s) => s.name == name && !s.exited));
+    lastPanes.removeWhere((name, _) => !sessions.any((s) => s.name == name));
     return sessions;
   }
 
@@ -524,6 +548,17 @@ class RemoteClient extends ChangeNotifier {
   /// Opens a new tab running an AI agent ([agent] is `claude`, `codex`, `opencode` or
   /// `antigravity`) in a Zellij session, in [cwd] when given (`~` is the home folder on the
   /// host), else in the folder of the session's focused pane; returns its panes.
+  /// Starts a new Zellij session in the background on the computer (no name: the computer makes
+  /// one up). Returns its name, once it runs.
+  Future<String> startSession([String? name]) async {
+    final result = await request('zellij.start_session', {
+      if (name != null && name.trim().isNotEmpty) 'session': name.trim(),
+    }) as Map;
+    final started = result['session'] as String;
+    unawaited(zellijSessions().catchError((Object _) => <ZellijSession>[]));
+    return started;
+  }
+
   Future<List<ZellijPane>> newAgentTab(String session, String agent, {String? cwd}) async {
     final result = await request('zellij.new_agent_tab', {
       'session': session,
@@ -585,6 +620,13 @@ class RemoteClient extends ChangeNotifier {
     try {
       await request('pane.detach', {'sub': follow.sub});
     } catch (_) {}
+  }
+
+  /// What is in a folder on the computer (`~`, or nothing, is the home folder; a relative path
+  /// is in it): for picking where a new tab or session starts.
+  Future<FolderListing> listFolder(String path) async {
+    final result = await request('fs.list', {'path': path}) as Map;
+    return FolderListing.fromJson(Map<String, dynamic>.from(result));
   }
 
   /// The images, videos and text files whose paths a pane shows, nearest to [row] and [column]

@@ -14,6 +14,16 @@ class BackgroundService {
 
   static String? _shown;
 
+  /// What the notification's Disconnect button does (it closes the link, so it stops retrying).
+  static set onDisconnect(void Function()? disconnect) {
+    if (!supported) return;
+    _channel.setMethodCallHandler(disconnect == null
+        ? null
+        : (call) async {
+            if (call.method == 'disconnect') disconnect();
+          });
+  }
+
   /// Starts the service, or changes what its notification says.
   static Future<void> show(String title, String text) async {
     if (!supported) return;

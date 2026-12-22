@@ -21,7 +21,10 @@ class MainActivity : FlutterActivity() {
                 }
             }
         // staying connected in the background (see KeepAliveService, lib/background_service.dart)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zellij_remote/keep_alive")
+        val keepAlive = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zellij_remote/keep_alive")
+        // (the notification's Disconnect button; the service calls it on the main thread)
+        KeepAliveService.onDisconnect = { keepAlive.invokeMethod("disconnect", null) }
+        keepAlive
             .setMethodCallHandler { call, result ->
                 try {
                     when (call.method) {
@@ -56,6 +59,11 @@ class MainActivity : FlutterActivity() {
                     result.error("keep_alive", e.message, null)
                 }
             }
+    }
+
+    override fun onDestroy() {
+        KeepAliveService.onDisconnect = null
+        super.onDestroy()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

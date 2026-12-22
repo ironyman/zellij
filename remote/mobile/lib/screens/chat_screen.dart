@@ -517,6 +517,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   // the screen
 
+  /// "wise-cactus · pane 3", or where it runs when not in a Zellij pane.
+  static String _whereItRuns(ClaudeSession session) {
+    final zellij = session.zellijSession;
+    if (zellij == null || zellij.isEmpty) return 'Not in Zellij';
+    return session.pane == null ? zellij : '$zellij · pane ${session.pane}';
+  }
+
   void _about(ClaudeSession session) => Navigator.push(
         context,
         MaterialPageRoute(builder: (_) => SessionScreen(client: client, sessionId: session.id)),
@@ -584,8 +591,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         Icon(_isAgent ? Icons.account_tree_outlined : look.icon, size: 16, color: _isAgent ? null : look.color),
         const SizedBox(width: 6),
         Flexible(
-          child: Text(_isAgent ? (widget.title ?? 'Sub agent of ${session.name}') : session.name,
-              overflow: TextOverflow.ellipsis),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(_isAgent ? (widget.title ?? 'Sub agent of ${session.name}') : session.name,
+                overflow: TextOverflow.ellipsis, style: const TextStyle(height: 1.15)),
+            // where it runs: the Zellij session and pane, as the terminal's title bar says it
+            Text(_whereItRuns(session),
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    height: 1.1,
+                    fontSize: 11,
+                    fontWeight: FontWeight.normal,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          ]),
         ),
       ]),
       onTitle: () => _about(session),
