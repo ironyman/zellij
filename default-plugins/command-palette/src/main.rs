@@ -1717,9 +1717,22 @@ impl State {
                     panel.changes_commit = Some(std::mem::take(&mut panel.input));
                     return true;
                 },
-                // the diff of the selected file under it (or no longer)
+                // the diff of the selected file beside or under the files (or no longer)
                 BareKey::Tab if key.has_no_modifiers() && panel.changes_commit.is_none() => {
                     self.toggle_inline_diff(panel);
+                    return true;
+                },
+                // (while a diff is shown, it follows the selected file)
+                BareKey::Up | BareKey::Down
+                    if key.has_no_modifiers()
+                        && panel.changes_commit.is_none()
+                        && self
+                            .git_changes
+                            .as_ref()
+                            .map_or(false, |repo| repo.open.is_some()) =>
+                {
+                    self.move_selection(panel, if key.bare_key == BareKey::Up { -1 } else { 1 });
+                    self.open_selected_diff(panel, false);
                     return true;
                 },
                 BareKey::PageDown | BareKey::PageUp
@@ -3998,7 +4011,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                             } else if picker == Picker::Changes && panel.changes_commit.is_some() {
                                 "  (type the commit's message: <Enter> commits all the changes, <Esc> cancels)"
                             } else if picker == Picker::Changes {
-                                "  <Tab> diff here  <PgUp/PgDn> scroll it  <Ctrl e> edit  <Alt c> commit"
+                                "  <Tab> diff  <PgUp/PgDn> scroll it  <Ctrl e> edit  <Alt c> commit"
                             } else {
                                 ""
                             },
@@ -4727,8 +4740,12 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             query_words(&panel.input)
         }
     }
-    /// Shows the diff of the selected changed file under it, or no longer.
+    /// Shows the diff of the selected changed file, or no longer.
     fn toggle_inline_diff(&mut self, panel: &mut Panel) {
+        self.open_selected_diff(panel, true);
+    }
+    /// Shows the diff of the selected changed file (no longer, if `toggle` and it is shown).
+    fn open_selected_diff(&mut self, panel: &mut Panel, toggle: bool) {
         let words = self.changes_words(panel);
         let Some(repo) = self.git_changes.as_mut() else {
             return;
@@ -4739,20 +4756,25 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         else {
             return;
         };
-        panel.diff_scroll = 0;
         if repo.open.as_deref() == Some(change.path.as_str()) {
-            repo.open = None;
-            repo.diff = None;
+            if toggle {
+                panel.diff_scroll = 0;
+                repo.open = None;
+                repo.diff = None;
+            }
             return;
         }
+        panel.diff_scroll = 0;
         repo.open = Some(change.path.clone());
         repo.diff = None;
         let root = repo.root_folder().to_owned();
         changes::start_diff(&repo.folder, &root, &change.path, change.is_untracked());
     }
     /// The "Git changes" page: a row for each changed file (its status letter, folder and name,
-    /// lines added and removed), the diff of one open under it, with line numbers.
-    fn render_changes(&self, panel: &mut Panel, height: usize, cols: usize) {
+    /// lines added and removed), and the diff of the one open (with line numbers) beside them on
+    /// a wide page, under them on a tall one (eg. docked).
+    fn render_changes(&self, panel: &mut Panel, height: usize, page_cols: usize) {
+        let cols = page_cols;
         let Some(repo) = self.git_changes.as_ref() else {
             let text = Text::from(truncate(" Reading the repository…", cols)).dim_all();
             print_text_with_coordinates(text, 0, 2, Some(cols), None);
@@ -4771,27 +4793,13 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             print_text_with_coordinates(text, 0, 2, Some(cols), None);
             return;
         }
-        // (the open diff takes most of the page at most, the files around it stay in view)
-        let diff_room = (height * 2 / 3).max(3);
-        let open_index = shown
-            .iter()
-            .position(|change| repo.open.as_deref() == Some(change.path.as_str()));
-        let diff_lines: &[changes::DiffLine] = repo.diff.as_deref().unwrap_or(&[]);
-        let diff_rows = match open_index {
-            Some(_) if repo.diff.is_none() => 1,
-            Some(_) => diff_lines.len().max(1).min(diff_room),
-            None => 0,
-        };
-        let heights: Vec<usize> = (0..shown.len())
-            .map(|index| {
-                1 + if Some(index) == open_index {
-                    diff_rows
-                } else {
-                    0
-                }
-            })
-            .collect();
-        clamp_scroll_rows(panel, &heights, height);
+        let open = repo
+            .open
+            .as_deref()
+            .filter(|path| shown.iter().any(|change| change.path == *path));
+        let layout = ChangesLayout::of(page_cols, height, open.is_some());
+        let (cols, height) = (layout.list_cols, layout.list_rows);
+        clamp_scroll(panel, shown.len(), height);
         let mut y = 0;
         for (index, change) in shown.iter().enumerate().skip(panel.scroll_offset) {
             if y >= height {
@@ -4863,27 +4871,44 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 text = text.selected();
             }
             print_text_with_coordinates(text, 0, 2 + y, Some(cols), None);
-            let first_row = y;
+            panel.add_hit(2 + y, 1, index);
             y += 1;
-            if Some(index) == open_index {
-                if repo.diff.is_none() {
-                    let text = Text::from(truncate("     reading the diff…", cols)).dim_all();
-                    print_text_with_coordinates(text, 0, 2 + y, Some(cols), None);
-                    y += 1;
-                } else {
-                    let scroll = panel
-                        .diff_scroll
-                        .min(diff_lines.len().saturating_sub(diff_rows));
-                    for diff_line in diff_lines.iter().skip(scroll).take(diff_rows) {
-                        if y >= height {
-                            break;
-                        }
-                        print_diff_line(diff_line, 2 + y, cols);
-                        y += 1;
-                    }
-                }
+        }
+        if let (Some(path), Some(diff)) = (open, layout.diff) {
+            self.render_open_diff(panel, path, &diff);
+        }
+    }
+    /// The diff of the open file of the "Git changes" page, in its part of the page: a line with
+    /// its name (the border with the files), then the diff, scrolled.
+    fn render_open_diff(&self, panel: &Panel, path: &str, area: &DiffArea) {
+        let Some(repo) = self.git_changes.as_ref() else {
+            return;
+        };
+        let (x, y, cols, rows) = (area.x, 2 + area.y, area.cols, area.rows);
+        if area.beside {
+            // (the border between the files and the diff)
+            for row in 0..rows + 1 {
+                let text = Text::from("│").dim_all();
+                print_text_with_coordinates(text, x - 1, y + row, Some(1), None);
             }
-            panel.add_hit(2 + first_row, 1, index);
+        }
+        let name = format!(" {} ", path);
+        let rule = if area.beside {
+            format!("{:<cols$}", truncate(&name, cols))
+        } else {
+            let name = truncate(&name, cols.saturating_sub(2));
+            let fill = cols.saturating_sub(2 + name.chars().count());
+            format!("──{}{}", name, "─".repeat(fill))
+        };
+        print_text_with_coordinates(Text::from(rule.as_str()).dim_all(), x, y, Some(cols), None);
+        let Some(lines) = repo.diff.as_deref() else {
+            let text = Text::from(truncate("     reading the diff…", cols)).dim_all();
+            print_text_with_coordinates(text, x, y + 1, Some(cols), None);
+            return;
+        };
+        let scroll = panel.diff_scroll.min(lines.len().saturating_sub(rows));
+        for (row, line) in lines.iter().skip(scroll).take(rows).enumerate() {
+            print_diff_line(line, x, y + 1 + row, cols);
         }
     }
     fn render_changes_header(&self, cols: usize) {
@@ -9426,7 +9451,7 @@ fn mark_color(text: Text, section: agent_status::Section, range: std::ops::Range
 
 /// A line of a diff on the "Git changes" page: its line number (the new one, or the old one of
 /// a removed line), its sign and its text, coloured.
-fn print_diff_line(line: &changes::DiffLine, y: usize, cols: usize) {
+fn print_diff_line(line: &changes::DiffLine, x: usize, y: usize, cols: usize) {
     use changes::DiffLine;
     let (number, sign, body) = match line {
         DiffLine::Hunk(text) => {
@@ -9435,7 +9460,7 @@ fn print_diff_line(line: &changes::DiffLine, y: usize, cols: usize) {
             )
             .color_range(1, 0..cols.min(5 + text.chars().count()))
             .dim_all();
-            print_text_with_coordinates(text, 0, y, Some(cols), None);
+            print_text_with_coordinates(text, x, y, Some(cols), None);
             return;
         },
         DiffLine::Note(text) => {
@@ -9443,7 +9468,7 @@ fn print_diff_line(line: &changes::DiffLine, y: usize, cols: usize) {
                 format!("{:<cols$}", truncate(&format!("     {}", text), cols)).as_str(),
             )
             .dim_all();
-            print_text_with_coordinates(text, 0, y, Some(cols), None);
+            print_text_with_coordinates(text, x, y, Some(cols), None);
             return;
         },
         DiffLine::Added { new, text } => (*new, '+', text),
@@ -9459,7 +9484,69 @@ fn print_diff_line(line: &changes::DiffLine, y: usize, cols: usize) {
         '-' => text.error_color_range(5..len),
         _ => text,
     };
-    print_text_with_coordinates(text, 0, y, Some(cols), None);
+    print_text_with_coordinates(text, x, y, Some(cols), None);
+}
+
+/// Where the "Git changes" page puts the files, and the open diff: beside them when the page is
+/// wide (a terminal cell is about twice as tall as wide), under them when it is tall.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ChangesLayout {
+    list_cols: usize,
+    list_rows: usize,
+    diff: Option<DiffArea>,
+}
+
+/// The open diff's part of the "Git changes" page (its first row is the file's name), from the
+/// page's top left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DiffArea {
+    x: usize,
+    y: usize,
+    cols: usize,
+    /// the diff's rows (under its name)
+    rows: usize,
+    beside: bool,
+}
+
+impl ChangesLayout {
+    fn of(cols: usize, rows: usize, open: bool) -> Self {
+        let whole = ChangesLayout {
+            list_cols: cols,
+            list_rows: rows,
+            diff: None,
+        };
+        if !open || rows < 4 {
+            return whole;
+        }
+        if cols >= 2 * rows && cols >= 80 {
+            // (the files get two fifths, at least what a path needs)
+            let list_cols = (cols * 2 / 5).clamp(30, cols - 40);
+            ChangesLayout {
+                list_cols,
+                list_rows: rows,
+                diff: Some(DiffArea {
+                    x: list_cols + 1,
+                    y: 0,
+                    cols: cols - list_cols - 1,
+                    rows: rows - 1,
+                    beside: true,
+                }),
+            }
+        } else {
+            let list_rows = (rows / 2).max(2);
+            ChangesLayout {
+                list_cols: cols,
+                list_rows,
+                diff: Some(DiffArea {
+                    x: 0,
+                    y: list_rows,
+                    cols,
+                    rows: rows - list_rows - 1,
+                    beside: false,
+                }),
+            }
+        }
+    }
 }
 
 fn render_no_matches(cols: usize) {
