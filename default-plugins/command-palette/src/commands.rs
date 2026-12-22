@@ -192,6 +192,33 @@ const COMMANDS: &[(&str, &str, &str)] = &[
         "pane",
         "TogglePaneSticky",
     ),
+    // docked panes are shown in every tab, see docs/DOCKS.md
+    ("Dock pane on the left", "pane", r#"DockPane "left""#),
+    ("Dock pane on the right", "pane", r#"DockPane "right""#),
+    ("Dock pane at the bottom", "pane", r#"DockPane "bottom""#),
+    ("Undock pane (float it again)", "pane", "UndockPane"),
+    ("Show or hide the left dock", "pane", r#"ToggleDock "left""#),
+    (
+        "Show or hide the right dock",
+        "pane",
+        r#"ToggleDock "right""#,
+    ),
+    (
+        "Show or hide the bottom dock",
+        "pane",
+        r#"ToggleDock "bottom""#,
+    ),
+    // strider, Zellij's file browser: docked, it opens files in a floating editor and stays
+    (
+        "File tree",
+        "pane",
+        r#"LaunchOrFocusPlugin "zellij:strider" { floating true; move_to_focused_tab true; }"#,
+    ),
+    (
+        "File tree docked on the left",
+        "pane",
+        r#"LaunchOrFocusPlugin "zellij:strider" { floating true; move_to_focused_tab true; dock "left"; }"#,
+    ),
     ("Toggle pane frames", "pane", "TogglePaneFrames"),
     (
         "Rename pane",
@@ -370,14 +397,21 @@ pub fn all() -> Vec<Command> {
             Picker::Layouts => "New tab from layout",
             Picker::Tasks => "Show AI tasks",
             Picker::Projects => "Show git projects",
-            Picker::Agents => "Show agents (search all AI conversations)",
+            Picker::Agents => "Agent search (search all AI conversations)",
+            Picker::Changes => "Show git changes (of the focused terminal's repository)",
+            Picker::Inbox => "Show inbox (what is waiting for you)",
+            Picker::Status => {
+                "Agent status (the AI agents in panes: needs you, done, working, idle)"
+            },
         },
         category: match picker {
             Picker::Tabs | Picker::Layouts => "tab",
             Picker::Panes | Picker::TabPanes => "pane",
             Picker::Sessions => "session",
             Picker::Tasks | Picker::Agents => "ai",
-            Picker::Projects => "git",
+            Picker::Projects | Picker::Changes => "git",
+            Picker::Inbox => "pane",
+            Picker::Status => "ai",
         },
         kind: CommandKind::Pick(*picker),
     }));

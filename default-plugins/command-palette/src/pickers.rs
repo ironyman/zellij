@@ -22,10 +22,16 @@ pub enum Picker {
     Projects,
     // the conversations of the AI agents on this machine, see `agents`
     Agents,
+    // the changed files of the focused terminal's git repository, see `changes`
+    Changes,
+    // the panes waiting for the user, see `inbox`
+    Inbox,
+    // the AI agents running in panes, by what they need, see `agent_status`
+    Status,
 }
 
 impl Picker {
-    pub const ALL: [Picker; 8] = [
+    pub const ALL: [Picker; 11] = [
         Picker::Tabs,
         Picker::Panes,
         Picker::TabPanes,
@@ -34,6 +40,9 @@ impl Picker {
         Picker::Tasks,
         Picker::Agents,
         Picker::Projects,
+        Picker::Changes,
+        Picker::Inbox,
+        Picker::Status,
     ];
     pub fn title(self) -> &'static str {
         match self {
@@ -44,7 +53,10 @@ impl Picker {
             Picker::Layouts => "Layouts",
             Picker::Tasks => "AI tasks",
             Picker::Projects => "Git projects",
-            Picker::Agents => "Agents",
+            Picker::Agents => "Agent search",
+            Picker::Changes => "Git changes",
+            Picker::Inbox => "Inbox",
+            Picker::Status => "Agent status",
         }
     }
     /// The name of the message that opens the palette on this page, so that it can be bound to a
@@ -59,6 +71,9 @@ impl Picker {
             Picker::Tasks => "show_ai_tasks",
             Picker::Projects => "show_git_projects",
             Picker::Agents => "show_agents",
+            Picker::Changes => "show_git_changes",
+            Picker::Inbox => "show_inbox",
+            Picker::Status => "show_agent_status",
         }
     }
     pub fn from_message(name: &str) -> Option<Picker> {
@@ -73,6 +88,9 @@ impl Picker {
             Picker::Tasks => "tasks",
             Picker::Projects => "projects",
             Picker::Agents => "conversations",
+            Picker::Changes => "changed files",
+            Picker::Inbox => "waiting",
+            Picker::Status => "agents",
         }
     }
     pub fn enter_hint(self) -> &'static str {
@@ -83,11 +101,16 @@ impl Picker {
             Picker::Tasks => "open/run/resume",
             Picker::Projects => "new tab",
             Picker::Agents => "preview",
+            Picker::Changes => "diff",
+            Picker::Inbox | Picker::Status => "go to",
         }
     }
     /// Whether Tab goes to the selected item while keeping the palette open.
     pub fn can_peek(self) -> bool {
-        matches!(self, Picker::Tabs | Picker::Panes | Picker::TabPanes)
+        matches!(
+            self,
+            Picker::Tabs | Picker::Panes | Picker::TabPanes | Picker::Inbox | Picker::Status
+        )
     }
     /// What Ctrl x does to the selected item, if anything.
     pub fn remove_hint(self) -> Option<&'static str> {
@@ -98,15 +121,23 @@ impl Picker {
             Picker::Tasks => Some("delete"),
             Picker::Projects => Some("forget"),
             Picker::Agents => None,
+            Picker::Changes => None,
+            Picker::Inbox | Picker::Status => Some("mute"),
         }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
-    Tab { position: usize, tab_id: usize },
+    Tab {
+        position: usize,
+        tab_id: usize,
+    },
     Pane(PaneId),
-    Session { name: String, current: bool },
+    Session {
+        name: String,
+        current: bool,
+    },
     // an exited session that can be resurrected
     DeadSession(String),
     NewSession(String),
@@ -119,7 +150,17 @@ pub enum Target {
     // a git project, by path
     Project(String),
     // a conversation with an AI agent, see `agents`
-    Agent { agent: String, id: String },
+    Agent {
+        agent: String,
+        id: String,
+    },
+    // a changed file of a git repository (its full path), see `changes`
+    Change {
+        path: String,
+        root: String,
+        untracked: bool,
+        deleted: bool,
+    },
 }
 
 #[derive(Debug, Clone)]

@@ -241,7 +241,7 @@ impl MenuItem {
     /// What it says (an AI task says what the task is, see `item_text`).
     pub fn label(&self) -> &'static str {
         match self {
-            MenuItem::ShowAgents => "Show agents",
+            MenuItem::ShowAgents => "Agent search",
             MenuItem::ShowAiTasks => "Show AI tasks",
             MenuItem::ShowClaudeUsage => "Show Claude usage",
             MenuItem::GoToAiTask(_) => "AI task",

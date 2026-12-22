@@ -1,8 +1,11 @@
+mod agent_status;
 mod agents;
 mod bridge_panel;
+mod changes;
 mod claude_sessions;
 mod commands;
 mod detected_paths;
+mod inbox;
 mod notify;
 mod pickers;
 mod projects;
@@ -38,8 +41,13 @@ const MIN_ROWS: usize = 14;
 // how often AI tasks are checked (whether one is due, or the usage one waits for is available),
 // in seconds
 const TASK_CHECK_INTERVAL: f64 = 10.0;
+/// Narrower than this (eg. docked), the Agents page puts what doesn't fit next to a title on rows
+/// under it.
+const NARROW_AGENT_ROWS: usize = 70;
 /// How often the Zellij Remote panel reads the bridge's status again, while it is open.
 const BRIDGE_PANEL_INTERVAL: f64 = 4.0;
+/// How often the "Agent status" page is drawn again while open (its spinner, its times).
+const AGENT_STATUS_INTERVAL: f64 = 1.0;
 // how often the local offset from UTC is checked again (eg. for daylight saving time), in checks
 const OFFSET_CHECK_EVERY: u64 = 240;
 // how often the processes of the live Claude sessions are checked (whether they are still
@@ -235,6 +243,8 @@ struct Panel {
     captured_key: Option<KeyWithModifier>,
     // the client the pane is shown to (eg. to know which tab is theirs)
     client_id: Option<ClientId>,
+    // whether its pane is docked (see `is_docked`), as of its last render: eg. for its key hints
+    docked: bool,
     // opened right on a page (with its own keybinding), so going back closes the pane rather
     // than showing the commands
     close_on_back: bool,
@@ -251,6 +261,12 @@ struct Panel {
     return_mode: Option<InputMode>,
     // where the entries of the list were last rendered, to select them by clicking
     hits: Vec<Hit>,
+    // the section headers of the "Agent status" page: their row, and their key (to fold them)
+    header_hits: Vec<(usize, String)>,
+    // on the "Git changes" page: typing the message of a commit (what was typed before, to go
+    // back to), and how far down the diff shown under a file is scrolled
+    changes_commit: Option<String>,
+    diff_scroll: usize,
     // what was typed into the commands and the one selected, while on another page, to go back
     // to them as they were (see `set_view`)
     palette_back: Option<(String, usize)>,
@@ -295,6 +311,7 @@ impl Default for Panel {
             scroll_offset: 0,
             captured_key: None,
             client_id: None,
+            docked: false,
             close_on_back: false,
             task_filter: None,
             keys_shown: None,
@@ -302,6 +319,9 @@ impl Default for Panel {
             help_mode: None,
             return_mode: None,
             hits: vec![],
+            header_hits: vec![],
+            changes_commit: None,
+            diff_scroll: 0,
             palette_back: None,
             bridge: bridge_panel::BridgePanel::default(),
             agent_filters: agents::Filters::default(),
@@ -417,6 +437,17 @@ struct State {
     projects: Vec<zellij_utils::git_projects::GitProject>,
     // what is known about projects, by path, from when their details were shown
     project_stats: BTreeMap<String, projects::Stats>,
+    // the "Git changes" page's repository (see `changes`), and the folder and time `git status`
+    // last started for it
+    git_changes: Option<changes::Repo>,
+    git_changes_started: Option<(String, u64)>,
+    // the AI agents in panes, for the "Agent status" page (see `agent_status`)
+    agent_status: agent_status::AgentStatus,
+    // how that page puts them together, and its folded sections (the keys of their headers)
+    agent_status_grouping: agent_status::Grouping,
+    agent_status_folded: std::collections::BTreeSet<String>,
+    // the step of the working agents' spinner
+    agent_status_frame: usize,
     // what the Zellij Remote panels show of the bridge (see `bridge_panel`)
     bridge: bridge_panel::BridgeInfo,
     // its status is being read
@@ -532,6 +563,12 @@ impl Default for State {
             session_stats: BTreeMap::new(),
             projects: vec![],
             project_stats: BTreeMap::new(),
+            git_changes: None,
+            git_changes_started: None,
+            agent_status: agent_status::AgentStatus::default(),
+            agent_status_grouping: agent_status::Grouping::default(),
+            agent_status_folded: std::collections::BTreeSet::new(),
+            agent_status_frame: 0,
             bridge: bridge_panel::BridgeInfo::default(),
             bridge_reading: false,
             bridge_restart: false,
@@ -677,6 +714,9 @@ impl ZellijSharedPlugin for State {
             // (the sessions record projects as their panes go to them)
             self.projects = projects::load();
         }
+        if panel.view == View::Pick(Picker::Changes) {
+            self.refresh_git_changes();
+        }
         if matches!(
             panel.view,
             View::Pick(Picker::Agents)
@@ -692,6 +732,7 @@ impl ZellijSharedPlugin for State {
             self.load_preview_messages(&preview);
         }
         panel.client_id = Some(client_id);
+        panel.docked = is_docked(slot_id);
         self.render_panel(&mut panel, rows, cols);
         self.panels.insert(slot_id, panel);
     }
@@ -904,6 +945,21 @@ impl State {
                     }
                     return self.render_panels();
                 }
+                let git_changes_before = self.git_changes.clone();
+                if changes::handle_result(
+                    exit_code,
+                    &stdout,
+                    &stderr,
+                    &context,
+                    &mut self.git_changes,
+                )
+                .is_some()
+                {
+                    if self.git_changes == git_changes_before {
+                        return RenderResponse::Nothing;
+                    }
+                    return self.render_picking(&[Picker::Changes]);
+                }
                 if let Some(outcome) = projects::handle_result(
                     exit_code,
                     &stdout,
@@ -1054,9 +1110,11 @@ impl State {
                 self.render_picking(&[Picker::Tabs, Picker::Panes, Picker::TabPanes])
             },
             Event::PaneUpdate(pane_manifest) => {
+                let docking_changed = update_docked_slots(&pane_manifest);
                 self.ensure_usable_size(&pane_manifest);
                 self.ensure_titles(&pane_manifest);
                 self.notify_agent_turns(&pane_manifest);
+                self.agent_status.update(&pane_manifest);
                 self.pane_manifest = pane_manifest;
                 self.remember_focused_terminals();
                 let runs_changed = self.track_runs();
@@ -1065,13 +1123,19 @@ impl State {
                 let sessions_changed = self.claude_sessions != sessions_before;
                 // (a pane of an AI task may have closed)
                 self.send_ai_task_menu();
-                if runs_changed {
+                if runs_changed || docking_changed {
                     return self.render_panels();
                 }
                 if sessions_changed {
                     return self.render_task_views();
                 }
-                self.render_picking(&[Picker::Panes, Picker::TabPanes])
+                self.render_picking(&[
+                    Picker::Panes,
+                    Picker::TabPanes,
+                    Picker::Inbox,
+                    Picker::Changes,
+                    Picker::Status,
+                ])
             },
             Event::PastedText(text) => match context.slot_id {
                 Some(slot_id) => self.with_panel(slot_id, |state, panel| {
@@ -1093,6 +1157,27 @@ impl State {
                 }
                 if self.agents_page_open() {
                     self.refresh_agents();
+                }
+                if self.picker_open(Picker::Changes) {
+                    self.refresh_git_changes();
+                }
+                // (the spinner of the working agents turns, the times go on)
+                if self.picker_open(Picker::Status) {
+                    self.agent_status_frame = self.agent_status_frame.wrapping_add(1);
+                    if !self.bridge_panel_open() {
+                        set_timeout(AGENT_STATUS_INTERVAL);
+                    }
+                    let status_slots = self.render_picking(&[Picker::Status]);
+                    return match (self.check_tasks(), status_slots) {
+                        (RenderResponse::Slots(mut slots), RenderResponse::Slots(more)) => {
+                            slots.extend(more);
+                            slots.sort();
+                            slots.dedup();
+                            RenderResponse::Slots(slots)
+                        },
+                        (RenderResponse::Nothing, status_slots) => status_slots,
+                        (other, _) => other,
+                    };
                 }
                 self.check_tasks()
             },
@@ -1132,7 +1217,7 @@ impl State {
     /// the keys of scroll mode reach the palette rather than scrolling.
     fn open(&mut self) {
         let return_mode = self.leave_mode(Some(self.input_mode));
-        if let Some(slot_id) = self.panels.keys().next().copied() {
+        if let Some(slot_id) = self.undocked_panel() {
             focus_palette_pane(slot_id);
             if let Some(panel) = self.panels.get_mut(&slot_id) {
                 if return_mode.is_some() {
@@ -1158,7 +1243,7 @@ impl State {
     /// Shows the palette on a page (eg. its keybinding was pressed): in the open pane if there is
     /// one, otherwise in a new pane that closes when going back from that page.
     fn open_on(&mut self, view: View) -> RenderResponse {
-        if let Some(slot_id) = self.panels.keys().next().copied() {
+        if let Some(slot_id) = self.undocked_panel() {
             focus_palette_pane(slot_id);
             if let Some(panel) = self.panels.get_mut(&slot_id) {
                 if panel.view != view {
@@ -1182,7 +1267,7 @@ impl State {
         from_mode: Option<InputMode>,
     ) -> RenderResponse {
         let return_mode = self.leave_mode(from_mode);
-        match self.panels.keys().next().copied() {
+        match self.undocked_panel() {
             Some(slot_id) => {
                 let response = self.open_on(view.clone());
                 if let Some(panel) = self.panels.get_mut(&slot_id) {
@@ -1203,8 +1288,19 @@ impl State {
             },
         }
     }
+    /// The panel the palette's key shows: the first one that is not docked (a docked one is kept
+    /// in view as it is, see `is_docked`).
+    fn undocked_panel(&self) -> Option<SlotId> {
+        self.panels
+            .keys()
+            .copied()
+            .find(|slot_id| !is_docked(*slot_id))
+    }
     /// Closes the pane of `panel`, going back to the mode the client was in when it opened.
     fn close_panel(&self, slot_id: SlotId, panel: &mut Panel) {
+        if is_docked(slot_id) {
+            return;
+        }
         close(slot_id);
         if let Some(mode) = panel.return_mode.take() {
             switch_to_input_mode(&mode);
@@ -1318,7 +1414,37 @@ impl State {
             || panel.keys_shown.is_some()
             || matches!(panel.view, View::AgentPreview(_));
         match mouse {
+            // (a section header of the "Agent status" page: folds it, or unfolds it)
+            Mouse::LeftClick(line, _column)
+                if panel.view == View::Pick(Picker::Status)
+                    && panel.header_hits.iter().any(|(y, _)| *y as isize == line) =>
+            {
+                if let Some((_, key)) = panel
+                    .header_hits
+                    .iter()
+                    .find(|(y, _)| *y as isize == line)
+                    .cloned()
+                {
+                    if !self.agent_status_folded.remove(&key) {
+                        self.agent_status_folded.insert(key);
+                    }
+                    panel.selected = 0;
+                    panel.scroll_offset = 0;
+                }
+                true
+            },
             Mouse::LeftClick(line, _column) => match panel.entry_at(line) {
+                // (docked, one click goes to the agent: see the Enter of the Agents page)
+                Some(index)
+                    if is_docked(slot_id)
+                        && matches!(
+                            panel.view,
+                            View::Pick(Picker::Agents | Picker::Status | Picker::Inbox)
+                        ) =>
+                {
+                    panel.selected = index;
+                    self.handle_key(slot_id, panel, KeyWithModifier::new(BareKey::Enter))
+                },
                 Some(index) if index == panel.selected => {
                     self.handle_key(slot_id, panel, KeyWithModifier::new(BareKey::Enter))
                 },
@@ -1468,6 +1594,20 @@ impl State {
                     }
                     return true;
                 },
+                // docked, the page is for going to the agents: Enter goes there (or resumes
+                // the conversation), Ctrl Enter shows its details
+                BareKey::Enter if key.has_no_modifiers() && is_docked(slot_id) => {
+                    if let Some(entry) = self.selected_agent_entry(panel) {
+                        self.do_agent_action(&entry, panel.client_id);
+                    }
+                    return true;
+                },
+                BareKey::Enter if ctrl && is_docked(slot_id) => {
+                    if let Some(entry) = self.selected_agent_entry(panel) {
+                        self.open_agent_details(slot_id, panel, &entry);
+                    }
+                    return true;
+                },
                 BareKey::Enter if ctrl => {
                     if let Some(entry) = self.selected_agent_entry(panel) {
                         close(slot_id);
@@ -1544,6 +1684,105 @@ impl State {
                 _ => return false,
             }
             return true;
+        }
+        if panel.view == View::Pick(Picker::Changes) {
+            // typing the message of a commit: Enter commits everything, Esc goes back
+            if let Some(search) = panel.changes_commit.clone() {
+                match key.bare_key {
+                    BareKey::Enter if key.has_no_modifiers() => {
+                        let message = panel.input.trim().to_owned();
+                        if !message.is_empty() {
+                            if let Some(repo) = self.git_changes.as_mut() {
+                                repo.commit_status = Some(Ok("committing…".to_owned()));
+                                changes::commit(&repo.folder, repo.root_folder(), &message);
+                            }
+                        }
+                        panel.changes_commit = None;
+                        panel.input = search;
+                        return true;
+                    },
+                    BareKey::Esc => {
+                        panel.changes_commit = None;
+                        panel.input = search;
+                        return true;
+                    },
+                    _ => {},
+                }
+            }
+            match key.bare_key {
+                BareKey::Char('c')
+                    if key.has_only_modifiers(&[KeyModifier::Alt])
+                        && panel.changes_commit.is_none() =>
+                {
+                    panel.changes_commit = Some(std::mem::take(&mut panel.input));
+                    return true;
+                },
+                // the diff of the selected file under it (or no longer)
+                BareKey::Tab if key.has_no_modifiers() && panel.changes_commit.is_none() => {
+                    self.toggle_inline_diff(panel);
+                    return true;
+                },
+                BareKey::PageDown | BareKey::PageUp
+                    if self
+                        .git_changes
+                        .as_ref()
+                        .map_or(false, |repo| repo.open.is_some()) =>
+                {
+                    let step = 10;
+                    panel.diff_scroll = if key.bare_key == BareKey::PageDown {
+                        panel.diff_scroll + step
+                    } else {
+                        panel.diff_scroll.saturating_sub(step)
+                    };
+                    return true;
+                },
+                _ => {},
+            }
+            if let BareKey::Char('e') = key.bare_key {
+                if key.has_only_modifiers(&[KeyModifier::Ctrl]) {
+                    let selected = self
+                        .picker_matches(Picker::Changes, panel)
+                        .get(panel.selected)
+                        .map(|item| item.target.clone());
+                    if let Some(Target::Change {
+                        path,
+                        deleted: false,
+                        ..
+                    }) = selected
+                    {
+                        close(slot_id);
+                        changes::open_file(&path);
+                    }
+                    return true;
+                }
+            }
+        }
+        if panel.view == View::Pick(Picker::Status) {
+            // by what they need, or by tab
+            if key.bare_key == BareKey::Char('g') && key.has_modifiers(&[KeyModifier::Alt]) {
+                self.agent_status_grouping = match self.agent_status_grouping {
+                    agent_status::Grouping::Priority => agent_status::Grouping::Tabs,
+                    agent_status::Grouping::Tabs => agent_status::Grouping::Priority,
+                };
+                panel.selected = 0;
+                panel.scroll_offset = 0;
+                return true;
+            }
+            // folds (or unfolds) the section of the selected agent
+            if key.bare_key == BareKey::Char('f') && key.has_modifiers(&[KeyModifier::Alt]) {
+                if let Some(row) = self.agent_status_rows(panel).get(panel.selected) {
+                    let key = row.group_key(self.agent_status_grouping);
+                    self.agent_status_folded.insert(key);
+                } else {
+                    self.agent_status_folded.clear();
+                }
+                return true;
+            }
+            // unfolds them all
+            if key.bare_key == BareKey::Char('u') && key.has_modifiers(&[KeyModifier::Alt]) {
+                self.agent_status_folded.clear();
+                return true;
+            }
         }
         if panel.view == View::Pick(Picker::Projects) {
             match key.bare_key {
@@ -1879,6 +2118,20 @@ impl State {
                     Target::Project(path) => {
                         close(slot_id);
                         open_project(&path, ProjectApp::Tab);
+                    },
+                    Target::Change {
+                        path,
+                        root,
+                        untracked,
+                        ..
+                    } => {
+                        // (a docked page stays: see `close`)
+                        close(slot_id);
+                        if untracked {
+                            changes::open_file(&path);
+                        } else {
+                            changes::open_diff(&root, &path);
+                        }
                     },
                     target => {
                         // close first so that the palette does not stay behind in the tab we leave
@@ -3084,6 +3337,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
     }
     fn render_panel(&self, panel: &mut Panel, rows: usize, cols: usize) {
         panel.hits.clear();
+        panel.header_hits.clear();
         if let View::CaptureKey(target) = &panel.view {
             self.render_capture(panel, target, rows, cols);
             return;
@@ -3159,6 +3413,8 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 print_text_with_coordinates(text, 0, 2, Some(cols), None);
             },
             View::Pick(Picker::Agents) => self.render_agents(panel, list_height, cols),
+            View::Pick(Picker::Status) => self.render_agent_status(panel, list_height, cols),
+            View::Pick(Picker::Changes) => self.render_changes(panel, list_height, cols),
             View::Pick(picker) => self.render_picker(panel, picker, list_height, cols),
             View::CaptureKey(_)
             | View::Meters
@@ -3189,6 +3445,14 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         }
         if panel.view == View::Pick(Picker::Agents) {
             self.render_agents_header(panel, cols);
+            return;
+        }
+        if panel.view == View::Pick(Picker::Changes) {
+            self.render_changes_header(cols);
+            return;
+        }
+        if panel.view == View::Pick(Picker::Status) {
+            self.render_agent_status_header(panel, cols);
             return;
         }
         if let View::Pick(picker) = panel.view {
@@ -3714,15 +3978,27 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                     View::Pick(picker) => {
                         pick_hints = format!(
                             "<↑↓> select  <Enter> {}{}{}  <Esc> {}",
-                            picker.enter_hint(),
-                            if picker.can_peek() {
+                            if picker == Picker::Agents && panel.docked {
+                                "go to/resume"
+                            } else {
+                                picker.enter_hint()
+                            },
+                            if picker == Picker::Status {
+                                "  <Tab> peek  <Alt g> by tab/by need  <Alt f> fold  <Alt u> unfold all  <Ctrl x> mute"
+                            } else if picker.can_peek() {
                                 "  <Tab> peek"
                             } else if picker == Picker::Tasks {
                                 "  <Ctrl d> details  <Tab> filter  <Ctrl r> run again/resume  <Ctrl e> edit  <Alt d> compact/detailed"
+                            } else if picker == Picker::Agents && panel.docked {
+                                "  <Ctrl Enter> details  <Tab> filters  <Ctrl k> more  <Alt a> this agent  <Alt w> this folder  <Alt s> titles/text  <Alt z> fuzzy  <Ctrl r> resume/fork  <Alt d> compact/detailed"
                             } else if picker == Picker::Agents {
                                 "  <Ctrl Enter> go to/resume  <Tab> filters  <Ctrl d> details  <Ctrl k> more  <Alt a> this agent  <Alt w> this folder  <Alt s> titles/text  <Alt z> fuzzy  <Ctrl r> resume/fork  <Alt d> compact/detailed"
                             } else if picker == Picker::Projects {
                                 "  <Tab> sort  <Ctrl k> open with…  <Ctrl d> details"
+                            } else if picker == Picker::Changes && panel.changes_commit.is_some() {
+                                "  (type the commit's message: <Enter> commits all the changes, <Esc> cancels)"
+                            } else if picker == Picker::Changes {
+                                "  <Tab> diff here  <PgUp/PgDn> scroll it  <Ctrl e> edit  <Alt c> commit"
                             } else {
                                 ""
                             },
@@ -4086,6 +4362,26 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 .collect(),
             Picker::Projects => projects::items(&self.projects, panel.project_sort, tasks::now()),
             Picker::Agents => self.agent_items(panel),
+            Picker::Changes => self
+                .git_changes
+                .as_ref()
+                .map(|repo| {
+                    changes::items(repo, &changes::matching(repo, &self.changes_words(panel)))
+                })
+                .unwrap_or_default(),
+            Picker::Inbox => inbox::items(
+                tabs,
+                &self.pane_manifest,
+                tasks::now().saturating_mul(1000),
+                is_hidden,
+            ),
+            Picker::Status => {
+                let now_ms = tasks::now().saturating_mul(1000);
+                self.agent_status_rows(panel)
+                    .iter()
+                    .map(|row| row.item(now_ms))
+                    .collect()
+            },
         }
     }
     /// The items of a picker that match what was typed, best matches first.
@@ -4093,6 +4389,10 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         // (searched by Zellij, see `agent_entries`)
         if picker == Picker::Agents {
             return self.agent_items(panel);
+        }
+        // (in the order of its sections, see `agent_status_rows`; in `git status`'s order)
+        if picker == Picker::Status || picker == Picker::Changes {
+            return self.picker_items(picker, panel);
         }
         let mut items = self.picker_items(picker, panel);
         // compact: the first row under each one next to it instead
@@ -4190,11 +4490,489 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             self.resurrectable_sessions = snapshot.resurrectable_sessions;
         }
     }
+    /// The "Git changes" page's title: the repository, its branch and how many files changed.
+    /// The rows of the "Agent status" page that match what was typed, folded sections included.
+    fn agent_status_all_rows(&self, panel: &Panel) -> Vec<agent_status::Row> {
+        let tabs = self.tabs_of(panel.client_id);
+        let words = query_words(&panel.input);
+        self.agent_status
+            .rows(
+                tabs,
+                &self.pane_manifest,
+                self.agent_status_grouping,
+                |_| false,
+            )
+            .into_iter()
+            .filter(|row| {
+                let haystack = row.haystack();
+                words.iter().all(|word| haystack.contains(word.as_str()))
+            })
+            .collect()
+    }
+    /// The rows of the "Agent status" page shown (and selectable): not in a folded section.
+    fn agent_status_rows(&self, panel: &Panel) -> Vec<agent_status::Row> {
+        let grouping = self.agent_status_grouping;
+        self.agent_status_all_rows(panel)
+            .into_iter()
+            .filter(|row| !self.agent_status_folded.contains(&row.group_key(grouping)))
+            .collect()
+    }
+    fn render_agent_status_header(&self, panel: &Panel, cols: usize) {
+        let title = format!(" {} ", Picker::Status.title());
+        let rows = self.agent_status_all_rows(panel);
+        let counts = agent_status::counts(&rows);
+        let mut line = format!("{} {} agents", title, rows.len());
+        let needs_you = counts
+            .get(&agent_status::Section::NeedsYou)
+            .copied()
+            .unwrap_or(0);
+        let needs_you_start = line.chars().count() + 3;
+        let needs_you_text = format!("{} need you", needs_you);
+        if needs_you > 0 {
+            line.push_str(&format!(" · {}", needs_you_text));
+        }
+        if self.agent_status_grouping == agent_status::Grouping::Tabs {
+            line.push_str(" · by tab");
+        }
+        let line = truncate(&line, cols);
+        let len = line.chars().count();
+        let mut text = Text::from(line.as_str())
+            .color_range(2, 0..title.len())
+            .dim_range(title.len()..len);
+        if needs_you > 0 && needs_you_start + needs_you_text.chars().count() <= len {
+            text = text.error_color_range(
+                needs_you_start..needs_you_start + needs_you_text.chars().count(),
+            );
+        }
+        print_text_with_coordinates(text, 0, 0, Some(cols), None);
+    }
+    /// The "Agent status" page: a header for each section (or tab), with its count, then its
+    /// agents: their sign, title, what they are and do, and since when (see `agent_status`).
+    /// Narrow (eg. docked), what an agent is and does goes on a row under its title.
+    fn render_agent_status(&self, panel: &mut Panel, height: usize, cols: usize) {
+        use agent_status::Section;
+        let grouping = self.agent_status_grouping;
+        let all = self.agent_status_all_rows(panel);
+        if all.is_empty() {
+            let message = if panel.input.is_empty() {
+                " No AI agents in panes yet (they show here once they report their status)"
+            } else {
+                " No matches"
+            };
+            let text = Text::from(truncate(message, cols)).dim_all();
+            print_text_with_coordinates(text, 0, 2, Some(cols), None);
+            return;
+        }
+        let narrow = cols < NARROW_AGENT_ROWS;
+        // the headers before each row shown (and after the last one, the folded ones left)
+        struct Header {
+            key: String,
+            title: String,
+            count: usize,
+            top: Section,
+            folded: bool,
+        }
+        let mut entries: Vec<(Vec<Header>, Option<&agent_status::Row>)> = vec![];
+        let mut pending: Vec<Header> = vec![];
+        let mut last_key: Option<String> = None;
+        for row in &all {
+            let key = row.group_key(grouping);
+            if last_key.as_ref() != Some(&key) {
+                let group: Vec<&agent_status::Row> = all
+                    .iter()
+                    .filter(|other| other.group_key(grouping) == key)
+                    .collect();
+                pending.push(Header {
+                    title: match grouping {
+                        agent_status::Grouping::Priority => row.section.title().to_owned(),
+                        agent_status::Grouping::Tabs => row.tab_name.clone(),
+                    },
+                    count: group.len(),
+                    top: group
+                        .iter()
+                        .map(|row| row.section)
+                        .min()
+                        .unwrap_or(row.section),
+                    folded: self.agent_status_folded.contains(&key),
+                    key: key.clone(),
+                });
+                last_key = Some(key.clone());
+            }
+            if !self.agent_status_folded.contains(&key) {
+                entries.push((std::mem::take(&mut pending), Some(row)));
+            }
+        }
+        // (the folded ones after the last row shown, drawn after it)
+        if !pending.is_empty() {
+            entries.push((pending, None));
+        }
+        let row_height = if narrow { 2 } else { 1 };
+        let mut heights: Vec<usize> = entries
+            .iter()
+            .map(|(headers, row)| headers.len() + row.map_or(0, |_| row_height))
+            .collect();
+        // (the folded headers at the end belong to the last row shown, for scrolling)
+        if entries.len() > 1 && entries.last().map_or(false, |(_, row)| row.is_none()) {
+            let trailing = heights.pop().unwrap_or(0);
+            if let Some(last) = heights.last_mut() {
+                *last += trailing;
+            }
+        }
+        clamp_scroll_rows(panel, &heights, height);
+        let now_ms = tasks::now().saturating_mul(1000);
+        let frame = self.agent_status_frame;
+        let mut y = 0;
+        let mut index = 0;
+        for (position, (headers, row)) in entries.iter().enumerate() {
+            let selectable = row.is_some();
+            if selectable && index < panel.scroll_offset {
+                index += 1;
+                continue;
+            }
+            if !selectable && position > 0 && panel.scroll_offset > index {
+                continue;
+            }
+            for header in headers {
+                if y >= height {
+                    return;
+                }
+                let arrow = if header.folded { "▸" } else { "▾" };
+                let mut line = format!(" {} {} {}", arrow, header.title, header.count);
+                if header.folded {
+                    line.push_str(&format!(" {}", header.top.mark(frame)));
+                }
+                let line = truncate(&line, cols);
+                let len = line.chars().count();
+                let mut text = Text::from(format!("{:<cols$}", line).as_str())
+                    .color_range(2, 3..len.min(3 + header.title.chars().count()));
+                if header.folded && len > 0 {
+                    text = mark_color(text, header.top, len - 1..len);
+                }
+                print_text_with_coordinates(text, 0, 2 + y, Some(cols), None);
+                panel.header_hits.push((2 + y, header.key.clone()));
+                y += 1;
+            }
+            let Some(row) = row else {
+                continue;
+            };
+            if y >= height {
+                return;
+            }
+            let selected = index == panel.selected;
+            let mark = row.section.mark(frame);
+            let age = crate::inbox::ago(now_ms, row.since_ms);
+            let badge = if row.section == Section::NeedsYou {
+                format!("needs you {}", age)
+            } else {
+                age
+            };
+            let badge_len = badge.chars().count();
+            let detail = row.detail();
+            // (a space at least before the badge)
+            let room = cols.saturating_sub(badge_len + 7);
+            let left = if narrow || detail.is_empty() {
+                truncate(&row.title, room)
+            } else {
+                truncate(&format!("{}  {}", row.title, detail), room)
+            };
+            let left_len = left.chars().count();
+            let line = format!(
+                "   {} {}{}{} ",
+                mark,
+                left,
+                " ".repeat(cols.saturating_sub(left_len + badge_len + 6)),
+                badge
+            );
+            let line_len = line.chars().count();
+            let title_start = 5;
+            let title_len = row.title.chars().count().min(left_len);
+            let mut text = Text::from(line.as_str());
+            text = mark_color(text, row.section, 3..4);
+            if row.section == Section::Idle && !row.focused {
+                text = text.dim_range(title_start..title_start + title_len);
+            }
+            if left_len > title_len {
+                text = text.dim_range(title_start + title_len..title_start + left_len);
+            }
+            let badge_start = line_len.saturating_sub(badge_len + 1);
+            text = if row.section == Section::NeedsYou {
+                text.error_color_range(badge_start..badge_start + badge_len)
+            } else {
+                text.dim_range(badge_start..badge_start + badge_len)
+            };
+            if selected {
+                text = text.selected();
+            }
+            print_text_with_coordinates(text, 0, 2 + y, Some(cols), None);
+            let first_row = y;
+            y += 1;
+            if narrow && y < height {
+                let line = format!("{:<cols$}", truncate(&format!("     {}", detail), cols));
+                let mut text = Text::from(line.as_str()).dim_all();
+                if selected {
+                    text = text.selected();
+                }
+                print_text_with_coordinates(text, 0, 2 + y, Some(cols), None);
+                y += 1;
+            }
+            panel.add_hit(2 + first_row, y - first_row, index);
+            index += 1;
+        }
+    }
+    /// What the "Git changes" page searches with (nothing while a commit message is typed).
+    fn changes_words(&self, panel: &Panel) -> Vec<String> {
+        if panel.changes_commit.is_some() {
+            vec![]
+        } else {
+            query_words(&panel.input)
+        }
+    }
+    /// Shows the diff of the selected changed file under it, or no longer.
+    fn toggle_inline_diff(&mut self, panel: &mut Panel) {
+        let words = self.changes_words(panel);
+        let Some(repo) = self.git_changes.as_mut() else {
+            return;
+        };
+        let Some(change) = changes::matching(repo, &words)
+            .get(panel.selected)
+            .map(|change| (*change).clone())
+        else {
+            return;
+        };
+        panel.diff_scroll = 0;
+        if repo.open.as_deref() == Some(change.path.as_str()) {
+            repo.open = None;
+            repo.diff = None;
+            return;
+        }
+        repo.open = Some(change.path.clone());
+        repo.diff = None;
+        let root = repo.root_folder().to_owned();
+        changes::start_diff(&repo.folder, &root, &change.path, change.is_untracked());
+    }
+    /// The "Git changes" page: a row for each changed file (its status letter, folder and name,
+    /// lines added and removed), the diff of one open under it, with line numbers.
+    fn render_changes(&self, panel: &mut Panel, height: usize, cols: usize) {
+        let Some(repo) = self.git_changes.as_ref() else {
+            let text = Text::from(truncate(" Reading the repository…", cols)).dim_all();
+            print_text_with_coordinates(text, 0, 2, Some(cols), None);
+            return;
+        };
+        let shown = changes::matching(repo, &self.changes_words(panel));
+        if shown.is_empty() {
+            let message = if repo.error.is_some() {
+                ""
+            } else if panel.input.is_empty() || panel.changes_commit.is_some() {
+                " No changes (the working tree is clean)"
+            } else {
+                " No matches"
+            };
+            let text = Text::from(truncate(message, cols)).dim_all();
+            print_text_with_coordinates(text, 0, 2, Some(cols), None);
+            return;
+        }
+        // (the open diff takes most of the page at most, the files around it stay in view)
+        let diff_room = (height * 2 / 3).max(3);
+        let open_index = shown
+            .iter()
+            .position(|change| repo.open.as_deref() == Some(change.path.as_str()));
+        let diff_lines: &[changes::DiffLine] = repo.diff.as_deref().unwrap_or(&[]);
+        let diff_rows = match open_index {
+            Some(_) if repo.diff.is_none() => 1,
+            Some(_) => diff_lines.len().max(1).min(diff_room),
+            None => 0,
+        };
+        let heights: Vec<usize> = (0..shown.len())
+            .map(|index| {
+                1 + if Some(index) == open_index {
+                    diff_rows
+                } else {
+                    0
+                }
+            })
+            .collect();
+        clamp_scroll_rows(panel, &heights, height);
+        let mut y = 0;
+        for (index, change) in shown.iter().enumerate().skip(panel.scroll_offset) {
+            if y >= height {
+                break;
+            }
+            let selected = index == panel.selected;
+            let letter = changes::letter(change);
+            let folder = changes::folder_of(&change.path);
+            let name = changes::file_name(&change.path);
+            let (added, removed) = repo.stats.get(&change.path).copied().unwrap_or((0, 0));
+            let counts = if change.is_untracked() {
+                "new".to_owned()
+            } else if added + removed == 0 {
+                String::new()
+            } else {
+                format!("+{} −{}", added, removed)
+            };
+            let counts_len = counts.chars().count();
+            let folder_shown = if folder.is_empty() {
+                String::new()
+            } else {
+                format!("{}/", folder)
+            };
+            let room = cols.saturating_sub(counts_len + 6);
+            // (the name kept whole as long as it can be, the folder cut from its start)
+            let name_len = name.chars().count();
+            let folder_room = room.saturating_sub(name_len);
+            let folder_shown = if folder_shown.chars().count() > folder_room {
+                let keep = folder_room.saturating_sub(1);
+                let skip = folder_shown.chars().count() - keep;
+                if keep == 0 {
+                    String::new()
+                } else {
+                    format!("…{}", folder_shown.chars().skip(skip).collect::<String>())
+                }
+            } else {
+                folder_shown
+            };
+            let path = truncate(&format!("{}{}", folder_shown, name), room);
+            let path_len = path.chars().count();
+            let line = format!(
+                " {} {}{}{} ",
+                letter,
+                path,
+                " ".repeat(cols.saturating_sub(path_len + counts_len + 4)),
+                counts
+            );
+            let line_len = line.chars().count();
+            let mut text = Text::from(line.as_str());
+            text = match letter {
+                'A' => text.success_color_range(1..2),
+                'D' | 'U' => text.error_color_range(1..2),
+                _ => text.color_range(0, 1..2),
+            };
+            let folder_len = folder_shown.chars().count().min(path_len);
+            text = text.dim_range(3..3 + folder_len);
+            if counts_len > 0 {
+                let start = line_len - counts_len - 1;
+                if change.is_untracked() {
+                    text = text.success_color_range(start..start + counts_len);
+                } else {
+                    let plus_len = format!("+{}", added).chars().count();
+                    text = text
+                        .success_color_range(start..start + plus_len)
+                        .error_color_range(start + plus_len + 1..start + counts_len);
+                }
+            }
+            if selected {
+                text = text.selected();
+            }
+            print_text_with_coordinates(text, 0, 2 + y, Some(cols), None);
+            let first_row = y;
+            y += 1;
+            if Some(index) == open_index {
+                if repo.diff.is_none() {
+                    let text = Text::from(truncate("     reading the diff…", cols)).dim_all();
+                    print_text_with_coordinates(text, 0, 2 + y, Some(cols), None);
+                    y += 1;
+                } else {
+                    let scroll = panel
+                        .diff_scroll
+                        .min(diff_lines.len().saturating_sub(diff_rows));
+                    for diff_line in diff_lines.iter().skip(scroll).take(diff_rows) {
+                        if y >= height {
+                            break;
+                        }
+                        print_diff_line(diff_line, 2 + y, cols);
+                        y += 1;
+                    }
+                }
+            }
+            panel.add_hit(2 + first_row, 1, index);
+        }
+    }
+    fn render_changes_header(&self, cols: usize) {
+        let title = format!(" {} ", Picker::Changes.title());
+        let line = match &self.git_changes {
+            None => format!("{} reading…", title),
+            Some(repo) => match &repo.error {
+                Some(error) => format!("{} {} ({})", title, error, repo.folder),
+                None => {
+                    let root = repo.root.as_deref().unwrap_or(&repo.folder);
+                    let name = std::path::Path::new(root)
+                        .file_name()
+                        .map(|name| name.to_string_lossy().to_string())
+                        .unwrap_or_else(|| root.to_owned());
+                    let mut line = format!("{} {} · {} files", title, name, repo.changes.len());
+                    let (added, removed) = repo.totals();
+                    if added + removed > 0 {
+                        line.push_str(&format!(" · +{} −{}", added, removed));
+                    }
+                    if let Some(branch) = &repo.branch {
+                        line.push_str(&format!(" · {}", changes::branch_label(branch)));
+                    }
+                    match &repo.commit_status {
+                        Some(Ok(status)) | Some(Err(status)) => {
+                            line.push_str(&format!(" · {}", status))
+                        },
+                        None => {},
+                    }
+                    line
+                },
+            },
+        };
+        let text = Text::from(truncate(&line, cols))
+            .color_range(2, 0..title.len())
+            .dim_range(title.len()..);
+        print_text_with_coordinates(text, 0, 0, Some(cols), None);
+    }
+    /// Runs `git status` again for the "Git changes" page, in the folder of the terminal the user
+    /// is in, at most every `changes::REFRESH_EVERY` seconds (unless that folder changed).
+    fn refresh_git_changes(&mut self) {
+        let folder = self.default_task_cwd(None);
+        let now = tasks::now();
+        let due = match &self.git_changes_started {
+            Some((started, at)) => {
+                *started != folder || now.saturating_sub(*at) >= changes::REFRESH_EVERY
+            },
+            None => true,
+        };
+        if due {
+            self.git_changes_started = Some((folder.clone(), now));
+            changes::start(&folder);
+            // (the diff open under a file, again: an agent may be changing it)
+            if let Some(repo) = self
+                .git_changes
+                .as_ref()
+                .filter(|repo| repo.folder == folder)
+            {
+                if let Some(path) = repo.open.clone() {
+                    let untracked = repo
+                        .changes
+                        .iter()
+                        .any(|change| change.path == path && change.is_untracked());
+                    changes::start_diff(&repo.folder, repo.root_folder(), &path, untracked);
+                }
+            }
+        }
+    }
+    /// Whether one of the palette's panels shows this page.
+    fn picker_open(&self, picker: Picker) -> bool {
+        self.panels
+            .values()
+            .any(|panel| panel.view == View::Pick(picker))
+    }
     /// Ctrl x on a picker page: closes the selected tab or pane, or kills the selected session.
     fn remove_selected(&mut self, panel: &mut Panel) {
         let View::Pick(picker) = panel.view else {
             return;
         };
+        // (the inbox mutes the pane rather than closing it)
+        if picker == Picker::Inbox || picker == Picker::Status {
+            if let Some(Target::Pane(pane_id)) = self
+                .picker_matches(picker, panel)
+                .get(panel.selected)
+                .map(|item| item.target.clone())
+            {
+                run_action(Action::MutePaneByPaneId { pane_id }, BTreeMap::new());
+            }
+            return;
+        }
         let Some(item) = self
             .picker_matches(picker, panel)
             .get(panel.selected)
@@ -4232,7 +5010,8 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             Target::NewSession(_)
             | Target::Layout(_)
             | Target::NewTask(_)
-            | Target::Agent { .. } => return,
+            | Target::Agent { .. }
+            | Target::Change { .. } => return,
         };
         if let Err(e) = result {
             self.status = Some(Status::Error(e));
@@ -7320,6 +8099,10 @@ impl State {
             .collect();
         let current_session = self.session_name.as_deref();
         let compact = self.compact_lists;
+        // a narrow page (eg. docked): what doesn't fit next to the title goes on rows under it,
+        // wrapped
+        let narrow = cols < NARROW_AGENT_ROWS;
+        let columns_inline = compact && !narrow;
         // the rows under each entry (detailed)
         let details: Vec<Vec<(String, bool)>> = entries
             .iter()
@@ -7327,7 +8110,27 @@ impl State {
             .zip(&entry_words)
             .map(|((index, entry), words)| {
                 if compact {
-                    return vec![];
+                    if !narrow {
+                        return vec![];
+                    }
+                    let mut rows = vec![];
+                    // (the state too: the title has the first row to itself)
+                    let state = if entry.live.is_some() || columns.updated {
+                        entry.badge(now)
+                    } else {
+                        String::new()
+                    };
+                    let values: Vec<&str> = std::iter::once(state.as_str())
+                        .chain(column_values[index].iter().map(|value| value.trim()))
+                        .filter(|value| !value.is_empty())
+                        .collect();
+                    if !values.is_empty() {
+                        rows.push((values.join("  "), false));
+                    }
+                    if let Some(hit) = entry.hits.first() {
+                        rows.push((agents::focus_snippet(&hit.snippet, words, 6), true));
+                    }
+                    return rows;
                 }
                 let summary = entry.summary(current_session, &columns, &created[index]);
                 let mut rows = vec![(summary, false)];
@@ -7349,7 +8152,47 @@ impl State {
                 rows
             })
             .collect();
-        let heights: Vec<usize> = details.iter().map(|rows| 1 + rows.len()).collect();
+        // (each row wrapped on two at most, under the indent)
+        let details: Vec<Vec<(String, bool)>> = if narrow {
+            let width = cols.saturating_sub(5).max(10);
+            details
+                .into_iter()
+                .map(|rows| {
+                    rows.into_iter()
+                        .flat_map(|(row, is_hit)| {
+                            wrap_words(&row, width)
+                                .into_iter()
+                                .take(2)
+                                .map(move |line| (line, is_hit))
+                        })
+                        .collect()
+                })
+                .collect()
+        } else {
+            details
+        };
+        // the title's rows: narrow, a long one goes on to a second row
+        let title_rows: Vec<Vec<String>> = entries
+            .iter()
+            .map(|entry| {
+                if narrow && compact {
+                    let width = cols.saturating_sub(4).max(10);
+                    let mut rows: Vec<String> = wrap_words(&entry.title, width);
+                    rows.truncate(2);
+                    if rows.is_empty() {
+                        rows.push(String::new());
+                    }
+                    rows
+                } else {
+                    vec![entry.title.clone()]
+                }
+            })
+            .collect();
+        let heights: Vec<usize> = details
+            .iter()
+            .zip(&title_rows)
+            .map(|(rows, title)| title.len() + rows.len())
+            .collect();
         clamp_scroll_rows(panel, &heights, height);
         // (compact rows line their details up after the longest title, up to half the width - less
         // while searching, to leave room for what matched)
@@ -7372,7 +8215,7 @@ impl State {
             let words = &entry_words[index];
             let selected = index == panel.selected;
             // (what it does if it runs, else how long ago it was active, if that column is on)
-            let badge = if entry.live.is_some() || columns.updated {
+            let badge = if (entry.live.is_some() || columns.updated) && !(narrow && compact) {
                 entry.badge(now)
             } else {
                 String::new()
@@ -7382,7 +8225,7 @@ impl State {
                 None => "  ",
             };
             // the columns, on the right before the state (compact)
-            let columns_text = if compact {
+            let columns_text = if columns_inline {
                 column_values[index]
                     .iter()
                     .zip(&column_widths)
@@ -7393,7 +8236,7 @@ impl State {
                 String::new()
             };
             // (right-aligned in its width)
-            let badge = if compact && badge_width > 0 {
+            let badge = if columns_inline && badge_width > 0 {
                 format!("{:>badge_width$}", truncate(&badge, badge_width))
             } else {
                 badge
@@ -7402,7 +8245,7 @@ impl State {
             let columns_len = columns_text.chars().count();
             let columns_room = if columns_len > 0 { columns_len + 2 } else { 0 };
             let room = cols.saturating_sub(badge_len + 3 + mark.chars().count() + columns_room);
-            let left = if compact {
+            let left = if columns_inline {
                 match entry.hits.first() {
                     Some(hit) => format!(
                         "{}{:<title_width$}  {}",
@@ -7413,6 +8256,8 @@ impl State {
                     // (the title has all the room)
                     None => format!("{}{}", mark, entry.title),
                 }
+            } else if narrow && compact {
+                format!("{}{}", mark, title_rows[index][0])
             } else {
                 format!("{}{}", mark, entry.title)
             };
@@ -7434,7 +8279,7 @@ impl State {
             let mut text = Text::from(line.as_str());
             // the words in the title (its letters, if fuzzy)
             let title_start = 1 + mark.chars().count();
-            let title_shown = if compact {
+            let title_shown = if columns_inline {
                 title_width
             } else {
                 room.saturating_sub(mark.chars().count())
@@ -7459,7 +8304,7 @@ impl State {
             for position in title_positions.into_iter().filter(|p| *p < title_shown) {
                 text = text.color_range(3, title_start + position..title_start + position + 1);
             }
-            if compact {
+            if columns_inline {
                 // (where the title ends as shown: cut short, it ends before `title_width`, and the
                 // columns after it must not be dimmed from the middle of one)
                 let detail_start = 1 + left_len.min(mark.chars().count() + title_width + 2);
@@ -7491,6 +8336,23 @@ impl State {
             print_text_with_coordinates(text, 0, 2 + y, Some(cols), None);
             let first_row = y;
             y += 1;
+            // (the rest of a long title, under its start)
+            for row in title_rows[index].iter().skip(1) {
+                if y >= height {
+                    break;
+                }
+                let indent = 1 + mark.chars().count();
+                let line = format!(
+                    "{:<cols$}",
+                    truncate(&format!("{}{}", " ".repeat(indent), row), cols)
+                );
+                let mut text = Text::from(line.as_str());
+                if selected {
+                    text = text.selected();
+                }
+                print_text_with_coordinates(text, 0, 2 + y, Some(cols), None);
+                y += 1;
+            }
             for (row, is_hit) in &details[index] {
                 if y >= height {
                     break;
@@ -7966,11 +8828,45 @@ fn go_to(target: Target) {
         | Target::NewTask(_)
         | Target::ClaudeSession(_)
         | Target::Agent { .. }
+        | Target::Change { .. }
         | Target::Project(_) => {},
     }
 }
 
+thread_local! {
+    /// The palette's panes that are docked along an edge of the screen (see `docs/DOCKS.md`),
+    /// from the last `PaneUpdate`.
+    static DOCKED_SLOTS: std::cell::RefCell<std::collections::HashSet<SlotId>> =
+        std::cell::RefCell::new(std::collections::HashSet::new());
+}
+
+/// Whether the palette's pane `slot_id` is docked: it is no longer "the palette" (its key opens
+/// another one), and it stays open after doing something (eg. going to an agent's pane), as it
+/// is there to be kept in view. Undocking it or closing its pane closes it.
+fn is_docked(slot_id: SlotId) -> bool {
+    DOCKED_SLOTS.with(|docked| docked.borrow().contains(&slot_id))
+}
+
+/// Returns whether that changed (eg. a page docked shows other keys).
+fn update_docked_slots(pane_manifest: &PaneManifest) -> bool {
+    let docked: std::collections::HashSet<SlotId> = pane_manifest
+        .panes
+        .values()
+        .flatten()
+        .filter(|pane| pane.is_plugin && pane.dock.is_some())
+        .map(|pane| pane.id)
+        .collect();
+    DOCKED_SLOTS.with(|slots| {
+        let changed = *slots.borrow() != docked;
+        *slots.borrow_mut() = docked;
+        changed
+    })
+}
+
 fn close(slot_id: SlotId) {
+    if is_docked(slot_id) {
+        return;
+    }
     if let Err(e) = close_slot(slot_id) {
         eprintln!("Failed to close command palette pane {}: {}", slot_id, e);
     }
@@ -8462,7 +9358,7 @@ fn title_of(view: &View) -> &'static str {
         View::AgentPreview(_)
         | View::AgentFilters { .. }
         | View::AgentDetails { .. }
-        | View::AgentDelete { .. } => "Agents",
+        | View::AgentDelete { .. } => "Agent search",
         _ => "Command Palette",
     }
 }
@@ -8485,6 +9381,10 @@ fn render_input(panel: &Panel, cols: usize) {
         View::Pick(Picker::Layouts) => "type to search layouts",
         View::Pick(Picker::Tasks) => "type to search tasks, or the prompt of a new one",
         View::Pick(Picker::Agents) => "type to search conversations (in:<path> for a folder)",
+        View::Pick(Picker::Projects) => "type to search projects",
+        View::Pick(Picker::Changes) => "type to search changed files (Alt c: commit)",
+        View::Pick(Picker::Inbox) => "type to search what is waiting",
+        View::Pick(Picker::Status) => "type to search the agents",
         View::Pick(_) => "type to search panes",
         _ => "type to search commands",
     };
@@ -8511,6 +9411,55 @@ fn render_input(panel: &Panel, cols: usize) {
         return;
     };
     print_text_with_coordinates(text, 0, 1, Some(cols), None);
+}
+
+/// The colour of an agent's sign on the "Agent status" page: red when it needs you, the
+/// working and done ones in colours of their own, idle dimmed.
+fn mark_color(text: Text, section: agent_status::Section, range: std::ops::Range<usize>) -> Text {
+    match section {
+        agent_status::Section::NeedsYou => text.error_color_range(range),
+        agent_status::Section::Working => text.color_range(0, range),
+        agent_status::Section::Done => text.color_range(1, range),
+        agent_status::Section::Idle => text.dim_range(range),
+    }
+}
+
+/// A line of a diff on the "Git changes" page: its line number (the new one, or the old one of
+/// a removed line), its sign and its text, coloured.
+fn print_diff_line(line: &changes::DiffLine, y: usize, cols: usize) {
+    use changes::DiffLine;
+    let (number, sign, body) = match line {
+        DiffLine::Hunk(text) => {
+            let text = Text::from(
+                format!("{:<cols$}", truncate(&format!("     {}", text), cols)).as_str(),
+            )
+            .color_range(1, 0..cols.min(5 + text.chars().count()))
+            .dim_all();
+            print_text_with_coordinates(text, 0, y, Some(cols), None);
+            return;
+        },
+        DiffLine::Note(text) => {
+            let text = Text::from(
+                format!("{:<cols$}", truncate(&format!("     {}", text), cols)).as_str(),
+            )
+            .dim_all();
+            print_text_with_coordinates(text, 0, y, Some(cols), None);
+            return;
+        },
+        DiffLine::Added { new, text } => (*new, '+', text),
+        DiffLine::Removed { old, text } => (*old, '-', text),
+        DiffLine::Context { new, text } => (*new, ' ', text),
+    };
+    let gutter = format!("{:>4} {}", number, sign);
+    let line = format!("{:<cols$}", truncate(&format!("{} {}", gutter, body), cols));
+    let len = line.chars().count();
+    let mut text = Text::from(line.as_str()).dim_range(0..4);
+    text = match sign {
+        '+' => text.success_color_range(5..len),
+        '-' => text.error_color_range(5..len),
+        _ => text,
+    };
+    print_text_with_coordinates(text, 0, y, Some(cols), None);
 }
 
 fn render_no_matches(cols: usize) {

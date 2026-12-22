@@ -52,8 +52,8 @@ the weekly one, eg. `system_meters "cpu ram ai ai7"`, or "Configure system meter
 session usage meter (AI)" in the palette. They are read with `claude -p /usage` (see AI tasks below)
 every 5 minutes, and right after a limit resets; a newer reading taken by the palette or another
 session is shown as soon as it is saved. They show `-` until the first reading.
-Clicking one of them (its label or value) opens the Agents page (see Agents below). Right clicking
-opens a menu with "Show agents", "Show AI tasks", "Show Claude usage" and the AI tasks open in this
+Clicking one of them (its label or value) opens the Agent search page (see Agents below). Right clicking
+opens a menu with "Agent search", "Show AI tasks", "Show Claude usage" and the AI tasks open in this
 session. "Show Claude usage" (also a command, or a key bound to the `show_claude_usage` message)
 shows what `claude -p /usage` says in a floating pane - the limits (with a bar for each, colored
 like the meters), when they reset and what used them; pressing any key closes it.
@@ -163,7 +163,7 @@ the palette's cache folder (`zellij_claude_session_stats.ps1`, or `.sh`): `<r>` 
 <Enter> goes to (or runs, or continues) it, <Esc> goes back to the list.
 
 Agents:
-"Show agents" (its message is `show_agents`) lists every conversation with an AI agent on this
+"Agent search" (formerly "Show agents"; its message is still `show_agents`) lists every conversation with an AI agent on this
 machine - Claude Code, Codex, Antigravity CLI (`agy`) and OpenCode, in Zellij or not, now or
 months ago - and searches what was said
 in them. It is apart from the AI tasks, which are prompts to run.
