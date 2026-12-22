@@ -35,6 +35,15 @@ url = "2"
 x25519-dalek = { version = "2", features = ["static_secrets"] }
 zeroize = "1"
 
+[target.'cfg(windows)'.dependencies]
+# typing into the console of a program outside Zellij (see host/console_input.rs)
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+] }
+
 [build-dependencies]
 base64 = "0.22"
 

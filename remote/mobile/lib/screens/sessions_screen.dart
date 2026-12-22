@@ -423,7 +423,7 @@ class SessionScreen extends StatelessWidget {
                     label: const Text('No (Esc)'),
                     onPressed: () => runRequest(
                       context,
-                      () => client.paneKeys(session.zellijSession!, 'terminal_${session.pane}', ['Esc']),
+                      () => client.sessionKey(session.id, 'Esc'),
                       done: 'Sent',
                     ),
                   ),
@@ -438,21 +438,22 @@ class SessionScreen extends StatelessWidget {
                   icon: const Icon(Icons.send),
                   label: const Text('Message'),
                 ),
-                OutlinedButton.icon(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => TerminalScreen(
-                        client: client,
-                        session: session.zellijSession!,
-                        paneId: 'terminal_${session.pane}',
-                        title: session.name,
+                if (session.inPane)
+                  OutlinedButton.icon(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => TerminalScreen(
+                          client: client,
+                          session: session.zellijSession!,
+                          paneId: 'terminal_${session.pane}',
+                          title: session.name,
+                        ),
                       ),
                     ),
+                    icon: const Icon(Icons.terminal),
+                    label: const Text('Open pane'),
                   ),
-                  icon: const Icon(Icons.terminal),
-                  label: const Text('Open pane'),
-                ),
               ]),
             ],
           ]),

@@ -20,12 +20,13 @@ use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
 use super::config::{Config, Files, PairedDevice, PushContent, STATUS_FILE};
+use super::console_input;
 use super::files::{self as screen_files, Offers};
 use super::notify::{self, Notification};
 use super::rpc;
-use super::state::{self, Session as ClaudeSession, Task, TaskInput, Titles};
+use super::state::{self, Session as ClaudeSession, SessionInput, Task, TaskInput, Titles};
 use super::transcript;
-use super::zellij::{PaneSize, Zellij};
+use super::zellij::{self, PaneSize, Zellij};
 use crate::crypto::{host_handshake, Identity, Kind, Reassembler, Session};
 use crate::forward::{self, Tunnels};
 use crate::link::{self, Candidate, DirectPath, Path};
@@ -1618,6 +1619,7 @@ async fn handle(
             | "session.send"
             | "pane.input"
             | "pane.keys"
+            | "session.key"
             | "pane.focus"
             | "zellij.new_tab"
             | "zellij.new_agent_tab"
@@ -1682,25 +1684,52 @@ async fn handle(
                 .await?;
             Ok(json!({}))
         },
-        "session.send" => {
+        "session.send" | "session.key" => {
             let id = param(params, "id")?;
             let session = sessions
                 .iter()
                 .find(|s| s.id == id)
                 .ok_or_else(|| anyhow!("no such session"))?;
-            let (Some(zellij_session), Some(pane), true) =
-                (&session.zellij_session, session.pane, session.is_live())
-            else {
-                bail!("the session is not running in Zellij");
-            };
-            zellij
-                .send_message(
-                    zellij_session,
-                    &format!("terminal_{}", pane),
-                    param(params, "text")?,
-                    submit,
+            let (text, keys) = if method == "session.key" {
+                ("", vec![param(params, "key")?.to_owned()])
+            } else {
+                let text = param(params, "text")?;
+                (
+                    text,
+                    if submit {
+                        vec!["Enter".to_owned()]
+                    } else {
+                        vec![]
+                    },
                 )
-                .await?;
+            };
+            match session.input() {
+                Some(SessionInput::Pane(zellij_session, pane)) => {
+                    let pane = format!("terminal_{}", pane);
+                    if method == "session.key" {
+                        zellij.send_keys(zellij_session, &pane, &keys).await?;
+                    } else {
+                        zellij
+                            .send_message(zellij_session, &pane, text, submit)
+                            .await?;
+                    }
+                },
+                // (a Claude in a terminal outside Zellij, eg. Windows Terminal: typed into its
+                // console)
+                Some(SessionInput::Console(pid)) => {
+                    if text.chars().count() > zellij::MAX_MESSAGE_CHARS {
+                        bail!("the message is too long");
+                    }
+                    let input = console_input::ConsoleInput {
+                        text: text.to_owned(),
+                        keys,
+                    };
+                    console_input::type_into(&zellij.program, &files.cache_dir, pid, &input)
+                        .await?;
+                },
+                None if session.is_live() => bail!("the session is not running in Zellij"),
+                None => bail!("the session ended"),
+            }
             Ok(json!({}))
         },
         "zellij.sessions" => Ok(json!({"sessions": zellij.sessions().await?})),

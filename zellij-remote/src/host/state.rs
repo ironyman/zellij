@@ -106,12 +106,34 @@ pub struct Session {
     pub updated: u64,
     pub transcript: Option<String>,
     pub task_run: Option<(u64, u64)>,
+    /// The process of a running Claude whose console can be typed into (see `console_input`)
+    pub console_pid: Option<u32>,
 }
 
 impl Session {
     pub fn is_live(&self) -> bool {
         self.state != "ended"
     }
+
+    /// Where a message to it is typed: its Zellij pane, else the console of the terminal it runs
+    /// in (on Windows, see `console_input`), else nowhere.
+    pub fn input(&self) -> Option<SessionInput<'_>> {
+        if !self.is_live() {
+            return None;
+        }
+        match (&self.zellij_session, self.pane, self.console_pid) {
+            (Some(session), Some(pane), _) => Some(SessionInput::Pane(session, pane)),
+            (_, _, Some(pid)) if cfg!(windows) => Some(SessionInput::Console(pid)),
+            _ => None,
+        }
+    }
+}
+
+/// Where a message to a session is typed (see `Session::input`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionInput<'a> {
+    Pane(&'a str, u32),
+    Console(u32),
 }
 
 pub fn now() -> u64 {
@@ -233,6 +255,7 @@ pub fn parse_sessions(document: &KdlDocument) -> Vec<Session> {
                 let n = |i: usize| Some(node.entries().get(i)?.value().as_i64()? as u64);
                 Some((n(0)?, n(1)?))
             }),
+            console_pid: None,
         });
     }
     sessions
@@ -528,6 +551,8 @@ pub fn state_json(
                 "title": titles.get(session),
                 "zellij_session": session.zellij_session,
                 "pane": session.pane,
+                // (not in a Zellij pane, but what is sent is typed into its terminal)
+                "console": matches!(session.input(), Some(SessionInput::Console(_))),
                 "state": session.state,
                 "end_reason": session.end_reason,
                 "activity": session.activity,
@@ -773,5 +798,28 @@ task 1791795934932343100 {
         assert_eq!(state["sessions"][0]["task_id"], "1791795934932343100");
         assert_eq!(state["sessions"][0]["state"], "needs_input");
         assert_eq!(state["sessions"][0]["pane"], 12);
+    }
+
+    #[test]
+    fn a_message_goes_to_the_pane_else_to_the_console_of_its_terminal() {
+        let session = |zellij_session: Option<&str>, pane, console_pid, state: &str| Session {
+            id: "a".to_owned(),
+            zellij_session: zellij_session.map(str::to_owned),
+            pane,
+            console_pid,
+            state: state.to_owned(),
+            ..Default::default()
+        };
+        assert_eq!(
+            session(Some("wise-cactus"), Some(3), Some(42), "idle").input(),
+            Some(SessionInput::Pane("wise-cactus", 3))
+        );
+        assert_eq!(
+            session(None, None, Some(42), "working").input(),
+            cfg!(windows).then_some(SessionInput::Console(42))
+        );
+        // (a background job's, or one that ended: nowhere)
+        assert_eq!(session(None, None, None, "idle").input(), None);
+        assert_eq!(session(None, None, Some(42), "ended").input(), None);
     }
 }

@@ -471,6 +471,10 @@ class RemoteClient extends ChangeNotifier {
   Future<void> sendToSession(String id, String text, {bool submit = true}) =>
       request('session.send', {'id': id, 'text': text, 'submit': submit});
 
+  /// Presses a key (named as for [paneKeys], eg. `Esc`) where the session runs: its pane, or the
+  /// terminal it runs in on the computer.
+  Future<void> sessionKey(String id, String key) => request('session.key', {'id': id, 'key': key});
+
   /// The last Zellij sessions, and panes of each, listed: shown at once while they are listed
   /// again (each listing runs a Zellij command on the host, which takes a moment).
   List<ZellijSession>? lastSessions;

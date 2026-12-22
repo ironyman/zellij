@@ -39,6 +39,8 @@ pub struct SessionFile {
     pub status: String,
     pub started_ms: u64,
     pub updated_ms: u64,
+    /// `interactive` (a terminal's), `bg` (a background job's), ...
+    pub kind: String,
 }
 
 pub fn parse_session_file(text: &str) -> Option<SessionFile> {
@@ -58,6 +60,7 @@ pub fn parse_session_file(text: &str) -> Option<SessionFile> {
             .as_u64()
             .or_else(|| value["updatedAt"].as_u64())
             .unwrap_or(0),
+        kind: value["kind"].as_str().unwrap_or("interactive").to_owned(),
     })
 }
 
@@ -302,6 +305,9 @@ impl LiveSessions {
                 updated: file.updated_ms / 1000,
                 transcript: transcript.map(|path| path.to_string_lossy().into_owned()),
                 task_run: None,
+                // (a terminal's Claude: one can type into its console; a background job's has
+                // none worth typing into)
+                console_pid: (file.kind == "interactive").then_some(file.pid),
             });
         }
         self.rescan_ended(&sessions);
@@ -481,6 +487,7 @@ impl LiveSessions {
                 updated,
                 transcript: Some(path.to_string_lossy().into_owned()),
                 task_run: None,
+                console_pid: None,
             });
             self.transcripts.insert(id, path);
             if ended.len() >= MAX_ENDED {

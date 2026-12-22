@@ -11,7 +11,7 @@ use tokio::process::{Child, ChildStdin, Command};
 
 /// How much a device may write to a pane at once (it is passed on the command line).
 const MAX_INPUT_BYTES: usize = 4096;
-const MAX_MESSAGE_CHARS: usize = 16_000;
+pub const MAX_MESSAGE_CHARS: usize = 16_000;
 /// (generous: a busy session can take a few seconds to take a command, and a command that
 /// timed out may still have been carried out - typed twice, if it is sent again)
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(20);

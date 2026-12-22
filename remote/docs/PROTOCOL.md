@@ -148,7 +148,8 @@ Bridge -> device: `{t: "state", state}` on every change, `{t: "notify", notifica
 | `task.delete` | `{id}` | `{}` |
 | `task.run` | `{id}` | `{}` (the palette of a running Zellij session runs it within seconds) |
 | `task.send` | `{id, text, submit?}` | `{}` (typed into the pane of the task's last run) |
-| `session.send` | `{id, text, submit?}` | `{}` (typed into the Claude session's pane) |
+| `session.send` | `{id, text, submit?}` | `{}`: typed into the Claude session's pane; for a session not in Zellij but marked `console` (Windows), typed into the console of the terminal it runs in, as key presses (more than one line is pasted, bracketed) |
+| `session.key` | `{id, key}` | `{}`: presses a key (as `pane.keys` names them: `Esc`, `Enter`, `Tab`, `Up`, `Ctrl c`, `1`...) where the session runs, its pane or its console |
 | `zellij.sessions` | - | `{sessions: [{name, current, exited}]}` |
 | `zellij.panes` | `{session}` | `{panes: [{id, kind, title, tab_name, tab_position, command, cwd, focused, floating, exited, rows, columns}]}` |
 | `zellij.new_tab` | `{session, name?, cwd?}` | `{panes}`: the new tab's panes, terminals first (`cwd` on the host, `~` its home folder) |
@@ -173,7 +174,8 @@ at, usage_below, notify_every_turn, last_run, last_session, last_pane, run_statu
 run_updated, state` (`scheduled | missed | waiting_usage | running | idle | ended | not_started`)
 and `session_id`; a Claude session has `id, cwd, title, zellij_session, pane, state` (`working |
 needs_input | idle | ended`), `end_reason, activity, first_prompt, last_prompt, started, updated,
-task_id`.
+task_id` and `console` (true for a running session outside Zellij that messages can still be
+typed into: a terminal's Claude on Windows, not a background job).
 
 Requests that type into panes (or open tabs) or change tasks can be turned off in the bridge's
 configuration (`allow_pane_input`, `allow_task_changes`); they then fail with `"not allowed"`.

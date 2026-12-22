@@ -88,6 +88,7 @@ class ClaudeSession {
     this.started,
     this.updated,
     this.taskId,
+    this.console = false,
   });
 
   final String id;
@@ -106,6 +107,10 @@ class ClaudeSession {
   final DateTime? updated;
   final String? taskId;
 
+  /// Not in a Zellij pane, but in a terminal on the computer whose console what is sent is typed
+  /// into (Windows)
+  final bool console;
+
   factory ClaudeSession.fromJson(Map<String, dynamic> json) => ClaudeSession(
         id: json['id'] as String,
         cwd: _string(json['cwd']) ?? '',
@@ -120,10 +125,17 @@ class ClaudeSession {
         started: _time(json['started']),
         updated: _time(json['updated']),
         taskId: _string(json['task_id']),
+        console: json['console'] == true,
       );
 
   bool get isLive => state != 'ended';
-  bool get canReceiveMessages => isLive && zellijSession != null && pane != null;
+
+  /// Whether it runs in a Zellij pane (which can be opened, and keys sent to).
+  bool get inPane => isLive && zellijSession != null && pane != null;
+
+  /// Whether messages (and keys, eg. Esc) can be sent to it: in its pane, or typed into the
+  /// terminal it runs in on the computer.
+  bool get canReceiveMessages => inPane || (isLive && console);
 
   /// What it is about: its title, else its first prompt, else its folder.
   String get name {

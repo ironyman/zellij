@@ -469,12 +469,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _send(pending.text);
   }
 
-  /// Presses a key in the session's pane (Esc stops Claude, as in the terminal).
+  /// Presses a key where the session runs (Esc stops Claude, as in the terminal).
   Future<void> _key(String key) async {
     final session = this.session;
     if (session == null || !session.canReceiveMessages) return;
     HapticFeedback.lightImpact();
-    await runRequest(context, () => client.paneKeys(session.zellijSession!, 'terminal_${session.pane}', [key]));
+    await runRequest(context, () => client.sessionKey(session.id, key));
   }
 
   Future<void> _answer(String text) async {
@@ -520,7 +520,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// "wise-cactus · pane 3", or where it runs when not in a Zellij pane.
   static String _whereItRuns(ClaudeSession session) {
     final zellij = session.zellijSession;
-    if (zellij == null || zellij.isEmpty) return 'Not in Zellij';
+    if (zellij == null || zellij.isEmpty) return session.console ? 'In a terminal, not in Zellij' : 'Not in Zellij';
     return session.pane == null ? zellij : '$zellij · pane ${session.pane}';
   }
 
@@ -607,7 +607,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       ]),
       onTitle: () => _about(session),
       actions: [
-        if (session.canReceiveMessages && !_isAgent)
+        if (session.inPane && !_isAgent)
           IconButton(tooltip: 'Open the pane', icon: const Icon(Icons.terminal), onPressed: () => _openPane(session)),
         PopupMenuButton<String>(
           onSelected: (choice) {
@@ -884,11 +884,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               title: const Text('Tab'),
               onTap: () => then(() => _key('Tab')),
             ),
-            ListTile(
-              leading: const Icon(Icons.terminal),
-              title: const Text('Open the pane'),
-              onTap: () => then(() => _openPane(session)),
-            ),
+            if (session.inPane)
+              ListTile(
+                leading: const Icon(Icons.terminal),
+                title: const Text('Open the pane'),
+                onTap: () => then(() => _openPane(session)),
+              ),
             ListTile(
               leading: const Icon(Icons.edit_square),
               title: const Text('New session'),

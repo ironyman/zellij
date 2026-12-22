@@ -22,6 +22,7 @@
 pub mod bridge;
 pub mod claude_live;
 pub mod config;
+pub mod console_input;
 pub mod files;
 pub mod folders;
 pub mod notify;
@@ -130,6 +131,11 @@ pub fn main(args: &[String]) -> i32 {
         "revoke" => match args.get(2) {
             Some(id) => revoke(&files, id),
             None => Err(anyhow!("revoke needs a device id (see `devices`)")),
+        },
+        // (the bridge's helper, see `console_input`: not for people)
+        "console-input" => match args.get(2) {
+            Some(pid) => console_input::helper_main(pid),
+            None => Err(anyhow!("console-input needs a process id")),
         },
         other => Err(anyhow!("unknown command {}", other)),
     };
