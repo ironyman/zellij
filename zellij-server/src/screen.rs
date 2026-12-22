@@ -869,6 +869,8 @@ pub enum ScreenInstruction {
         Option<NotificationEnd>, // completion signal
     ),
     SerializeLayoutForResurrection,
+    /// The conversation of the AI agent in a terminal pane, as looked up (see `on_agent_status`)
+    AgentConversation(u32, Option<zellij_utils::data::AgentConversation>),
     RenameSession(String, ClientId, Option<NotificationEnd>), // String -> new name
     UpdateSessionNameDraft(Vec<u8>, ClientId, Option<NotificationEnd>),
     UndoRenameSession(ClientId, Option<NotificationEnd>),
@@ -1585,6 +1587,7 @@ impl From<&ScreenInstruction> for ScreenContext {
             ScreenInstruction::SerializeLayoutForResurrection => {
                 ScreenContext::SerializeLayoutForResurrection
             },
+            ScreenInstruction::AgentConversation(..) => ScreenContext::AgentConversation,
             ScreenInstruction::RenameSession(..) => ScreenContext::RenameSession,
             ScreenInstruction::UpdateSessionNameDraft(..) => ScreenContext::UpdateSessionNameDraft,
             ScreenInstruction::UndoRenameSession(..) => ScreenContext::UndoRenameSession,
@@ -2219,6 +2222,11 @@ pub(crate) struct Screen {
     style: Style,
     pane_frame_style: PaneFrameStyle,
     auto_layout: bool,
+    /// The conversations of the AI agents running in terminal panes (see
+    /// `Screen::on_agent_status`), by terminal id
+    agent_conversations: HashMap<u32, zellij_utils::data::AgentConversation>,
+    /// When the conversation of each terminal's agent was last looked up
+    agent_looked_at: HashMap<u32, std::time::Instant>,
     session_serialization: bool,
     serialize_pane_viewport: bool,
     scrollback_lines_to_serialize: Option<usize>,
@@ -2624,6 +2632,8 @@ impl Screen {
             default_layout,
             default_layout_name,
             default_shell,
+            agent_conversations: HashMap::new(),
+            agent_looked_at: HashMap::new(),
             session_serialization,
             serialize_pane_viewport,
             scrollback_lines_to_serialize,
@@ -15805,6 +15815,23 @@ pub(crate) fn screen_thread_main(
             ScreenInstruction::SerializeLayoutForResurrection => {
                 if screen.session_serialization {
                     screen.dump_layout_to_hd()?;
+                }
+            },
+            ScreenInstruction::AgentConversation(terminal_id, conversation) => {
+                // (the agent may have gone while it was looked up)
+                let pane_id = zellij_utils::data::PaneId::Terminal(terminal_id);
+                let still_there = screen
+                    .attention
+                    .program_status_records(&pane_id)
+                    .iter()
+                    .any(|r| r.is_root());
+                let conversation = conversation.filter(|_| still_there);
+                let changed = match conversation {
+                    Some(c) => screen.agent_conversations.insert(terminal_id, c.clone()) != Some(c),
+                    None => screen.agent_conversations.remove(&terminal_id).is_some(),
+                };
+                if changed {
+                    screen.log_and_report_session_state()?;
                 }
             },
             ScreenInstruction::SaveSession(_client_id, completion_tx) => {

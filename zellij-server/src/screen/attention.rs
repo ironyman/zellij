@@ -85,6 +85,7 @@ impl Screen {
                 pane_info.command_state = command_state.clone();
             }
             pane_info.program_status = self.attention.program_status_records(&pane_id);
+            pane_info.agent_conversation = self.agent_conversations.get(&pane_info.id).cloned();
         }
     }
 
@@ -272,6 +273,15 @@ impl Screen {
     fn send_attention_events(&mut self, events: Vec<AttentionEvent>) {
         let mut updates = vec![];
         for event in events {
+            if let AttentionEvent::AgentStatus {
+                pane_id,
+                state_changed,
+                has_root,
+            } = event
+            {
+                self.on_agent_status(pane_id, state_changed, has_root);
+                continue;
+            }
             if let AttentionEvent::AgentFinished(pane_id) = event {
                 if let zellij_utils::data::PaneId::Terminal(terminal_id) = pane_id {
                     crate::system_stats::ai_finished_in_terminal(terminal_id);
@@ -296,7 +306,9 @@ impl Screen {
                         Event::CommandFinished(pane_id, outcome)
                     },
                     // (done above)
-                    AttentionEvent::AgentFinished(_) => return None,
+                    AttentionEvent::AgentFinished(_) | AttentionEvent::AgentStatus { .. } => {
+                        return None
+                    },
                 };
                 Some((None, None, event))
             })
@@ -305,6 +317,44 @@ impl Screen {
             .bus
             .senders
             .send_to_plugin(PluginInstruction::Update(updates));
+    }
+
+    /// A program reported its status (OSC 7501): the moment to find out which conversation the
+    /// AI agent in the pane holds, as fm does - when the state of its root record changes (it
+    /// started, or started or finished a turn: also after /clear or /resume), or, until it is
+    /// found, on a later report at most every few seconds (the agent writes the file that tells a
+    /// moment after it starts). No root record: the agent is gone (it clears its status when it
+    /// exits), and so is its conversation.
+    fn on_agent_status(
+        &mut self,
+        pane_id: zellij_utils::data::PaneId,
+        state_changed: bool,
+        has_root: bool,
+    ) {
+        const RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
+        let zellij_utils::data::PaneId::Terminal(terminal_id) = pane_id else {
+            return;
+        };
+        if !has_root {
+            self.agent_looked_at.remove(&terminal_id);
+            if self.agent_conversations.remove(&terminal_id).is_some() {
+                let _ = self.log_and_report_session_state();
+            }
+            return;
+        }
+        let now = std::time::Instant::now();
+        let unknown_and_due = !self.agent_conversations.contains_key(&terminal_id)
+            && self
+                .agent_looked_at
+                .get(&terminal_id)
+                .map_or(true, |at| now.duration_since(*at) >= RETRY_AFTER);
+        if state_changed || unknown_and_due {
+            self.agent_looked_at.insert(terminal_id, now);
+            let _ = self
+                .bus
+                .senders
+                .send_to_pty(crate::pty::PtyInstruction::LookUpAgent(terminal_id));
+        }
     }
 
     /// Makes the tab of `pane_id` blink until someone switches to it (an AI agent finished in

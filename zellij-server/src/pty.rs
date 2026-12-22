@@ -16,7 +16,7 @@ use crate::{
     ClientId, ServerInstruction,
 };
 use std::collections::HashSet;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -190,6 +190,8 @@ pub enum PtyInstruction {
         response_channel: crossbeam::channel::Sender<GetPaneCwdResponse>,
     },
     UpdateAndReportCwds,
+    /// Looks up the conversation of the AI agent running in a terminal pane (see `agent_resume`)
+    LookUpAgent(u32),
     NotifyCwdFromOsc7(u32, PathBuf),
     RunInBackground {
         command: RunCommandAction,
@@ -238,6 +240,7 @@ impl From<&PtyInstruction> for PtyContext {
             PtyInstruction::GetPaneRunningCommand { .. } => PtyContext::GetPaneRunningCommand,
             PtyInstruction::GetPaneCwd { .. } => PtyContext::GetPaneCwd,
             PtyInstruction::UpdateAndReportCwds => PtyContext::UpdateAndReportCwds,
+            PtyInstruction::LookUpAgent(..) => PtyContext::LookUpAgent,
             PtyInstruction::NotifyCwdFromOsc7(..) => PtyContext::NotifyCwdFromOsc7,
             PtyInstruction::RunInBackground { .. } => PtyContext::RunInBackground,
             PtyInstruction::SetResurrectCommand { .. } => PtyContext::SetResurrectCommand,
@@ -251,6 +254,8 @@ pub(crate) struct Pty {
     pub active_panes: HashMap<ClientId, PaneId>,
     pub bus: Bus<PtyInstruction>,
     pub id_to_child_pid: HashMap<u32, u32>, // terminal_id => child pid
+    /// The terminals whose agent is being looked up (see `look_up_agent`)
+    agent_lookups: Arc<Mutex<HashSet<u32>>>,
     originating_plugins: HashMap<u32, OriginatingPlugin>,
     origin_pane_ids: HashMap<u32, PaneId>,
     debug_to_file: bool,
@@ -1073,6 +1078,9 @@ pub(crate) fn pty_thread_main(mut pty: Pty, layout: Box<Layout>, session_id: Str
             PtyInstruction::UpdateAndReportCwds => {
                 pty.update_and_report_cwds();
             },
+            PtyInstruction::LookUpAgent(terminal_id) => {
+                pty.look_up_agent(terminal_id);
+            },
             PtyInstruction::NotifyCwdFromOsc7(terminal_id, path) => {
                 pty.notify_cwd_from_osc7(terminal_id, path);
             },
@@ -1123,6 +1131,7 @@ impl Pty {
             active_panes: HashMap::new(),
             bus,
             id_to_child_pid: HashMap::new(),
+            agent_lookups: Arc::new(Mutex::new(HashSet::new())),
             debug_to_file,
             task_handles: HashMap::new(),
             default_editor,
@@ -2344,13 +2353,22 @@ impl Pty {
             .as_ref()
             .map(|os_input| os_input.get_foreground_cmds(&panes, &self.post_command_discovery_hook))
             .unwrap_or_default();
+        // an AI agent is saved with the command that resumes its conversation
+        let agent_resume_cmds = self
+            .bus
+            .os_input
+            .as_ref()
+            .map(|os_input| os_input.get_agent_resume_cmds(&panes))
+            .unwrap_or_default();
 
         for terminal_id in terminal_ids {
             let process_id = self.id_to_child_pid.get(&terminal_id);
             let cwd = process_id.and_then(|pid| pids_to_cwds.get(pid));
             let cmd_sysinfo = process_id.and_then(|pid| pids_to_cmds.get(pid));
             let cmd_foreground = foreground_cmds.get(&terminal_id);
-            if let Some(cmd) = cmd_foreground {
+            if let Some(cmd) = agent_resume_cmds.get(&terminal_id) {
+                terminal_ids_to_commands.insert(terminal_id, cmd.clone());
+            } else if let Some(cmd) = cmd_foreground {
                 terminal_ids_to_commands.insert(terminal_id, cmd.clone());
             } else if let Some(cmd) = cmd_sysinfo {
                 terminal_ids_to_commands.insert(terminal_id, cmd.clone());
@@ -2437,6 +2455,44 @@ impl Pty {
                 crate::panes::detected_paths::cwd_changed(terminal_id, cwd.clone());
                 self.terminal_cwds.insert(terminal_id, cwd);
             }
+        }
+    }
+
+    /// Looks up the conversation of the AI agent running in the pane, on a thread of its own (it
+    /// lists the processes and reads the agent's files), and tells the screen. Asked for when the
+    /// agent reports its status (see `Screen::on_agent_status`); one lookup at a time per pane.
+    pub fn look_up_agent(&mut self, terminal_id: u32) {
+        let Some(os_input) = self
+            .bus
+            .os_input
+            .as_ref()
+            .map(|os_input| os_input.box_clone())
+        else {
+            return;
+        };
+        let Some(pid) = self.id_to_child_pid.get(&terminal_id).copied() else {
+            return;
+        };
+        if !self.agent_lookups.lock().unwrap().insert(terminal_id) {
+            return;
+        }
+        let senders = self.bus.senders.clone();
+        let lookups = self.agent_lookups.clone();
+        let spawned = std::thread::Builder::new()
+            .name("agent_lookup".to_owned())
+            .spawn(move || {
+                let conversation = os_input
+                    .get_pane_agents(&[(terminal_id, pid)])
+                    .remove(&terminal_id)
+                    .and_then(|agent| agent.conversation());
+                let _ = senders.send_to_screen(ScreenInstruction::AgentConversation(
+                    terminal_id,
+                    conversation,
+                ));
+                lookups.lock().unwrap().remove(&terminal_id);
+            });
+        if spawned.is_err() {
+            self.agent_lookups.lock().unwrap().remove(&terminal_id);
         }
     }
 

@@ -4294,6 +4294,24 @@ pub struct PaneInfo {
     /// The search modifiers that are on, as their keys in the Search mode (eg. "c, r")
     #[serde(default)]
     pub search_modifiers: Option<String>,
+    /// The conversation of the AI agent running in this terminal pane, if one does and Zellij
+    /// could tell which (from the agent's process and its own files, see the server's
+    /// `agent_resume`)
+    #[serde(default)]
+    pub agent_conversation: Option<AgentConversation>,
+}
+
+/// An AI agent's conversation, as a pane running the agent holds it.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Hash, Deserialize, Serialize)]
+pub struct AgentConversation {
+    /// The agent's key: "claude", "codex", "antigravity" or "opencode"
+    pub agent: String,
+    /// The conversation's id (what resumes it)
+    pub id: String,
+    /// The title the agent gave it, if it did (Claude Code's session name)
+    pub title: Option<String>,
+    /// The folder it runs in
+    pub cwd: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]

@@ -43,6 +43,15 @@ pub enum AttentionEvent {
     /// The AI agent in the pane finished its turn, as the program status it reports says (see
     /// `agent_turn`): its tab is to blink until someone looks at it.
     AgentFinished(PaneId),
+    /// The program in the pane reported its status (OSC 7501): whether the state of its root
+    /// record changed (eg. an agent started, or started or finished a turn), and whether it has
+    /// one at all - the moments to find out which conversation an agent holds (see
+    /// `Screen::on_agent_status`).
+    AgentStatus {
+        pane_id: PaneId,
+        state_changed: bool,
+        has_root: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -749,16 +758,34 @@ impl AttentionTracker {
                 }
                 let before = track.records.root().cloned();
                 track.records.apply(message, now);
+                let after = track.records.root();
+                let state_changed = before.as_ref().map(|r| (r.app.clone(), r.state()))
+                    != after.map(|r| (r.app.clone(), r.state()));
+                let has_root = after.is_some();
                 if matches!(
-                    agent_turn(before.as_ref(), track.records.root()),
+                    agent_turn(before.as_ref(), after),
                     Some(AgentTurn::Finished(_) | AgentTurn::Failed(_))
                 ) {
                     self.events.push(AttentionEvent::AgentFinished(pane_id));
                 }
+                self.events.push(AttentionEvent::AgentStatus {
+                    pane_id,
+                    state_changed,
+                    has_root,
+                });
             },
             PaneSignal::Reset => {
                 let track = self.track(pane_id, now);
+                let had_root = track.records.root().is_some();
                 track.records.clear_all();
+                if had_root {
+                    self.events.push(AttentionEvent::AgentStatus {
+                        pane_id,
+                        state_changed: true,
+                        has_root: false,
+                    });
+                }
+                let track = self.track(pane_id, now);
                 track.forget_reported();
                 track.alternate_screen = false;
             },

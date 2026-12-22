@@ -1139,3 +1139,48 @@ fn an_ai_agent_finishing_its_turn_is_an_event() {
     );
     assert_eq!(agent_finished_events(&mut tracker), 0);
 }
+
+fn agent_status_events(tracker: &mut AttentionTracker) -> Vec<(bool, bool)> {
+    tracker
+        .take_events()
+        .into_iter()
+        .filter_map(|event| match event {
+            AttentionEvent::AgentStatus {
+                state_changed,
+                has_root,
+                ..
+            } => Some((state_changed, has_root)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// What tells the screen when to find out which conversation an agent holds (as fm does): every
+/// report, saying whether its state changed, and the end of its status.
+#[test]
+fn an_agent_reporting_its_status_is_an_event() {
+    let mut tracker = tracker();
+    tracker.on_signals(PANE, vec![report("state=idle:app=claude-code")], 1_000);
+    assert_eq!(agent_status_events(&mut tracker), [(true, true)]);
+    // what it does changes, its state does not
+    tracker.on_signals(
+        PANE,
+        vec![
+            report("state=working:app=claude-code:msg=UmVhZGluZw=="),
+            report("state=working:app=claude-code:msg=V3JpdGluZw=="),
+        ],
+        2_000,
+    );
+    assert_eq!(
+        agent_status_events(&mut tracker),
+        [(true, true), (false, true)]
+    );
+    // it exited (/exit clears its status)
+    tracker.on_signals(PANE, vec![report("state=clear")], 3_000);
+    assert_eq!(agent_status_events(&mut tracker), [(true, false)]);
+    // a reset of the terminal drops it too
+    tracker.on_signals(PANE, vec![report("state=working:app=codex")], 4_000);
+    tracker.take_events();
+    tracker.on_signals(PANE, vec![PaneSignal::Reset], 5_000);
+    assert_eq!(agent_status_events(&mut tracker), [(true, false)]);
+}

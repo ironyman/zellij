@@ -454,6 +454,22 @@ pub trait ServerOsApi: Send + Sync {
     ) -> HashMap<u32, Vec<String>> {
         HashMap::new()
     }
+    /// For each `(terminal_id, shell_pid)` pane, the command that resumes the conversation of
+    /// the AI agent running in it, if one does (see `agent_resume`), keyed by `terminal_id`.
+    fn get_agent_resume_cmds(&self, panes: &[(u32, u32)]) -> HashMap<u32, Vec<String>> {
+        self.get_pane_agents(panes)
+            .into_iter()
+            .map(|(terminal_id, agent)| (terminal_id, agent.resume))
+            .collect()
+    }
+    /// For each `(terminal_id, shell_pid)` pane, the AI agent running in it and its conversation,
+    /// if one does (see `agent_resume`), keyed by `terminal_id`.
+    fn get_pane_agents(
+        &self,
+        _panes: &[(u32, u32)],
+    ) -> HashMap<u32, crate::agent_resume::PaneAgent> {
+        HashMap::new()
+    }
     /// Writes the given buffer to a string
     fn write_to_file(&mut self, buf: String, file: Option<String>) -> Result<()>;
 
@@ -738,17 +754,35 @@ impl ServerOsApi for ServerOsInputOutput {
         panes: &[(u32, u32)],
         post_hook: &Option<String>,
     ) -> HashMap<u32, Vec<String>> {
-        // Use ppid-based discovery on Windows, because it has no controlling-terminal
-        // foreground group. The hook runs afterwards, so only for the panes' commands
-        // rather than for every process on the system.
-        let ppids_to_cmds = self.get_all_cmds_by_ppid(&None);
+        // Windows has no controlling-terminal foreground group: the command is picked among
+        // the children of the pane's process (see `foreground_command`). The hook runs
+        // afterwards, so only for the panes' commands rather than for every process on the
+        // system.
+        let roots: Vec<u32> = panes.iter().map(|(_, pid)| *pid).collect();
+        let procs = crate::agent_resume::system_processes_under(&roots);
         let mut cmds = HashMap::new();
         for &(terminal_id, shell_pid) in panes {
-            if let Some(cmd) = ppids_to_cmds.get(&shell_pid.to_string()) {
-                cmds.insert(terminal_id, apply_post_command_hook(cmd.clone(), post_hook));
+            if let Some(cmd) = crate::agent_resume::foreground_command(&procs, shell_pid) {
+                cmds.insert(terminal_id, apply_post_command_hook(cmd, post_hook));
             }
         }
         cmds
+    }
+
+    fn get_pane_agents(
+        &self,
+        panes: &[(u32, u32)],
+    ) -> HashMap<u32, crate::agent_resume::PaneAgent> {
+        let Some(places) = crate::agent_resume::Places::of_user() else {
+            return HashMap::new();
+        };
+        let roots: Vec<u32> = panes.iter().map(|(_, pid)| *pid).collect();
+        crate::agent_resume::pane_agents(
+            &crate::agent_resume::system_processes_under(&roots),
+            panes,
+            &places,
+            &crate::agent_resume::SystemOpenFiles,
+        )
     }
 
     fn write_to_file(&mut self, buf: String, name: Option<String>) -> Result<()> {

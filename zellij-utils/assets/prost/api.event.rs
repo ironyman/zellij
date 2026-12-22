@@ -1234,6 +1234,20 @@ pub struct PaneInfo {
     pub search_term: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(string, optional, tag="150")]
     pub search_modifiers: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(message, optional, tag="151")]
+    pub agent_conversation: ::core::option::Option<AgentConversation>,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AgentConversation {
+    #[prost(string, tag="1")]
+    pub agent: ::prost::alloc::string::String,
+    #[prost(string, tag="2")]
+    pub id: ::prost::alloc::string::String,
+    #[prost(string, optional, tag="3")]
+    pub title: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag="4")]
+    pub cwd: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

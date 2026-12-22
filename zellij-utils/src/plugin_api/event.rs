@@ -2672,6 +2672,14 @@ impl TryFrom<ProtobufPaneInfo> for PaneInfo {
             is_pinned: protobuf_pane_info.is_pinned,
             search_term: protobuf_pane_info.search_term,
             search_modifiers: protobuf_pane_info.search_modifiers,
+            agent_conversation: protobuf_pane_info.agent_conversation.map(|c| {
+                crate::data::AgentConversation {
+                    agent: c.agent,
+                    id: c.id,
+                    title: c.title,
+                    cwd: c.cwd,
+                }
+            }),
         })
     }
 }
@@ -2729,6 +2737,14 @@ impl TryFrom<PaneInfo> for ProtobufPaneInfo {
             is_pinned: pane_info.is_pinned,
             search_term: pane_info.search_term,
             search_modifiers: pane_info.search_modifiers,
+            agent_conversation: pane_info.agent_conversation.map(|c| {
+                super::generated_api::api::event::AgentConversation {
+                    agent: c.agent,
+                    id: c.id,
+                    title: c.title,
+                    cwd: c.cwd,
+                }
+            }),
         })
     }
 }
@@ -4001,6 +4017,7 @@ fn serialize_session_update_event_with_non_default_values() {
             is_pinned: false,
             search_term: None,
             search_modifiers: None,
+            agent_conversation: None,
         },
         PaneInfo {
             id: 1,
@@ -4036,6 +4053,7 @@ fn serialize_session_update_event_with_non_default_values() {
             is_pinned: false,
             search_term: None,
             search_modifiers: None,
+            agent_conversation: None,
         },
     ];
     panes.insert(0, panes_list);
