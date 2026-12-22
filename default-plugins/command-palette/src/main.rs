@@ -13,12 +13,13 @@ mod remote;
 mod settings;
 mod tasks;
 mod text_edit;
+mod timers;
 mod usage;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::str::FromStr;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use zellij_tile::prelude::actions::Action;
 use zellij_tile::prelude::*;
@@ -32,6 +33,7 @@ use pickers::{Item, Picker, Target};
 use settings::{Detect, SettingKind, Suggestion, SETTINGS};
 use tasks::{Field, RunStatus, Task, TaskForm, TaskState, When};
 use text_edit::TextEdit;
+use timers::{Regular, WakeUp};
 
 type Keybinds = [(InputMode, Vec<(KeyWithModifier, Vec<Action>)>)];
 
@@ -448,6 +450,11 @@ struct State {
     agent_status_folded: std::collections::BTreeSet<String>,
     // the step of the working agents' spinner
     agent_status_frame: usize,
+    // the timer that is set, and what is done regularly (see `timers`)
+    wake_up: WakeUp,
+    task_check_turns: Regular,
+    bridge_panel_turns: Regular,
+    agent_status_turns: Regular,
     // what the Zellij Remote panels show of the bridge (see `bridge_panel`)
     bridge: bridge_panel::BridgeInfo,
     // its status is being read
@@ -569,6 +576,10 @@ impl Default for State {
             agent_status_grouping: agent_status::Grouping::default(),
             agent_status_folded: std::collections::BTreeSet::new(),
             agent_status_frame: 0,
+            wake_up: WakeUp::default(),
+            task_check_turns: Regular::every(TASK_CHECK_INTERVAL),
+            bridge_panel_turns: Regular::every(BRIDGE_PANEL_INTERVAL),
+            agent_status_turns: Regular::every(AGENT_STATUS_INTERVAL),
             bridge: bridge_panel::BridgeInfo::default(),
             bridge_reading: false,
             bridge_restart: false,
@@ -669,7 +680,9 @@ impl ZellijSharedPlugin for State {
             LOAD_MESSAGE,
             "",
         ));
-        set_timeout(TASK_CHECK_INTERVAL);
+        // (the first check of the tasks is only after a while)
+        self.task_check_turns.take_due(Instant::now());
+        self.set_wake_up();
     }
     fn slot_added(&mut self, slot: Slot) {
         // the pane is created only after this returns, so its title is set by `ensure_titles`
@@ -701,6 +714,8 @@ impl ZellijSharedPlugin for State {
     fn update(&mut self, event: Event, context: EventContext) -> RenderResponse {
         let response = self.handle_event(event, context);
         self.sync_editing_lock();
+        // (after any event: it may have opened a page, or brought one into view)
+        self.set_wake_up();
         response
     }
     fn render(&mut self, rows: usize, cols: usize, slot_id: SlotId, client_id: ClientId) {
@@ -739,6 +754,83 @@ impl ZellijSharedPlugin for State {
 }
 
 impl State {
+    /// Sets a timer for what is to be done next, unless one that goes off by then is set.
+    fn set_wake_up(&mut self) {
+        let now = Instant::now();
+        let mut next = self.task_check_turns.next(now);
+        if self.bridge_panel_open() {
+            next = next.min(self.bridge_panel_turns.next(now));
+        }
+        if self.agent_status_in_view() {
+            next = next.min(self.agent_status_turns.next(now));
+        }
+        if let Some(after) = self.wake_up.ask(now, next) {
+            set_timeout(after.as_secs_f64());
+        }
+    }
+    /// Does what is due. (`update` then sets the next timer.)
+    fn handle_timer(&mut self) -> RenderResponse {
+        let now = Instant::now();
+        if !self.wake_up.went_off(now) {
+            return RenderResponse::Nothing;
+        }
+        if self.bridge_panel_open() && self.bridge_panel_turns.take_due(now) {
+            self.read_bridge_status();
+        }
+        if self.agents_page_open() {
+            self.refresh_agents();
+        }
+        if self.picker_open(Picker::Changes) {
+            self.refresh_git_changes();
+        }
+        // (the spinner of the working agents turns, the times go on)
+        let status_slots = if self.agent_status_in_view() && self.agent_status_turns.take_due(now)
+        {
+            self.agent_status_frame = self.agent_status_frame.wrapping_add(1);
+            self.render_picking(&[Picker::Status])
+        } else {
+            RenderResponse::Nothing
+        };
+        if !self.task_check_turns.take_due(now) {
+            return status_slots;
+        }
+        match (self.check_tasks(), status_slots) {
+            (RenderResponse::Slots(mut slots), RenderResponse::Slots(more)) => {
+                slots.extend(more);
+                slots.sort();
+                slots.dedup();
+                RenderResponse::Slots(slots)
+            },
+            (RenderResponse::Nothing, status_slots) => status_slots,
+            (other, _) => other,
+        }
+    }
+    /// Whether an "Agent status" page can be seen: in the tab a client is in (not in a hidden
+    /// floating pane), or docked, which shows it in every tab.
+    fn agent_status_in_view(&self) -> bool {
+        if !self.picker_open(Picker::Status) {
+            return false;
+        }
+        self.pane_manifest.panes.iter().any(|(position, panes)| {
+            panes.iter().any(|pane| {
+                let is_status_page = pane.is_plugin
+                    && self
+                        .panels
+                        .get(&pane.id)
+                        .map_or(false, |panel| panel.view == View::Pick(Picker::Status));
+                is_status_page
+                    && !pane.is_suppressed
+                    && (pane.dock.is_some()
+                        || self.tabs.values().flatten().any(|tab| {
+                            tab.active
+                                && tab.position == *position
+                                && (!pane.is_floating
+                                    || pane.is_pinned
+                                    || tab.are_floating_panes_visible)
+                        }))
+            })
+        })
+    }
     /// Locks the input mode while text is being edited (eg. a setting or an AI task), so that the
     /// keys zellij binds - like Ctrl s, which goes to scroll mode - reach the editor rather than
     /// running their actions. Back to the base mode once nothing is edited anymore.
@@ -1147,40 +1239,7 @@ impl State {
                 }),
                 None => RenderResponse::Nothing,
             },
-            Event::Timer(_) => {
-                // (sooner while the Zellij Remote panel is open, which shows the bridge as it is)
-                if self.bridge_panel_open() {
-                    set_timeout(BRIDGE_PANEL_INTERVAL);
-                    self.read_bridge_status();
-                } else {
-                    set_timeout(TASK_CHECK_INTERVAL);
-                }
-                if self.agents_page_open() {
-                    self.refresh_agents();
-                }
-                if self.picker_open(Picker::Changes) {
-                    self.refresh_git_changes();
-                }
-                // (the spinner of the working agents turns, the times go on)
-                if self.picker_open(Picker::Status) {
-                    self.agent_status_frame = self.agent_status_frame.wrapping_add(1);
-                    if !self.bridge_panel_open() {
-                        set_timeout(AGENT_STATUS_INTERVAL);
-                    }
-                    let status_slots = self.render_picking(&[Picker::Status]);
-                    return match (self.check_tasks(), status_slots) {
-                        (RenderResponse::Slots(mut slots), RenderResponse::Slots(more)) => {
-                            slots.extend(more);
-                            slots.sort();
-                            slots.dedup();
-                            RenderResponse::Slots(slots)
-                        },
-                        (RenderResponse::Nothing, status_slots) => status_slots,
-                        (other, _) => other,
-                    };
-                }
-                self.check_tasks()
-            },
+            Event::Timer(_) => self.handle_timer(),
             Event::SessionUpdate(sessions, resurrectable_sessions) => {
                 self.sessions = sessions;
                 self.resurrectable_sessions = resurrectable_sessions;
