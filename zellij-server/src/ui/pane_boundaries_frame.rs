@@ -884,7 +884,19 @@ impl PaneFrame {
     }
     fn title_line_without_middle(&self) -> Vec<TerminalCharacter> {
         let total_title_length = self.geom.cols.saturating_sub(2); // 2 for the left and right corners
-        let left_side = self.render_title_left_side(total_title_length);
+        // the close button comes first: a long title is shortened to leave room for it (and a
+        // separator), rather than pushing it out - unless the pane is so narrow that the title
+        // would be cut down to almost nothing
+        const MIN_TITLE_WITH_CLOSE: usize = 15;
+        let close_reserve = CLOSE_BUTTON.chars().count() + 1;
+        let left_budget = if self.is_selectable
+            && total_title_length >= close_reserve + 1 + MIN_TITLE_WITH_CLOSE
+        {
+            total_title_length - close_reserve - 1
+        } else {
+            total_title_length
+        };
+        let left_side = self.render_title_left_side(left_budget);
         let right_side = left_side.as_ref().and_then(|(_left_side, left_side_len)| {
             let space_left = total_title_length.saturating_sub(*left_side_len + 1); // 1 for a middle separator
             self.render_title_right_side(space_left)
