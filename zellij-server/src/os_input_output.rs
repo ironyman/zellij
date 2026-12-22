@@ -161,6 +161,24 @@ pub(crate) fn separate_command_arguments(command: &mut PathBuf, args: &mut Vec<S
 /// be started in the new terminal.
 ///
 /// Returns (cmd, failover_cmd).
+/// The editor a file is opened in when neither `EDITOR` nor `VISUAL` says one: vi - which
+/// Windows doesn't have, so there the first terminal editor on the PATH, else Notepad.
+fn fallback_editor() -> String {
+    if !cfg!(windows) {
+        return "vi".into();
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    ["nvim", "vim", "hx", "micro", "nano", "vi"]
+        .iter()
+        .find(|name| {
+            std::env::split_paths(&path)
+                .filter(|dir| dir.is_absolute())
+                .any(|dir| dir.join(format!("{}.exe", name)).is_file())
+        })
+        .map(|name| name.to_string())
+        .unwrap_or_else(|| "notepad".into())
+}
+
 fn build_command(
     terminal_action: TerminalAction,
     default_editor: Option<PathBuf>,
@@ -178,7 +196,7 @@ fn build_command(
                 PathBuf::from(
                     env_value(pane_env, "EDITOR")
                         .or_else(|| env_value(pane_env, "VISUAL"))
-                        .unwrap_or_else(|| "vi".into()),
+                        .unwrap_or_else(fallback_editor),
                 )
             });
 
