@@ -15,9 +15,8 @@ use crate::panes::{is_dock_placeholder_id, DockPlaceholderPane, FIRST_DOCK_PLACE
 use crate::tab::{Pane, PaneLocation, Tab};
 use crate::ClientId;
 use std::collections::{BTreeMap, HashMap};
-use zellij_utils::data::{DockSide, FloatingPaneCoordinates};
+use zellij_utils::data::DockSide;
 use zellij_utils::errors::prelude::*;
-use zellij_utils::input::layout::PercentOrFixed;
 use zellij_utils::pane_size::PaneGeom;
 
 /// How much a dock grows or shrinks with each resize: columns of a left or right dock, rows of
@@ -249,19 +248,8 @@ impl Screen {
         };
         self.undock_pane_to(pane_id, true, client_id)?;
         if let Some(tab) = self.tabs.get_mut(&tab_id) {
-            let cols = tab
-                .get_floating_panes()
-                .find(|(id, _)| **id == pane_id)
-                .map(|(_, pane)| pane.position_and_size().cols.as_usize());
-            if let Some(cols) = cols {
-                let coordinates = FloatingPaneCoordinates {
-                    x: Some(PercentOrFixed::Fixed(column.saturating_sub(cols / 2))),
-                    y: Some(PercentOrFixed::Fixed(line)),
-                    ..Default::default()
-                };
-                tab.change_floating_pane_coordinates(&pane_id, coordinates, false)
-                    .non_fatal();
-            }
+            tab.place_floating_pane_under_pointer(&pane_id, column, line)
+                .non_fatal();
         }
         self.log_and_report_session_state()?;
         self.render(None)

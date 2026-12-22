@@ -650,11 +650,16 @@ impl MouseHandler {
             return match event.event_type {
                 MouseEventType::Motion if event.left => {
                     match gesture {
-                        DockMouseGesture::Drag { pane_id, side, .. } => {
+                        DockMouseGesture::Drag {
+                            pane_id,
+                            side,
+                            start,
+                        } => {
                             return Self::pull_docked_pane(
                                 tab,
                                 pane_id,
                                 side,
+                                start,
                                 event.position,
                                 client_id,
                             )
@@ -662,20 +667,17 @@ impl MouseHandler {
                         },
                         DockMouseGesture::Undocking { pane_id } => {
                             // (undocked: dragged on as a floating pane, from here)
-                            if let Some(cols) = tab
-                                .floating_panes
-                                .get_pane(pane_id)
-                                .map(|pane| pane.position_and_size().cols.as_usize())
-                            {
+                            if tab.floating_panes.get_pane(pane_id).is_some() {
                                 // the screen placed it under the pointer as it was when it was
                                 // pulled out, and the pointer went on moving while it undocked
                                 // it (those motions are not the floating pane's): under the
                                 // pointer again, so that it does not trail behind it
-                                let coordinates = FloatingPaneCoordinates::default()
-                                    .with_x_fixed(event.position.column().saturating_sub(cols / 2))
-                                    .with_y_fixed(event.position.line().max(0) as usize);
-                                tab.change_floating_pane_coordinates(&pane_id, coordinates, false)
-                                    .non_fatal();
+                                tab.place_floating_pane_under_pointer(
+                                    &pane_id,
+                                    event.position.column(),
+                                    event.position.line().max(0) as usize,
+                                )
+                                .non_fatal();
                                 if let Some(geom) = tab
                                     .floating_panes
                                     .get_pane(pane_id)
@@ -832,13 +834,19 @@ impl MouseHandler {
         None
     }
 
-    /// A docked pane dragged by its title, the pointer now at `position`: undocked as soon as it
-    /// is pulled out of its dock (two columns past its border, or a row above a bottom dock),
-    /// floating under the pointer.
+    /// A docked pane dragged by its title from `start`, the pointer now at `position`: undocked as
+    /// soon as it is pulled out of its dock (two columns past its border, or a row above a bottom
+    /// dock), floating under the pointer.
+    ///
+    /// A floating pane dragged against an edge is docked with the pointer where it was, which
+    /// can be outside the dock (eg. the pointer on the left end of a wide pane pushed into the
+    /// right edge): it is pulled out only once the pointer goes as far again away from the edge,
+    /// rather than at the next move (towards the edge), which would undock it right away.
     fn pull_docked_pane(
         tab: &mut Tab,
         pane_id: PaneId,
         side: DockSide,
+        start: Position,
         position: Position,
         client_id: ClientId,
     ) -> Result<MouseEffect> {
@@ -851,12 +859,7 @@ impl MouseHandler {
             return Ok(MouseEffect::default());
         };
         let (line, column) = (position.line(), position.column());
-        let pulled_out = match side {
-            DockSide::Right => column + 2 <= rect.x,
-            DockSide::Left => column >= rect.x + rect.cols + 1,
-            DockSide::Bottom => line + 1 < rect.y as isize,
-        };
-        if pulled_out {
+        if Self::pulled_out_of_dock(rect, side, start, position) {
             let _ = tab.senders.send_to_screen(ScreenInstruction::UndockPaneAt(
                 pane_id,
                 column,
@@ -884,8 +887,27 @@ impl MouseHandler {
         (start_size as isize + delta).max(1) as usize
     }
 
+    /// Whether a docked pane dragged from `start` to `position` is pulled out of its dock (`rect`,
+    /// along `side`): two columns past its border, or a row above a bottom dock - and as far
+    /// again from the edge as where it was docked, when that was outside the dock (see
+    /// `pull_docked_pane`).
+    fn pulled_out_of_dock(
+        rect: Viewport,
+        side: DockSide,
+        start: Position,
+        position: Position,
+    ) -> bool {
+        let (line, column) = (position.line(), position.column());
+        match side {
+            DockSide::Right => column + 2 <= rect.x.min(start.column()),
+            DockSide::Left => column >= (rect.x + rect.cols + 1).max(start.column() + 2),
+            DockSide::Bottom => line + 1 < (rect.y as isize).min(start.line()),
+        }
+    }
+
     /// A docked pane dragged by its title and let go at `position`: docked along another edge
-    /// if let go on it, undocked if let go outside its dock, focused if it wasn't moved.
+    /// if let go on it, undocked if pulled out of its dock (see `pulled_out_of_dock`), focused if
+    /// it wasn't moved.
     fn drop_docked_pane(
         tab: &mut Tab,
         pane_id: PaneId,
@@ -912,19 +934,12 @@ impl MouseHandler {
             }
             return Ok(MouseEffect::state_changed());
         }
-        let in_dock = tab
+        // (let go short of that, eg. right after it was pushed into the dock, it stays docked)
+        let pulled_out = tab
             .tiled_panes
             .dock_rect(side)
-            .map(|rect| {
-                let line = position.line().max(0) as usize;
-                let column = position.column();
-                line >= rect.y
-                    && line < rect.y + rect.rows
-                    && column >= rect.x
-                    && column < rect.x + rect.cols
-            })
-            .unwrap_or(false);
-        if !in_dock {
+            .map_or(true, |rect| Self::pulled_out_of_dock(rect, side, start, position));
+        if pulled_out {
             let _ = tab.senders.send_to_screen(ScreenInstruction::UndockPaneAt(
                 pane_id,
                 position.column(),

@@ -10360,6 +10360,38 @@ impl Tab {
             }
         }
     }
+    /// Moves a floating pane under the pointer (eg. one just pulled off a dock), at `column` and
+    /// `line`: the middle of its title there, unless that would take it past an edge of the tab,
+    /// in which case it is moved in just far enough to fit (the pointer still on it), keeping its
+    /// size - rather than cut down to what fits, which a plugin may then undo by moving it back
+    /// to the middle at a size it can use.
+    pub fn place_floating_pane_under_pointer(
+        &mut self,
+        pane_id: &PaneId,
+        column: usize,
+        line: usize,
+    ) -> Result<()> {
+        let Some(geom) = self
+            .floating_panes
+            .get_pane(*pane_id)
+            .map(|pane| pane.position_and_size())
+        else {
+            return Ok(());
+        };
+        let viewport = { self.viewport.borrow().clone() };
+        let (cols, rows) = (geom.cols.as_usize(), geom.rows.as_usize());
+        let x = column
+            .saturating_sub(cols / 2)
+            .min((viewport.x + viewport.cols).saturating_sub(cols))
+            .max(viewport.x);
+        let y = line
+            .min((viewport.y + viewport.rows).saturating_sub(rows))
+            .max(viewport.y);
+        let coordinates = FloatingPaneCoordinates::default()
+            .with_x_fixed(x)
+            .with_y_fixed(y);
+        self.change_floating_pane_coordinates(pane_id, coordinates, false)
+    }
     pub fn change_floating_pane_coordinates(
         &mut self,
         pane_id: &PaneId,
