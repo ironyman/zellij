@@ -563,6 +563,7 @@ impl Into<PaneLayoutManifest> for PaneLayoutMetadata {
             border_style: self.border_style.none_if_empty(),
             attention_muted: self.attention_muted,
             ignore_output: self.ignore_output,
+            dock: self.dock,
         }
     }
 }
@@ -594,6 +595,7 @@ pub struct PaneLayoutMetadata {
     border_style: BorderStyleOverride,
     attention_muted: bool,
     ignore_output: bool,
+    dock: Option<zellij_utils::data::DockSide>,
 }
 
 impl PaneLayoutMetadata {
@@ -626,7 +628,13 @@ impl PaneLayoutMetadata {
             border_style,
             attention_muted: false,
             ignore_output: false,
+            dock: None,
         }
+    }
+    /// A docked pane, saved as a floating pane docked again when the layout is applied.
+    pub fn with_dock(mut self, dock: Option<zellij_utils::data::DockSide>) -> Self {
+        self.dock = dock;
+        self
     }
     pub fn with_stack_orientation(
         mut self,

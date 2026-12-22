@@ -865,6 +865,9 @@ pub struct FloatingPaneLayout {
     pub attention_muted: Option<bool>,
     #[serde(default)]
     pub ignore_output: Option<bool>,
+    /// Docked along this edge of the screen once it is open (see `Action::DockPane`)
+    #[serde(default)]
+    pub dock: Option<crate::data::DockSide>,
 }
 
 impl FloatingPaneLayout {
@@ -887,6 +890,7 @@ impl FloatingPaneLayout {
             default_bg: None,
             attention_muted: None,
             ignore_output: None,
+            dock: None,
         }
     }
     pub fn add_cwd_to_layout(&mut self, cwd: &PathBuf) {

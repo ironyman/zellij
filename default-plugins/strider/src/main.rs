@@ -33,6 +33,10 @@ impl ZellijPlugin for State {
             .get("close_on_selection")
             .map(|v| v == "true")
             .unwrap_or(false);
+        // eg. `dock "left"`: a file tree along the left edge of the screen (see docs/DOCKS.md)
+        self.dock_on_start = configuration
+            .get("dock")
+            .and_then(|side| side.parse::<DockSide>().ok());
         subscribe(&[
             EventType::Key,
             EventType::Mouse,
@@ -41,6 +45,7 @@ impl ZellijPlugin for State {
             EventType::FileSystemUpdate,
             EventType::HostFolderChanged,
             EventType::PermissionRequestResult,
+            EventType::PaneUpdate,
         ]);
         self.file_list_view.clear_selected();
 
@@ -65,6 +70,27 @@ impl ZellijPlugin for State {
     fn update(&mut self, event: Event) -> bool {
         let mut should_render = false;
         match event {
+            Event::PaneUpdate(pane_manifest) => {
+                let own_id = get_plugin_ids().plugin_id;
+                let own_pane = pane_manifest
+                    .panes
+                    .values()
+                    .flatten()
+                    .find(|pane| pane.is_plugin && pane.id == own_id);
+                self.docked = own_pane.map_or(false, |pane| pane.dock.is_some());
+                if let (Some(side), Some(pane)) = (self.dock_on_start, own_pane) {
+                    self.dock_on_start = None;
+                    if pane.dock.is_none() {
+                        run_action(
+                            actions::Action::DockPane {
+                                side,
+                                pane_id: Some(PaneId::Plugin(own_id)),
+                            },
+                            BTreeMap::new(),
+                        );
+                    }
+                }
+            },
             Event::FileSystemUpdate(paths) => {
                 self.update_files(paths);
                 should_render = true;

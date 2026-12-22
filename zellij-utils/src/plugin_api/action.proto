@@ -265,6 +265,9 @@ message Action {
     string detected_path_payload = 186;
     string new_agent_tab_payload = 187;
     string command_block_payload = 188;
+    // DockPane: "<side>" or "<side> <pane id>"; ToggleDock: "<side>"; UndockPane: "" or "<pane id>"
+    // (pane ids as eg. terminal_1 or plugin_2)
+    string dock_payload = 189;
   }
 }
 
@@ -636,6 +639,9 @@ enum ActionName {
     NewAgentTab = 241;
     RedetectAiAgents = 242;
     CommandBlock = 243;
+    DockPane = 244;
+    UndockPane = 245;
+    ToggleDock = 246;
 }
 
 message Position {

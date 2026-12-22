@@ -176,6 +176,7 @@ impl<'a> KdlLayoutParser<'a> {
             || property_name == "width"
             || property_name == "height"
             || property_name == "pinned"
+            || property_name == "dock"
             || property_name == "contents_file"
             || property_name == "default_fg"
             || property_name == "default_bg"
@@ -722,10 +723,21 @@ impl<'a> KdlLayoutParser<'a> {
             kdl_get_bool_property_or_child_value_with_error!(kdl_node, "attention_muted");
         let ignore_output =
             kdl_get_bool_property_or_child_value_with_error!(kdl_node, "ignore_output");
+        let dock = match kdl_get_string_property_or_child_value_with_error!(kdl_node, "dock") {
+            Some(side) => Some(crate::data::DockSide::from_str(side).map_err(|e| {
+                ConfigError::new_layout_kdl_error(
+                    e,
+                    kdl_node.span().offset(),
+                    kdl_node.span().len(),
+                )
+            })?),
+            None => None,
+        };
         Ok(FloatingPaneLayout {
             name,
             attention_muted,
             ignore_output,
+            dock,
             height,
             width,
             x,

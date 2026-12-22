@@ -288,6 +288,20 @@ impl<T> Bus<T> {
         }
     }
 
+    /// The next message if one is waiting (the priority queue's first), without waiting.
+    pub fn try_recv(&self) -> Option<(T, ErrorContext)> {
+        if let Some(message) = self
+            .priority_receiver
+            .as_ref()
+            .and_then(|receiver| receiver.try_recv().ok())
+        {
+            return Some(message);
+        }
+        self.receivers
+            .iter()
+            .find_map(|receiver| receiver.try_recv().ok())
+    }
+
     pub fn recv_timeout(
         &self,
         timeout: std::time::Duration,

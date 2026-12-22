@@ -1,3 +1,4 @@
+pub mod docks;
 mod pane_resizer;
 mod panes_to_hide;
 mod stacked_panes;
@@ -97,6 +98,9 @@ pub struct TiledPanes {
     tombstones_before_decrease: Option<(PaneId, Vec<HashMap<PaneId, PaneGeom>>)>,
     dimmed_clients: HashSet<ClientId>,
     panes_with_logged_render_errors: HashSet<PaneId>,
+    /// The sides of the docks in this tab, in the order they were carved out of it (see
+    /// docks.rs): each later one is carved out of what the earlier ones left.
+    dock_order: Vec<zellij_utils::data::DockSide>,
 }
 
 impl TiledPanes {
@@ -149,6 +153,7 @@ impl TiledPanes {
             tombstones_before_decrease: None,
             dimmed_clients: HashSet::new(),
             panes_with_logged_render_errors: HashSet::new(),
+            dock_order: vec![],
         }
     }
     pub fn set_client_dimmed(&mut self, client_id: ClientId, dimmed: bool) {
@@ -579,8 +584,10 @@ impl TiledPanes {
                 // rely on selectability alone here, because a plugin only reports it once it has
                 // loaded, and until then we'd be calculating (and sending to the pty) wrong sizes
                 // for the other panes in this tab
-                let is_ui_pane =
-                    !p.selectable() || (p.borderless() && matches!(p.pid(), PaneId::Plugin(_)));
+                // docks (see docs/DOCKS.md) are offset out of the viewport the same way
+                let is_ui_pane = !p.selectable()
+                    || (p.borderless() && matches!(p.pid(), PaneId::Plugin(_)))
+                    || p.docked().is_some();
                 // a collapsed pane holds no space, so it must not shrink the viewport either,
                 // or the panes that grew over it would be sized as if it were still there
                 if self.panes_to_hide.is_covered(&p.pid()) {
@@ -691,6 +698,9 @@ impl TiledPanes {
         } else {
             self.reserved_top_rows.borrow().clone()
         };
+        // docked panes are framed as the panes of the tab are, and the panes next to them leave
+        // room for the boundary between them: as if the viewport still took in the docks
+        let frames_viewport = self.viewport_with_docks();
         for pane in self.panes.values_mut() {
             if no_ui_fullscreen_pane_id == Some(pane.pid()) {
                 pane.set_frame(false);
@@ -702,7 +712,11 @@ impl TiledPanes {
                 pane.set_frame(draws_full_frames);
             }
 
-            let pane_viewport = &viewport;
+            let pane_viewport = if no_ui_fullscreen_pane_id.is_none() {
+                &frames_viewport
+            } else {
+                &viewport
+            };
             let reserved_rows = reserved_top_rows.get(&pane.pid()).copied().unwrap_or(0);
 
             #[allow(clippy::if_same_then_else)]
@@ -1302,6 +1316,7 @@ impl TiledPanes {
             };
         }
         let mut panes_that_failed_to_render: HashSet<PaneId> = HashSet::new();
+        let boundaries_viewport = self.viewport_with_docks();
         for (kind, pane) in self.panes.iter_mut() {
             match kind {
                 PaneId::Terminal(_) => {
@@ -1464,7 +1479,7 @@ impl TiledPanes {
                             client_id_to_boundaries
                                 .entry(*client_id)
                                 .or_insert_with(|| {
-                                    Boundaries::new(*self.viewport.borrow(), fallback_line_style)
+                                    Boundaries::new(boundaries_viewport, fallback_line_style)
                                 });
                         pane_contents_and_ui.render_pane_boundaries(
                             *client_id,
@@ -1479,7 +1494,7 @@ impl TiledPanes {
                             client_id_to_boundaries
                                 .entry(*client_id)
                                 .or_insert_with(|| {
-                                    Boundaries::new(*self.viewport.borrow(), fallback_line_style)
+                                    Boundaries::new(boundaries_viewport, fallback_line_style)
                                 });
                         pane_contents_and_ui.render_pane_boundaries(
                             *client_id,
@@ -2797,6 +2812,17 @@ impl TiledPanes {
         self.panes.remove(&pane_id)
     }
     pub fn remove_pane(&mut self, pane_id: PaneId) -> Option<Box<dyn Pane>> {
+        if self
+            .panes
+            .get(&pane_id)
+            .map(|pane| pane.docked().is_some())
+            .unwrap_or(false)
+        {
+            // its dock (or the tab's panes) take its space, see docks.rs
+            let pane = self.take_from_dock(pane_id);
+            self.set_pane_frames(self.pane_frame_style);
+            return pane;
+        }
         let closed_logical_position = self
             .panes
             .get(&pane_id)
@@ -3081,7 +3107,11 @@ impl TiledPanes {
         self.panes_to_hide.len()
     }
     pub fn visible_panes_count(&self) -> usize {
-        self.panes.len().saturating_sub(self.panes_to_hide.len())
+        // (docked panes are not the layout's, see docs/DOCKS.md)
+        self.panes
+            .iter()
+            .filter(|(id, pane)| pane.docked().is_none() && !self.panes_to_hide.contains(id))
+            .count()
     }
     /// Take a pane out of the layout's space, or put it back, and say whether that changed
     /// anything.
@@ -3372,6 +3402,10 @@ impl TiledPanes {
     pub fn pane_info(&self, current_pane_group: &HashMap<ClientId, Vec<PaneId>>) -> Vec<PaneInfo> {
         let mut pane_infos = vec![];
         for (pane_id, pane) in self.panes.iter() {
+            if pane.is_dock_placeholder() {
+                // (it stands in for a pane of another tab, which is listed there)
+                continue;
+            }
             let mut pane_info_for_pane = pane_info_for_pane(pane_id, pane, &current_pane_group);
             let is_focused = self.active_panes.pane_id_is_focused(pane_id);
             pane_info_for_pane.is_floating = false;

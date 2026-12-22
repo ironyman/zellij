@@ -187,6 +187,19 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'h',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Left,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'i',
                 ),
                 key_modifiers: {
@@ -246,6 +259,19 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'j',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Bottom,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'k',
                 ),
                 key_modifiers: {
@@ -295,6 +321,19 @@ Config {
             }: [
                 MoveFocusOrTab {
                     direction: Right,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Right,
                 },
             ],
             KeyWithModifier {
@@ -837,6 +876,19 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'h',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Left,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'i',
                 ),
                 key_modifiers: {
@@ -905,6 +957,19 @@ Config {
             }: [
                 MoveFocus {
                     direction: Down,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'j',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Bottom,
                 },
             ],
             KeyWithModifier {
@@ -984,6 +1049,19 @@ Config {
             }: [
                 MoveFocusOrTab {
                     direction: Right,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Right,
                 },
             ],
             KeyWithModifier {
@@ -1532,6 +1610,35 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'h',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Left,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'h',
+                ),
+                key_modifiers: {
+                    Shift,
+                },
+            }: [
+                DockPane {
+                    side: Left,
+                    pane_id: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'i',
                 ),
                 key_modifiers: {},
@@ -1612,6 +1719,35 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'j',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Bottom,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'j',
+                ),
+                key_modifiers: {
+                    Shift,
+                },
+            }: [
+                DockPane {
+                    side: Bottom,
+                    pane_id: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'k',
                 ),
                 key_modifiers: {},
@@ -1630,6 +1766,21 @@ Config {
             }: [
                 MoveFocus {
                     direction: Up,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'k',
+                ),
+                key_modifiers: {
+                    Shift,
+                },
+            }: [
+                UndockPane {
+                    pane_id: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {
@@ -1681,6 +1832,35 @@ Config {
             }: [
                 MoveFocusOrTab {
                     direction: Right,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Right,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
+                    Shift,
+                },
+            }: [
+                DockPane {
+                    side: Right,
+                    pane_id: None,
+                },
+                SwitchToMode {
+                    input_mode: Normal,
                 },
             ],
             KeyWithModifier {
@@ -2423,6 +2603,19 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'h',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Left,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'i',
                 ),
                 key_modifiers: {
@@ -2486,6 +2679,19 @@ Config {
             }: [
                 MoveFocus {
                     direction: Down,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'j',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Bottom,
                 },
             ],
             KeyWithModifier {
@@ -2555,6 +2761,19 @@ Config {
             }: [
                 MoveFocusOrTab {
                     direction: Right,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Right,
                 },
             ],
             KeyWithModifier {
@@ -3220,6 +3439,19 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'h',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Left,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'i',
                 ),
                 key_modifiers: {},
@@ -3296,6 +3528,19 @@ Config {
             }: [
                 MoveFocus {
                     direction: Down,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'j',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Bottom,
                 },
             ],
             KeyWithModifier {
@@ -3377,6 +3622,19 @@ Config {
             }: [
                 MoveFocusOrTab {
                     direction: Right,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Right,
                 },
             ],
             KeyWithModifier {
@@ -3868,6 +4126,19 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'h',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Left,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'i',
                 ),
                 key_modifiers: {
@@ -3927,6 +4198,19 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'j',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Bottom,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'k',
                 ),
                 key_modifiers: {
@@ -3976,6 +4260,19 @@ Config {
             }: [
                 MoveFocusOrTab {
                     direction: Right,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Right,
                 },
             ],
             KeyWithModifier {
@@ -4489,6 +4786,19 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'h',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Left,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'i',
                 ),
                 key_modifiers: {
@@ -4552,6 +4862,19 @@ Config {
             }: [
                 MoveFocus {
                     direction: Down,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'j',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Bottom,
                 },
             ],
             KeyWithModifier {
@@ -4621,6 +4944,19 @@ Config {
             }: [
                 MoveFocusOrTab {
                     direction: Right,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Right,
                 },
             ],
             KeyWithModifier {
@@ -5091,6 +5427,19 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'h',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Left,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'i',
                 ),
                 key_modifiers: {
@@ -5150,6 +5499,19 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'j',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Bottom,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'k',
                 ),
                 key_modifiers: {
@@ -5199,6 +5561,19 @@ Config {
             }: [
                 MoveFocusOrTab {
                     direction: Right,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Right,
                 },
             ],
             KeyWithModifier {
@@ -5614,6 +5989,19 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'h',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Left,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'i',
                 ),
                 key_modifiers: {
@@ -5673,6 +6061,19 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'j',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Bottom,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'k',
                 ),
                 key_modifiers: {
@@ -5722,6 +6123,19 @@ Config {
             }: [
                 MoveFocusOrTab {
                     direction: Right,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Right,
                 },
             ],
             KeyWithModifier {
@@ -6246,6 +6660,19 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'h',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Left,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'i',
                 ),
                 key_modifiers: {},
@@ -6312,6 +6739,19 @@ Config {
             }: [
                 MoveFocus {
                     direction: Down,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'j',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Bottom,
                 },
             ],
             KeyWithModifier {
@@ -6397,6 +6837,19 @@ Config {
             }: [
                 MoveFocusOrTab {
                     direction: Right,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Right,
                 },
             ],
             KeyWithModifier {
@@ -7021,6 +7474,19 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'h',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Left,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'i',
                 ),
                 key_modifiers: {
@@ -7088,6 +7554,19 @@ Config {
             }: [
                 MoveFocus {
                     direction: Down,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'j',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Bottom,
                 },
             ],
             KeyWithModifier {
@@ -7165,6 +7644,19 @@ Config {
             }: [
                 MoveFocusOrTab {
                     direction: Right,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Right,
                 },
             ],
             KeyWithModifier {
@@ -7593,6 +8085,19 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'h',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Left,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'i',
                 ),
                 key_modifiers: {
@@ -7652,6 +8157,19 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'j',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Bottom,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'k',
                 ),
                 key_modifiers: {
@@ -7701,6 +8219,19 @@ Config {
             }: [
                 MoveFocusOrTab {
                     direction: Right,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Right,
                 },
             ],
             KeyWithModifier {
@@ -8270,6 +8801,19 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'h',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Left,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'i',
                 ),
                 key_modifiers: {
@@ -8338,6 +8882,19 @@ Config {
             }: [
                 MoveFocus {
                     direction: Down,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'j',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Bottom,
                 },
             ],
             KeyWithModifier {
@@ -8417,6 +8974,19 @@ Config {
             }: [
                 MoveFocusOrTab {
                     direction: Right,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Right,
                 },
             ],
             KeyWithModifier {
@@ -8883,6 +9453,19 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'h',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Left,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'i',
                 ),
                 key_modifiers: {
@@ -8942,6 +9525,19 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'j',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Bottom,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     'k',
                 ),
                 key_modifiers: {
@@ -8991,6 +9587,19 @@ Config {
             }: [
                 MoveFocusOrTab {
                     direction: Right,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'l',
+                ),
+                key_modifiers: {
+                    Alt,
+                    Shift,
+                },
+            }: [
+                ToggleDock {
+                    side: Right,
                 },
             ],
             KeyWithModifier {
@@ -9759,6 +10368,54 @@ Config {
                 toggled_label: Some(
                     "Show titles in a column",
                 ),
+            },
+            Separator,
+            Item {
+                label: "Dock left",
+                actions: [
+                    Action(
+                        DockPane {
+                            side: Left,
+                            pane_id: None,
+                        },
+                    ),
+                ],
+                toggled_label: None,
+            },
+            Item {
+                label: "Dock right",
+                actions: [
+                    Action(
+                        DockPane {
+                            side: Right,
+                            pane_id: None,
+                        },
+                    ),
+                ],
+                toggled_label: None,
+            },
+            Item {
+                label: "Dock at the bottom",
+                actions: [
+                    Action(
+                        DockPane {
+                            side: Bottom,
+                            pane_id: None,
+                        },
+                    ),
+                ],
+                toggled_label: None,
+            },
+            Item {
+                label: "Undock",
+                actions: [
+                    Action(
+                        UndockPane {
+                            pane_id: None,
+                        },
+                    ),
+                ],
+                toggled_label: None,
             },
             Separator,
             Item {

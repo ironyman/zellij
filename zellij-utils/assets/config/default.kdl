@@ -95,6 +95,12 @@ context_menu {
         item "Make floating" toggled_label="Make tiled" { TogglePaneEmbedOrFloatingByPaneId; }
         item "Show titles in a row" toggled_label="Show titles in a column" { ToggleStackListOrientationByPaneId; }
         separator
+        // docked panes are shown in every tab, see docs/DOCKS.md
+        item "Dock left" { DockPane "left"; }
+        item "Dock right" { DockPane "right"; }
+        item "Dock at the bottom" { DockPane "bottom"; }
+        item "Undock" { UndockPane; }
+        separator
         item "Watch pane" toggled_label="Stop watching" { WatchPaneByPaneId; }
         item "Mute pane" toggled_label="Unmute pane" { MutePaneByPaneId; }
         separator

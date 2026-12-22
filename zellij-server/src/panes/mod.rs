@@ -12,6 +12,7 @@ pub mod sixel;
 pub mod terminal_character;
 
 mod active_panes;
+mod dock_placeholder_pane;
 pub mod floating_panes;
 mod plugin_pane;
 mod search;
@@ -20,6 +21,7 @@ mod tiled_panes;
 
 pub use active_panes::*;
 pub use alacritty_functions::*;
+pub(crate) use dock_placeholder_pane::*;
 pub use floating_panes::*;
 pub use grid::*;
 pub use kitty_graphics::*;

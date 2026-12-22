@@ -635,6 +635,54 @@ Config {
             },
             Separator,
             Item {
+                label: "Dock left",
+                actions: [
+                    Action(
+                        DockPane {
+                            side: Left,
+                            pane_id: None,
+                        },
+                    ),
+                ],
+                toggled_label: None,
+            },
+            Item {
+                label: "Dock right",
+                actions: [
+                    Action(
+                        DockPane {
+                            side: Right,
+                            pane_id: None,
+                        },
+                    ),
+                ],
+                toggled_label: None,
+            },
+            Item {
+                label: "Dock at the bottom",
+                actions: [
+                    Action(
+                        DockPane {
+                            side: Bottom,
+                            pane_id: None,
+                        },
+                    ),
+                ],
+                toggled_label: None,
+            },
+            Item {
+                label: "Undock",
+                actions: [
+                    Action(
+                        UndockPane {
+                            pane_id: None,
+                        },
+                    ),
+                ],
+                toggled_label: None,
+            },
+            Separator,
+            Item {
                 label: "Watch pane",
                 actions: [
                     ClickedPane(

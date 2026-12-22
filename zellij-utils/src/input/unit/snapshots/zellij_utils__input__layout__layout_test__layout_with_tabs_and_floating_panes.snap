@@ -70,6 +70,7 @@ Layout {
                     default_bg: None,
                     attention_muted: None,
                     ignore_output: None,
+                    dock: None,
                 },
             ],
         ),
@@ -139,6 +140,7 @@ Layout {
                     default_bg: None,
                     attention_muted: None,
                     ignore_output: None,
+                    dock: None,
                 },
                 FloatingPaneLayout {
                     name: None,
@@ -158,6 +160,7 @@ Layout {
                     default_bg: None,
                     attention_muted: None,
                     ignore_output: None,
+                    dock: None,
                 },
             ],
         ),

@@ -94,6 +94,8 @@ pub(crate) struct PluginPane {
     prev_pane_name: String,
     frame: HashMap<ClientId, PaneFrame>,
     borderless: bool,
+    /// The edge of the screen it is docked along, if it is (see `Pane::docked`)
+    docked: Option<zellij_utils::data::DockSide>,
     border_style_override: BorderStyleOverride,
     exclude_from_sync: bool,
     pane_frame_color_override: Option<(PaletteColor, Option<String>)>,
@@ -144,6 +146,7 @@ impl PluginPane {
             content_offset: Offset::default(),
             pane_title: title,
             borderless: false,
+            docked: None,
             border_style_override: BorderStyleOverride::default(),
             pane_name: pane_name.clone(),
             prev_pane_name: pane_name,
@@ -764,6 +767,12 @@ impl Pane for PluginPane {
     }
     fn borderless(&self) -> bool {
         self.borderless
+    }
+    fn docked(&self) -> Option<zellij_utils::data::DockSide> {
+        self.docked
+    }
+    fn set_docked(&mut self, side: Option<zellij_utils::data::DockSide>) {
+        self.docked = side;
     }
     fn set_border_style_override(&mut self, border_style_override: BorderStyleOverride) {
         self.border_style_override = border_style_override;

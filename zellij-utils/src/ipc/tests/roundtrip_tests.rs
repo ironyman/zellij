@@ -2348,6 +2348,7 @@ fn test_client_messages() {
                     border_style: None,
                     attention_muted: Default::default(),
                     ignore_output: Default::default(),
+                    dock: Some(crate::data::DockSide::Left),
                 },
                 FloatingPaneLayout {
                     name: Some("third floating layout".to_owned()),
@@ -2885,6 +2886,29 @@ fn test_client_messages() {
     test_client_roundtrip!(ClientToServerMsg::Action {
         action: Action::SearchToggleOption {
             option: SearchOption::Wrap,
+        },
+        terminal_id: Some(1),
+        client_id: Some(100),
+        is_cli_client: true,
+    });
+    test_client_roundtrip!(ClientToServerMsg::Action {
+        action: Action::DockPane {
+            side: crate::data::DockSide::Bottom,
+            pane_id: Some(crate::data::PaneId::Plugin(4)),
+        },
+        terminal_id: Some(1),
+        client_id: Some(100),
+        is_cli_client: true,
+    });
+    test_client_roundtrip!(ClientToServerMsg::Action {
+        action: Action::UndockPane { pane_id: None },
+        terminal_id: Some(1),
+        client_id: Some(100),
+        is_cli_client: true,
+    });
+    test_client_roundtrip!(ClientToServerMsg::Action {
+        action: Action::ToggleDock {
+            side: crate::data::DockSide::Left,
         },
         terminal_id: Some(1),
         client_id: Some(100),

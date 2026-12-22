@@ -154,6 +154,8 @@ pub struct TerminalPane {
     prev_pane_name: String,
     frame: HashMap<ClientId, PaneFrame>,
     borderless: bool,
+    /// The edge of the screen it is docked along, if it is (see `Pane::docked`)
+    docked: Option<zellij_utils::data::DockSide>,
     border_style_override: BorderStyleOverride,
     exclude_from_sync: bool,
     fake_cursor_locations: HashSet<(usize, usize)>, // (x, y) - these hold a record of previous fake cursors which we need to clear on render
@@ -1193,6 +1195,12 @@ impl Pane for TerminalPane {
     fn borderless(&self) -> bool {
         self.borderless
     }
+    fn docked(&self) -> Option<zellij_utils::data::DockSide> {
+        self.docked
+    }
+    fn set_docked(&mut self, side: Option<zellij_utils::data::DockSide>) {
+        self.docked = side;
+    }
     fn set_borderless(&mut self, should_be_borderless: bool) {
         self.borderless = should_be_borderless;
         if should_be_borderless {
@@ -1843,6 +1851,7 @@ impl TerminalPane {
             pane_name: pane_name.clone(),
             prev_pane_name: pane_name,
             borderless: false,
+            docked: None,
             border_style_override: BorderStyleOverride::default(),
             exclude_from_sync: false,
             fake_cursor_locations: HashSet::new(),

@@ -3,6 +3,7 @@
 
 pub(crate) mod clipboard;
 mod copy_command;
+mod docks;
 mod layout_applier;
 mod mouse_handler;
 mod popup;
@@ -494,6 +495,11 @@ pub(crate) struct Tab {
     pending_vte_events: HashMap<u32, Vec<VteBytes>>,
     pub selecting_with_mouse_in_pane: Option<PaneId>, // this is only pub for the tests
     pane_being_resized_with_mouse: Option<PaneResizeState>,
+    // a dock's border or a docked pane being dragged with the mouse (see docs/DOCKS.md)
+    dock_mouse_gesture: Option<mouse_handler::DockMouseGesture>,
+    // the floating pane dragged with the mouse: where the drag started and where the pane was
+    // then (to tell when it is pushed against an edge, to dock it there)
+    floating_drag_start: Option<(PaneId, Position, PaneGeom)>,
     // the client whose press started the selection, resize or move held above
     mouse_gesture_owner: Option<ClientId>,
     link_handler: Rc<RefCell<LinkHandler>>,
@@ -1211,6 +1217,17 @@ pub trait Pane {
     fn is_sticky_by_configuration(&self) -> bool {
         false
     }
+    /// The edge of the screen this pane is docked along (see `docs/DOCKS.md`): docked panes are
+    /// tiled panes at the edge of every tab's viewport, between its bars
+    fn docked(&self) -> Option<zellij_utils::data::DockSide> {
+        None
+    }
+    fn set_docked(&mut self, _side: Option<zellij_utils::data::DockSide>) {}
+    /// Whether this is the blank stand-in that holds a docked pane's place in the tabs it isn't
+    /// in (see `DockPlaceholderPane`)
+    fn is_dock_placeholder(&self) -> bool {
+        false
+    }
     fn reset_logical_position(&mut self) {}
     fn set_mouse_selection_support(&mut self, _selection_support: bool) {}
     fn pane_contents(
@@ -1480,6 +1497,8 @@ impl Tab {
             connected_clients,
             selecting_with_mouse_in_pane: None,
             pane_being_resized_with_mouse: None,
+            dock_mouse_gesture: None,
+            floating_drag_start: None,
             mouse_gesture_owner: None,
             link_handler: Rc::new(RefCell::new(LinkHandler::new())),
             clipboard_provider,
@@ -2799,6 +2818,13 @@ impl Tab {
         &mut self,
         layout_candidate: Option<TiledPaneLayout>,
     ) -> Result<()> {
+        // the layout is for the tab's panes: the docks stay as they are (see docs/DOCKS.md)
+        self.without_docks(|tab| tab.apply_tiled_layout_candidate_to_panes(layout_candidate))
+    }
+    fn apply_tiled_layout_candidate_to_panes(
+        &mut self,
+        layout_candidate: Option<TiledPaneLayout>,
+    ) -> Result<()> {
         if let Some(layout_candidate) = layout_candidate {
             let application_res = LayoutApplier::new(
                 &self.viewport,
@@ -3209,12 +3235,15 @@ impl Tab {
             }
         }
         self.pane_being_resized_with_mouse = None;
+        self.dock_mouse_gesture = None;
+        self.floating_drag_start = None;
         self.floating_panes.forget_pane_being_moved_with_mouse();
         self.mouse_gesture_owner = None;
     }
     fn tab_wide_mouse_gesture_is_held(&self) -> bool {
         self.selecting_with_mouse_in_pane.is_some()
             || self.pane_being_resized_with_mouse.is_some()
+            || self.dock_mouse_gesture.is_some()
             || self.floating_panes.pane_is_being_moved_with_mouse()
     }
     pub fn drain_connected_clients(
@@ -10843,6 +10872,7 @@ pub fn pane_info_for_pane(
     pane_info.default_fg = default_fg;
     pane_info.default_bg = default_bg;
     pane_info.is_pinned = pane.current_geom().is_pinned;
+    pane_info.dock = pane.docked();
     if pane.is_nested_guest() {
         pane_info.nested_session_name = pane.guest_session_name();
     }

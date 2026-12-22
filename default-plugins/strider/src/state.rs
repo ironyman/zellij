@@ -23,6 +23,13 @@ pub struct State {
     pub is_in_virtual_root: bool,
     pub virtual_root_entries: Vec<FsEntry>,
     pub virtual_root_selected: usize,
+    /// Whether its pane is docked along an edge of the screen (see docs/DOCKS.md): a file tree
+    /// kept in view, which opens files (and terminals) in floating panes and stays as it is,
+    /// rather than in place of itself
+    pub docked: bool,
+    /// The `dock` configuration: the edge it docks itself along once its pane is there (once:
+    /// undocking it afterwards is up to the user)
+    pub dock_on_start: Option<DockSide>,
 }
 
 impl State {
@@ -248,6 +255,25 @@ impl State {
         }
     }
     pub fn open_selected_path(&mut self) {
+        if self.docked {
+            let path = &self.file_list_view.path;
+            if self.file_list_view.path_is_dir {
+                open_terminal_floating_near_plugin(path, None);
+            } else {
+                let file = match path.parent() {
+                    Some(parent_folder) => FileToOpen::new(path).with_cwd(parent_folder.into()),
+                    None => FileToOpen::new(path),
+                };
+                open_file_floating_near_plugin(file, None, BTreeMap::new());
+                // back to the file's folder: the tree stays in view
+                if let Some(parent_folder) = path.parent().map(|p| p.to_path_buf()) {
+                    self.file_list_view.path = parent_folder;
+                    self.file_list_view.path_is_dir = true;
+                    refresh_directory(&self.file_list_view.path);
+                }
+            }
+            return;
+        }
         if self.file_list_view.path_is_dir {
             if self.close_on_selection {
                 open_terminal_in_place_of_plugin(&self.file_list_view.path, true);

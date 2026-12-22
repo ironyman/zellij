@@ -2587,6 +2587,33 @@ fn route_action_with_origin(
                 })
                 .with_context(err_context)?;
         },
+        Action::DockPane { side, pane_id } => {
+            senders
+                .send_to_screen(ScreenInstruction::DockPane(
+                    side,
+                    pane_id.map(|pane_id| pane_id.into()),
+                    client_id,
+                    Some(NotificationEnd::new(completion_tx)),
+                ))
+                .with_context(err_context)?;
+        },
+        Action::UndockPane { pane_id } => {
+            senders
+                .send_to_screen(ScreenInstruction::UndockPane(
+                    pane_id.map(|pane_id| pane_id.into()),
+                    client_id,
+                    Some(NotificationEnd::new(completion_tx)),
+                ))
+                .with_context(err_context)?;
+        },
+        Action::ToggleDock { side } => {
+            senders
+                .send_to_screen(ScreenInstruction::ToggleDock(
+                    side,
+                    Some(NotificationEnd::new(completion_tx)),
+                ))
+                .with_context(err_context)?;
+        },
         Action::TogglePaneSticky => {
             senders
                 .send_to_screen(ScreenInstruction::TogglePaneSticky(

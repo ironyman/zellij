@@ -45,6 +45,9 @@ pub struct PaneLayoutManifest {
     pub border_style: Option<BorderStyleOverride>,
     pub attention_muted: bool,
     pub ignore_output: bool,
+    /// Docked along this edge of the screen (a floating pane in the layout, docked again when
+    /// the session is resurrected)
+    pub dock: Option<crate::data::DockSide>,
 }
 
 pub fn serialize_session_layout(
@@ -551,6 +554,11 @@ fn serialize_floating_layout_attributes(
         },
         _ => {},
     }
+    if let Some(side) = layout.dock {
+        let mut node = KdlNode::new("dock");
+        node.entries_mut().push(KdlEntry::new(side.as_str()));
+        pane_node_children.nodes_mut().push(node);
+    }
     if layout.borderless.unwrap_or(false) {
         let mut node = KdlNode::new("borderless");
         node.entries_mut().push(KdlEntry::new(KdlValue::Bool(true)));
@@ -1021,6 +1029,7 @@ fn get_floating_panes_layout_from_panegeoms(
                 border_style: m.border_style,
                 attention_muted: m.attention_muted.then_some(true),
                 ignore_output: m.ignore_output.then_some(true),
+                dock: m.dock,
             }
         })
         .collect()

@@ -145,11 +145,49 @@ fn context_menu_item_action(
             }],
             _ => vec![],
         },
+        // the clicked pane is the one docked or undocked
+        ContextMenuAction::Action(Action::DockPane {
+            side,
+            pane_id: None,
+        }) => match context.target_pane_id() {
+            Some(pane_id) => vec![Action::DockPane {
+                side,
+                pane_id: Some(pane_id),
+            }],
+            None => vec![],
+        },
+        ContextMenuAction::Action(Action::UndockPane { pane_id: None }) => {
+            match context.target_pane_id() {
+                Some(pane_id) => vec![Action::UndockPane {
+                    pane_id: Some(pane_id),
+                }],
+                None => vec![],
+            }
+        },
         action => action
             .into_action(context.target_pane_id(), context.target_tab_id())
             .into_iter()
             .collect(),
     }
+}
+
+/// The entries without the dock items that don't apply to the clicked pane, docked along
+/// `docked` or not docked: undocking a docked pane, or docking it along another edge.
+pub fn entries_for_dock(
+    entries: Vec<ContextMenuEntry>,
+    docked: Option<zellij_utils::data::DockSide>,
+) -> Vec<ContextMenuEntry> {
+    entries
+        .into_iter()
+        .filter(|entry| match entry {
+            ContextMenuEntry::Separator => true,
+            ContextMenuEntry::Item { actions, .. } => actions.iter().all(|action| match action {
+                ContextMenuAction::Action(Action::UndockPane { .. }) => docked.is_some(),
+                ContextMenuAction::Action(Action::DockPane { side, .. }) => docked != Some(*side),
+                _ => true,
+            }),
+        })
+        .collect()
 }
 
 /// The entries without the items for a command (see `Action::CommandBlock`) that can't be done
@@ -789,6 +827,10 @@ impl Screen {
             on_stack_titles,
         );
         let entries = entries_for_command_block(entries, self.command_block_menu_state(&context));
+        let clicked_pane_dock = context
+            .target_pane_id()
+            .and_then(|pane_id| self.docked_side(pane_id.into()));
+        let entries = entries_for_dock(entries, clicked_pane_dock);
         let entries = match &detected_path {
             Some((_, path)) => {
                 let mut with_path = detected_path_menu_entries(path);

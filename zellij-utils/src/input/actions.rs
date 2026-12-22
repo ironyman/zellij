@@ -7,8 +7,8 @@ use super::layout::{
 };
 use crate::cli::CliAction;
 use crate::data::{
-    BorderStyleOverride, CommandOrPlugin, Direction, KeyWithModifier, LayoutInfo, NewPanePlacement,
-    OriginatingPlugin, PaneId, Resize, UnblockCondition,
+    BorderStyleOverride, CommandOrPlugin, Direction, DockSide, KeyWithModifier, LayoutInfo,
+    NewPanePlacement, OriginatingPlugin, PaneId, Resize, UnblockCondition,
 };
 use crate::data::{FloatingPaneCoordinates, InputMode};
 use crate::home::{find_default_config_dir, get_layout_dir};
@@ -786,6 +786,20 @@ pub enum Action {
     /// Toggle whether the focused floating pane is sticky: shown in every tab, following you as
     /// you switch tabs
     TogglePaneSticky,
+    /// Dock a pane (`pane_id`, or the focused one) along the left, right or bottom edge of the
+    /// screen: shown in every tab, the tabs getting the rest of the screen
+    DockPane {
+        side: DockSide,
+        pane_id: Option<PaneId>,
+    },
+    /// Undock a docked pane (`pane_id`, or the focused one): it floats again
+    UndockPane {
+        pane_id: Option<PaneId>,
+    },
+    /// Show or hide the dock along `side` (its panes keep running while it is hidden)
+    ToggleDock {
+        side: DockSide,
+    },
     /// Open a new tab running an AI agent ("claude", "codex", "opencode" or "antigravity"):
     /// the command of its option (eg. `claude_command`), in `cwd` or else the focused pane's
     /// folder
@@ -2510,6 +2524,16 @@ impl Action {
             },
             CliAction::ToggleMirrorResize => Ok(vec![Action::ToggleMirrorResize]),
             CliAction::TogglePaneSticky => Ok(vec![Action::TogglePaneSticky]),
+            CliAction::DockPane { side, pane_id } => Ok(vec![Action::DockPane {
+                side: DockSide::from_str(&side)?,
+                pane_id: pane_id.as_deref().map(parse_cli_pane_id).transpose()?,
+            }]),
+            CliAction::UndockPane { pane_id } => Ok(vec![Action::UndockPane {
+                pane_id: pane_id.as_deref().map(parse_cli_pane_id).transpose()?,
+            }]),
+            CliAction::ToggleDock { side } => Ok(vec![Action::ToggleDock {
+                side: DockSide::from_str(&side)?,
+            }]),
             CliAction::NewAgentTab { agent, cwd } => {
                 // (relative to the folder the command runs in, as for `new-tab --cwd`)
                 let cwd = cwd.map(|cwd| get_current_dir().join(cwd));

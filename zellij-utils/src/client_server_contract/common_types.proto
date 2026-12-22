@@ -368,6 +368,9 @@ message Action {
     NewAgentTabAction new_agent_tab = 282;
     RedetectAiAgentsAction redetect_ai_agents = 283;
     CommandBlockAction command_block = 284;
+    DockPaneAction dock_pane = 285;
+    UndockPaneAction undock_pane = 286;
+    ToggleDockAction toggle_dock = 287;
   }
 }
 
@@ -499,6 +502,16 @@ message NewAgentTabAction {
   optional string cwd = 2;
 }
 message RedetectAiAgentsAction {}
+message DockPaneAction {
+  string side = 1;
+  optional PaneId pane_id = 2;
+}
+message UndockPaneAction {
+  optional PaneId pane_id = 1;
+}
+message ToggleDockAction {
+  string side = 1;
+}
 message CommandBlockAction {
   string action = 1;
   optional PaneId pane_id = 2;
@@ -1149,6 +1162,7 @@ message FloatingPaneLayout {
   optional BorderStyleOverride border_style = 15;
   optional bool attention_muted = 16;
   optional bool ignore_output = 17;
+  optional string dock = 18;
 }
 
 message SwapTiledLayout {

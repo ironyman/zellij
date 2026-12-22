@@ -710,6 +710,22 @@ impl Action {
                 agent: string.to_owned(),
                 cwd: None,
             }),
+            "DockPane" | "ToggleDock" => {
+                let side = crate::data::DockSide::from_str(string.as_str()).map_err(|e| {
+                    ConfigError::new_kdl_error(
+                        e,
+                        action_node.span().offset(),
+                        action_node.span().len(),
+                    )
+                })?;
+                Ok(match action_name {
+                    "DockPane" => Action::DockPane {
+                        side,
+                        pane_id: None,
+                    },
+                    _ => Action::ToggleDock { side },
+                })
+            },
             "Search" => {
                 let search_direction =
                     SearchDirection::from_str(string.as_str()).map_err(|_| {
@@ -1535,6 +1551,18 @@ impl Action {
             },
             Action::TogglePanePinned => Some(KdlNode::new("TogglePanePinned")),
             Action::TogglePaneSticky => Some(KdlNode::new("TogglePaneSticky")),
+            // (a pane is only given from the command line or a plugin)
+            Action::DockPane { side, pane_id: _ } => {
+                let mut node = KdlNode::new("DockPane");
+                node.push(side.as_str());
+                Some(node)
+            },
+            Action::UndockPane { .. } => Some(KdlNode::new("UndockPane")),
+            Action::ToggleDock { side } => {
+                let mut node = KdlNode::new("ToggleDock");
+                node.push(side.as_str());
+                Some(node)
+            },
             // (a folder is only given from the command line)
             Action::NewAgentTab { agent, cwd: _ } => {
                 let mut node = KdlNode::new("NewAgentTab");
@@ -2454,6 +2482,11 @@ impl TryFrom<(&KdlNode, &Options)> for Action {
                 action_arguments,
                 kdl_action
             ),
+            "DockPane" | "ToggleDock" => parse_kdl_action_char_or_string_arguments!(
+                action_name,
+                action_arguments,
+                kdl_action
+            ),
             "Run" => {
                 let arguments = action_arguments.iter().copied();
                 let mut args = kdl_arguments_that_are_strings(arguments)?;
@@ -2941,6 +2974,7 @@ impl TryFrom<(&KdlNode, &Options)> for Action {
                 Ok(Action::MoveTabToPosition { id, position })
             },
             "TogglePaneSticky" => Ok(Action::TogglePaneSticky),
+            "UndockPane" => Ok(Action::UndockPane { pane_id: None }),
             "RedetectAiAgents" => Ok(Action::RedetectAiAgents),
             "TogglePaneInGroup" => Ok(Action::TogglePaneInGroup),
             "ToggleGroupMarking" => Ok(Action::ToggleGroupMarking),
@@ -10499,6 +10533,7 @@ impl PaneInfo {
             command_state: Default::default(),
             program_status: vec![],
             is_pinned: false,
+            dock: None,
             search_term: None,
             search_modifiers: None,
             agent_conversation: None,
@@ -10658,6 +10693,7 @@ fn serialize_and_deserialize_session_info_with_data() {
             command_state: Default::default(),
             program_status: Default::default(),
             is_pinned: false,
+            dock: None,
             search_term: None,
             search_modifiers: None,
             agent_conversation: None,
@@ -10694,6 +10730,7 @@ fn serialize_and_deserialize_session_info_with_data() {
             command_state: Default::default(),
             program_status: Default::default(),
             is_pinned: false,
+            dock: None,
             search_term: None,
             search_modifiers: None,
             agent_conversation: None,

@@ -2670,6 +2670,10 @@ impl TryFrom<ProtobufPaneInfo> for PaneInfo {
                 .map(|r| r.into())
                 .collect(),
             is_pinned: protobuf_pane_info.is_pinned,
+            dock: protobuf_pane_info
+                .dock
+                .as_deref()
+                .and_then(|dock| crate::data::DockSide::from_str(dock).ok()),
             search_term: protobuf_pane_info.search_term,
             search_modifiers: protobuf_pane_info.search_modifiers,
             agent_conversation: protobuf_pane_info.agent_conversation.map(|c| {
@@ -2735,6 +2739,7 @@ impl TryFrom<PaneInfo> for ProtobufPaneInfo {
                 .map(|r| r.into())
                 .collect(),
             is_pinned: pane_info.is_pinned,
+            dock: pane_info.dock.map(|dock| dock.as_str().to_owned()),
             search_term: pane_info.search_term,
             search_modifiers: pane_info.search_modifiers,
             agent_conversation: pane_info.agent_conversation.map(|c| {
@@ -4015,6 +4020,7 @@ fn serialize_session_update_event_with_non_default_values() {
             command_state: Default::default(),
             program_status: Default::default(),
             is_pinned: false,
+            dock: None,
             search_term: None,
             search_modifiers: None,
             agent_conversation: None,
@@ -4051,6 +4057,7 @@ fn serialize_session_update_event_with_non_default_values() {
             command_state: Default::default(),
             program_status: Default::default(),
             is_pinned: false,
+            dock: None,
             search_term: None,
             search_modifiers: None,
             agent_conversation: None,

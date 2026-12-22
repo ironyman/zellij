@@ -1620,6 +1620,7 @@ impl From<crate::input::actions::Action>
             DetachAction,
             DetectedPathAction,
             DismissInfoPopupsAction,
+            DockPaneAction,
             DumpDiagnosticsAction,
             DumpLayoutAction,
             DumpScreenAction,
@@ -1757,6 +1758,7 @@ impl From<crate::input::actions::Action>
             ToggleActiveSyncTabByTabIdAction,
             ToggleBarsAction,
             ToggleDebugLoggingAction,
+            ToggleDockAction,
             ToggleFloatingPanesAction,
             ToggleFloatingPanesByTabIdAction,
             ToggleFocusFullscreenAction,
@@ -1789,6 +1791,7 @@ impl From<crate::input::actions::Action>
             UndoRenameTabAction,
             // Tab-targeting
             UndoRenameTabByTabIdAction,
+            UndockPaneAction,
             WaitForPaneExitAction,
             WatchPaneAction,
             WatchPaneByPaneIdAction,
@@ -2669,6 +2672,22 @@ impl From<crate::input::actions::Action>
             },
             crate::input::actions::Action::TogglePaneSticky => {
                 ActionType::TogglePaneSticky(TogglePaneStickyAction {})
+            },
+            crate::input::actions::Action::DockPane { side, pane_id } => {
+                ActionType::DockPane(DockPaneAction {
+                    side: side.as_str().to_owned(),
+                    pane_id: pane_id.map(|pane_id| pane_id.into()),
+                })
+            },
+            crate::input::actions::Action::UndockPane { pane_id } => {
+                ActionType::UndockPane(UndockPaneAction {
+                    pane_id: pane_id.map(|pane_id| pane_id.into()),
+                })
+            },
+            crate::input::actions::Action::ToggleDock { side } => {
+                ActionType::ToggleDock(ToggleDockAction {
+                    side: side.as_str().to_owned(),
+                })
             },
             crate::input::actions::Action::NewAgentTab { agent, cwd } => {
                 ActionType::NewAgentTab(NewAgentTabAction {
@@ -3827,6 +3846,22 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Action>
             },
             ActionType::TogglePanePinned(_) => Ok(crate::input::actions::Action::TogglePanePinned),
             ActionType::TogglePaneSticky(_) => Ok(crate::input::actions::Action::TogglePaneSticky),
+            ActionType::DockPane(dock_pane) => Ok(crate::input::actions::Action::DockPane {
+                side: crate::data::DockSide::from_str(&dock_pane.side).map_err(|e| anyhow!(e))?,
+                pane_id: dock_pane
+                    .pane_id
+                    .map(|pane_id| pane_id.try_into())
+                    .transpose()?,
+            }),
+            ActionType::UndockPane(undock_pane) => Ok(crate::input::actions::Action::UndockPane {
+                pane_id: undock_pane
+                    .pane_id
+                    .map(|pane_id| pane_id.try_into())
+                    .transpose()?,
+            }),
+            ActionType::ToggleDock(toggle_dock) => Ok(crate::input::actions::Action::ToggleDock {
+                side: crate::data::DockSide::from_str(&toggle_dock.side).map_err(|e| anyhow!(e))?,
+            }),
             ActionType::NewAgentTab(new_agent_tab) => {
                 Ok(crate::input::actions::Action::NewAgentTab {
                     agent: new_agent_tab.agent,
@@ -5373,6 +5408,7 @@ impl From<crate::input::layout::FloatingPaneLayout>
             border_style: layout.border_style.map(|b| b.into()),
             attention_muted: layout.attention_muted,
             ignore_output: layout.ignore_output,
+            dock: layout.dock.map(|side| side.as_str().to_owned()),
         }
     }
 }
@@ -5833,6 +5869,9 @@ impl TryFrom<crate::client_server_contract::client_server_contract::FloatingPane
             border_style: layout.border_style.map(|b| b.into()),
             attention_muted: layout.attention_muted,
             ignore_output: layout.ignore_output,
+            dock: layout
+                .dock
+                .and_then(|side| crate::data::DockSide::from_str(&side).ok()),
         })
     }
 }

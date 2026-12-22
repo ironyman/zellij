@@ -675,6 +675,7 @@ impl<'a> LayoutApplier<'a> {
         .non_fatal();
         self.floating_panes
             .add_pane(PaneId::Plugin(pid), Box::new(new_pane));
+        self.dock_if_docked_in_layout(PaneId::Plugin(pid), floating_pane_layout);
         if floating_pane_layout.focus.unwrap_or(false) {
             pid_to_focus = Some(PaneId::Plugin(pid));
         }
@@ -752,10 +753,33 @@ impl<'a> LayoutApplier<'a> {
         .non_fatal();
         self.floating_panes
             .add_pane(PaneId::Terminal(*pid), Box::new(new_pane));
+        self.dock_if_docked_in_layout(PaneId::Terminal(*pid), floating_pane_layout);
         if floating_pane_layout.focus.unwrap_or(false) {
             pane_id_to_focus = Some(PaneId::Terminal(*pid));
         }
         Ok(pane_id_to_focus)
+    }
+    /// A floating pane docked in the layout (eg. a resurrected session's docked pane) is docked
+    /// once it is open, by the screen (which keeps the docks of all tabs, see screen/docks.rs).
+    fn dock_if_docked_in_layout(&self, pane_id: PaneId, floating_pane_layout: &FloatingPaneLayout) {
+        let Some(side) = floating_pane_layout.dock else {
+            return;
+        };
+        let client_id = self
+            .connected_clients
+            .borrow()
+            .keys()
+            .next()
+            .copied()
+            .unwrap_or(1);
+        let _ = self
+            .senders
+            .send_to_screen(crate::screen::ScreenInstruction::DockPane(
+                side,
+                Some(pane_id),
+                client_id,
+                None,
+            ));
     }
     fn new_terminal_pane(
         &mut self,

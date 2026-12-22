@@ -1699,8 +1699,19 @@ impl FloatingPanes {
             .ok()?
             .and_then(|pane_id| self.panes.get_mut(&pane_id))
     }
+    /// The floating pane being dragged with the mouse, if any (eg. to dock it when it is dropped
+    /// at an edge of the screen).
+    pub fn pane_being_moved_with_mouse(&self) -> Option<PaneId> {
+        self.pane_being_moved_with_mouse
+            .map(|(pane_id, _, _)| pane_id)
+    }
     pub fn forget_pane_being_moved_with_mouse(&mut self) {
         self.pane_being_moved_with_mouse = None;
+    }
+    /// Starts moving `pane_id` with the mouse from `position`, as if it was grabbed there (eg. a
+    /// docked pane undocked while it is dragged: it goes on being dragged, floating).
+    pub fn start_moving_pane_with_mouse(&mut self, pane_id: PaneId, position: Position) {
+        self.pane_being_moved_with_mouse = Some((pane_id, position, position));
     }
     pub fn set_pane_being_moved_with_mouse(&mut self, pane_id: PaneId, last_position: Position) {
         if let Some((last_pane_id, initial_position)) = self

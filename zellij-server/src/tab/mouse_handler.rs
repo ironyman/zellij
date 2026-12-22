@@ -2,7 +2,8 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Instant;
 use zellij_utils::data::{
-    ContextMenuKind, Direction, InputMode, KeyModifier, MouseButton, Resize, ResizeStrategy,
+    ContextMenuKind, Direction, DockSide, InputMode, KeyModifier, MouseButton, Resize,
+    ResizeStrategy,
 };
 use zellij_utils::data::{FloatingPaneCoordinates, PaletteColor};
 use zellij_utils::errors::prelude::*;
@@ -614,6 +615,312 @@ fn next_click_count(
 
 pub struct MouseHandler;
 
+/// A mouse gesture on a dock (see docs/DOCKS.md), held from the press to the release.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DockMouseGesture {
+    /// The border between a dock and the tabs dragged: resizes the dock.
+    Resize {
+        side: DockSide,
+        start: Position,
+        start_size: usize,
+        last_size: usize,
+    },
+    /// A docked pane dragged by its title: undocked as soon as it is pulled out of its dock (it
+    /// then goes on being dragged, floating), or docked along another edge if let go on it; a
+    /// click without moving focuses it.
+    Drag {
+        pane_id: PaneId,
+        side: DockSide,
+        start: Position,
+    },
+    /// A docked pane pulled out of its dock, still dragged: waiting for the screen to undock it,
+    /// to go on moving it as a floating pane.
+    Undocking { pane_id: PaneId },
+}
+
+impl MouseHandler {
+    /// Dock gestures come before the other mouse handling: dragging a dock's border resizes the
+    /// dock, dragging a docked pane by its title undocks it. `None` if the event is not one.
+    fn handle_dock_mouse_gesture(
+        tab: &mut Tab,
+        event: &MouseEvent,
+        client_id: ClientId,
+    ) -> Result<Option<MouseEffect>> {
+        if let Some(gesture) = tab.dock_mouse_gesture {
+            return match event.event_type {
+                MouseEventType::Motion if event.left => {
+                    match gesture {
+                        DockMouseGesture::Drag { pane_id, side, .. } => {
+                            return Self::pull_docked_pane(
+                                tab,
+                                pane_id,
+                                side,
+                                event.position,
+                                client_id,
+                            )
+                            .map(Some);
+                        },
+                        DockMouseGesture::Undocking { pane_id } => {
+                            // (undocked: dragged on as a floating pane, from here)
+                            if let Some(geom) = tab
+                                .floating_panes
+                                .get_pane(pane_id)
+                                .map(|pane| pane.position_and_size())
+                            {
+                                tab.dock_mouse_gesture = None;
+                                tab.floating_panes
+                                    .start_moving_pane_with_mouse(pane_id, event.position);
+                                tab.floating_drag_start = Some((pane_id, event.position, geom));
+                            }
+                            return Ok(Some(MouseEffect::state_changed()));
+                        },
+                        DockMouseGesture::Resize { .. } => {},
+                    }
+                    if let DockMouseGesture::Resize {
+                        side,
+                        start,
+                        start_size,
+                        last_size,
+                    } = gesture
+                    {
+                        let size = Self::dragged_dock_size(side, start, start_size, event.position);
+                        if size != last_size {
+                            tab.dock_mouse_gesture = Some(DockMouseGesture::Resize {
+                                side,
+                                start,
+                                start_size,
+                                last_size: size,
+                            });
+                            let _ = tab
+                                .senders
+                                .send_to_screen(ScreenInstruction::ResizeDock(side, size));
+                        }
+                    }
+                    Ok(Some(MouseEffect::default()))
+                },
+                MouseEventType::Release => {
+                    tab.dock_mouse_gesture = None;
+                    match gesture {
+                        DockMouseGesture::Resize { .. } | DockMouseGesture::Undocking { .. } => {
+                            Ok(Some(MouseEffect::state_changed()))
+                        },
+                        DockMouseGesture::Drag {
+                            pane_id,
+                            side,
+                            start,
+                        } => Self::drop_docked_pane(
+                            tab,
+                            pane_id,
+                            side,
+                            start,
+                            event.position,
+                            client_id,
+                        )
+                        .map(Some),
+                    }
+                },
+                MouseEventType::Motion => Ok(Some(MouseEffect::default())),
+                _ => {
+                    tab.dock_mouse_gesture = None;
+                    Ok(None)
+                },
+            };
+        }
+        let is_plain_left_press = event.event_type == MouseEventType::Press
+            && event.left
+            && !event.alt
+            && !event.ctrl
+            && !event.shift;
+        if !is_plain_left_press || !tab.tiled_panes.has_docks() {
+            return Ok(None);
+        }
+        if tab.floating_panes.panes_are_visible()
+            && tab
+                .floating_panes
+                .get_pane_id_at(&event.position, false)
+                .ok()
+                .flatten()
+                .is_some()
+        {
+            return Ok(None);
+        }
+        match Self::dock_gesture_at(tab, &event.position) {
+            Some(gesture) => {
+                tab.dock_mouse_gesture = Some(gesture);
+                Ok(Some(MouseEffect::state_changed()))
+            },
+            None => Ok(None),
+        }
+    }
+
+    /// The dock gesture a press at `position` starts, if any: on a docked pane's title (but its
+    /// border), dragging it; on the frame between a dock and the tabs, resizing the dock. A
+    /// bottom dock's title row is also its border: the middle third of it is the title.
+    fn dock_gesture_at(tab: &Tab, position: &Position) -> Option<DockMouseGesture> {
+        if position.line() < 0 {
+            return None;
+        }
+        let (line, column) = (position.line() as usize, position.column());
+        let (pane_id, pane) = tab
+            .tiled_panes
+            .get_panes()
+            .find(|(_, pane)| pane.contains(position))
+            .map(|(pane_id, pane)| (*pane_id, pane))?;
+        let on_frame = pane.position_is_on_frame(position);
+        for side in DockSide::ALL {
+            let (Some(rect), Some(size)) = (
+                tab.tiled_panes.dock_rect(side),
+                tab.tiled_panes.dock_size(side),
+            ) else {
+                continue;
+            };
+            let in_rows = line >= rect.y && line < rect.y + rect.rows;
+            let in_cols = column >= rect.x && column < rect.x + rect.cols;
+            // the dock's own border line (where its separator is drawn), or the frame of the pane
+            // next to it
+            let on_border = match side {
+                DockSide::Right => {
+                    in_rows && (column == rect.x || (on_frame && column + 1 == rect.x))
+                },
+                DockSide::Left => {
+                    in_rows
+                        && (column + 1 == rect.x + rect.cols
+                            || (on_frame && column == rect.x + rect.cols))
+                },
+                DockSide::Bottom => in_cols && (line == rect.y || (on_frame && line + 1 == rect.y)),
+            };
+            if pane.docked() == Some(side) && !pane.is_dock_placeholder() && line == pane.y() {
+                let on_title = match side {
+                    DockSide::Bottom => {
+                        let third = pane.cols() / 3;
+                        column >= pane.x() + third && column < pane.x() + pane.cols() - third
+                    },
+                    _ => !on_border,
+                };
+                if on_title {
+                    return Some(DockMouseGesture::Drag {
+                        pane_id,
+                        side,
+                        start: *position,
+                    });
+                }
+            }
+            if on_border {
+                return Some(DockMouseGesture::Resize {
+                    side,
+                    start: *position,
+                    start_size: size,
+                    last_size: size,
+                });
+            }
+        }
+        None
+    }
+
+    /// A docked pane dragged by its title, the pointer now at `position`: undocked as soon as it
+    /// is pulled out of its dock (two columns past its border, or a row above a bottom dock),
+    /// floating under the pointer.
+    fn pull_docked_pane(
+        tab: &mut Tab,
+        pane_id: PaneId,
+        side: DockSide,
+        position: Position,
+        client_id: ClientId,
+    ) -> Result<MouseEffect> {
+        let is_docked = tab
+            .tiled_panes
+            .get_pane(pane_id)
+            .map_or(false, |pane| pane.docked().is_some());
+        // (not docked yet, eg. just pushed into the dock while dragged)
+        let Some(rect) = tab.tiled_panes.dock_rect(side).filter(|_| is_docked) else {
+            return Ok(MouseEffect::default());
+        };
+        let (line, column) = (position.line(), position.column());
+        let pulled_out = match side {
+            DockSide::Right => column + 2 <= rect.x,
+            DockSide::Left => column >= rect.x + rect.cols + 1,
+            DockSide::Bottom => line + 1 < rect.y as isize,
+        };
+        if pulled_out {
+            let _ = tab.senders.send_to_screen(ScreenInstruction::UndockPaneAt(
+                pane_id,
+                column,
+                line.max(0) as usize,
+                client_id,
+            ));
+            tab.dock_mouse_gesture = Some(DockMouseGesture::Undocking { pane_id });
+            return Ok(MouseEffect::state_changed());
+        }
+        Ok(MouseEffect::default())
+    }
+
+    /// The size of a dock whose border was dragged from `start` to `position`.
+    fn dragged_dock_size(
+        side: DockSide,
+        start: Position,
+        start_size: usize,
+        position: Position,
+    ) -> usize {
+        let delta = match side {
+            DockSide::Left => position.column() as isize - start.column() as isize,
+            DockSide::Right => start.column() as isize - position.column() as isize,
+            DockSide::Bottom => (start.line() - position.line()) as isize,
+        };
+        (start_size as isize + delta).max(1) as usize
+    }
+
+    /// A docked pane dragged by its title and let go at `position`: docked along another edge
+    /// if let go on it, undocked if let go outside its dock, focused if it wasn't moved.
+    fn drop_docked_pane(
+        tab: &mut Tab,
+        pane_id: PaneId,
+        side: DockSide,
+        start: Position,
+        position: Position,
+        client_id: ClientId,
+    ) -> Result<MouseEffect> {
+        if position == start {
+            if tab.tiled_panes.panes_contain(&pane_id) {
+                tab.tiled_panes.focus_pane(pane_id, client_id);
+                tab.set_pane_active_at(pane_id);
+            }
+            return Ok(MouseEffect::state_changed());
+        }
+        if let Some(edge_side) = Self::dock_edge_at(tab, &position) {
+            if edge_side != side {
+                let _ = tab.senders.send_to_screen(ScreenInstruction::DockPane(
+                    edge_side,
+                    Some(pane_id),
+                    client_id,
+                    None,
+                ));
+            }
+            return Ok(MouseEffect::state_changed());
+        }
+        let in_dock = tab
+            .tiled_panes
+            .dock_rect(side)
+            .map(|rect| {
+                let line = position.line().max(0) as usize;
+                let column = position.column();
+                line >= rect.y
+                    && line < rect.y + rect.rows
+                    && column >= rect.x
+                    && column < rect.x + rect.cols
+            })
+            .unwrap_or(false);
+        if !in_dock {
+            let _ = tab.senders.send_to_screen(ScreenInstruction::UndockPaneAt(
+                pane_id,
+                position.column(),
+                position.line().max(0) as usize,
+                client_id,
+            ));
+        }
+        Ok(MouseEffect::state_changed())
+    }
+}
+
 impl MouseHandler {
     pub(crate) fn handle_mouse_event(
         tab: &mut Tab,
@@ -654,6 +961,9 @@ impl MouseHandler {
         mousebinds: Arc<Mousebinds>,
     ) -> Result<MouseEffect> {
         Self::forget_unfinished_pane_drawing(tab, event, client_id);
+        if let Some(effect) = Self::handle_dock_mouse_gesture(tab, event, client_id)? {
+            return Ok(effect);
+        }
         let click_count = Self::count_click(tab, event, client_id);
         let mut context =
             Self::gather_mouse_event_context(tab, event, client_id, passthrough_pane_id)?;
@@ -1448,7 +1758,7 @@ impl MouseHandler {
                 Self::execute_start_moving_floating_pane(tab, position)
             },
             MouseAction::ContinueMovingFloatingPane { position } => {
-                Self::execute_move_floating_pane(tab, position)
+                Self::execute_move_floating_pane(tab, position, client_id)
             },
             MouseAction::StopMovingFloatingPane { position } => {
                 Self::execute_stop_moving_floating_pane(tab, position, client_id)
@@ -2019,6 +2329,14 @@ impl MouseHandler {
             .floating_panes
             .move_pane_with_mouse_from_anywhere(position, search_selectable)
         {
+            tab.floating_drag_start =
+                tab.floating_panes
+                    .pane_being_moved_with_mouse()
+                    .and_then(|pane_id| {
+                        tab.floating_panes
+                            .get_pane(pane_id)
+                            .map(|pane| (pane_id, position, pane.position_and_size()))
+                    });
             tab.swap_layouts.set_is_floating_damaged();
             tab.set_force_render();
             Ok(MouseEffect::state_changed())
@@ -2027,7 +2345,34 @@ impl MouseHandler {
         }
     }
 
-    fn execute_move_floating_pane(tab: &mut Tab, position: Position) -> Result<MouseEffect> {
+    fn execute_move_floating_pane(
+        tab: &mut Tab,
+        position: Position,
+        client_id: ClientId,
+    ) -> Result<MouseEffect> {
+        // pushed against a side (or the pointer on its edge): docked right away, and dragged on
+        // as a docked pane, which can be pulled out again (see docs/DOCKS.md)
+        let moved_pane_id = tab.floating_panes.pane_being_moved_with_mouse();
+        if let Some(pane_id) = moved_pane_id {
+            let side = Self::dock_edge_pushed_into(tab, moved_pane_id, &position)
+                .or_else(|| Self::dock_edge_at(tab, &position));
+            if let Some(side) = side {
+                tab.floating_panes.forget_pane_being_moved_with_mouse();
+                tab.floating_drag_start = None;
+                let _ = tab.senders.send_to_screen(ScreenInstruction::DockPane(
+                    side,
+                    Some(pane_id),
+                    client_id,
+                    None,
+                ));
+                tab.dock_mouse_gesture = Some(DockMouseGesture::Drag {
+                    pane_id,
+                    side,
+                    start: position,
+                });
+                return Ok(MouseEffect::state_changed());
+            }
+        }
         let search_selectable = false;
         if tab
             .floating_panes
@@ -2047,7 +2392,27 @@ impl MouseHandler {
         client_id: ClientId,
     ) -> Result<MouseEffect> {
         let err_context = || "failed to stop moving floating pane";
+        let moved_pane_id = tab.floating_panes.pane_being_moved_with_mouse();
+        let pushed_into = Self::dock_edge_pushed_into(tab, moved_pane_id, &position);
+        tab.floating_drag_start = None;
         let never_moved = tab.floating_panes.stop_moving_pane_with_mouse(position);
+        if let (false, Some(pane_id), Some(side)) = (
+            never_moved,
+            moved_pane_id,
+            pushed_into.or_else(|| Self::dock_edge_at(tab, &position)),
+        ) {
+            // dragged all the way to an edge of the screen, or pushed against one: docked along
+            // it (see docs/DOCKS.md)
+            tab.senders
+                .send_to_screen(ScreenInstruction::DockPane(
+                    side,
+                    Some(pane_id),
+                    client_id,
+                    None,
+                ))
+                .with_context(err_context)?;
+            return Ok(MouseEffect::state_changed());
+        }
         if never_moved {
             let active_pane_id = tab
                 .get_active_pane_id(client_id)
@@ -2061,6 +2426,54 @@ impl MouseHandler {
             }
         }
         Ok(MouseEffect::default())
+    }
+
+    /// The edge a dragged floating pane was pushed against when let go at `position`: it stopped
+    /// at the edge of the area floating panes can be in, and the pointer went on past it (two
+    /// columns, or a row at the bottom).
+    fn dock_edge_pushed_into(
+        tab: &Tab,
+        pane_id: Option<PaneId>,
+        position: &Position,
+    ) -> Option<DockSide> {
+        let (dragged_id, start, geom) = tab.floating_drag_start?;
+        if Some(dragged_id) != pane_id {
+            return None;
+        }
+        let viewport = *tab.viewport.borrow();
+        let wanted_x = geom.x as isize + position.column() as isize - start.column() as isize;
+        let wanted_y = geom.y as isize + (position.line() - start.line()) as isize;
+        let (cols, rows) = (geom.cols.as_usize() as isize, geom.rows.as_usize() as isize);
+        if wanted_x <= viewport.x as isize - 2 {
+            Some(DockSide::Left)
+        } else if wanted_x + cols >= (viewport.x + viewport.cols) as isize + 2 {
+            Some(DockSide::Right)
+        } else if wanted_y + rows >= (viewport.y + viewport.rows) as isize + 1 {
+            Some(DockSide::Bottom)
+        } else {
+            None
+        }
+    }
+
+    /// The edge of the screen `position` is on that panes can be docked along (the left, right
+    /// or bottom one), if it is on one.
+    fn dock_edge_at(tab: &Tab, position: &Position) -> Option<zellij_utils::data::DockSide> {
+        use zellij_utils::data::DockSide;
+        let display_area = *tab.display_area.borrow();
+        let column = position.column();
+        let line = position.line();
+        if line < 0 {
+            return None;
+        }
+        if column == 0 {
+            Some(DockSide::Left)
+        } else if column + 1 >= display_area.cols {
+            Some(DockSide::Right)
+        } else if line as usize + 1 >= display_area.rows {
+            Some(DockSide::Bottom)
+        } else {
+            None
+        }
     }
 
     fn execute_focus_on_hover(
@@ -3355,6 +3768,28 @@ mod tests {
             time,
             count,
         }
+    }
+
+    #[test]
+    fn dragging_a_dock_border_toward_the_tabs_makes_the_dock_bigger() {
+        let at = |line: i32, column: u16| Position::new(line, column);
+        // a right dock's border dragged 15 columns left, then past its edge
+        assert_eq!(
+            MouseHandler::dragged_dock_size(DockSide::Right, at(5, 94), 46, at(5, 79)),
+            61
+        );
+        assert_eq!(
+            MouseHandler::dragged_dock_size(DockSide::Right, at(5, 94), 46, at(5, 139)),
+            1
+        );
+        assert_eq!(
+            MouseHandler::dragged_dock_size(DockSide::Left, at(5, 40), 40, at(5, 50)),
+            50
+        );
+        assert_eq!(
+            MouseHandler::dragged_dock_size(DockSide::Bottom, at(30, 10), 12, at(25, 10)),
+            17
+        );
     }
 
     #[test]

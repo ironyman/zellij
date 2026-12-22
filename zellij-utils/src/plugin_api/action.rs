@@ -1319,6 +1319,41 @@ impl TryFrom<ProtobufAction> for Action {
                 }),
                 _ => Err("Wrong payload for Action::CommandBlock"),
             },
+            Some(ProtobufActionName::DockPane) => match protobuf_action.optional_payload {
+                Some(OptionalPayload::DockPayload(payload)) => {
+                    let mut words = payload.split_whitespace();
+                    let side = words
+                        .next()
+                        .and_then(|side| crate::data::DockSide::from_str(side).ok())
+                        .ok_or("Wrong side for Action::DockPane")?;
+                    let pane_id = match words.next() {
+                        Some(pane_id) => Some(
+                            PaneId::from_str(pane_id)
+                                .map_err(|_| "Wrong pane id for Action::DockPane")?,
+                        ),
+                        None => None,
+                    };
+                    Ok(Action::DockPane { side, pane_id })
+                },
+                _ => Err("Wrong payload for Action::DockPane"),
+            },
+            Some(ProtobufActionName::UndockPane) => match protobuf_action.optional_payload {
+                Some(OptionalPayload::DockPayload(payload)) if !payload.trim().is_empty() => {
+                    let pane_id = PaneId::from_str(payload.trim())
+                        .map_err(|_| "Wrong pane id for Action::UndockPane")?;
+                    Ok(Action::UndockPane {
+                        pane_id: Some(pane_id),
+                    })
+                },
+                _ => Ok(Action::UndockPane { pane_id: None }),
+            },
+            Some(ProtobufActionName::ToggleDock) => match protobuf_action.optional_payload {
+                Some(OptionalPayload::DockPayload(payload)) => Ok(Action::ToggleDock {
+                    side: crate::data::DockSide::from_str(payload.trim())
+                        .map_err(|_| "Wrong side for Action::ToggleDock")?,
+                }),
+                _ => Err("Wrong payload for Action::ToggleDock"),
+            },
             Some(ProtobufActionName::TogglePaneSticky) => match protobuf_action.optional_payload {
                 Some(_) => Err("TogglePaneSticky should not have a payload"),
                 None => Ok(Action::TogglePaneSticky),
@@ -2691,6 +2726,25 @@ impl TryFrom<Action> for ProtobufAction {
                 name: ProtobufActionName::TogglePaneSticky as i32,
                 optional_payload: None,
             }),
+            Action::DockPane { side, pane_id } => Ok(ProtobufAction {
+                name: ProtobufActionName::DockPane as i32,
+                optional_payload: Some(OptionalPayload::DockPayload(match pane_id {
+                    Some(pane_id) => format!("{} {}", side.as_str(), pane_id),
+                    None => side.as_str().to_owned(),
+                })),
+            }),
+            Action::UndockPane { pane_id } => Ok(ProtobufAction {
+                name: ProtobufActionName::UndockPane as i32,
+                optional_payload: Some(OptionalPayload::DockPayload(
+                    pane_id
+                        .map(|pane_id| pane_id.to_string())
+                        .unwrap_or_default(),
+                )),
+            }),
+            Action::ToggleDock { side } => Ok(ProtobufAction {
+                name: ProtobufActionName::ToggleDock as i32,
+                optional_payload: Some(OptionalPayload::DockPayload(side.as_str().to_owned())),
+            }),
             Action::TogglePaneInGroup { .. } => Ok(ProtobufAction {
                 name: ProtobufActionName::TogglePaneInGroup as i32,
                 optional_payload: None,
@@ -3989,6 +4043,7 @@ impl TryFrom<ProtobufFloatingPaneLayout> for FloatingPaneLayout {
             border_style: protobuf.border_style.map(BorderStyleOverride::from),
             attention_muted: None,
             ignore_output: None,
+            dock: None,
         })
     }
 }

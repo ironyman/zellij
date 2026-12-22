@@ -4287,6 +4287,9 @@ pub struct PaneInfo {
     /// Whether a floating pane is pinned (stays on top, and shown while the floating panes are
     /// hidden)
     pub is_pinned: bool,
+    /// The edge of the screen the pane is docked along, if it is (see `Action::DockPane`)
+    #[serde(default)]
+    pub dock: Option<DockSide>,
     /// The search term of a terminal pane (typed in the EnterSearch mode, searched for in the
     /// Search mode)
     #[serde(default)]
@@ -4312,6 +4315,54 @@ pub struct AgentConversation {
     pub title: Option<String>,
     /// The folder it runs in
     pub cwd: Option<String>,
+}
+
+/// An edge of the screen panes can be docked along (see `Action::DockPane`): a dock is shown in
+/// every tab, the tabs get the rest of the screen. There is no top dock (the tab bar is there).
+#[derive(
+    Debug, Default, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Deserialize, Serialize,
+)]
+pub enum DockSide {
+    Left,
+    #[default]
+    Right,
+    Bottom,
+}
+
+impl DockSide {
+    pub const ALL: [DockSide; 3] = [DockSide::Left, DockSide::Right, DockSide::Bottom];
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            DockSide::Left => "left",
+            DockSide::Right => "right",
+            DockSide::Bottom => "bottom",
+        }
+    }
+    /// Whether a dock on this side is a column (left, right) rather than a row (bottom).
+    pub fn is_vertical(&self) -> bool {
+        matches!(self, DockSide::Left | DockSide::Right)
+    }
+}
+
+impl std::fmt::Display for DockSide {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for DockSide {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_lowercase().as_str() {
+            "left" => Ok(DockSide::Left),
+            "right" => Ok(DockSide::Right),
+            "bottom" | "down" => Ok(DockSide::Bottom),
+            other => Err(format!(
+                "Unknown dock side '{}' (expected left, right or bottom)",
+                other
+            )),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]

@@ -55,6 +55,11 @@ keybinds {
         bind "u" { MutePane; SwitchToMode "Locked"; }
         bind "g" { IgnorePaneOutput; SwitchToMode "Locked"; }
         bind "v" { WatchPane; SwitchToMode "Locked"; }
+        // dock the pane along an edge of the screen (shown in every tab), or float it again
+        bind "Shift h" { DockPane "left"; SwitchToMode "Locked"; }
+        bind "Shift l" { DockPane "right"; SwitchToMode "Locked"; }
+        bind "Shift j" { DockPane "bottom"; SwitchToMode "Locked"; }
+        bind "Shift k" { UndockPane; SwitchToMode "Locked"; }
     }
     move {
         bind "m" { SwitchToMode "Normal"; }
@@ -255,6 +260,10 @@ keybinds {
         bind "{secondary} ]" { NextSwapLayout; }
         bind "{secondary} p" { TogglePaneInGroup; }
         bind "{secondary} Shift p" { ToggleGroupMarking; }
+        // show or hide the docks
+        bind "{secondary} Shift h" { ToggleDock "left"; }
+        bind "{secondary} Shift l" { ToggleDock "right"; }
+        bind "{secondary} Shift j" { ToggleDock "bottom"; }
         bind "Ctrl Shift i" {
             LaunchOrFocusPlugin "zellij:devtools" {
                 floating true

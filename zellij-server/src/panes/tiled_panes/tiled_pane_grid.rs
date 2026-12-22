@@ -1387,7 +1387,9 @@ impl<'a> TiledPaneGrid<'a> {
         let panes = self.panes.borrow();
         let pane_sequence: Vec<(&PaneId, &&mut Box<dyn Pane>)> = panes
             .iter()
-            .filter(|(_, p)| p.selectable() && !p.current_geom().is_stacked())
+            .filter(|(_, p)| {
+                p.selectable() && !p.current_geom().is_stacked() && p.docked().is_none()
+            })
             .collect();
         let (_largest_pane_size, pane_id_to_split) = pane_sequence.iter().fold(
             (0, None),

@@ -43,6 +43,7 @@ use crate::SharedKeybinds;
 use zellij_utils::diagnostics::{DiagnosticsReport, DiagnosticsRequest, DiagnosticsSection};
 
 mod attention;
+mod docks;
 mod event_subscribers;
 mod hidden_bars;
 mod live_view;
@@ -125,7 +126,9 @@ use crate::{
     ClientId, ServerInstruction,
 };
 use zellij_utils::{
-    data::{Event, InputMode, ModeInfo, Palette, PaletteColor, PluginCapabilities, Style},
+    data::{
+        DockSide, Event, InputMode, ModeInfo, Palette, PaletteColor, PluginCapabilities, Style,
+    },
     errors::{ContextType, ScreenContext},
     input::get_mode_info,
     ipc::{ClientAttributes, PixelDimensions},
@@ -999,6 +1002,13 @@ pub enum ScreenInstruction {
     RequestDiagnostics(DiagnosticsRequest, DiagnosticsReplyTo),
     TogglePanePinned(ClientId, Option<NotificationEnd>),
     TogglePaneSticky(ClientId, Option<NotificationEnd>),
+    DockPane(DockSide, Option<PaneId>, ClientId, Option<NotificationEnd>),
+    UndockPane(Option<PaneId>, ClientId, Option<NotificationEnd>),
+    ToggleDock(DockSide, Option<NotificationEnd>),
+    /// Resizes the dock along `DockSide` (columns or rows), eg. its border dragged with the mouse
+    ResizeDock(DockSide, usize),
+    /// Undocks the pane dragged away from its dock with the mouse, floating it at (column, line)
+    UndockPaneAt(PaneId, usize, usize, ClientId),
     SetFloatingPanePinned(PaneId, bool),
     StackPanes(Vec<PaneId>, ClientId, Option<NotificationEnd>),
     ChangeFloatingPanesCoordinates(
@@ -1634,6 +1644,11 @@ impl From<&ScreenInstruction> for ScreenContext {
             ScreenInstruction::RequestDiagnostics(..) => ScreenContext::RequestDiagnostics,
             ScreenInstruction::TogglePanePinned(..) => ScreenContext::TogglePanePinned,
             ScreenInstruction::TogglePaneSticky(..) => ScreenContext::TogglePaneSticky,
+            ScreenInstruction::DockPane(..) => ScreenContext::DockPane,
+            ScreenInstruction::UndockPane(..) => ScreenContext::UndockPane,
+            ScreenInstruction::ToggleDock(..) => ScreenContext::ToggleDock,
+            ScreenInstruction::ResizeDock(..) => ScreenContext::ResizeDock,
+            ScreenInstruction::UndockPaneAt(..) => ScreenContext::UndockPaneAt,
             ScreenInstruction::SetFloatingPanePinned(..) => ScreenContext::SetFloatingPanePinned,
             ScreenInstruction::StackPanes(..) => ScreenContext::StackPanes,
             ScreenInstruction::ChangeFloatingPanesCoordinates(..) => {
@@ -2179,6 +2194,8 @@ pub(crate) struct Screen {
     sticky_pane_overrides: HashMap<PaneId, bool>,
     sticky_panes_tab: Option<usize>,
     sticky_panes_need_gathering: bool,
+    // panes docked along the edges of the screen, shown in every tab (see screen/docks.rs)
+    docks: docks::Docks,
     sixel_image_store: Rc<RefCell<SixelImageStore>>,
     kitty_image_store: Rc<RefCell<KittyImageStore>>,
     kitty_host_capabilities: Rc<RefCell<HashMap<ClientId, KittyHostCapability>>>,
@@ -2578,6 +2595,7 @@ impl Screen {
             sticky_pane_overrides: HashMap::new(),
             sticky_panes_tab: None,
             sticky_panes_need_gathering: false,
+            docks: Default::default(),
             sixel_image_store: Rc::new(RefCell::new(SixelImageStore::default())),
             kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
             kitty_host_capabilities: Rc::new(RefCell::new(HashMap::new())),
@@ -3200,6 +3218,8 @@ impl Screen {
     fn close_tab_by_id(&mut self, tab_id: usize) -> Result<()> {
         let err_context = || format!("failed to close tab at index {tab_id:?}");
 
+        // its docked panes are not closed with it: they go on to another tab
+        self.move_docks_out_of_closing_tab(tab_id);
         let mut tab_to_close = self.tabs.remove(&tab_id).with_context(err_context)?;
         self.attention.remove_tab(tab_id);
         let popups_of_closed_tab = tab_to_close.drain_popups();
@@ -6023,6 +6043,7 @@ impl Screen {
 
     pub fn render(&mut self, plugin_render_assets: Option<Vec<PluginRenderAsset>>) -> Result<()> {
         self.gather_sticky_panes();
+        self.sync_docks();
         // here we schedule the RenderToClients background job which debounces renders every 10ms
         // rather than actually rendering
         //
@@ -11008,9 +11029,30 @@ impl Screen {
                 );
             }
 
-            let serialization_geoms = tab.tiled_pane_serialization_geoms();
+            let mut serialization_geoms = tab.tiled_pane_serialization_geoms();
+            // docked panes are saved as floating panes (docked again when the layout is
+            // applied), the others as they would be without the docks (see screen/docks.rs)
+            let docked_pane_ids: HashSet<PaneId> = tab
+                .docked_panes()
+                .into_iter()
+                .map(|(pane_id, _)| pane_id)
+                .collect();
+            if !docked_pane_ids.is_empty() {
+                let geoms: Vec<(PaneId, PaneGeom)> = tab
+                    .get_tiled_panes()
+                    .map(|(pane_id, p)| {
+                        let geom = serialization_geoms
+                            .get(pane_id)
+                            .copied()
+                            .unwrap_or_else(|| p.position_and_size());
+                        (*pane_id, geom)
+                    })
+                    .collect();
+                serialization_geoms = tab.tiled_geoms_without_docks(geoms).into_iter().collect();
+            }
             let tiled_panes: Vec<PaneLayoutMetadata> = tab
                 .get_tiled_panes()
+                .filter(|(pane_id, _)| !docked_pane_ids.contains(pane_id))
                 .map(|(pane_id, p)| {
                     // here we look to see if this pane triggers any suppressed pane,
                     // and if so we take that suppressed pane - we do this because this
@@ -11065,8 +11107,12 @@ impl Screen {
                     )
                 })
                 .collect();
+            let docked_panes = tab
+                .get_tiled_panes()
+                .filter(|(_, p)| p.docked().is_some() && !p.is_dock_placeholder());
             let floating_panes: Vec<PaneLayoutMetadata> = tab
                 .get_floating_panes()
+                .chain(docked_panes)
                 .map(|(pane_id, p)| {
                     // here we look to see if this pane triggers any suppressed pane,
                     // and if so we take that suppressed pane - we do this because this
@@ -11109,6 +11155,7 @@ impl Screen {
                         self.attention.pane_is_muted(&pane_id.into()),
                         self.attention.pane_ignores_output(&pane_id.into()),
                     )
+                    .with_dock(p.docked())
                 })
                 .collect();
             session_layout_metadata.add_tab(
@@ -11741,6 +11788,65 @@ fn ui_update_needed(result: Result<bool>) -> bool {
     }
 }
 
+/// A mouse drag (eg. resizing panes or a dock, moving a floating pane) sends a motion for every
+/// cell the pointer crosses, and each one can resize panes (and their terminals), which takes
+/// longer than the next one takes to come: they would pile up and go on being handled long after
+/// the mouse stopped. So when more motions of the same drag are waiting, only the last one counts
+/// (and the same for dock resizes). The first other message taken off the queue is put in
+/// `deferred`, to be handled next.
+fn skip_queued_drag_motions(
+    bus: &Bus<ScreenInstruction>,
+    mut event: ScreenInstruction,
+    mut err_ctx: zellij_utils::errors::ErrorContext,
+    deferred: &mut Option<(ScreenInstruction, zellij_utils::errors::ErrorContext)>,
+) -> (ScreenInstruction, zellij_utils::errors::ErrorContext) {
+    fn is_drag_motion(event: &MouseEvent) -> bool {
+        event.event_type == MouseEventType::Motion && (event.left || event.right || event.middle)
+    }
+    fn same_drag(a: &MouseEvent, b: &MouseEvent) -> bool {
+        (a.left, a.right, a.middle, a.alt, a.ctrl, a.shift)
+            == (b.left, b.right, b.middle, b.alt, b.ctrl, b.shift)
+    }
+    loop {
+        let replaces = |next: &ScreenInstruction| match (&event, next) {
+            (
+                ScreenInstruction::MouseEvent(current, client, _),
+                ScreenInstruction::MouseEvent(next, next_client, _),
+            ) => {
+                is_drag_motion(current)
+                    && is_drag_motion(next)
+                    && client == next_client
+                    && same_drag(current, next)
+            },
+            (
+                ScreenInstruction::ResizeDock(side, _),
+                ScreenInstruction::ResizeDock(next_side, _),
+            ) => side == next_side,
+            _ => false,
+        };
+        let is_coalescable = match &event {
+            ScreenInstruction::MouseEvent(mouse_event, ..) => is_drag_motion(mouse_event),
+            ScreenInstruction::ResizeDock(..) => true,
+            _ => false,
+        };
+        if !is_coalescable {
+            return (event, err_ctx);
+        }
+        match bus.try_recv() {
+            Some((next, next_ctx)) if replaces(&next) => {
+                // (dropping the skipped motion releases anything waiting for it)
+                event = next;
+                err_ctx = next_ctx;
+            },
+            Some(other) => {
+                *deferred = Some(other);
+                return (event, err_ctx);
+            },
+            None => return (event, err_ctx),
+        }
+    }
+}
+
 pub(crate) fn screen_thread_main(
     bus: Bus<ScreenInstruction>,
     max_panes: Option<usize>,
@@ -12041,11 +12147,18 @@ pub(crate) fn screen_thread_main(
         HashMap::new();
     let mut plugin_loading_message_cache = HashMap::new();
     let mut keybind_intercepts = HashMap::new();
+    // a message taken off the queue while skipping drag motions (see `skip_queued_drag_motions`)
+    let mut deferred: Option<(ScreenInstruction, zellij_utils::errors::ErrorContext)> = None;
     loop {
-        let (event, mut err_ctx) = screen
-            .bus
-            .recv()
-            .context("failed to receive event on channel")?;
+        let (event, err_ctx) = match deferred.take() {
+            Some(message) => message,
+            None => screen
+                .bus
+                .recv()
+                .context("failed to receive event on channel")?,
+        };
+        let (event, mut err_ctx) =
+            skip_queued_drag_motions(&screen.bus, event, err_ctx, &mut deferred);
         let screen_context: ScreenContext = (&event).into();
         err_ctx.add_call(ContextType::Screen(screen_context));
 
@@ -12245,9 +12358,14 @@ pub(crate) fn screen_thread_main(
                         let mut blocking_notification = blocking_notification;
                         let mut found = false;
                         let all_tabs = screen.get_tabs_mut();
-                        let should_focus_pane = false;
                         for tab in all_tabs.values_mut() {
                             if tab.has_pane_with_pid(&pane_id) {
+                                // a floating pane opened from a docked pane (eg. a file opened
+                                // from the docked file tree) is shown and focused: the floating
+                                // layer would otherwise stay hidden
+                                let should_focus_pane =
+                                    matches!(new_pane_placement, NewPanePlacement::Floating(_))
+                                        && tab.docked_panes().iter().any(|(id, _)| *id == pane_id);
                                 match new_pane_placement {
                                     NewPanePlacement::Tiled {
                                         direction: Some(direction),
@@ -12583,28 +12701,36 @@ pub(crate) fn screen_thread_main(
                 screen.render(None)?;
             },
             ScreenInstruction::Resize(client_id, strategy, mut completion_tx) => {
-                let mut resize_result = Ok(());
-                active_tab_and_connected_client_id!(
-                    screen,
-                    client_id,
-                    |tab: &mut Tab, client_id: ClientId| {
-                        resize_result = tab.resize(client_id, strategy);
+                // a docked pane resizes its dock, in every tab (see screen/docks.rs)
+                let grow = matches!(strategy.resize, Resize::Increase);
+                if screen.resize_focused_dock(client_id, grow) {
+                    drop(completion_tx);
+                    screen.render(None)?;
+                    screen.log_and_report_session_state()?;
+                } else {
+                    let mut resize_result = Ok(());
+                    active_tab_and_connected_client_id!(
+                        screen,
+                        client_id,
+                        |tab: &mut Tab, client_id: ClientId| {
+                            resize_result = tab.resize(client_id, strategy);
+                        }
+                    );
+                    if let Err(e) = resize_result {
+                        let error_message = format!("Failed to resize pane: {}", e);
+                        Err::<(), _>(e).non_fatal();
+                        if let Some(completion_tx) = completion_tx.as_mut() {
+                            completion_tx.set_exit_status(1);
+                            completion_tx.set_error_message(error_message);
+                        }
                     }
-                );
-                if let Err(e) = resize_result {
-                    let error_message = format!("Failed to resize pane: {}", e);
-                    Err::<(), _>(e).non_fatal();
-                    if let Some(completion_tx) = completion_tx.as_mut() {
-                        completion_tx.set_exit_status(1);
-                        completion_tx.set_error_message(error_message);
+                    drop(completion_tx);
+                    if let Some(tab_id) = screen.active_tab_ids.get(&client_id).copied() {
+                        screen.release_structured_delivery_for_tab(tab_id);
                     }
+                    screen.render(None)?;
+                    screen.log_and_report_session_state()?;
                 }
-                drop(completion_tx);
-                if let Some(tab_id) = screen.active_tab_ids.get(&client_id).copied() {
-                    screen.release_structured_delivery_for_tab(tab_id);
-                }
-                screen.render(None)?;
-                screen.log_and_report_session_state()?;
             },
             ScreenInstruction::SwitchFocus(client_id, _completion_tx) => {
                 let old_pane_id = screen.get_active_pane_id(&client_id);
@@ -16458,6 +16584,22 @@ pub(crate) fn screen_thread_main(
                                 // waiting for it
             ) => {
                 screen.toggle_pane_pinned(client_id)?;
+            },
+            ScreenInstruction::DockPane(side, pane_id, client_id, _completion_tx) => {
+                screen.dock_pane(side, pane_id, client_id)?;
+            },
+            ScreenInstruction::UndockPane(pane_id, client_id, _completion_tx) => {
+                screen.undock_pane(pane_id, client_id)?;
+            },
+            ScreenInstruction::ToggleDock(side, _completion_tx) => {
+                screen.toggle_dock(side)?;
+            },
+            ScreenInstruction::ResizeDock(side, size) => {
+                screen.resize_dock(side, size);
+                screen.render(None)?;
+            },
+            ScreenInstruction::UndockPaneAt(pane_id, column, line, client_id) => {
+                screen.undock_pane_at(pane_id, column, line, client_id)?;
             },
             ScreenInstruction::TogglePaneSticky(
                 client_id,

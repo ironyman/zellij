@@ -2499,6 +2499,25 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
     /// Toggle whether the focused floating pane is sticky: shown in every tab, following you as
     /// you switch tabs
     TogglePaneSticky,
+    /// Dock a pane along the left, right or bottom edge of the screen: shown in every tab, the
+    /// tabs getting the rest of the screen
+    DockPane {
+        /// left, right or bottom
+        side: String,
+        /// The pane to dock (by default the focused one), eg. terminal_1, plugin_2 or 3
+        #[clap(short, long, value_parser)]
+        pane_id: Option<String>,
+    },
+    /// Undock a docked pane: it floats again
+    UndockPane {
+        /// The pane to undock (by default the focused one), eg. terminal_1, plugin_2 or 3
+        #[clap(short, long, value_parser)]
+        pane_id: Option<String>,
+    },
+    /// Show or hide the dock along an edge of the screen (left, right or bottom)
+    ToggleDock {
+        side: String,
+    },
     /// Open a new tab running an AI agent (claude, codex, opencode or antigravity), with the
     /// command of its option (eg. claude_command)
     NewAgentTab {
