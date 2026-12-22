@@ -44,6 +44,7 @@ plugins {
     context-menu location="zellij:context-menu"
     prompt location="zellij:prompt"
     command-palette location="zellij:command-palette"
+    pages location="zellij:pages"
 }
 
 // Plugins to load in the background when a new session starts
@@ -54,6 +55,9 @@ load_plugins {
     }
     // keeps the command palette loaded so that it opens instantly
     "zellij:command-palette"
+    // the pages that stay open (Agent status, Inbox, Git changes, AI tasks...), and what they
+    // do in the background (AI tasks on schedule, notifications)
+    "zellij:pages"
     // "file:/path/to/my-plugin.wasm"
     // "https://example.com/my-plugin.wasm"
 }

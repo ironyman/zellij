@@ -197,6 +197,7 @@ fn is_windows_path(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
 
     fn args(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
         pairs

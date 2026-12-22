@@ -79,6 +79,19 @@ fn make_plugin_url_path_safe(url: String) -> String {
     url
 }
 
+/// The folder of a plugin's `/cache` (kept between sessions): named after its URL. The pages of
+/// the command palette (`zellij:pages`, a plugin of their own so that they never hold up the
+/// palette) keep theirs in the palette's, where their data was before, and where Zellij itself and
+/// the bridge read it (eg. the Claude usage, the git projects, the bridge's settings).
+fn plugin_cache_folder_name(url: String) -> String {
+    let url = if url == "zellij:pages" {
+        "zellij:command-palette".to_owned()
+    } else {
+        url
+    };
+    make_plugin_url_path_safe(url)
+}
+
 #[derive(Debug, Clone)]
 pub enum EventOrPipeMessage {
     Event(Event, Option<ClientId>),
@@ -173,7 +186,7 @@ impl LoadingContext {
             ))
             .join(format!("{}-{}", plugin_id, client_id));
         let plugin_own_cache_dir = ZELLIJ_CACHE_DIR
-            .join(make_plugin_url_path_safe(
+            .join(plugin_cache_folder_name(
                 Url::from(&plugin_config.location).to_string(),
             ))
             .join(format!("plugin_cache"));

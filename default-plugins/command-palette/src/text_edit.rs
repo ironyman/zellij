@@ -33,9 +33,6 @@ impl TextEdit {
     pub fn text(&self) -> String {
         self.chars.iter().collect()
     }
-    pub fn is_empty(&self) -> bool {
-        self.chars.is_empty()
-    }
     pub fn cursor(&self) -> usize {
         self.cursor
     }
@@ -86,31 +83,6 @@ impl TextEdit {
     pub fn delete_word(&mut self) {
         let end = self.cursor;
         self.word_left();
-        self.chars.drain(self.cursor..end);
-    }
-    /// To the start of the path component before the cursor (eg. `admin\` of `C:\Users\tests\`).
-    pub fn path_component_left(&mut self) {
-        while self.cursor > 0 && is_path_break(self.chars[self.cursor - 1]) {
-            self.cursor -= 1;
-        }
-        while self.cursor > 0 && !is_path_break(self.chars[self.cursor - 1]) {
-            self.cursor -= 1;
-        }
-    }
-    /// To the end of the path component after the cursor.
-    pub fn path_component_right(&mut self) {
-        let len = self.chars.len();
-        while self.cursor < len && is_path_break(self.chars[self.cursor]) {
-            self.cursor += 1;
-        }
-        while self.cursor < len && !is_path_break(self.chars[self.cursor]) {
-            self.cursor += 1;
-        }
-    }
-    /// Deletes the path component before the cursor, up to the separator before it.
-    pub fn delete_path_component(&mut self) {
-        let end = self.cursor;
-        self.path_component_left();
         self.chars.drain(self.cursor..end);
     }
     fn line_start(&self) -> usize {
@@ -215,10 +187,6 @@ impl TextEdit {
     }
 }
 
-fn is_path_break(c: char) -> bool {
-    c == '/' || c == '\\' || c.is_whitespace()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -284,19 +252,4 @@ mod tests {
         assert_eq!(edit.text(), "ello world");
     }
 
-    #[test]
-    fn deleting_path_components() {
-        let mut edit = TextEdit::new(r"C:\Users\tests\src");
-        edit.delete_path_component();
-        assert_eq!(edit.text(), r"C:\Users\tests\");
-        edit.delete_path_component();
-        assert_eq!(edit.text(), r"C:\Users\");
-        let mut edit = TextEdit::new("/home/me/");
-        edit.delete_path_component();
-        assert_eq!(edit.text(), "/home/");
-        edit.path_component_left();
-        assert_eq!(edit.cursor(), 1);
-        edit.path_component_right();
-        assert_eq!(edit.cursor(), 5);
-    }
 }

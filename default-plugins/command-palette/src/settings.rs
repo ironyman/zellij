@@ -696,37 +696,6 @@ fn add_suggestion(suggestions: &mut Vec<Suggestion>, name: &str, path: &str, out
     }
 }
 
-/// The most preferred of the detected task managers, as the command to run.
-/// The task manager to run for the `task_manager` setting ("auto" or none: the first one found, in
-/// the order of `TASK_MANAGERS`), as the command to run.
-pub fn pick_task_manager(found: &[Suggestion], preferred: Option<&str>) -> Option<String> {
-    let name_of = |suggestion: &Suggestion| {
-        let path = if suggestion.detail.is_empty() {
-            &suggestion.value
-        } else {
-            &suggestion.detail
-        };
-        let file_name = path.rsplit(['/', '\\']).next().unwrap_or(path);
-        let stem = match file_name.rsplit_once('.') {
-            Some((stem, _extension)) => stem,
-            None => file_name,
-        };
-        stem.to_ascii_lowercase()
-    };
-    let candidates: Vec<&str> = match preferred {
-        None | Some("auto") => TASK_MANAGERS.to_vec(),
-        // bottom's executable
-        Some("bottom") => vec!["btm"],
-        Some(preferred) => vec![preferred],
-    };
-    candidates.into_iter().find_map(|candidate| {
-        found
-            .iter()
-            .find(|suggestion| name_of(suggestion) == *candidate)
-            .map(|suggestion| suggestion.value.clone())
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -761,40 +730,6 @@ mod tests {
             let options = Options::from_kdl(&document).unwrap();
             assert_eq!(options.copy_command.as_deref(), Some(value));
         }
-    }
-
-    #[test]
-    fn the_preferred_task_manager_is_picked() {
-        let found = vec![
-            Suggestion {
-                value: "top".to_owned(),
-                detail: "/usr/bin/top".to_owned(),
-            },
-            Suggestion {
-                value: "htop".to_owned(),
-                detail: "/usr/bin/htop".to_owned(),
-            },
-        ];
-        assert_eq!(pick_task_manager(&found, None), Some("htop".to_owned()));
-        assert_eq!(
-            pick_task_manager(&found, Some("auto")),
-            Some("htop".to_owned())
-        );
-        assert_eq!(
-            pick_task_manager(&found, Some("top")),
-            Some("top".to_owned())
-        );
-        assert_eq!(pick_task_manager(&found, Some("btop")), None);
-        let windows = parse_windows_paths("C:/tools/btm.exe");
-        assert_eq!(
-            pick_task_manager(&windows, None),
-            Some("btm.exe".to_owned())
-        );
-        assert_eq!(
-            pick_task_manager(&windows, Some("bottom")),
-            Some("btm.exe".to_owned())
-        );
-        assert_eq!(pick_task_manager(&[], None), None);
     }
 
     #[test]

@@ -85,6 +85,7 @@ fn the_default_config_is_zellijs_own() {
         "plugin-manager",
         "about",
         "command-palette",
+        "pages",
     ] {
         assert!(
             config.plugins.aliases.contains_key(name),

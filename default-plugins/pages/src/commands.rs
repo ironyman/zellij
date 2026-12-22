@@ -1,0 +1,31 @@
+
+/// This plugin: the pages of the command palette that keep track of things (AI tasks, agents,
+/// git, Zellij Remote), apart from it so that what they do never holds up the palette.
+pub const PAGES_URL: &str = "zellij:pages";
+/// Tells the palette that the page it closes for has been drawn over it (see `Place`).
+pub const PAGE_SHOWN_MESSAGE: &str = "page_shown";
+/// The name of the message that launches a task manager (eg. when the system meters are clicked).
+pub const LAUNCH_TASK_MANAGER_MESSAGE: &str = "launch_task_manager";
+/// The name of the message that opens the form creating an AI task.
+pub const NEW_TASK_MESSAGE: &str = "new_ai_task";
+/// The name of the message that shows Claude Code's `/usage` (eg. when the Claude usage meters
+/// are clicked).
+pub const SHOW_CLAUDE_USAGE_MESSAGE: &str = "show_claude_usage";
+/// The names of the messages that show the status of the Zellij Remote bridge, and start and
+/// stop it (eg. from the network meter and its menu).
+pub const BRIDGE_STATUS_MESSAGE: &str = "bridge_status";
+pub const START_BRIDGE_MESSAGE: &str = "start_bridge";
+pub const STOP_BRIDGE_MESSAGE: &str = "stop_bridge";
+/// Runs a command of the bridge (its name as the payload, see `RemoteCommand::name`), or shows its
+/// panel ("status"): sent by the palette's commands.
+pub const REMOTE_MESSAGE: &str = "remote";
+/// The name of the message that asks for the AI tasks open in this session, for the menu of the
+/// Claude usage meters (its payload is the id of the plugin to send them to, then and whenever
+/// they change), and of the message that sends them (see `State::send_ai_task_menu`).
+pub const AI_TASK_MENU_MESSAGE: &str = "ai_task_menu";
+pub const AI_TASK_MENU_ITEMS_MESSAGE: &str = "ai_task_menu_items";
+/// Whether a plugin location (eg. `zellij:command-palette`) is this plugin or the palette.
+pub fn is_palette_location(location: &str) -> bool {
+    let name = location.strip_prefix("zellij:").unwrap_or(location);
+    name == "command-palette" || name == "pages"
+}

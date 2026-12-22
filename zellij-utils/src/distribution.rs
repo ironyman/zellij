@@ -230,6 +230,7 @@ pub const ZELLIJ_BUILTIN_PLUGIN_NAMES: &[&str] = &[
     "context-menu",
     "devtools",
     "command-palette",
+    "pages",
 ];
 
 // Plugins are taken from:
@@ -278,6 +279,7 @@ fn zellij_builtin_plugins() -> Vec<DistributionPlugin> {
         builtin_plugin!("context-menu"),
         builtin_plugin!("devtools"),
         builtin_plugin!("command-palette"),
+        builtin_plugin!("pages"),
     ]
 }
 

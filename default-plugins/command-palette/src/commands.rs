@@ -1,6 +1,10 @@
+use std::collections::BTreeMap;
+
 use kdl::KdlDocument;
 use zellij_tile::prelude::actions::Action;
-use zellij_tile::prelude::SystemMeter;
+use zellij_tile::prelude::{
+    pipe_message_to_plugin, FloatingPaneCoordinates, MessageToPlugin, SystemMeter,
+};
 use zellij_utils::input::options::Options;
 
 use crate::pickers::Picker;
@@ -64,6 +68,55 @@ impl CommandKind {
 }
 
 pub const PALETTE_URL: &str = "zellij:command-palette";
+/// The plugin of the pages that stay open (Agent status, Inbox, Git changes, AI tasks, Agent
+/// search, Git projects, Zellij Remote): one of its own, so that what they do (often, and in the
+/// background) never keeps the palette from opening.
+pub const PAGES_URL: &str = "zellij:pages";
+
+/// Whether the message `name` is one for the pages' plugin (see `PAGES_URL`): opening one of
+/// its pages, or something they do.
+pub fn is_pages_message(name: &str) -> bool {
+    [
+        LAUNCH_TASK_MANAGER_MESSAGE,
+        NEW_TASK_MESSAGE,
+        SHOW_CLAUDE_USAGE_MESSAGE,
+        BRIDGE_STATUS_MESSAGE,
+        START_BRIDGE_MESSAGE,
+        STOP_BRIDGE_MESSAGE,
+        AI_TASK_MENU_MESSAGE,
+        REMOTE_MESSAGE,
+    ]
+    .contains(&name)
+        || Picker::from_message(name).map_or(false, Picker::in_pages)
+}
+
+/// Sends the message `name` to the pages' plugin (which loads it, if it isn't yet).
+pub fn send_to_pages(name: &str, payload: Option<&str>, args: BTreeMap<String, String>) {
+    send_to_pages_at(name, payload, args, None);
+}
+/// Like `send_to_pages`, with where the pane the pages' plugin is started in goes, if it is not
+/// loaded yet (it shows the page in it).
+pub fn send_to_pages_at(
+    name: &str,
+    payload: Option<&str>,
+    args: BTreeMap<String, String>,
+    coordinates: Option<FloatingPaneCoordinates>,
+) {
+    let mut message = MessageToPlugin::new(name)
+        .with_plugin_url(PAGES_URL)
+        .with_args(args);
+    if let Some(payload) = payload {
+        message = message.with_payload(payload);
+    }
+    if let Some(coordinates) = coordinates {
+        message = message.with_floating_pane_coordinates(coordinates);
+    }
+    pipe_message_to_plugin(message);
+}
+/// Sent back by the pages' plugin once the page the palette closes for has been drawn over it
+/// (the palette pane's id as the `palette_slot` argument), so that there is no frame with
+/// neither.
+pub const PAGE_SHOWN_MESSAGE: &str = "page_shown";
 /// The name of the message that opens the palette.
 pub const OPEN_MESSAGE: &str = "open";
 /// The name of the message that launches a task manager (eg. when the system meters are clicked).
@@ -87,11 +140,13 @@ pub const OPEN_NVIM_MESSAGE: &str = "open_nvim";
 pub const BRIDGE_STATUS_MESSAGE: &str = "bridge_status";
 pub const START_BRIDGE_MESSAGE: &str = "start_bridge";
 pub const STOP_BRIDGE_MESSAGE: &str = "stop_bridge";
+/// Runs a command of the bridge (its name as the payload, see `RemoteCommand::name`), or shows its
+/// panel ("status"): from the palette's commands, in the pages' plugin.
+pub const REMOTE_MESSAGE: &str = "remote";
 /// The name of the message that asks for the AI tasks open in this session, for the menu of the
 /// Claude usage meters (its payload is the id of the plugin to send them to, then and whenever
 /// they change), and of the message that sends them (see `State::send_ai_task_menu`).
 pub const AI_TASK_MENU_MESSAGE: &str = "ai_task_menu";
-pub const AI_TASK_MENU_ITEMS_MESSAGE: &str = "ai_task_menu_items";
 /// The names of the messages that switch the bottom bar between shown and hidden, and compact
 /// tabs on and off (eg. from the menu of the new tab button).
 pub const TOGGLE_BOTTOM_BAR_MESSAGE: &str = "toggle_bottom_bar";

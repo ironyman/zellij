@@ -68,6 +68,7 @@ members = [
     "default-plugins/context-menu",
     "default-plugins/devtools",
     "default-plugins/command-palette",
+    "default-plugins/pages",
     "zellij-client",
     "zellij-integration-tests",
     "zellij-server",
