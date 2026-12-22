@@ -22,6 +22,10 @@ pub struct PinnedExecutor {
     // Maps thread_index -> set of plugin_ids assigned to it
     thread_plugins: Arc<Mutex<HashMap<usize, HashSet<u32>>>>,
 
+    // The plugins given a thread of their own (`execute_plugin_load_on_own_thread`): others are
+    // not put on their threads, unless every thread is taken
+    own_thread_plugins: Arc<Mutex<HashSet<u32>>>,
+
     // Next thread index to use when spawning (monotonically increasing)
     next_thread_idx: AtomicUsize,
 
@@ -83,6 +87,7 @@ impl PinnedExecutor {
             execution_threads: Arc::new(Mutex::new(vec![Some(thread_0)])),
             plugin_assignments: Arc::new(Mutex::new(HashMap::new())),
             thread_plugins: Arc::new(Mutex::new(HashMap::new())),
+            own_thread_plugins: Arc::new(Mutex::new(HashSet::new())),
             next_thread_idx: AtomicUsize::new(1), // Next will be index 1
             max_threads,
             senders: senders.clone(),
@@ -144,6 +149,18 @@ impl PinnedExecutor {
     /// Register a plugin and assign it to a thread
     /// Called from wasm_bridge when loading a plugin
     pub fn register_plugin(&self, plugin_id: u32) -> usize {
+        self.register(plugin_id, false)
+    }
+
+    /// Like `register_plugin`, on a thread no other plugin is on (an idle one, or a new one),
+    /// which other plugins are then not put on: its jobs never wait behind theirs, nor theirs
+    /// behind its (eg. a shared instance, which all its panes wait on). Once every thread is
+    /// taken, as `register_plugin`.
+    pub fn register_plugin_on_own_thread(&self, plugin_id: u32) -> usize {
+        self.register(plugin_id, true)
+    }
+
+    fn register(&self, plugin_id: u32, own_thread: bool) -> usize {
         let mut assignments = self.plugin_assignments.lock().unwrap();
 
         // If already assigned (shouldn't happen, but defensive)
@@ -152,7 +169,64 @@ impl PinnedExecutor {
         }
 
         let mut thread_plugins = self.thread_plugins.lock().unwrap();
+        let mut own_thread_plugins = self.own_thread_plugins.lock().unwrap();
+        if own_thread {
+            let threads = self.execution_threads.lock().unwrap();
+            let empty_idle_thread = threads.iter().enumerate().find_map(|(idx, thread_opt)| {
+                let thread = thread_opt.as_ref()?;
+                let is_empty = thread_plugins.get(&idx).map_or(true, |ids| ids.is_empty());
+                let is_busy = thread.jobs_in_flight.load(Ordering::SeqCst) > 0;
+                (is_empty && !is_busy).then_some(idx)
+            });
+            let can_spawn = threads.len() < self.max_threads;
+            drop(threads); // Release lock before spawning (or assigning as usual)
+            let thread_idx = match empty_idle_thread {
+                Some(idx) => Some(idx),
+                None if can_spawn => {
+                    let new_idx = self.next_thread_idx.fetch_add(1, Ordering::SeqCst);
+                    self.add_thread(new_idx);
+                    Some(new_idx)
+                },
+                None => None,
+            };
+            match thread_idx {
+                Some(thread_idx) => {
+                    own_thread_plugins.insert(plugin_id);
+                    assignments.insert(plugin_id, thread_idx);
+                    thread_plugins
+                        .entry(thread_idx)
+                        .or_insert_with(HashSet::new)
+                        .insert(plugin_id);
+                    return thread_idx;
+                },
+                None => log::warn!(
+                    "No thread left for plugin {} to have to itself, sharing one",
+                    plugin_id
+                ),
+            }
+        }
+        self.assign_shared(
+            plugin_id,
+            &mut assignments,
+            &mut thread_plugins,
+            &own_thread_plugins,
+        )
+    }
+
+    fn assign_shared(
+        &self,
+        plugin_id: u32,
+        assignments: &mut HashMap<u32, usize>,
+        thread_plugins: &mut HashMap<usize, HashSet<u32>>,
+        own_thread_plugins: &HashSet<u32>,
+    ) -> usize {
         let threads = self.execution_threads.lock().unwrap();
+        // (a thread a plugin has to itself)
+        let reserved = |thread_plugins: &HashMap<usize, HashSet<u32>>, idx: usize| {
+            thread_plugins.get(&idx).map_or(false, |ids| {
+                ids.iter().any(|id| own_thread_plugins.contains(id))
+            })
+        };
 
         // Find a non-busy thread with assigned plugins (prefer reusing threads)
         let mut best_thread: Option<(usize, usize)> = None; // (index, load)
@@ -160,7 +234,7 @@ impl PinnedExecutor {
         for (idx, thread_opt) in threads.iter().enumerate() {
             if let Some(thread) = thread_opt {
                 let is_busy = thread.jobs_in_flight.load(Ordering::SeqCst) > 0;
-                if !is_busy {
+                if !is_busy && !reserved(thread_plugins, idx) {
                     let load = thread_plugins.get(&idx).map(|s| s.len()).unwrap_or(0);
                     if best_thread.is_none() || best_thread.map(|b| load < b.1).unwrap_or(false) {
                         best_thread = Some((idx, load));
@@ -181,12 +255,18 @@ impl PinnedExecutor {
                 self.add_thread(new_idx);
                 new_idx
             } else {
-                // At max capacity, assign to least-loaded thread
+                // At max capacity, assign to least-loaded thread (one no plugin has to itself,
+                // if there is one)
                 threads
                     .iter()
                     .enumerate()
                     .filter_map(|(idx, t)| t.as_ref().map(|_| idx))
-                    .min_by_key(|&idx| thread_plugins.get(&idx).map(|s| s.len()).unwrap_or(0))
+                    .min_by_key(|&idx| {
+                        (
+                            reserved(thread_plugins, idx),
+                            thread_plugins.get(&idx).map(|s| s.len()).unwrap_or(0),
+                        )
+                    })
                     .unwrap_or_else(|| {
                         log::error!("Failed to find free thread to run the plugin!");
                         0 // this is a misconfiguration, but we don't want to crash the app
@@ -285,6 +365,22 @@ impl PinnedExecutor {
         self.execute_for_plugin(plugin_id, f);
     }
 
+    /// Like `execute_plugin_load`, on a thread of its own (see `register_plugin_on_own_thread`).
+    pub fn execute_plugin_load_on_own_thread<F>(&self, plugin_id: u32, f: F)
+    where
+        F: FnOnce(
+                ThreadSenders,
+                Arc<Mutex<PluginMap>>,
+                Arc<Mutex<Vec<ClientId>>>,
+                PluginCache,
+                Engine,
+            ) + Send
+            + 'static,
+    {
+        self.register_plugin_on_own_thread(plugin_id);
+        self.execute_for_plugin(plugin_id, f);
+    }
+
     /// Unload a plugin: execute cleanup work, then unregister and potentially shrink pool
     /// This combines cleanup execution + unregistration for plugin unloading
     /// Requires Arc<Self> so we can clone it into the closure for unregistration
@@ -327,6 +423,7 @@ impl PinnedExecutor {
 
         drop(assignments);
         drop(thread_plugins);
+        self.own_thread_plugins.lock().unwrap().remove(&plugin_id);
 
         // Try to shrink the pool
         self.try_shrink_pool();
@@ -640,6 +737,54 @@ mod tests {
         // Release barriers
         barrier1.wait();
         barrier2.wait();
+    }
+
+    #[test]
+    fn test_own_thread_plugins_get_a_thread_each_that_others_stay_off() {
+        let executor = create_test_executor(4);
+        // (thread 0 is empty, and idle: the first gets it)
+        let palette = executor.register_plugin_on_own_thread(1);
+        let pages = executor.register_plugin_on_own_thread(2);
+        assert_ne!(palette, pages, "each has a thread of its own");
+        let other = executor.register_plugin(3);
+        assert_ne!(other, palette);
+        assert_ne!(other, pages);
+        let another = executor.register_plugin(4);
+        assert_eq!(
+            another, other,
+            "plugins that don't need one still share when idle"
+        );
+    }
+
+    #[test]
+    fn test_own_thread_takes_a_thread_no_plugin_is_on() {
+        let executor = create_test_executor(4);
+        let other = executor.register_plugin(1);
+        let own = executor.register_plugin_on_own_thread(2);
+        assert_ne!(own, other);
+        assert_eq!(executor.thread_count(), 2);
+    }
+
+    #[test]
+    fn test_own_thread_shares_once_every_thread_is_taken() {
+        let executor = create_test_executor(2);
+        let first = executor.register_plugin_on_own_thread(1);
+        let second = executor.register_plugin_on_own_thread(2);
+        assert_ne!(first, second);
+        let third = executor.register_plugin_on_own_thread(3);
+        assert!(third == first || third == second);
+        assert_eq!(executor.thread_count(), 2);
+    }
+
+    #[test]
+    fn test_own_thread_is_given_back_when_its_plugin_unloads() {
+        let executor = create_test_executor(4);
+        let _shared = executor.register_plugin(1);
+        let own = executor.register_plugin_on_own_thread(2);
+        executor.unregister_plugin(2);
+        let next = executor.register_plugin_on_own_thread(3);
+        assert_ne!(next, 0, "thread 0 still has plugin 1");
+        let _ = own;
     }
 
     #[test]

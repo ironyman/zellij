@@ -3500,7 +3500,9 @@ impl WasmBridge {
                 self.register_shared_slot(instance_id, slot_id, kind);
                 let mut initial_slots = BTreeMap::new();
                 initial_slots.insert(slot_id, slot);
-                self.plugin_executor.execute_plugin_load(
+                // (all the instance's panes wait on it: on a thread of its own, it does not
+                // wait behind other plugins, eg. another shared instance's slow job)
+                self.plugin_executor.execute_plugin_load_on_own_thread(
                     instance_id,
                     move |senders, plugin_map, connected_clients, plugin_cache, engine| {
                         start_instance_job(
