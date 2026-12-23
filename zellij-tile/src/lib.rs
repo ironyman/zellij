@@ -318,6 +318,12 @@ macro_rules! register_shared_plugin {
             let context = $crate::read_shared_context();
             let event = {
                 let protobuf_bytes: Vec<u8> = $crate::shim::protobuf_bytes_from_stdin().unwrap();
+                // (eg. a Ctrl click, see `mouse_modifiers`)
+                $crate::shim::set_mouse_modifiers(
+                    $crate::shim::plugin_api::event::mouse_modifiers_from_protobuf_bytes(
+                        &protobuf_bytes,
+                    ),
+                );
                 match $crate::shim::plugin_api::event::event_from_protobuf_bytes(&protobuf_bytes) {
                     Ok(event) => event,
                     Err(e) => {

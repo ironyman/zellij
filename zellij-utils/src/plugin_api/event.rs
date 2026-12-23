@@ -254,6 +254,15 @@ pub fn plugin_event_from_protobuf_bytes(
     }
 }
 
+/// The keys held with a mouse event (none for other events), which `Event` leaves out (see
+/// `plugin_event_from_protobuf_bytes`).
+pub fn mouse_modifiers_from_protobuf_bytes(bytes: &[u8]) -> std::collections::BTreeSet<KeyModifier> {
+    use prost::Message;
+    ProtobufEvent::decode(bytes)
+        .map(|protobuf_event| mouse_modifiers(&protobuf_event))
+        .unwrap_or_default()
+}
+
 pub fn event_from_protobuf_bytes(bytes: &[u8]) -> Result<Event, &'static str> {
     use prost::Message;
     if let Some(event) = initial_keybinds_from_protobuf_bytes(bytes) {
@@ -4909,6 +4918,18 @@ fn a_mouse_event_with_modifiers_keeps_them_across_the_plugin_boundary() {
     assert_eq!(mouse_modifiers(&decoded), modifiers);
     let plain: Event = decoded.try_into().unwrap();
     assert_eq!(plain, Event::Mouse(crate::data::Mouse::LeftClick(2, 5)));
+}
+
+#[test]
+fn a_shared_plugin_reads_the_modifiers_of_a_mouse_event() {
+    use prost::Message;
+    let modifiers: std::collections::BTreeSet<KeyModifier> = [KeyModifier::Ctrl].into_iter().collect();
+    let event = Event::MouseWithModifiers(crate::data::Mouse::LeftClick(0, 3), modifiers.clone());
+    let protobuf_event: ProtobufEvent = event.try_into().unwrap();
+    let bytes = protobuf_event.encode_to_vec();
+    assert_eq!(mouse_modifiers_from_protobuf_bytes(&bytes), modifiers);
+    let plain: ProtobufEvent = Event::Mouse(crate::data::Mouse::LeftClick(0, 3)).try_into().unwrap();
+    assert!(mouse_modifiers_from_protobuf_bytes(&plain.encode_to_vec()).is_empty());
 }
 
 #[test]

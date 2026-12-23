@@ -1341,7 +1341,7 @@ impl MouseHandler {
             if tab.get_active_pane_id(client_id) != Some(pane_id) {
                 tab.mouse_press_owner
                     .insert(client_id, MousePressOwner::Swallow);
-                return Self::execute_focus_pane(tab, event.position, true, client_id).map(Some);
+                return Self::execute_focus_pane(tab, event, true, client_id).map(Some);
             }
             tab.mouse_press_owner.remove(&client_id);
         }
@@ -2075,7 +2075,11 @@ impl MouseHandler {
             MouseAction::FocusPane {
                 pane_id: _,
                 position,
-            } => Self::execute_focus_pane(tab, position, event.left, client_id),
+            } => {
+                let mut event = *event;
+                event.position = position;
+                Self::execute_focus_pane(tab, &event, event.left, client_id)
+            },
             MouseAction::FocusPaneAndClickThrough {
                 pane_id: _,
                 position,
@@ -2533,10 +2537,11 @@ impl MouseHandler {
 
     fn execute_focus_pane(
         tab: &mut Tab,
-        position: Position,
+        event: &MouseEvent,
         left_button: bool,
         client_id: ClientId,
     ) -> Result<MouseEffect> {
+        let position = event.position;
         let err_context = || "failed to focus pane";
         let clicked_unselectable_plugin = Self::unselectable_pane_at_position(tab, &position)
             .map(|pane| pane.pid())
@@ -2556,6 +2561,8 @@ impl MouseHandler {
         if let Some(pane_at_position) = Self::unselectable_pane_at_position(tab, &position) {
             let relative_position = pane_at_position.relative_position(&position);
             pane_at_position.set_selection_options(osc133_command_selection, &word_separators);
+            // (eg. a Ctrl click on a bar's meter, see `Event::MouseWithModifiers`)
+            pane_at_position.set_mouse_modifiers(click_modifiers(event));
             pane_at_position.start_selection(&relative_position, client_id);
             let pane_id = pane_at_position.pid();
             if left_button
@@ -2613,6 +2620,7 @@ impl MouseHandler {
         if let Some(pane_at_position) = Self::unselectable_pane_at_position(tab, &position) {
             let relative_position = pane_at_position.relative_position(&position);
             pane_at_position.set_selection_options(osc133_command_selection, &word_separators);
+            pane_at_position.set_mouse_modifiers(click_modifiers(&click_event));
             pane_at_position.start_selection(&relative_position, client_id);
             let pane_id = pane_at_position.pid();
             if click_event.left
