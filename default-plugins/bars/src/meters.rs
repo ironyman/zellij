@@ -97,6 +97,18 @@ impl MetersRanges {
         };
         MetersRanges { all, targets }
     }
+    /// Whether `col` is on the meters (on one or between them).
+    pub fn contains(&self, col: usize) -> bool {
+        self.all
+            .map_or(false, |(start, end)| col >= start && col < end)
+    }
+    /// The meter at `col`, if there is one.
+    pub fn meter_at(&self, col: usize) -> Option<MeterMenu> {
+        self.targets
+            .iter()
+            .find(|((start, end), _)| col >= *start && col < *end)
+            .map(|(_, meter)| *meter)
+    }
     /// Clicking a meter asks the command palette (which runs in the background) to do what the
     /// meter does (eg. show the agents) - and between the meters, to show the CPU page.
     /// Returns whether `col` was on the meters.
@@ -122,6 +134,118 @@ impl MetersRanges {
         let ((start, _), _) = self.targets.iter().find(|(_, m)| m == meter)?;
         Some((*meter, *start, all_end))
     }
+}
+
+/// A left button press on the meters of a bar, until it is released. Dragging moves the meter
+/// pressed on along the bar as it goes (see `hold`), and releasing it - anywhere - keeps the
+/// order it was moved to (see `release`). Released where it was pressed, without moving a
+/// meter, it is a click.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MeterPress {
+    pub slot_id: SlotId,
+    pub client_id: ClientId,
+    col: usize,
+    meter: Option<MeterMenu>,
+    // the order of the meters when it was pressed
+    original: Vec<SystemMeter>,
+}
+
+/// What releasing a `MeterPress` does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MeterRelease {
+    /// what clicking at this column does (see `MetersRanges::click`)
+    Click(usize),
+    /// shows the meters in this order (the `system_meters` option)
+    Reorder(Vec<SystemMeter>),
+    Nothing,
+}
+
+impl MeterPress {
+    /// For a press at `col` of a slot's meters, if it is on them.
+    pub fn at(
+        ranges: &MetersRanges,
+        col: usize,
+        slot_id: SlotId,
+        client_id: ClientId,
+        meters: &SystemMeters,
+    ) -> Option<MeterPress> {
+        ranges.contains(col).then(|| MeterPress {
+            slot_id,
+            client_id,
+            col,
+            meter: ranges.meter_at(col),
+            original: meters.configured().to_vec(),
+        })
+    }
+    /// The order of the meters when it was pressed.
+    pub fn original_order(&self) -> Vec<SystemMeter> {
+        self.original.clone()
+    }
+    /// The order the meters take with the button held at `col`, if it moves the meter pressed
+    /// on: onto another meter (or past the first or the last one), once the meter would be
+    /// under the pointer in its new place - so that it does not move back and forth between
+    /// meters of different widths.
+    pub fn hold(
+        &self,
+        ranges: &MetersRanges,
+        col: usize,
+        meters: &SystemMeters,
+    ) -> Option<Vec<SystemMeter>> {
+        let from = self.meter?;
+        let range_of = |meter: MeterMenu| {
+            ranges
+                .targets
+                .iter()
+                .find(|(_, m)| *m == meter)
+                .map(|(range, _)| *range)
+        };
+        let (from_start, from_end) = range_of(from)?;
+        let width = from_end - from_start;
+        let (first, last) = (ranges.targets.first()?, ranges.targets.last()?);
+        let to = match ranges.meter_at(col) {
+            Some(to) => to,
+            None if col < first.0 .0 => first.1,
+            None if col >= last.0 .1 => last.1,
+            None => return None,
+        };
+        if to == from {
+            return None;
+        }
+        let (to_start, to_end) = range_of(to)?;
+        let lands_on_it = if to_start > from_start {
+            col >= to_end.saturating_sub(width)
+        } else {
+            col < to_start + width
+        };
+        if !lands_on_it {
+            return None;
+        }
+        meters.moved(from, to)
+    }
+    /// What releasing it at `col` does: keeps the order the meters were moved to, if they were
+    /// - otherwise, back on the meter it was pressed on (or between the meters, where it was
+    /// pressed between them), what clicking there does.
+    pub fn release(
+        &self,
+        ranges: &MetersRanges,
+        col: usize,
+        meters: &SystemMeters,
+    ) -> MeterRelease {
+        if meters.configured() != self.original.as_slice() {
+            return MeterRelease::Reorder(meters.configured().to_vec());
+        }
+        if ranges.contains(col) && ranges.meter_at(col) == self.meter {
+            MeterRelease::Click(self.col)
+        } else {
+            MeterRelease::Nothing
+        }
+    }
+}
+
+/// The `system_meters` setting that shows `meters`, in order.
+pub fn system_meters_setting(meters: &[SystemMeter]) -> String {
+    let names: Vec<&str> = meters.iter().map(|meter| meter.name()).collect();
+    format!("system_meters \"{}\"", names.join(" "))
 }
 
 /// Sends a message to the command palette. This is what a `MessagePlugin "zellij:command-palette"`
@@ -176,11 +300,50 @@ pub struct SystemMeters {
     // how loaded each meter was in the sample before (the braille style shows both)
     previous: Vec<(SystemMeter, f64)>,
     disk_peak: f64,
+    // the order the meters are being dragged into (see `MeterPress`), and how many more samples
+    // to keep it for once it was released and saved - until the samples come in that order
+    // (None while the meter is still held)
+    preview: Option<(Vec<SystemMeter>, Option<u8>)>,
 }
 
+// how many samples (about a second apart) a saved order is kept for while it is not in them
+const PREVIEW_SAMPLES: u8 = 5;
+
 impl SystemMeters {
+    /// Shows the meters in `order` until it is released (see `end_preview`), whatever order the
+    /// samples have.
+    pub fn preview(&mut self, order: Vec<SystemMeter>) {
+        if let Some(stats) = self.stats.as_mut() {
+            stats.meters = order.clone();
+        }
+        self.preview = Some((order, None));
+    }
+    /// Ends the preview: kept until the samples come in its order if it was `saved`, otherwise
+    /// dropped (and the order it had before is shown again).
+    pub fn end_preview(&mut self, saved: bool, original: &[SystemMeter]) {
+        match self.preview.as_mut() {
+            Some((_, samples)) if saved => *samples = Some(PREVIEW_SAMPLES),
+            _ => {
+                if self.preview.take().is_some() {
+                    if let Some(stats) = self.stats.as_mut() {
+                        stats.meters = original.to_vec();
+                    }
+                }
+            },
+        }
+    }
     /// Returns whether anything visible changed.
-    pub fn update(&mut self, stats: SystemStats) -> bool {
+    pub fn update(&mut self, mut stats: SystemStats) -> bool {
+        if let Some((order, samples)) = self.preview.as_mut() {
+            if stats.meters == *order || *samples == Some(0) {
+                self.preview = None;
+            } else {
+                stats.meters = order.clone();
+                if let Some(samples) = samples {
+                    *samples -= 1;
+                }
+            }
+        }
         if let Some(old) = &self.stats {
             self.previous = old
                 .meters
@@ -242,6 +405,46 @@ impl SystemMeters {
             col += len;
         }
         targets
+    }
+    /// The meters the `system_meters` option lists, in its order (shown or not: the git meter is
+    /// not outside of a repository, and some may not fit).
+    pub fn configured(&self) -> &[SystemMeter] {
+        self.stats.as_ref().map_or(&[], |stats| &stats.meters)
+    }
+    /// The `system_meters` list with `meter` shown or hidden: one shown again goes back where
+    /// the default order (`SystemMeter::ALL`) puts it among the others.
+    pub fn toggled(&self, meter: SystemMeter) -> Vec<SystemMeter> {
+        let mut meters = self.configured().to_vec();
+        if let Some(index) = meters.iter().position(|m| *m == meter) {
+            meters.remove(index);
+            return meters;
+        }
+        let rank = |m: &SystemMeter| SystemMeter::ALL.iter().position(|a| a == m);
+        // after the last one the default order puts before it
+        let at = meters
+            .iter()
+            .rposition(|m| rank(m) < rank(&meter))
+            .map_or(0, |index| index + 1);
+        meters.insert(at, meter);
+        meters
+    }
+    /// The `system_meters` list with the meters of `from` (both AI usage meters, for theirs)
+    /// moved to where those of `to` are: after them when moved right, before them when moved left.
+    /// None if that changes nothing.
+    pub fn moved(&self, from: MeterMenu, to: MeterMenu) -> Option<Vec<SystemMeter>> {
+        let order = self.configured();
+        let of = |menu: MeterMenu| move |m: &&SystemMeter| MeterMenu::of_meter(**m) == menu;
+        let from_index = order.iter().position(|m| of(from)(&m))?;
+        let to_index = order.iter().position(|m| of(to)(&m))?;
+        let dragged: Vec<SystemMeter> = order.iter().filter(of(from)).copied().collect();
+        let mut rest: Vec<SystemMeter> = order.iter().filter(|m| !of(from)(m)).copied().collect();
+        let at = if to_index > from_index {
+            rest.iter().rposition(|m| of(to)(&m))? + 1
+        } else {
+            rest.iter().position(|m| of(to)(&m))?
+        };
+        rest.splice(at..at, dragged);
+        (rest != order).then_some(rest)
     }
     /// How much of the weekly limit of the `ai_usage_agent`'s subscription is used, once known.
     pub fn claude_weekly_percent(&self) -> Option<f32> {
@@ -376,6 +579,113 @@ mod tests {
             // not in a repository
             git_changes: None,
         }
+    }
+
+    #[test]
+    fn a_meter_is_hidden_from_the_list_and_shown_again_in_its_default_place() {
+        use SystemMeter::*;
+        let mut meters = SystemMeters::default();
+        meters.update(stats(
+            vec![Git, Cpu, ClaudeSession],
+            SystemMetersStyle::Text,
+        ));
+        assert_eq!(meters.toggled(Cpu), vec![Git, ClaudeSession]);
+        // after the last one the default order puts before it (the configured order is kept)
+        assert_eq!(meters.toggled(Ram), vec![Git, Cpu, Ram, ClaudeSession]);
+        assert_eq!(meters.toggled(Disk), vec![Git, Cpu, Disk, ClaudeSession]);
+        assert_eq!(
+            meters.toggled(ClaudeWeekly),
+            vec![Git, Cpu, ClaudeSession, ClaudeWeekly]
+        );
+        // first, when none comes before it
+        meters.update(stats(vec![Ram, Git], SystemMetersStyle::Text));
+        assert_eq!(meters.toggled(Cpu), vec![Cpu, Ram, Git]);
+    }
+
+    #[test]
+    fn a_meter_dragged_onto_another_moves_there_and_one_released_where_it_was_pressed_clicks() {
+        use SystemMeter::*;
+        let mut meters = SystemMeters::default();
+        meters.update(stats(
+            vec![Cpu, Ram, ClaudeSession, ClaudeWeekly, Net],
+            SystemMetersStyle::Text,
+        ));
+        // right: after it; left: before it; the AI usage meters move together
+        assert_eq!(
+            meters.moved(MeterMenu::Cpu, MeterMenu::Net),
+            Some(vec![Ram, ClaudeSession, ClaudeWeekly, Net, Cpu])
+        );
+        assert_eq!(
+            meters.moved(MeterMenu::Net, MeterMenu::Ram),
+            Some(vec![Cpu, Net, Ram, ClaudeSession, ClaudeWeekly])
+        );
+        assert_eq!(
+            meters.moved(MeterMenu::AiUsage, MeterMenu::Cpu),
+            Some(vec![ClaudeSession, ClaudeWeekly, Cpu, Ram, Net])
+        );
+        assert_eq!(
+            meters.moved(MeterMenu::Cpu, MeterMenu::AiUsage),
+            Some(vec![Ram, ClaudeSession, ClaudeWeekly, Cpu, Net])
+        );
+        assert_eq!(meters.moved(MeterMenu::Cpu, MeterMenu::Disk), None);
+
+        // CPU at 11..15 and RAM at 16..20, of the meters at 10..30
+        meters.update(stats(vec![Cpu, Ram, Net], SystemMetersStyle::Text));
+        let ranges = MetersRanges::new(
+            Some((10, 30)),
+            vec![((1, 5), MeterMenu::Cpu), ((6, 10), MeterMenu::Ram)],
+        );
+        let press = MeterPress::at(&ranges, 12, 1, 1, &meters).unwrap();
+        assert_eq!(MeterPress::at(&ranges, 5, 1, 1, &meters), None);
+        // released on it without moving: a click; elsewhere, nothing
+        assert_eq!(press.release(&ranges, 14, &meters), MeterRelease::Click(12));
+        assert_eq!(press.release(&ranges, 15, &meters), MeterRelease::Nothing);
+        assert_eq!(press.release(&ranges, 40, &meters), MeterRelease::Nothing);
+        // held over itself or between the meters, nothing moves; over RAM, CPU moves after it
+        // (as soon as CPU would be under the pointer there: both are 4 columns wide)
+        assert_eq!(press.hold(&ranges, 14, &meters), None);
+        assert_eq!(press.hold(&ranges, 15, &meters), None);
+        assert_eq!(press.hold(&ranges, 16, &meters), Some(vec![Ram, Cpu, Net]));
+        // and past the last meter too
+        assert_eq!(press.hold(&ranges, 29, &meters), Some(vec![Ram, Cpu, Net]));
+        // once moved, released anywhere keeps the order
+        meters.preview(vec![Ram, Cpu, Net]);
+        assert_eq!(meters.configured(), &[Ram, Cpu, Net]);
+        assert_eq!(
+            press.release(&ranges, 40, &meters),
+            MeterRelease::Reorder(vec![Ram, Cpu, Net])
+        );
+        // the samples keep coming in the old order until the setting is read: the saved order
+        // stays until they come in it (or for a few samples)
+        meters.end_preview(true, &press.original_order());
+        meters.update(stats(vec![Cpu, Ram, Net], SystemMetersStyle::Text));
+        assert_eq!(meters.configured(), &[Ram, Cpu, Net]);
+        meters.update(stats(vec![Ram, Cpu, Net], SystemMetersStyle::Text));
+        meters.update(stats(vec![Cpu, Ram, Net], SystemMetersStyle::Text));
+        assert_eq!(meters.configured(), &[Cpu, Ram, Net]);
+        // dropped without saving, the order goes back
+        meters.preview(vec![Ram, Cpu, Net]);
+        meters.end_preview(false, &[Cpu, Ram, Net]);
+        assert_eq!(meters.configured(), &[Cpu, Ram, Net]);
+        // a narrow meter moves onto a wide one only once it would be under the pointer: Disk (4
+        // wide, at 20..24) onto AI (8 wide, at 11..19) when the pointer is before 15; AI onto Disk
+        // as soon as it is over it
+        meters.update(stats(vec![ClaudeSession, Disk], SystemMetersStyle::Text));
+        let ranges = MetersRanges::new(
+            Some((10, 30)),
+            vec![((1, 9), MeterMenu::AiUsage), ((10, 14), MeterMenu::Disk)],
+        );
+        let press = MeterPress::at(&ranges, 12, 1, 1, &meters).unwrap();
+        assert_eq!(
+            press.hold(&ranges, 20, &meters),
+            Some(vec![Disk, ClaudeSession])
+        );
+        let press = MeterPress::at(&ranges, 22, 1, 1, &meters).unwrap();
+        assert_eq!(press.hold(&ranges, 18, &meters), None);
+        assert_eq!(
+            press.hold(&ranges, 14, &meters),
+            Some(vec![Disk, ClaudeSession])
+        );
     }
 
     fn strip_ansi(s: &str) -> String {

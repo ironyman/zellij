@@ -4,7 +4,8 @@
 //! chooses the AI agent whose usage they show, lists the AI agent panes of this session with how
 //! each is going (see `agent_panes`) and the AI tasks open in it (which the command palette keeps
 //! track of), and can be pinned to stay open with the pin checkbox of its frame (the others
-//! cannot).
+//! cannot). Every menu ends with a checkbox for each meter, which shows or hides it (the
+//! `system_meters` option, saved in the configuration file).
 
 use std::collections::BTreeMap;
 use zellij_tile::prelude::*;
@@ -12,10 +13,10 @@ use zellij_tile::prelude::*;
 use crate::agent_panes::{self, AgentPanes, Row};
 
 use crate::meters::{
-    message_palette, message_palette_with_payload, MeterMenu, MetersRanges, SystemMeters,
-    AGENTS_MESSAGE, AI_TASKS_MESSAGE, BRIDGE_STATUS_MESSAGE, CPU_MESSAGE, FILES_MESSAGE,
-    GIT_CHANGES_MESSAGE, GIT_REPOS_MESSAGE, LAZYGIT_MESSAGE, MEMORY_MESSAGE, NVIM_MESSAGE,
-    START_BRIDGE_MESSAGE, STOP_BRIDGE_MESSAGE, TASK_MANAGER_MESSAGE, YAZI_MESSAGE,
+    message_palette, message_palette_with_payload, system_meters_setting, MeterMenu, MetersRanges,
+    SystemMeters, AGENTS_MESSAGE, AI_TASKS_MESSAGE, BRIDGE_STATUS_MESSAGE, CPU_MESSAGE,
+    FILES_MESSAGE, GIT_CHANGES_MESSAGE, GIT_REPOS_MESSAGE, LAZYGIT_MESSAGE, MEMORY_MESSAGE,
+    NVIM_MESSAGE, START_BRIDGE_MESSAGE, STOP_BRIDGE_MESSAGE, TASK_MANAGER_MESSAGE, YAZI_MESSAGE,
 };
 
 const CONFIG_ROLE: &str = "role";
@@ -162,9 +163,22 @@ impl MenuOf {
     /// menu of the AI usage meters has the agents whose usage they can show, the AI agent panes
     /// and the AI tasks too.
     fn lines(self, data: &MenuData) -> Vec<Line> {
-        if self != MenuOf(MeterMenu::AiUsage) {
-            return self.items().into_iter().map(Line::Item).collect();
-        }
+        let mut lines = if self == MenuOf(MeterMenu::AiUsage) {
+            self.ai_lines(data)
+        } else {
+            self.items().into_iter().map(Line::Item).collect()
+        };
+        // every menu ends with which meters are shown
+        lines.push(Line::Info("Meters".to_owned()));
+        lines.extend(
+            SystemMeter::ALL
+                .into_iter()
+                .map(|meter| Line::Item(MenuItem::ToggleMeter(meter))),
+        );
+        lines
+    }
+    /// The lines of the menu of the AI usage meters, before the meters it shows (see `lines`).
+    fn ai_lines(self, data: &MenuData) -> Vec<Line> {
         let meters = data.meters;
         let mut lines = vec![];
         // eg. "Claude usage: 5h 12% · week 37%" (a limit the agent's plan doesn't have is left out)
@@ -242,6 +256,8 @@ pub enum MenuItem {
     FullPath,
     // the AI agent pane at this index of `AgentPanes::listed`
     GoToAgentPane(usize),
+    // shows or hides this meter (in the `system_meters` option)
+    ToggleMeter(SystemMeter),
     ShowGitChanges,
     ShowGitRepos,
     OpenLazygit,
@@ -269,6 +285,7 @@ impl MenuItem {
             MenuItem::GroupByFolder => "Group by folder",
             MenuItem::FullPath => "Full path",
             MenuItem::GoToAgentPane(_) => "AI agent pane",
+            MenuItem::ToggleMeter(_) => "Show meter",
             MenuItem::ShowGitChanges => "Show git changes",
             MenuItem::ShowGitRepos => "Show git repos",
             MenuItem::OpenLazygit => "Open lazygit",
@@ -307,7 +324,8 @@ impl MenuItem {
             | MenuItem::UsageOf(_)
             | MenuItem::GroupByFolder
             | MenuItem::FullPath
-            | MenuItem::GoToAgentPane(_) => None,
+            | MenuItem::GoToAgentPane(_)
+            | MenuItem::ToggleMeter(_) => None,
         }
     }
 }
@@ -402,6 +420,14 @@ fn item_text(item: MenuItem, data: &MenuData) -> (String, Option<String>) {
             ),
             None,
         ),
+        MenuItem::ToggleMeter(meter) => (
+            format!(
+                "{} {}",
+                check(data.meters.configured().contains(&meter)),
+                meter_label(meter)
+            ),
+            None,
+        ),
         MenuItem::GoToAgentPane(index) => {
             let grouped = data.meters.agent_panes_group_by_path();
             match data.agents.item_text(
@@ -415,6 +441,19 @@ fn item_text(item: MenuItem, data: &MenuData) -> (String, Option<String>) {
             }
         },
         _ => (item.label().to_owned(), None),
+    }
+}
+
+/// What the meters section of the menus calls `meter`.
+fn meter_label(meter: SystemMeter) -> &'static str {
+    match meter {
+        SystemMeter::Cpu => "CPU",
+        SystemMeter::Ram => "Memory",
+        SystemMeter::Disk => "Disk",
+        SystemMeter::Net => "Network",
+        SystemMeter::Git => "Git changes",
+        SystemMeter::ClaudeSession => "AI usage (5h)",
+        SystemMeter::ClaudeWeekly => "AI usage (week)",
     }
 }
 
@@ -700,6 +739,16 @@ impl TabMenu {
             .collect()
     }
 
+    /// Fits every menu to what it shows now (eg. the meters shown changed), and renders them
+    /// again.
+    pub fn refresh_menus(&mut self, meters: &SystemMeters) -> RenderResponse {
+        let slot_ids: Vec<SlotId> = self.slots.keys().copied().collect();
+        for slot_id in &slot_ids {
+            self.fit(*slot_id, meters);
+        }
+        RenderResponse::Slots(slot_ids)
+    }
+
     /// Fits the menus of the AI usage meters to what they show now (eg. the settings changed),
     /// and renders them again.
     pub fn refresh_ai_menus(&mut self, meters: &SystemMeters) -> RenderResponse {
@@ -764,6 +813,14 @@ impl TabMenu {
                     AgentPanesPath::Last => "full",
                 }
             )),
+            Some(MenuItem::ToggleMeter(meter)) => {
+                let meters = meters.toggled(meter);
+                // (the last meter stays: with none, there is no menu to show them again from)
+                if meters.is_empty() {
+                    return RenderResponse::Nothing;
+                }
+                Some(system_meters_setting(&meters))
+            },
             _ => None,
         };
         if let Some(setting) = setting {
@@ -1058,6 +1115,13 @@ not a task",
                 UsageOf(AiAgent::Antigravity),
                 GroupByFolder,
                 FullPath,
+                ToggleMeter(SystemMeter::Cpu),
+                ToggleMeter(SystemMeter::Ram),
+                ToggleMeter(SystemMeter::Disk),
+                ToggleMeter(SystemMeter::Net),
+                ToggleMeter(SystemMeter::Git),
+                ToggleMeter(SystemMeter::ClaudeSession),
+                ToggleMeter(SystemMeter::ClaudeWeekly),
             ]
         );
         // the usage first, and a line saying no agent runs
@@ -1095,6 +1159,36 @@ not a task",
             let first = MenuOf(meter).items()[0];
             assert_eq!(first.palette_message(), Some(meter.click_message()));
         }
+    }
+
+    #[test]
+    fn every_menu_ends_with_a_checkbox_for_each_meter() {
+        let meters = SystemMeters::default();
+        let agents = AgentPanes::default();
+        let data = MenuData {
+            meters: &meters,
+            ai_tasks: &[],
+            agents: &agents,
+            now_ms: 0,
+        };
+        for of in MeterMenu::ALL.into_iter().map(MenuOf) {
+            let lines = of.lines(&data);
+            let n = SystemMeter::ALL.len();
+            assert_eq!(lines[lines.len() - n - 1], Line::Info("Meters".to_owned()));
+            let toggles: Vec<Line> = SystemMeter::ALL
+                .into_iter()
+                .map(|meter| Line::Item(MenuItem::ToggleMeter(meter)))
+                .collect();
+            assert_eq!(lines[lines.len() - n..], toggles[..]);
+        }
+        assert_eq!(
+            item_text(MenuItem::ToggleMeter(SystemMeter::Cpu), &data).0,
+            "[ ] CPU"
+        );
+        assert_eq!(
+            system_meters_setting(&[SystemMeter::Cpu, SystemMeter::ClaudeWeekly]),
+            "system_meters \"cpu ai7\""
+        );
     }
 
     #[test]

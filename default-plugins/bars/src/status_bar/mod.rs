@@ -430,6 +430,13 @@ impl StatusBar {
         self.menu_request.take()
     }
 
+    /// Where the system meters are in a slot, as last rendered for a client (see `MeterPress`).
+    pub fn meters_ranges(&self, slot_id: SlotId, client_id: ClientId) -> Option<&MetersRanges> {
+        self.slot_clients
+            .get(&(slot_id, client_id))
+            .map(|slot_client| &slot_client.meters_ranges)
+    }
+
     pub fn client_connected(&mut self, client_id: ClientId) {
         self.clients.entry(client_id).or_default();
     }

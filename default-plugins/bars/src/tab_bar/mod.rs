@@ -179,6 +179,13 @@ impl TabBar {
         self.menu_request.take()
     }
 
+    /// Where the system meters are in a slot, as last rendered for a client (see `MeterPress`).
+    pub fn meters_ranges(&self, slot_id: SlotId, client_id: ClientId) -> Option<&MetersRanges> {
+        self.slot_clients
+            .get(&(slot_id, client_id))
+            .map(|slot_client| &slot_client.meters_ranges)
+    }
+
     pub fn slot_added(&mut self, slot: &Slot) {
         self.slots.insert(
             slot.id,
@@ -1177,7 +1184,10 @@ mod tests {
         let client = client_with_tabs(&[10, 11, 12], 0);
         let mut bar = bar_with_line(client);
         // a new tab button after the tabs (which end at column 12)
-        bar.slot_clients.get_mut(&(0, 1)).unwrap().new_tab_button_range = Some((13, 16));
+        bar.slot_clients
+            .get_mut(&(0, 1))
+            .unwrap()
+            .new_tab_button_range = Some((13, 16));
         // none of them opens the bars' own menu (that is only for the system meters)
         bar.update_client(&Event::Mouse(Mouse::RightClick(0, 5)), 1, Some(0));
         assert!(bar.take_menu_request().is_none());

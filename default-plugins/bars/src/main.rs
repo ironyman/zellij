@@ -28,7 +28,7 @@ use attention::AttentionBlink;
 use compact_bar::CompactBar;
 use keybinds::{take_keybinds, KeybindStore};
 use link::Link;
-use meters::SystemMeters;
+use meters::{system_meters_setting, MeterPress, MeterRelease, MetersRanges, SystemMeters};
 use mode_hints::ModeHints;
 use status_bar::StatusBar;
 use tab_bar::TabBar;
@@ -111,6 +111,9 @@ struct State {
     // whether each bar is in the top half of the screen (the menus it opens go below it) or the
     // bottom one (above it), once known
     bar_at_top: BTreeMap<SlotId, bool>,
+    // a left button press on the meters of a bar, until it is released: a click, or a meter
+    // dragged onto another to move it there
+    meter_press: Option<MeterPress>,
 }
 
 register_shared_plugin!(State);
@@ -243,6 +246,72 @@ impl State {
         }
     }
 
+    /// Where the system meters are in a bar's slot, as last rendered for a client.
+    fn meters_ranges(
+        &self,
+        role: Role,
+        slot_id: SlotId,
+        client_id: ClientId,
+    ) -> Option<&MetersRanges> {
+        match role {
+            Role::TabBar => self.tab_bar.meters_ranges(slot_id, client_id),
+            Role::StatusBar => self.status_bar.meters_ranges(slot_id, client_id),
+            Role::CompactBar => self.compact_bar.meters_ranges(slot_id, client_id),
+            _ => None,
+        }
+    }
+
+    /// Takes a left button press on the meters of a bar, and the button held and released after
+    /// it (see `MeterPress`), so that a meter can be dragged along them. Returns what to render if
+    /// it took the event.
+    fn meters_mouse(
+        &mut self,
+        mouse: &Mouse,
+        role: Role,
+        context: &EventContext,
+    ) -> Option<RenderResponse> {
+        let (slot_id, client_id) = (context.slot_id?, context.client_id?);
+        let ranges = self.meters_ranges(role, slot_id, client_id)?.clone();
+        let is_ours = |press: &MeterPress| press.slot_id == slot_id && press.client_id == client_id;
+        match mouse {
+            Mouse::LeftClick(_, col) => {
+                self.meter_press =
+                    MeterPress::at(&ranges, *col, slot_id, client_id, &self.system_meters);
+                self.meter_press.as_ref().map(|_| RenderResponse::Nothing)
+            },
+            Mouse::Hold(_, col) => {
+                let press = self.meter_press.as_ref().filter(|press| is_ours(press))?;
+                if let Some(order) = press.hold(&ranges, *col, &self.system_meters) {
+                    // (every bar shows the meters in the order they are dragged into)
+                    self.system_meters.preview(order);
+                    return Some(RenderResponse::All);
+                }
+                Some(RenderResponse::Nothing)
+            },
+            Mouse::Release(_, col) => {
+                let press = self.meter_press.take().filter(|press| is_ours(press))?;
+                let release = press.release(&ranges, *col, &self.system_meters);
+                let saved = matches!(release, MeterRelease::Reorder(_));
+                match release {
+                    MeterRelease::Click(col) => {
+                        ranges.click(col);
+                    },
+                    MeterRelease::Reorder(order) => {
+                        // (saved in the configuration file; the meters keep the order they
+                        // were dragged into until the stats come in it)
+                        let save_configuration_file = true;
+                        reconfigure(system_meters_setting(&order), save_configuration_file);
+                    },
+                    MeterRelease::Nothing => {},
+                }
+                self.system_meters
+                    .end_preview(saved, &press.original_order());
+                Some(RenderResponse::All)
+            },
+            _ => None,
+        }
+    }
+
     fn update_bars(&mut self, event: &Event, context: EventContext) -> RenderResponse {
         match event {
             Event::Timer(_) => self.dispatch_timer(event, context),
@@ -256,6 +325,13 @@ impl State {
                 );
                 if is_bar && matches!(event, Event::Mouse(Mouse::LeftClick(..))) {
                     self.tab_menu.close_all();
+                }
+                if let (Event::Mouse(mouse), Some(role)) = (event, role) {
+                    if is_bar {
+                        if let Some(render) = self.meters_mouse(mouse, role, &context) {
+                            return render;
+                        }
+                    }
                 }
                 let render = match role {
                     Some(Role::TabBar) => self.tab_bar.update(event, context),
@@ -429,13 +505,10 @@ impl ZellijSharedPlugin for State {
             let changed = self.system_meters.update(stats);
             // the bar stays up to show the meters
             self.sync_status_bar_collapsed();
-            // (the AI menu shows the usage, and the settings it changes come back with the stats)
-            let menus = self.tab_menu.refresh_ai_menus(&self.system_meters);
-            return if changed {
-                RenderResponse::All
-            } else {
-                menus
-            };
+            // (the AI menu shows the usage, and the settings the menus change come back with the
+            // stats)
+            let menus = self.tab_menu.refresh_menus(&self.system_meters);
+            return if changed { RenderResponse::All } else { menus };
         }
         let agents = self.tab_menu.track_agents(&event, &self.system_meters);
         let start_blink = match &event {

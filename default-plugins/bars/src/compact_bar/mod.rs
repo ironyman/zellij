@@ -20,11 +20,11 @@ use crate::double_click::{
 };
 use crate::keybinds::KeybindStore;
 use crate::meters::{meters_range, MetersRanges, SystemMeters};
-use crate::tab_menu::MenuRequest;
 use crate::tab_drag::{
     apply_release, is_tab_move_completion, request_tab_move, segments_of, switch_outcome,
     tab_parts_in_line, TabDrag, TabPart, TabSegment,
 };
+use crate::tab_menu::MenuRequest;
 use crate::ClientSeed;
 use clipboard_utils::{system_clipboard_error, text_copied_hint};
 use line::{tab_line, CompactHover};
@@ -189,6 +189,13 @@ pub struct CompactBar {
 impl CompactBar {
     pub fn take_menu_request(&mut self) -> Option<MenuRequest> {
         self.menu_request.take()
+    }
+
+    /// Where the system meters are in a slot, as last rendered for a client (see `MeterPress`).
+    pub fn meters_ranges(&self, slot_id: SlotId, client_id: ClientId) -> Option<&MetersRanges> {
+        self.slot_clients
+            .get(&(slot_id, client_id))
+            .map(|slot_client| &slot_client.meters_ranges)
     }
 
     pub fn has_slots(&self) -> bool {
