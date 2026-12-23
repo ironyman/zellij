@@ -135,6 +135,11 @@ context_menu {
                 name "show_panes"
             }
         }
+        item "Show tabs" {
+            MessagePlugin "zellij:command-palette" {
+                name "show_tabs"
+            }
+        }
         item "Lock" toggled_label="Unlock" { SwitchToMode "Locked"; }
         separator
         item "Rename session…" { SwitchToMode "RenameSession"; SessionNameInput 0; }

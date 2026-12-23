@@ -1,6 +1,5 @@
 ---
 source: zellij-utils/src/setup.rs
-assertion_line: 1090
 expression: "format!(\"{:#?}\", config)"
 ---
 Config {
@@ -70,6 +69,36 @@ Config {
                 Resize {
                     resize: Decrease,
                     direction: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    ';',
+                ),
+                key_modifiers: {
+                    Ctrl,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
                 },
             ],
             KeyWithModifier {
@@ -280,35 +309,6 @@ Config {
             }: [
                 MoveFocus {
                     direction: Up,
-                },
-            ],
-            KeyWithModifier {
-                bare_key: Char(
-                    'l',
-                ),
-                key_modifiers: {
-                    Ctrl,
-                },
-            }: [
-                KeybindPipe {
-                    name: Some(
-                        "open",
-                    ),
-                    payload: None,
-                    args: None,
-                    plugin: Some(
-                        "zellij:command-palette",
-                    ),
-                    plugin_id: None,
-                    configuration: None,
-                    launch_new: false,
-                    skip_cache: false,
-                    floating: Some(
-                        false,
-                    ),
-                    in_place: None,
-                    cwd: None,
-                    pane_title: None,
                 },
             ],
             KeyWithModifier {
@@ -687,6 +687,36 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    ';',
+                ),
+                key_modifiers: {
+                    Ctrl,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     '=',
                 ),
                 key_modifiers: {},
@@ -1008,35 +1038,6 @@ Config {
                     direction: Some(
                         Right,
                     ),
-                },
-            ],
-            KeyWithModifier {
-                bare_key: Char(
-                    'l',
-                ),
-                key_modifiers: {
-                    Ctrl,
-                },
-            }: [
-                KeybindPipe {
-                    name: Some(
-                        "open",
-                    ),
-                    payload: None,
-                    args: None,
-                    plugin: Some(
-                        "zellij:command-palette",
-                    ),
-                    plugin_id: None,
-                    configuration: None,
-                    launch_new: false,
-                    skip_cache: false,
-                    floating: Some(
-                        false,
-                    ),
-                    in_place: None,
-                    cwd: None,
-                    pane_title: None,
                 },
             ],
             KeyWithModifier {
@@ -1388,6 +1389,36 @@ Config {
                 key_modifiers: {},
             }: [
                 FocusLastPane,
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    ';',
+                ),
+                key_modifiers: {
+                    Ctrl,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
             ],
             KeyWithModifier {
                 bare_key: Char(
@@ -1791,35 +1822,6 @@ Config {
             }: [
                 MoveFocus {
                     direction: Right,
-                },
-            ],
-            KeyWithModifier {
-                bare_key: Char(
-                    'l',
-                ),
-                key_modifiers: {
-                    Ctrl,
-                },
-            }: [
-                KeybindPipe {
-                    name: Some(
-                        "open",
-                    ),
-                    payload: None,
-                    args: None,
-                    plugin: Some(
-                        "zellij:command-palette",
-                    ),
-                    plugin_id: None,
-                    configuration: None,
-                    launch_new: false,
-                    skip_cache: false,
-                    floating: Some(
-                        false,
-                    ),
-                    in_place: None,
-                    cwd: None,
-                    pane_title: None,
                 },
             ],
             KeyWithModifier {
@@ -2449,6 +2451,36 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    ';',
+                ),
+                key_modifiers: {
+                    Ctrl,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     '=',
                 ),
                 key_modifiers: {
@@ -2721,35 +2753,6 @@ Config {
                 key_modifiers: {},
             }: [
                 GoToNextTab,
-            ],
-            KeyWithModifier {
-                bare_key: Char(
-                    'l',
-                ),
-                key_modifiers: {
-                    Ctrl,
-                },
-            }: [
-                KeybindPipe {
-                    name: Some(
-                        "open",
-                    ),
-                    payload: None,
-                    args: None,
-                    plugin: Some(
-                        "zellij:command-palette",
-                    ),
-                    plugin_id: None,
-                    configuration: None,
-                    launch_new: false,
-                    skip_cache: false,
-                    floating: Some(
-                        false,
-                    ),
-                    in_place: None,
-                    cwd: None,
-                    pane_title: None,
-                },
             ],
             KeyWithModifier {
                 bare_key: Char(
@@ -3203,6 +3206,36 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    ';',
+                ),
+                key_modifiers: {
+                    Ctrl,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     '=',
                 ),
                 key_modifiers: {
@@ -3582,35 +3615,6 @@ Config {
                 key_modifiers: {},
             }: [
                 PageScrollDown,
-            ],
-            KeyWithModifier {
-                bare_key: Char(
-                    'l',
-                ),
-                key_modifiers: {
-                    Ctrl,
-                },
-            }: [
-                KeybindPipe {
-                    name: Some(
-                        "open",
-                    ),
-                    payload: None,
-                    args: None,
-                    plugin: Some(
-                        "zellij:command-palette",
-                    ),
-                    plugin_id: None,
-                    configuration: None,
-                    launch_new: false,
-                    skip_cache: false,
-                    floating: Some(
-                        false,
-                    ),
-                    in_place: None,
-                    cwd: None,
-                    pane_title: None,
-                },
             ],
             KeyWithModifier {
                 bare_key: Char(
@@ -4001,6 +4005,36 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    ';',
+                ),
+                key_modifiers: {
+                    Ctrl,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     '=',
                 ),
                 key_modifiers: {
@@ -4076,6 +4110,18 @@ Config {
             }: [
                 SwitchToMode {
                     input_mode: Scroll,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'c',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                SearchToggleOption {
+                    option: CaseSensitivity,
                 },
             ],
             KeyWithModifier {
@@ -4219,35 +4265,6 @@ Config {
             }: [
                 MoveFocus {
                     direction: Up,
-                },
-            ],
-            KeyWithModifier {
-                bare_key: Char(
-                    'l',
-                ),
-                key_modifiers: {
-                    Ctrl,
-                },
-            }: [
-                KeybindPipe {
-                    name: Some(
-                        "open",
-                    ),
-                    payload: None,
-                    args: None,
-                    plugin: Some(
-                        "zellij:command-palette",
-                    ),
-                    plugin_id: None,
-                    configuration: None,
-                    launch_new: false,
-                    skip_cache: false,
-                    floating: Some(
-                        false,
-                    ),
-                    in_place: None,
-                    cwd: None,
-                    pane_title: None,
                 },
             ],
             KeyWithModifier {
@@ -4441,6 +4458,18 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'r',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                SearchToggleOption {
+                    option: Regex,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     's',
                 ),
                 key_modifiers: {
@@ -4598,6 +4627,36 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    ';',
+                ),
+                key_modifiers: {
+                    Ctrl,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     '=',
                 ),
                 key_modifiers: {
@@ -4710,6 +4769,18 @@ Config {
                 ScrollToBottom,
                 SwitchToMode {
                     input_mode: Normal,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'c',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                SearchToggleOption {
+                    option: CaseSensitivity,
                 },
             ],
             KeyWithModifier {
@@ -4904,35 +4975,6 @@ Config {
                 key_modifiers: {},
             }: [
                 PageScrollDown,
-            ],
-            KeyWithModifier {
-                bare_key: Char(
-                    'l',
-                ),
-                key_modifiers: {
-                    Ctrl,
-                },
-            }: [
-                KeybindPipe {
-                    name: Some(
-                        "open",
-                    ),
-                    payload: None,
-                    args: None,
-                    plugin: Some(
-                        "zellij:command-palette",
-                    ),
-                    plugin_id: None,
-                    configuration: None,
-                    launch_new: false,
-                    skip_cache: false,
-                    floating: Some(
-                        false,
-                    ),
-                    in_place: None,
-                    cwd: None,
-                    pane_title: None,
-                },
             ],
             KeyWithModifier {
                 bare_key: Char(
@@ -5163,6 +5205,28 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    'r',
+                ),
+                key_modifiers: {},
+            }: [
+                SearchToggleOption {
+                    option: Regex,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    'r',
+                ),
+                key_modifiers: {
+                    Alt,
+                },
+            }: [
+                SearchToggleOption {
+                    option: Regex,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     's',
                 ),
                 key_modifiers: {
@@ -5298,6 +5362,36 @@ Config {
                 Resize {
                     resize: Decrease,
                     direction: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    ';',
+                ),
+                key_modifiers: {
+                    Ctrl,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
                 },
             ],
             KeyWithModifier {
@@ -5520,35 +5614,6 @@ Config {
             }: [
                 MoveFocus {
                     direction: Up,
-                },
-            ],
-            KeyWithModifier {
-                bare_key: Char(
-                    'l',
-                ),
-                key_modifiers: {
-                    Ctrl,
-                },
-            }: [
-                KeybindPipe {
-                    name: Some(
-                        "open",
-                    ),
-                    payload: None,
-                    args: None,
-                    plugin: Some(
-                        "zellij:command-palette",
-                    ),
-                    plugin_id: None,
-                    configuration: None,
-                    launch_new: false,
-                    skip_cache: false,
-                    floating: Some(
-                        false,
-                    ),
-                    in_place: None,
-                    cwd: None,
-                    pane_title: None,
                 },
             ],
             KeyWithModifier {
@@ -5864,6 +5929,36 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    ';',
+                ),
+                key_modifiers: {
+                    Ctrl,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     '=',
                 ),
                 key_modifiers: {
@@ -6082,35 +6177,6 @@ Config {
             }: [
                 MoveFocus {
                     direction: Up,
-                },
-            ],
-            KeyWithModifier {
-                bare_key: Char(
-                    'l',
-                ),
-                key_modifiers: {
-                    Ctrl,
-                },
-            }: [
-                KeybindPipe {
-                    name: Some(
-                        "open",
-                    ),
-                    payload: None,
-                    args: None,
-                    plugin: Some(
-                        "zellij:command-palette",
-                    ),
-                    plugin_id: None,
-                    configuration: None,
-                    launch_new: false,
-                    skip_cache: false,
-                    floating: Some(
-                        false,
-                    ),
-                    in_place: None,
-                    cwd: None,
-                    pane_title: None,
                 },
             ],
             KeyWithModifier {
@@ -6440,6 +6506,36 @@ Config {
                 Resize {
                     resize: Decrease,
                     direction: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
+                    ';',
+                ),
+                key_modifiers: {
+                    Ctrl,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
                 },
             ],
             KeyWithModifier {
@@ -6796,35 +6892,6 @@ Config {
                 },
                 SwitchToMode {
                     input_mode: Normal,
-                },
-            ],
-            KeyWithModifier {
-                bare_key: Char(
-                    'l',
-                ),
-                key_modifiers: {
-                    Ctrl,
-                },
-            }: [
-                KeybindPipe {
-                    name: Some(
-                        "open",
-                    ),
-                    payload: None,
-                    args: None,
-                    plugin: Some(
-                        "zellij:command-palette",
-                    ),
-                    plugin_id: None,
-                    configuration: None,
-                    launch_new: false,
-                    skip_cache: false,
-                    floating: Some(
-                        false,
-                    ),
-                    in_place: None,
-                    cwd: None,
-                    pane_title: None,
                 },
             ],
             KeyWithModifier {
@@ -7349,6 +7416,36 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    ';',
+                ),
+                key_modifiers: {
+                    Ctrl,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     '=',
                 ),
                 key_modifiers: {
@@ -7603,35 +7700,6 @@ Config {
                     direction: Some(
                         Right,
                     ),
-                },
-            ],
-            KeyWithModifier {
-                bare_key: Char(
-                    'l',
-                ),
-                key_modifiers: {
-                    Ctrl,
-                },
-            }: [
-                KeybindPipe {
-                    name: Some(
-                        "open",
-                    ),
-                    payload: None,
-                    args: None,
-                    plugin: Some(
-                        "zellij:command-palette",
-                    ),
-                    plugin_id: None,
-                    configuration: None,
-                    launch_new: false,
-                    skip_cache: false,
-                    floating: Some(
-                        false,
-                    ),
-                    in_place: None,
-                    cwd: None,
-                    pane_title: None,
                 },
             ],
             KeyWithModifier {
@@ -7972,6 +8040,36 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    ';',
+                ),
+                key_modifiers: {
+                    Ctrl,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     '=',
                 ),
                 key_modifiers: {
@@ -8178,35 +8276,6 @@ Config {
             }: [
                 MoveFocus {
                     direction: Up,
-                },
-            ],
-            KeyWithModifier {
-                bare_key: Char(
-                    'l',
-                ),
-                key_modifiers: {
-                    Ctrl,
-                },
-            }: [
-                KeybindPipe {
-                    name: Some(
-                        "open",
-                    ),
-                    payload: None,
-                    args: None,
-                    plugin: Some(
-                        "zellij:command-palette",
-                    ),
-                    plugin_id: None,
-                    configuration: None,
-                    launch_new: false,
-                    skip_cache: false,
-                    floating: Some(
-                        false,
-                    ),
-                    in_place: None,
-                    cwd: None,
-                    pane_title: None,
                 },
             ],
             KeyWithModifier {
@@ -8617,6 +8686,36 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    ';',
+                ),
+                key_modifiers: {
+                    Ctrl,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     '=',
                 ),
                 key_modifiers: {
@@ -8933,35 +9032,6 @@ Config {
                 },
                 SwitchToMode {
                     input_mode: Normal,
-                },
-            ],
-            KeyWithModifier {
-                bare_key: Char(
-                    'l',
-                ),
-                key_modifiers: {
-                    Ctrl,
-                },
-            }: [
-                KeybindPipe {
-                    name: Some(
-                        "open",
-                    ),
-                    payload: None,
-                    args: None,
-                    plugin: Some(
-                        "zellij:command-palette",
-                    ),
-                    plugin_id: None,
-                    configuration: None,
-                    launch_new: false,
-                    skip_cache: false,
-                    floating: Some(
-                        false,
-                    ),
-                    in_place: None,
-                    cwd: None,
-                    pane_title: None,
                 },
             ],
             KeyWithModifier {
@@ -9328,6 +9398,36 @@ Config {
             ],
             KeyWithModifier {
                 bare_key: Char(
+                    ';',
+                ),
+                key_modifiers: {
+                    Ctrl,
+                    Shift,
+                },
+            }: [
+                KeybindPipe {
+                    name: Some(
+                        "open",
+                    ),
+                    payload: None,
+                    args: None,
+                    plugin: Some(
+                        "zellij:command-palette",
+                    ),
+                    plugin_id: None,
+                    configuration: None,
+                    launch_new: false,
+                    skip_cache: false,
+                    floating: Some(
+                        false,
+                    ),
+                    in_place: None,
+                    cwd: None,
+                    pane_title: None,
+                },
+            ],
+            KeyWithModifier {
+                bare_key: Char(
                     '=',
                 ),
                 key_modifiers: {
@@ -9546,35 +9646,6 @@ Config {
             }: [
                 MoveFocus {
                     direction: Up,
-                },
-            ],
-            KeyWithModifier {
-                bare_key: Char(
-                    'l',
-                ),
-                key_modifiers: {
-                    Ctrl,
-                },
-            }: [
-                KeybindPipe {
-                    name: Some(
-                        "open",
-                    ),
-                    payload: None,
-                    args: None,
-                    plugin: Some(
-                        "zellij:command-palette",
-                    ),
-                    plugin_id: None,
-                    configuration: None,
-                    launch_new: false,
-                    skip_cache: false,
-                    floating: Some(
-                        false,
-                    ),
-                    in_place: None,
-                    cwd: None,
-                    pane_title: None,
                 },
             ],
             KeyWithModifier {
@@ -11808,6 +11879,18 @@ Config {
                     "/",
                 ),
             },
+            "pages": RunPlugin {
+                _allow_exec_host_cmd: false,
+                location: Zellij(
+                    PluginTag(
+                        "pages",
+                    ),
+                ),
+                configuration: PluginUserConfiguration(
+                    {},
+                ),
+                initial_cwd: None,
+            },
             "plugin-manager": RunPlugin {
                 _allow_exec_host_cmd: false,
                 location: Zellij(
@@ -11946,6 +12029,20 @@ Config {
                 location: Zellij(
                     PluginTag(
                         "command-palette",
+                    ),
+                ),
+                configuration: PluginUserConfiguration(
+                    {},
+                ),
+                initial_cwd: None,
+            },
+        ),
+        RunPlugin(
+            RunPlugin {
+                _allow_exec_host_cmd: false,
+                location: Zellij(
+                    PluginTag(
+                        "pages",
                     ),
                 ),
                 configuration: PluginUserConfiguration(
@@ -12416,6 +12513,34 @@ Config {
                 toggled_label: None,
             },
             Item {
+                label: "Show tabs",
+                actions: [
+                    Action(
+                        KeybindPipe {
+                            name: Some(
+                                "show_tabs",
+                            ),
+                            payload: None,
+                            args: None,
+                            plugin: Some(
+                                "zellij:command-palette",
+                            ),
+                            plugin_id: None,
+                            configuration: None,
+                            launch_new: false,
+                            skip_cache: false,
+                            floating: Some(
+                                false,
+                            ),
+                            in_place: None,
+                            cwd: None,
+                            pane_title: None,
+                        },
+                    ),
+                ],
+                toggled_label: None,
+            },
+            Item {
                 label: "Lock",
                 actions: [
                     Action(
@@ -12569,6 +12694,46 @@ Config {
                     ),
                 ],
                 toggled_label: None,
+            },
+            Separator,
+            Item {
+                label: "Show left dock",
+                actions: [
+                    Action(
+                        ToggleDock {
+                            side: Left,
+                        },
+                    ),
+                ],
+                toggled_label: Some(
+                    "Hide left dock",
+                ),
+            },
+            Item {
+                label: "Show right dock",
+                actions: [
+                    Action(
+                        ToggleDock {
+                            side: Right,
+                        },
+                    ),
+                ],
+                toggled_label: Some(
+                    "Hide right dock",
+                ),
+            },
+            Item {
+                label: "Show bottom dock",
+                actions: [
+                    Action(
+                        ToggleDock {
+                            side: Bottom,
+                        },
+                    ),
+                ],
+                toggled_label: Some(
+                    "Hide bottom dock",
+                ),
             },
             Separator,
             Item {

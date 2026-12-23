@@ -1,6 +1,5 @@
 ---
 source: zellij-utils/src/setup.rs
-assertion_line: 1104
 expression: "format!(\"{:#?}\", config)"
 ---
 Config {
@@ -299,6 +298,18 @@ Config {
                     "/",
                 ),
             },
+            "pages": RunPlugin {
+                _allow_exec_host_cmd: false,
+                location: Zellij(
+                    PluginTag(
+                        "pages",
+                    ),
+                ),
+                configuration: PluginUserConfiguration(
+                    {},
+                ),
+                initial_cwd: None,
+            },
             "plugin-manager": RunPlugin {
                 _allow_exec_host_cmd: false,
                 location: Zellij(
@@ -437,6 +448,20 @@ Config {
                 location: Zellij(
                     PluginTag(
                         "command-palette",
+                    ),
+                ),
+                configuration: PluginUserConfiguration(
+                    {},
+                ),
+                initial_cwd: None,
+            },
+        ),
+        RunPlugin(
+            RunPlugin {
+                _allow_exec_host_cmd: false,
+                location: Zellij(
+                    PluginTag(
+                        "pages",
                     ),
                 ),
                 configuration: PluginUserConfiguration(
@@ -907,6 +932,34 @@ Config {
                 toggled_label: None,
             },
             Item {
+                label: "Show tabs",
+                actions: [
+                    Action(
+                        KeybindPipe {
+                            name: Some(
+                                "show_tabs",
+                            ),
+                            payload: None,
+                            args: None,
+                            plugin: Some(
+                                "zellij:command-palette",
+                            ),
+                            plugin_id: None,
+                            configuration: None,
+                            launch_new: false,
+                            skip_cache: false,
+                            floating: Some(
+                                false,
+                            ),
+                            in_place: None,
+                            cwd: None,
+                            pane_title: None,
+                        },
+                    ),
+                ],
+                toggled_label: None,
+            },
+            Item {
                 label: "Lock",
                 actions: [
                     Action(
@@ -1060,6 +1113,46 @@ Config {
                     ),
                 ],
                 toggled_label: None,
+            },
+            Separator,
+            Item {
+                label: "Show left dock",
+                actions: [
+                    Action(
+                        ToggleDock {
+                            side: Left,
+                        },
+                    ),
+                ],
+                toggled_label: Some(
+                    "Hide left dock",
+                ),
+            },
+            Item {
+                label: "Show right dock",
+                actions: [
+                    Action(
+                        ToggleDock {
+                            side: Right,
+                        },
+                    ),
+                ],
+                toggled_label: Some(
+                    "Hide right dock",
+                ),
+            },
+            Item {
+                label: "Show bottom dock",
+                actions: [
+                    Action(
+                        ToggleDock {
+                            side: Bottom,
+                        },
+                    ),
+                ],
+                toggled_label: Some(
+                    "Hide bottom dock",
+                ),
             },
             Separator,
             Item {
