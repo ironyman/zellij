@@ -628,7 +628,8 @@ impl BridgePanel {
         let value = remote::setting(setting).unwrap_or_default();
         if setting == RemoteSetting::PushContent {
             let text = format!("{}: {} ▸", label, value);
-            let mut button = Button::new(fit(&text, width)).left_aligned();
+            // The button adds "[ " and " ]" around its label.
+            let mut button = Button::new(fit(&text, width.saturating_sub(4))).left_aligned();
             button.render(x, y);
             self.elements.add(Key::Setting(setting), button);
             return;
