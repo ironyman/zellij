@@ -1,7 +1,7 @@
 //! Dock layouts: which pages are docked along which edge of the screen (see docs/DOCKS.md), and
 //! whether each is shown or hidden there. Clicking a meter shows or hides its page's pane; a page
 //! that isn't open yet opens where the layout puts it (docked, hidden or shown), or floating if
-//! the layout doesn't place it. The Dock layouts page picks one (Default places nothing).
+//! the layout doesn't place it. The Dock layouts page picks one (Default and Minimal place nothing; Default shows the bottom bar, Minimal hides it).
 
 use std::fs;
 
@@ -49,16 +49,29 @@ pub struct DockLayout {
     pub id: &'static str,
     pub name: &'static str,
     pub placements: &'static [Placement],
+    /// the settings it sets when it is applied (saved in the configuration file): what the
+    /// layout list says, and the configuration line
+    pub settings: &'static [(&'static str, &'static str)],
 }
+
+const BOTTOM_BAR_SHOWN: (&str, &str) = ("bottom bar with the keys", "bottom_bar_style \"default\"");
+const BOTTOM_BAR_HIDDEN: (&str, &str) = ("no bottom bar", "bottom_bar_style \"hidden\"");
 
 const AGENT_STATUS: PaneKind = PaneKind::Page(Picker::Status);
 const GIT_CHANGES: PaneKind = PaneKind::Page(Picker::Changes);
 
-pub const LAYOUTS: [DockLayout; 3] = [
+pub const LAYOUTS: [DockLayout; 4] = [
     DockLayout {
         id: "default",
         name: "Default",
         placements: &[],
+        settings: &[BOTTOM_BAR_SHOWN],
+    },
+    DockLayout {
+        id: "minimal",
+        name: "Minimal",
+        placements: &[],
+        settings: &[BOTTOM_BAR_HIDDEN],
     },
     DockLayout {
         id: "agent_status_left",
@@ -75,6 +88,7 @@ pub const LAYOUTS: [DockLayout; 3] = [
                 shown: false,
             },
         ],
+        settings: &[],
     },
     DockLayout {
         id: "agent_status_bottom",
@@ -96,6 +110,7 @@ pub const LAYOUTS: [DockLayout; 3] = [
                 shown: false,
             },
         ],
+        settings: &[],
     },
 ];
 
@@ -120,19 +135,30 @@ impl DockLayout {
     pub fn placement(&self, kind: PaneKind) -> Option<Placement> {
         self.placements.iter().copied().find(|p| p.kind == kind)
     }
-    /// What it places where, eg. "Agent status: left · Git changes: right, hidden".
+    /// What it places where, and the settings it sets, eg. "Agent status: left · Git changes:
+    /// right, hidden".
     pub fn description(&self) -> String {
-        if self.placements.is_empty() {
-            return "nothing docked: pages open floating".to_owned();
-        }
-        self.placements
+        let mut parts: Vec<String> = self
+            .placements
             .iter()
             .map(|p| {
                 let hidden = if p.shown { "" } else { ", hidden" };
                 format!("{}: {}{}", p.kind.title(), p.side, hidden)
             })
-            .collect::<Vec<_>>()
-            .join(" · ")
+            .collect();
+        if parts.is_empty() {
+            parts.push("nothing docked".to_owned());
+        }
+        parts.extend(self.settings.iter().map(|(label, _)| label.to_string()));
+        parts.join(" · ")
+    }
+    /// The configuration lines of its settings, if it has any.
+    pub fn configuration(&self) -> Option<String> {
+        if self.settings.is_empty() {
+            return None;
+        }
+        let lines: Vec<&str> = self.settings.iter().map(|(_, line)| *line).collect();
+        Some(lines.join("\n"))
     }
 }
 
@@ -260,6 +286,15 @@ mod tests {
             "Agent status on the left"
         );
         assert!(DockLayout::by_id("nope").is_none());
+        assert_eq!(
+            DockLayout::by_id("default").unwrap().description(),
+            "nothing docked · bottom bar with the keys"
+        );
+        assert_eq!(
+            DockLayout::by_id("minimal").unwrap().configuration().as_deref(),
+            Some("bottom_bar_style \"hidden\"")
+        );
+        assert!(DockLayout::by_id("agent_status_left").unwrap().configuration().is_none());
         assert_eq!(
             DockLayout::by_id("agent_status_left")
                 .unwrap()

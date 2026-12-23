@@ -1253,6 +1253,10 @@ impl State {
         };
         let old = std::mem::replace(&mut self.dock_layout, layout);
         layout.save();
+        if let Some(configuration) = layout.configuration() {
+            let save_configuration_file = true;
+            reconfigure(configuration, save_configuration_file);
+        }
         for placement in old
             .placements
             .iter()
@@ -3280,7 +3284,12 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             return;
         }
         if let View::Pick(picker) = panel.view {
-            let title = format!(" {} ", picker.title());
+            // (the title is in the pane frame already)
+            let title = if picker == Picker::DockLayouts {
+                String::new()
+            } else {
+                format!(" {} ", picker.title())
+            };
             let count = self.picker_items(picker, panel).len();
             let mut line = format!("{} {} {}", title, count, picker.noun());
             if picker == Picker::Repos {

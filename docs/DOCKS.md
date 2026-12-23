@@ -83,11 +83,15 @@ layout before docked that this one doesn't place is closed. A page the layout do
 the first time its meter is clicked. The current layout is kept between sessions (in the pages'
 plugin cache), and its shown pages are opened when a session starts.
 
-| Layout | Left | Right | Bottom |
-| --- | --- | --- | --- |
-| Default | | | |
-| Agent status on the left | Agent status | Git changes (hidden) | |
-| Agent status at the bottom | Files (hidden) | Git changes (hidden) | Agent status |
+A layout can also set settings when it is applied (saved in the configuration file, like the
+settings screen does).
+
+| Layout | Left | Right | Bottom | Settings |
+| --- | --- | --- | --- | --- |
+| Default | | | | the bottom bar with the keys (`bottom_bar_style "default"`) |
+| Minimal | | | | no bottom bar (`bottom_bar_style "hidden"`) |
+| Agent status on the left | Agent status | Git changes (hidden) | | |
+| Agent status at the bottom | Files (hidden) | Git changes (hidden) | Agent status | |
 
 Code: `default-plugins/pages/src/dock_layouts.rs`; the meters send their message with a `toggle`
 (or, Ctrl clicked, `new_pane`) argument (`default-plugins/bars/src/meters.rs`).
