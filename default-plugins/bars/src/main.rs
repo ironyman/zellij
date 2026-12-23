@@ -275,8 +275,14 @@ impl State {
         let is_ours = |press: &MeterPress| press.slot_id == slot_id && press.client_id == client_id;
         match mouse {
             Mouse::LeftClick(_, col) => {
+                // (a Ctrl click opens another pane, see `MetersRanges::click_with`)
+                let ctrl = mouse_modifiers().contains(&KeyModifier::Ctrl);
                 self.meter_press =
-                    MeterPress::at(&ranges, *col, slot_id, client_id, &self.system_meters);
+                    MeterPress::at(&ranges, *col, slot_id, client_id, &self.system_meters)
+                        .map(|mut press| {
+                            press.new_pane = ctrl;
+                            press
+                        });
                 self.meter_press.as_ref().map(|_| RenderResponse::Nothing)
             },
             Mouse::Hold(_, col) => {
@@ -294,7 +300,7 @@ impl State {
                 let saved = matches!(release, MeterRelease::Reorder(_));
                 match release {
                     MeterRelease::Click(col) => {
-                        ranges.click(col);
+                        ranges.click_with(col, press.new_pane);
                     },
                     MeterRelease::Reorder(order) => {
                         // (saved in the configuration file; the meters keep the order they

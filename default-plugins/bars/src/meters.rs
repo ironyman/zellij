@@ -29,6 +29,10 @@ pub const TASK_MANAGER_MESSAGE: &str = "launch_task_manager";
 pub const BRIDGE_STATUS_MESSAGE: &str = "bridge_status";
 pub const START_BRIDGE_MESSAGE: &str = "start_bridge";
 pub const STOP_BRIDGE_MESSAGE: &str = "stop_bridge";
+/// The arguments a click on a meter sends with its message: show or hide the pane the message
+/// opens if there is one, or (a Ctrl click) open another one, floating.
+pub const TOGGLE_ARG: &str = "toggle";
+pub const NEW_PANE_ARG: &str = "new_pane";
 
 /// The meters as clicking them goes: each has a menu, which right clicking it opens (the two
 /// AI usage meters share one).
@@ -115,14 +119,24 @@ impl MetersRanges {
     /// meter does (eg. show the agents) - and between the meters, to show the CPU page.
     /// Returns whether `col` was on the meters.
     pub fn click(&self, col: usize) -> bool {
+        self.click_with(col, false)
+    }
+    /// Like `click`: a click shows or hides the meter's pane if there is one (and opens it, docked
+    /// where the dock layout puts it, if there is not); with `new_pane` (a Ctrl click) it opens
+    /// another one, floating.
+    pub fn click_with(&self, col: usize, new_pane: bool) -> bool {
         let within = |(start, end): (usize, usize)| col >= start && col < end;
-        if let Some((_, meter)) = self.targets.iter().find(|(range, _)| within(*range)) {
-            message_palette(meter.click_message());
+        let message = if let Some((_, meter)) =
+            self.targets.iter().find(|(range, _)| within(*range))
+        {
+            meter.click_message()
         } else if self.all.map_or(false, within) {
-            message_palette(CPU_MESSAGE);
+            CPU_MESSAGE
         } else {
             return false;
-        }
+        };
+        let how = if new_pane { NEW_PANE_ARG } else { TOGGLE_ARG };
+        message_palette_with_args(message, BTreeMap::from([(how.to_owned(), "true".to_owned())]));
         true
     }
     /// If `col` is on a meter: its menu, the column the meter starts at (the first of the Claude
@@ -153,6 +167,8 @@ pub struct MeterPress {
     // whether the pointer moved while it was held: then releasing it is never a click, even back
     // where it was pressed
     dragged: bool,
+    // pressed with Ctrl: the click opens another pane (see `MetersRanges::click_with`)
+    pub new_pane: bool,
 }
 
 /// What releasing a `MeterPress` does.
@@ -181,6 +197,7 @@ impl MeterPress {
             meter: ranges.meter_at(col),
             original: meters.configured().to_vec(),
             dragged: false,
+            new_pane: false,
         })
     }
     /// The order of the meters when it was pressed.
@@ -264,10 +281,18 @@ pub fn message_palette(name: &str) {
 }
 
 pub fn message_palette_with_payload(name: &str, payload: Option<String>) {
+    send_to_palette(name, payload, None);
+}
+
+pub fn message_palette_with_args(name: &str, args: BTreeMap<String, String>) {
+    send_to_palette(name, None, Some(args));
+}
+
+fn send_to_palette(name: &str, payload: Option<String>, args: Option<BTreeMap<String, String>>) {
     let action = actions::Action::KeybindPipe {
         name: Some(name.to_owned()),
         payload,
-        args: None,
+        args,
         plugin: Some("zellij:command-palette".to_owned()),
         plugin_id: None,
         configuration: None,

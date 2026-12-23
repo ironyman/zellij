@@ -30,10 +30,12 @@ pub enum Picker {
     Inbox,
     // the AI agents running in panes, by what they need, see `agent_status`
     Status,
+    // which pages are docked where, see `dock_layouts`
+    DockLayouts,
 }
 
 impl Picker {
-    pub const ALL: [Picker; 12] = [
+    pub const ALL: [Picker; 13] = [
         Picker::Tabs,
         Picker::Panes,
         Picker::TabPanes,
@@ -46,6 +48,7 @@ impl Picker {
         Picker::Repos,
         Picker::Inbox,
         Picker::Status,
+        Picker::DockLayouts,
     ];
     /// Whether this page is one of this plugin's (the rest are the command palette's).
     pub fn in_pages(self) -> bool {
@@ -58,6 +61,7 @@ impl Picker {
                 | Picker::Repos
                 | Picker::Inbox
                 | Picker::Status
+                | Picker::DockLayouts
         )
     }
     pub fn title(self) -> &'static str {
@@ -74,6 +78,7 @@ impl Picker {
             Picker::Repos => "Git repos",
             Picker::Inbox => "Inbox",
             Picker::Status => "Agent status",
+            Picker::DockLayouts => "Dock layouts",
         }
     }
     /// The name of the message that opens the palette on this page, so that it can be bound to a
@@ -92,6 +97,7 @@ impl Picker {
             Picker::Repos => "show_git_repos",
             Picker::Inbox => "show_inbox",
             Picker::Status => "show_agent_status",
+            Picker::DockLayouts => "show_dock_layouts",
         }
     }
     pub fn from_message(name: &str) -> Option<Picker> {
@@ -110,6 +116,7 @@ impl Picker {
             Picker::Repos => "repos",
             Picker::Inbox => "waiting",
             Picker::Status => "agents",
+            Picker::DockLayouts => "layouts",
         }
     }
     pub fn enter_hint(self) -> &'static str {
@@ -123,6 +130,7 @@ impl Picker {
             Picker::Changes => "diff",
             Picker::Repos => "new tab",
             Picker::Inbox | Picker::Status => "go to",
+            Picker::DockLayouts => "use",
         }
     }
     /// Whether Tab goes to the selected item while keeping the palette open.
@@ -144,6 +152,7 @@ impl Picker {
             Picker::Changes => None,
             Picker::Repos => None,
             Picker::Inbox | Picker::Status => Some("mute"),
+            Picker::DockLayouts => None,
         }
     }
 }
@@ -182,6 +191,8 @@ pub enum Target {
         untracked: bool,
         deleted: bool,
     },
+    // a dock layout, by id, see `dock_layouts`
+    DockLayout(&'static str),
 }
 
 #[derive(Debug, Clone)]

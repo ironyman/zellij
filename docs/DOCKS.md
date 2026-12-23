@@ -64,6 +64,34 @@ The command palette lists them all ("Dock pane on the left", "Show or hide the r
 - The pane's right-click menu has "Dock left", "Dock right", "Dock at the bottom" and "Undock"
   (only the ones that apply to the pane are shown).
 
+### Meters and dock layouts
+
+Clicking a meter shows or hides its page's pane (the AI meters Agent status, the git meter Git
+changes, CPU and memory their pages, the network meter Zellij Remote, the disk meter the file
+manager):
+
+- docked: the click shows or hides its dock;
+- floating (or tiled) in this tab: it hides it if it is shown, and shows it if it is hidden;
+- in another tab: it goes there;
+- none open: it opens one, docked where the dock layout puts it, else floating.
+
+A Ctrl click opens another one, floating, whatever is open.
+
+The **Dock layouts** page (palette: "Dock layouts") picks where pages go. Enter makes the selected
+one current: what it places is docked there right away (shown, or docked and hidden), and what the
+layout before docked that this one doesn't place is closed. A page the layout docks hidden opens
+the first time its meter is clicked. The current layout is kept between sessions (in the pages'
+plugin cache), and its shown pages are opened when a session starts.
+
+| Layout | Left | Right | Bottom |
+| --- | --- | --- | --- |
+| Default | | | |
+| Agent status on the left | Agent status | Git changes (hidden) | |
+| Agent status at the bottom | Files (hidden) | Git changes (hidden) | Agent status |
+
+Code: `default-plugins/pages/src/dock_layouts.rs`; the meters send their message with a `toggle`
+(or, Ctrl clicked, `new_pane`) argument (`default-plugins/bars/src/meters.rs`).
+
 ### Sizes
 
 A dock appears with the size its first pane had, at most a third of the screen (and never less

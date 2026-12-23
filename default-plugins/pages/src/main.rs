@@ -4,6 +4,7 @@ mod bridge_panel;
 mod changes;
 mod claude_sessions;
 mod commands;
+mod dock_layouts;
 mod inbox;
 mod monitor;
 mod notify;
@@ -28,6 +29,7 @@ use zellij_utils::input::command::RunCommandAction;
 use zellij_utils::input::layout::RunPluginOrAlias;
 
 use claude_sessions::{Session, SessionStats};
+use dock_layouts::{Apply, DockLayout, PaneKind, Toggle};
 use pickers::{Item, Picker, Target};
 use settings::{Detect, Suggestion};
 use tasks::{Field, RunStatus, Task, TaskForm, TaskState, When};
@@ -275,6 +277,11 @@ struct Panel {
     client_id: Option<ClientId>,
     // whether its pane is docked (see `is_docked`), as of its last render: eg. for its key hints
     docked: bool,
+    // opened to be docked along this side (see `dock_layouts`): docked once its pane is there
+    dock_on_start: Option<DockSide>,
+    // the pane this plugin was started in to get a message (eg. from a meter), before the
+    // message says which page it shows
+    unassigned: bool,
     // opened right on a page (with its own keybinding), so going back closes the pane rather
     // than showing the commands
     close_on_back: bool,
@@ -344,6 +351,8 @@ impl Default for Panel {
             captured_key: None,
             client_id: None,
             docked: false,
+            dock_on_start: None,
+            unassigned: false,
             close_on_back: false,
             task_filter: None,
             keys_shown: None,
@@ -391,6 +400,18 @@ struct State {
     resurrectable_sessions: Vec<(String, Duration)>,
     // the page the next palette pane opens on, and whether going back from it closes the pane
     pending_view: Option<(View, bool)>,
+    // and the side it is docked along, if it is (see `dock_layouts`)
+    pending_dock: Option<DockSide>,
+    // which pages are docked where (see `dock_layouts`), and whether the panes it shows were
+    // opened since the session started
+    dock_layout: DockLayout,
+    dock_layout_applied: bool,
+    // the file manager opened to be docked along this side: the panes of it there were before
+    // (the new one is docked once it is there, see `dock_opened_panels`)
+    pending_files_dock: Option<(DockSide, Vec<u32>)>,
+    // the Dock layouts page a layout was applied from: focused again once what it docks is
+    // docked (which focuses it)
+    refocus_after_dock: Option<SlotId>,
     // and its `Panel::help_mode` and `Panel::return_mode`
     pending_modes: (Option<InputMode>, Option<InputMode>),
     detected: BTreeMap<Detect, Vec<Suggestion>>,
@@ -533,6 +554,11 @@ impl Default for State {
             sessions: vec![],
             resurrectable_sessions: vec![],
             pending_view: None,
+            pending_dock: None,
+            dock_layout: DockLayout::load(),
+            dock_layout_applied: false,
+            pending_files_dock: None,
+            refocus_after_dock: None,
             pending_modes: (None, None),
             detected: BTreeMap::new(),
             launch_task_manager_when_detected: false,
@@ -696,7 +722,10 @@ impl ZellijSharedPlugin for State {
                 scan_sessions_for(&view);
                 panel.view = view;
                 panel.close_on_back = close_on_back;
+                panel.dock_on_start = self.pending_dock.take();
                 (panel.help_mode, panel.return_mode) = std::mem::take(&mut self.pending_modes);
+            } else {
+                panel.unassigned = true;
             }
             self.panels.insert(slot.id, panel);
         }
@@ -908,6 +937,381 @@ impl State {
         response
     }
     /// The Zellij Remote panel: the bridge's control panel (see `bridge_panel`).
+    /// A click on a meter (see `commands::TOGGLE_ARG`): shows or hides the pane of the page it
+    /// opens (or the file manager), and if there is none opens it where the dock layout puts it
+    /// (floating if it doesn't). A Ctrl click opens another one, floating.
+    fn meter_click(
+        &mut self,
+        name: &str,
+        args: &BTreeMap<String, String>,
+    ) -> Option<RenderResponse> {
+        let toggle = args.contains_key(commands::TOGGLE_ARG);
+        let new_pane = args.contains_key(commands::NEW_PANE_ARG);
+        if !toggle && !new_pane {
+            return None;
+        }
+        let monitor_tab = match name {
+            commands::SHOW_CPU_MESSAGE => Some(monitor::Tab::Cpu),
+            commands::SHOW_MEMORY_MESSAGE => Some(monitor::Tab::Memory),
+            _ => None,
+        };
+        let (kind, view) =
+            if let Some(picker) = Picker::from_message(name).filter(|p| p.in_pages()) {
+                (PaneKind::Page(picker), Some(View::Pick(picker)))
+            } else if let Some(tab) = monitor_tab {
+                (
+                    PaneKind::Monitor,
+                    Some(View::Monitor(monitor::Monitor::new(tab))),
+                )
+            } else if name == commands::BRIDGE_STATUS_MESSAGE {
+                (PaneKind::Bridge, Some(View::Bridge))
+            } else if name == commands::OPEN_FILES_MESSAGE {
+                (PaneKind::Files, None)
+            } else {
+                return None;
+            };
+        if kind == PaneKind::Bridge {
+            self.read_bridge_status();
+        }
+        let cwd = args.get("cwd").cloned();
+        if new_pane {
+            self.open_kind(kind, view, cwd, None);
+            return Some(RenderResponse::Nothing);
+        }
+        let current_tab = get_focused_pane_info().ok().map(|(tab, _)| tab);
+        let floating_shown = current_tab
+            .and_then(|position| {
+                self.tabs
+                    .values()
+                    .flatten()
+                    .find(|tab| tab.position == position)
+            })
+            .map_or(true, |tab| tab.are_floating_panes_visible);
+        let found = dock_layouts::pick(self.panes_of_kind(kind), current_tab, floating_shown)
+            .map(|(tab, pane)| (tab, pane.clone()));
+        // (the CPU and Memory pages are one pane: the other meter's shows its page)
+        if let (Some(tab), Some((_, pane))) = (monitor_tab, &found) {
+            if let Some(panel) = self.panels.get_mut(&pane.id) {
+                if matches!(&panel.view, View::Monitor(monitor) if monitor.tab != tab) {
+                    set_view(pane.id, panel, View::Monitor(monitor::Monitor::new(tab)));
+                    self.sync_system_detail_watch();
+                    if !pane.is_suppressed {
+                        return Some(RenderResponse::Slots(vec![pane.id]));
+                    }
+                }
+            }
+        }
+        let found_ref = found.as_ref().map(|(tab, pane)| (*tab, pane));
+        let toggle = dock_layouts::toggle(found_ref, current_tab, floating_shown);
+        if toggle != Toggle::Open {
+            // (started only to get this message)
+            self.close_unassigned();
+        }
+        match toggle {
+            Toggle::Dock(side) => run_action(Action::ToggleDock { side }, BTreeMap::new()),
+            Toggle::Hide(pane_id) => hide_pane_with_id(pane_id),
+            Toggle::Show(pane_id) => {
+                show_pane_with_id(pane_id, true, true);
+                // (a hidden pane floats again at the default size: a task manager shows a lot)
+                let hidden_floating = found
+                    .as_ref()
+                    .map_or(false, |(_, pane)| pane.is_suppressed && pane.dock.is_none());
+                if kind == PaneKind::Monitor && hidden_floating {
+                    if let Some(coordinates) = self.large_pane_coordinates() {
+                        change_floating_panes_coordinates(vec![(pane_id, coordinates)]);
+                    }
+                }
+            },
+            Toggle::Open => {
+                let side = self.dock_layout.placement(kind).map(|p| p.side);
+                self.open_kind(kind, view, cwd, side);
+            },
+        }
+        Some(RenderResponse::Nothing)
+    }
+    /// Opens a pane of `kind` (showing `view`, for a page): docked along `side`, or floating.
+    fn open_kind(
+        &mut self,
+        kind: PaneKind,
+        view: Option<View>,
+        cwd: Option<String>,
+        side: Option<DockSide>,
+    ) {
+        match (kind, view) {
+            (PaneKind::Files, _) => {
+                self.close_unassigned();
+                self.open_files_pane(cwd, side);
+            },
+            (_, Some(view)) => {
+                let unassigned = self
+                    .panels
+                    .iter()
+                    .find(|(_, panel)| panel.unassigned)
+                    .map(|(slot_id, _)| *slot_id);
+                match unassigned {
+                    // (the pane this plugin was just started in shows it)
+                    Some(slot_id) => {
+                        let large = matches!(view, View::Monitor(_));
+                        if let Some(panel) = self.panels.get_mut(&slot_id) {
+                            set_view(slot_id, panel, view);
+                            panel.close_on_back = side.is_none();
+                            panel.dock_on_start = side;
+                        }
+                        let coordinates = match side {
+                            Some(side) => self.dock_coordinates(side),
+                            None if large => self.large_pane_coordinates(),
+                            None => None,
+                        };
+                        if let Some(coordinates) = coordinates {
+                            change_floating_panes_coordinates(vec![(
+                                PaneId::Plugin(slot_id),
+                                coordinates,
+                            )]);
+                        }
+                        focus_palette_pane(slot_id);
+                        self.dock_opened_panels();
+                        self.sync_system_detail_watch();
+                    },
+                    None => {
+                        self.pending_dock = side;
+                        // (a docked page stays: going back doesn't close it)
+                        self.open_pane(view, side.is_none());
+                    },
+                }
+            },
+            (_, None) => {},
+        }
+    }
+    /// Closes the pane this plugin was started in to get a message, if it shows nothing.
+    fn close_unassigned(&mut self) {
+        let unassigned: Vec<SlotId> = self
+            .panels
+            .iter()
+            .filter(|(_, panel)| panel.unassigned)
+            .map(|(slot_id, _)| *slot_id)
+            .collect();
+        for slot_id in unassigned {
+            if let Some(panel) = self.panels.get_mut(&slot_id) {
+                panel.unassigned = false;
+            }
+            close(slot_id);
+        }
+    }
+    /// The page `kind` opens on, when it opens (eg. applying a dock layout).
+    fn view_of_kind(kind: PaneKind) -> Option<View> {
+        match kind {
+            PaneKind::Page(picker) => Some(View::Pick(picker)),
+            PaneKind::Monitor => Some(View::Monitor(monitor::Monitor::new(monitor::Tab::Cpu))),
+            PaneKind::Bridge => Some(View::Bridge),
+            PaneKind::Files => None,
+        }
+    }
+    /// The file manager (strider) in the folder `cwd` (the focused terminal's if none), docked
+    /// along `side` (it docks itself once it starts) or floating.
+    fn open_files_pane(&mut self, cwd: Option<String>, side: Option<DockSide>) {
+        let cwd = PathBuf::from(cwd.unwrap_or_else(|| self.default_task_cwd(None)));
+        let mut configuration =
+            BTreeMap::from([("caller_cwd".to_owned(), cwd.display().to_string())]);
+        if let Some(side) = side {
+            configuration.insert("dock".to_owned(), side.as_str().to_owned());
+        }
+        let plugin = match RunPluginOrAlias::from_url(
+            commands::FILES_URL,
+            &Some(configuration),
+            None,
+            Some(cwd.clone()),
+        ) {
+            Ok(plugin) => plugin,
+            Err(e) => {
+                eprintln!("Failed to open the file manager: {}", e);
+                return;
+            },
+        };
+        let coordinates = match side {
+            Some(side) => self.dock_coordinates(side),
+            None => self.large_pane_coordinates(),
+        };
+        if let Some(side) = side {
+            let before = self
+                .panes_of_kind(PaneKind::Files)
+                .iter()
+                .map(|(_, pane)| pane.id)
+                .collect();
+            self.pending_files_dock = Some((side, before));
+        }
+        let action = Action::NewFloatingPluginPane {
+            plugin,
+            pane_name: Some("Files".to_owned()),
+            skip_cache: false,
+            cwd: Some(cwd),
+            coordinates,
+            no_focus: false,
+            tab_id: None,
+        };
+        run_action(action, BTreeMap::new());
+    }
+    /// The size a pane about to be docked along `side` floats at first, which is the size the
+    /// dock takes if it is new: a narrow column, or a few rows at the bottom.
+    fn dock_coordinates(&self, side: DockSide) -> Option<FloatingPaneCoordinates> {
+        let (tab_columns, tab_rows) = self.tab_size?;
+        let (width, height) = if side.is_vertical() {
+            ((tab_columns / 4).clamp(30, 60).min(tab_columns), tab_rows)
+        } else {
+            (tab_columns, (tab_rows / 4).clamp(8, 16).min(tab_rows))
+        };
+        FloatingPaneCoordinates::new(
+            Some("0".to_owned()),
+            Some("0".to_owned()),
+            Some(width.to_string()),
+            Some(height.to_string()),
+            None,
+            None,
+        )
+    }
+    /// The panes of `kind` in the session, with the position of their tab.
+    fn panes_of_kind(&self, kind: PaneKind) -> Vec<(usize, &PaneInfo)> {
+        self.pane_manifest
+            .panes
+            .iter()
+            .flat_map(|(tab, panes)| panes.iter().map(move |pane| (*tab, pane)))
+            .filter(|(_, pane)| {
+                pane.is_plugin
+                    && match kind {
+                        PaneKind::Files => pane
+                            .plugin_url
+                            .as_deref()
+                            .map_or(false, |url| url.contains("strider")),
+                        _ => self.panels.get(&pane.id).map_or(false, |panel| {
+                            !panel.unassigned && kind_of_view(&panel.view) == Some(kind)
+                        }),
+                    }
+            })
+            .collect()
+    }
+    /// Docks the pages opened to be docked (see `open_kind`), and the file manager, once their
+    /// panes are there.
+    fn dock_opened_panels(&mut self) {
+        if let Some((side, before)) = self.pending_files_dock.clone() {
+            let opened = self
+                .panes_of_kind(PaneKind::Files)
+                .into_iter()
+                .find(|(_, pane)| !before.contains(&pane.id))
+                .map(|(_, pane)| (pane.id, pane.dock.is_none()));
+            if let Some((id, undocked)) = opened {
+                self.pending_files_dock = None;
+                if undocked {
+                    let pane_id = Some(PaneId::Plugin(id));
+                    run_action(Action::DockPane { side, pane_id }, BTreeMap::new());
+                    self.refocus_after_docking();
+                }
+            }
+        }
+        let manifest = &self.pane_manifest;
+        let mut docked = false;
+        for (slot_id, panel) in self.panels.iter_mut() {
+            let Some(side) = panel.dock_on_start else {
+                continue;
+            };
+            let Some(pane) = manifest
+                .panes
+                .values()
+                .flatten()
+                .find(|pane| pane.is_plugin && pane.id == *slot_id)
+            else {
+                continue;
+            };
+            panel.dock_on_start = None;
+            if pane.dock.is_none() {
+                let pane_id = Some(PaneId::Plugin(*slot_id));
+                run_action(Action::DockPane { side, pane_id }, BTreeMap::new());
+                docked = true;
+            }
+        }
+        if docked {
+            self.refocus_after_docking();
+        }
+    }
+    /// Focuses the Dock layouts page again after docking a pane took the focus (see
+    /// `refocus_after_dock`), if it is still open.
+    fn refocus_after_docking(&mut self) {
+        if let Some(slot_id) = self.refocus_after_dock {
+            if self.panels.contains_key(&slot_id) {
+                focus_palette_pane(slot_id);
+            }
+        }
+        let waiting = self.pending_files_dock.is_some()
+            || self.panels.values().any(|panel| panel.dock_on_start.is_some());
+        if !waiting {
+            self.refocus_after_dock = None;
+        }
+    }
+    /// Makes `id` the dock layout: what the one before docked and this one doesn't place is
+    /// closed, and what this one places is docked there (and shown or hidden).
+    fn use_dock_layout(&mut self, id: &str) {
+        let Some(layout) = DockLayout::by_id(id) else {
+            return;
+        };
+        let old = std::mem::replace(&mut self.dock_layout, layout);
+        layout.save();
+        for placement in old
+            .placements
+            .iter()
+            .filter(|p| layout.placement(p.kind).is_none())
+        {
+            for (_, pane) in self.panes_of_kind(placement.kind) {
+                if pane.dock.is_some() {
+                    close_pane_with_id(dock_layouts::pane_id_of(pane));
+                }
+            }
+        }
+        self.apply_dock_layout(false);
+    }
+    /// Docks what the dock layout places where it places it, shown or hidden; `only_open` opens
+    /// the panes it shows that aren't open, and leaves the others as they are (when the session
+    /// starts).
+    fn apply_dock_layout(&mut self, only_open: bool) {
+        let current_tab = get_focused_pane_info().ok().map(|(tab, _)| tab);
+        for placement in self.dock_layout.placements {
+            let found = dock_layouts::pick(self.panes_of_kind(placement.kind), current_tab, true)
+                .map(|(_, pane)| pane.clone());
+            if only_open && found.is_some() {
+                continue;
+            }
+            match dock_layouts::apply(*placement, found.as_ref()) {
+                Apply::Dock { id, side, hide } => {
+                    let pane = found.as_ref();
+                    match pane.and_then(|pane| pane.dock.filter(|_| pane.is_suppressed)) {
+                        // (in a hidden dock: shown first, to be moved)
+                        Some(hidden_side) => {
+                            run_action(Action::ToggleDock { side: hidden_side }, BTreeMap::new())
+                        },
+                        None if pane.map_or(false, |pane| pane.is_suppressed) => {
+                            show_pane_with_id(id, true, false)
+                        },
+                        None => {},
+                    }
+                    run_action(
+                        Action::DockPane {
+                            side,
+                            pane_id: Some(id),
+                        },
+                        BTreeMap::new(),
+                    );
+                    if hide {
+                        run_action(Action::ToggleDock { side }, BTreeMap::new());
+                    }
+                },
+                Apply::ToggleDock(side) => {
+                    run_action(Action::ToggleDock { side }, BTreeMap::new())
+                },
+                Apply::Open(side) => {
+                    let view = Self::view_of_kind(placement.kind);
+                    self.open_kind(placement.kind, view, None, Some(side));
+                },
+                Apply::Nothing => {},
+            }
+        }
+    }
     fn show_bridge_panel(&mut self) -> RenderResponse {
         self.read_bridge_status();
         self.open_from_mode(View::Bridge, None, Some(self.input_mode))
@@ -1151,6 +1555,12 @@ impl State {
                 self.notify_agent_turns(&pane_manifest);
                 self.agent_status.update(&pane_manifest);
                 self.pane_manifest = pane_manifest;
+                self.dock_opened_panels();
+                if !self.dock_layout_applied && !self.tabs.is_empty() {
+                    // (the panes the dock layout shows, when the session starts)
+                    self.dock_layout_applied = true;
+                    self.apply_dock_layout(true);
+                }
                 self.remember_focused_terminals();
                 let runs_changed = self.track_runs();
                 let sessions_before = self.claude_sessions.clone();
@@ -1312,6 +1722,10 @@ impl State {
             skip_cache: false,
             cwd: None,
             coordinates: match self.handed_over_place.take() {
+                // (docked once it is there, see `dock_opened_panels`)
+                _ if self.pending_dock.is_some() => {
+                    self.pending_dock.and_then(|side| self.dock_coordinates(side))
+                },
                 Some(place) => {
                     self.opening_place = Some(place);
                     place.coordinates()
@@ -1362,6 +1776,13 @@ impl State {
     /// The messages that open the pages, or run what they do (see `commands`).
     fn handle_page_message(&mut self, pipe_message: PipeMessage) -> RenderResponse {
         let name = pipe_message.name.as_str();
+        if let Some(response) = self.meter_click(name, &pipe_message.args) {
+            return response;
+        }
+        // (the pane this plugin was started in shows what the message opens, see `open_on`)
+        for panel in self.panels.values_mut() {
+            panel.unassigned = false;
+        }
         if let Some(picker) = Picker::from_message(name).filter(|picker| picker.in_pages()) {
             return self.open_from_mode(View::Pick(picker), None, Some(self.input_mode));
         }
@@ -2095,6 +2516,12 @@ impl State {
                     },
                     // (the diff in the page; Tab opens it in a pane)
                     Target::Change { .. } => self.toggle_inline_diff(panel),
+                    // (the page stays, with the layout marked as the current one)
+                    Target::DockLayout(id) => {
+                        self.use_dock_layout(id);
+                        self.refocus_after_dock = Some(slot_id);
+                        focus_palette_pane(slot_id);
+                    },
                     target => {
                         // close first so that the palette does not stay behind in the tab we leave
                         close(slot_id);
@@ -3273,6 +3700,20 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 tasks::now().saturating_mul(1000),
                 is_hidden,
             ),
+            Picker::DockLayouts => dock_layouts::LAYOUTS
+                .iter()
+                .map(|layout| Item {
+                    label: layout.name.to_owned(),
+                    detail: layout.description(),
+                    badge: if layout.id == self.dock_layout.id {
+                        "current".to_owned()
+                    } else {
+                        String::new()
+                    },
+                    target: Target::DockLayout(layout.id),
+                    more: vec![],
+                })
+                .collect(),
             Picker::Status => {
                 let now_ms = tasks::now().saturating_mul(1000);
                 self.agent_status_rows(panel)
@@ -3930,7 +4371,8 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             | Target::Layout(_)
             | Target::NewTask(_)
             | Target::Agent { .. }
-            | Target::Change { .. } => return,
+            | Target::Change { .. }
+            | Target::DockLayout(_) => return,
         };
         if let Err(e) = result {
             self.status = Some(Status::Error(e));
@@ -7836,6 +8278,7 @@ fn go_to(target: Target) {
         | Target::ClaudeSession(_)
         | Target::Agent { .. }
         | Target::Change { .. }
+        | Target::DockLayout(_)
         | Target::Project(_) => {},
     }
 }
@@ -8209,6 +8652,7 @@ fn place_from_args(args: &BTreeMap<String, String>, source: &PipeSource) -> Opti
 }
 
 fn set_view(slot_id: SlotId, panel: &mut Panel, view: View) {
+    panel.unassigned = false;
     scan_sessions_for(&view);
     let title_changed = title_of(&panel.view) != title_of(&view);
     panel.view = view;
@@ -8250,6 +8694,16 @@ fn title_of(view: &View) -> &'static str {
     }
 }
 
+/// The kind of pane a meter shows or hides that shows `view`, if it is one (see `dock_layouts`).
+fn kind_of_view(view: &View) -> Option<PaneKind> {
+    match view {
+        View::Pick(picker) => Some(PaneKind::Page(*picker)),
+        View::Monitor(_) => Some(PaneKind::Monitor),
+        View::Bridge => Some(PaneKind::Bridge),
+        _ => None,
+    }
+}
+
 fn update_title(slot_id: SlotId, view: &View) {
     rename_plugin_pane(slot_id, title_of(view));
 }
@@ -8267,6 +8721,7 @@ fn render_input(panel: &Panel, cols: usize) {
         View::Pick(Picker::Changes) => "type to search changed files (Alt c: commit)",
         View::Pick(Picker::Inbox) => "type to search what is waiting",
         View::Pick(Picker::Status) => "type to search the agents",
+        View::Pick(Picker::DockLayouts) => "type to search the dock layouts",
         View::Pick(_) => "type to search panes",
         _ => "type to search commands",
     };

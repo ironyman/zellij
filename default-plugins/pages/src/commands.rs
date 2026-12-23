@@ -22,6 +22,14 @@ pub const STOP_BRIDGE_MESSAGE: &str = "stop_bridge";
 /// Runs a command of the bridge (its name as the payload, see `RemoteCommand::name`), or shows its
 /// panel ("status"): sent by the palette's commands.
 pub const REMOTE_MESSAGE: &str = "remote";
+/// The arguments a click on a meter sends with its message (see `State::meter_click`): show or
+/// hide the pane it opens, or (a Ctrl click) open another one, floating.
+pub const TOGGLE_ARG: &str = "toggle";
+pub const NEW_PANE_ARG: &str = "new_pane";
+/// The message the file manager meter sends (the palette passes it on to show or hide it, with
+/// the focused terminal's folder as the `cwd` argument), and the file manager.
+pub const OPEN_FILES_MESSAGE: &str = "open_files";
+pub const FILES_URL: &str = "zellij:strider";
 /// The name of the message that asks for the AI tasks open in this session, for the menu of the
 /// Claude usage meters (its payload is the id of the plugin to send them to, then and whenever
 /// they change), and of the message that sends them (see `State::send_ai_task_menu`).

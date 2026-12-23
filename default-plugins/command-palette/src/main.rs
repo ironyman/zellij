@@ -460,7 +460,15 @@ impl State {
         } else if pipe_message.name == commands::OPEN_NVIM_MESSAGE {
             self.open_nvim(None);
         } else if pipe_message.name == commands::OPEN_FILES_MESSAGE {
-            self.open_files(None);
+            if pipe_message.args.contains_key(commands::TOGGLE_ARG) {
+                // (the pages' plugin shows or hides the file manager, or docks it where the dock
+                // layout puts it)
+                let mut args = pipe_message.args.clone();
+                args.insert("cwd".to_owned(), self.default_task_cwd(None));
+                commands::send_to_pages(&pipe_message.name, None, args);
+            } else {
+                self.open_files(None);
+            }
         } else if pipe_message.name == commands::SHOW_KEYBINDINGS_MESSAGE {
             let mode = pipe_message
                 .payload

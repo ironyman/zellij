@@ -95,10 +95,18 @@ pub fn is_pages_message(name: &str) -> bool {
         STOP_BRIDGE_MESSAGE,
         AI_TASK_MENU_MESSAGE,
         REMOTE_MESSAGE,
+        SHOW_DOCK_LAYOUTS_MESSAGE,
     ]
     .contains(&name)
         || Picker::from_message(name).map_or(false, Picker::in_pages)
 }
+
+/// The name of the message that shows the Dock layouts page (in the pages' plugin): which pages
+/// are docked where, and which of them the meters show or hide there.
+pub const SHOW_DOCK_LAYOUTS_MESSAGE: &str = "show_dock_layouts";
+/// The argument a click on a meter sends with its message to show or hide the pane it opens
+/// (which the pages' plugin does, see `TOGGLE_ARG` there).
+pub const TOGGLE_ARG: &str = "toggle";
 
 /// Sends the message `name` to the pages' plugin (which loads it, if it isn't yet).
 pub fn send_to_pages(name: &str, payload: Option<&str>, args: BTreeMap<String, String>) {
@@ -290,6 +298,11 @@ const COMMANDS: &[(&str, &str, &str)] = &[
         "File tree docked on the left",
         "pane",
         r#"LaunchOrFocusPlugin "zellij:strider" { floating true; move_to_focused_tab true; dock "left"; }"#,
+    ),
+    (
+        "Dock layouts (which pages are docked where)",
+        "pane",
+        r#"MessagePlugin "zellij:command-palette" { name "show_dock_layouts"; }"#,
     ),
     ("Toggle pane frames", "pane", "TogglePaneFrames"),
     (
