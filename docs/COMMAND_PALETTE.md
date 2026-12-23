@@ -78,6 +78,9 @@ it did before:
 - disk: the file manager (Strider) in the focused pane's folder (`open_files`), then "Open yazi" and
   "Open nvim".
 - git: the Git changes page, then "Show git repos", "Open lazygit" and "Show git projects".
+- ai: the Agent status page (`show_agent_status`), then "Agent panes" (the same agents in a small
+  menu that can be pinned), "Agent search", "Show AI tasks", "Show <agent> usage" and whose usage
+  the meters show.
 
 Git repos page:
 "Show git repos" (the `show_git_repos` message) lists the git repositories found from the folders

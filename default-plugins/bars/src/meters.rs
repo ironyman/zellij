@@ -15,6 +15,7 @@ const CRITICAL_PERCENT: f64 = 90.0;
 /// What clicking the meters sends to the command palette (right clicking them opens a menu, see
 /// `tab_menu`).
 pub const AGENTS_MESSAGE: &str = "show_agents";
+pub const AGENT_STATUS_MESSAGE: &str = "show_agent_status";
 pub const AI_TASKS_MESSAGE: &str = "show_ai_tasks";
 pub const GIT_CHANGES_MESSAGE: &str = "show_git_changes";
 pub const GIT_REPOS_MESSAGE: &str = "show_git_repos";
@@ -61,13 +62,14 @@ impl MeterMenu {
         }
     }
     /// The message to the command palette that clicking the meter sends (the first item of its
-    /// menu): the AI usage meters show the Agents page (the AI tasks are in their menu), the git
+    /// menu): the AI usage meters show the Agent status page (the AI agents in panes and how each
+    /// is going), the git
     /// meter the Git changes page and the disk meter the file manager (for the focused pane's
     /// folder), the CPU and memory meters the CPU and Memory pages (a task manager), and the
     /// network meter the status of the Zellij Remote bridge.
     pub fn click_message(self) -> &'static str {
         match self {
-            MeterMenu::AiUsage => AGENTS_MESSAGE,
+            MeterMenu::AiUsage => AGENT_STATUS_MESSAGE,
             MeterMenu::Git => GIT_CHANGES_MESSAGE,
             MeterMenu::Disk => FILES_MESSAGE,
             MeterMenu::Net => BRIDGE_STATUS_MESSAGE,
@@ -148,6 +150,9 @@ pub struct MeterPress {
     meter: Option<MeterMenu>,
     // the order of the meters when it was pressed
     original: Vec<SystemMeter>,
+    // whether the pointer moved while it was held: then releasing it is never a click, even back
+    // where it was pressed
+    dragged: bool,
 }
 
 /// What releasing a `MeterPress` does.
@@ -175,6 +180,7 @@ impl MeterPress {
             col,
             meter: ranges.meter_at(col),
             original: meters.configured().to_vec(),
+            dragged: false,
         })
     }
     /// The order of the meters when it was pressed.
@@ -186,11 +192,12 @@ impl MeterPress {
     /// under the pointer in its new place - so that it does not move back and forth between
     /// meters of different widths.
     pub fn hold(
-        &self,
+        &mut self,
         ranges: &MetersRanges,
         col: usize,
         meters: &SystemMeters,
     ) -> Option<Vec<SystemMeter>> {
+        self.dragged |= col != self.col;
         let from = self.meter?;
         let range_of = |meter: MeterMenu| {
             ranges
@@ -223,8 +230,8 @@ impl MeterPress {
         meters.moved(from, to)
     }
     /// What releasing it at `col` does: keeps the order the meters were moved to, if they were
-    /// - otherwise, back on the meter it was pressed on (or between the meters, where it was
-    /// pressed between them), what clicking there does.
+    /// - otherwise, if it was not dragged and is back on the meter it was pressed on (or between
+    /// the meters, where it was pressed between them), what clicking there does.
     pub fn release(
         &self,
         ranges: &MetersRanges,
@@ -234,7 +241,7 @@ impl MeterPress {
         if meters.configured() != self.original.as_slice() {
             return MeterRelease::Reorder(meters.configured().to_vec());
         }
-        if ranges.contains(col) && ranges.meter_at(col) == self.meter {
+        if !self.dragged && ranges.contains(col) && ranges.meter_at(col) == self.meter {
             MeterRelease::Click(self.col)
         } else {
             MeterRelease::Nothing
@@ -635,7 +642,7 @@ mod tests {
             Some((10, 30)),
             vec![((1, 5), MeterMenu::Cpu), ((6, 10), MeterMenu::Ram)],
         );
-        let press = MeterPress::at(&ranges, 12, 1, 1, &meters).unwrap();
+        let mut press = MeterPress::at(&ranges, 12, 1, 1, &meters).unwrap();
         assert_eq!(MeterPress::at(&ranges, 5, 1, 1, &meters), None);
         // released on it without moving: a click; elsewhere, nothing
         assert_eq!(press.release(&ranges, 14, &meters), MeterRelease::Click(12));
@@ -667,6 +674,11 @@ mod tests {
         meters.preview(vec![Ram, Cpu, Net]);
         meters.end_preview(false, &[Cpu, Ram, Net]);
         assert_eq!(meters.configured(), &[Cpu, Ram, Net]);
+        // dragged and brought back where it was pressed: not a click
+        assert_eq!(press.release(&ranges, 12, &meters), MeterRelease::Nothing);
+        let mut press = MeterPress::at(&ranges, 12, 1, 1, &meters).unwrap();
+        assert_eq!(press.hold(&ranges, 12, &meters), None);
+        assert_eq!(press.release(&ranges, 12, &meters), MeterRelease::Click(12));
         // a narrow meter moves onto a wide one only once it would be under the pointer: Disk (4
         // wide, at 20..24) onto AI (8 wide, at 11..19) when the pointer is before 15; AI onto Disk
         // as soon as it is over it
@@ -675,12 +687,12 @@ mod tests {
             Some((10, 30)),
             vec![((1, 9), MeterMenu::AiUsage), ((10, 14), MeterMenu::Disk)],
         );
-        let press = MeterPress::at(&ranges, 12, 1, 1, &meters).unwrap();
+        let mut press = MeterPress::at(&ranges, 12, 1, 1, &meters).unwrap();
         assert_eq!(
             press.hold(&ranges, 20, &meters),
             Some(vec![Disk, ClaudeSession])
         );
-        let press = MeterPress::at(&ranges, 22, 1, 1, &meters).unwrap();
+        let mut press = MeterPress::at(&ranges, 22, 1, 1, &meters).unwrap();
         assert_eq!(press.hold(&ranges, 18, &meters), None);
         assert_eq!(
             press.hold(&ranges, 14, &meters),

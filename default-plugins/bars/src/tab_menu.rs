@@ -1,11 +1,12 @@
 //! The menus that right clicking the system meters opens (next to the bar they are in; a tab,
 //! the new tab button and the rest of a bar open the context menu instead). Each is a floating
 //! pane of this plugin (a slot with the `tab-menu` role). The menu of the AI usage meters also
-//! chooses the AI agent whose usage they show, lists the AI agent panes of this session with how
-//! each is going (see `agent_panes`) and the AI tasks open in it (which the command palette keeps
-//! track of), and can be pinned to stay open with the pin checkbox of its frame (the others
-//! cannot). Every menu ends with a checkbox for each meter, which shows or hides it (the
-//! `system_meters` option, saved in the configuration file).
+//! chooses the AI agent whose usage they show. Every meter menu ends with a checkbox for each
+//! meter, which shows or hides it (the `system_meters` option, saved in the configuration file).
+//!
+//! The menu of the AI usage meters can also open another: the AI agent panes of this session with
+//! how each is going (see `agent_panes`), which can be pinned to stay open with the pin checkbox
+//! of its frame (the others cannot).
 
 use std::collections::BTreeMap;
 use zellij_tile::prelude::*;
@@ -14,9 +15,10 @@ use crate::agent_panes::{self, AgentPanes, Row};
 
 use crate::meters::{
     message_palette, message_palette_with_payload, system_meters_setting, MeterMenu, MetersRanges,
-    SystemMeters, AGENTS_MESSAGE, AI_TASKS_MESSAGE, BRIDGE_STATUS_MESSAGE, CPU_MESSAGE,
-    FILES_MESSAGE, GIT_CHANGES_MESSAGE, GIT_REPOS_MESSAGE, LAZYGIT_MESSAGE, MEMORY_MESSAGE,
-    NVIM_MESSAGE, START_BRIDGE_MESSAGE, STOP_BRIDGE_MESSAGE, TASK_MANAGER_MESSAGE, YAZI_MESSAGE,
+    SystemMeters, AGENTS_MESSAGE, AGENT_STATUS_MESSAGE, AI_TASKS_MESSAGE, BRIDGE_STATUS_MESSAGE,
+    CPU_MESSAGE, FILES_MESSAGE, GIT_CHANGES_MESSAGE, GIT_REPOS_MESSAGE, LAZYGIT_MESSAGE,
+    MEMORY_MESSAGE, NVIM_MESSAGE, START_BRIDGE_MESSAGE, STOP_BRIDGE_MESSAGE, TASK_MANAGER_MESSAGE,
+    YAZI_MESSAGE,
 };
 
 const CONFIG_ROLE: &str = "role";
@@ -41,9 +43,8 @@ const CONFIG_WIDTH: &str = "width";
 const CONFIG_HEIGHT: &str = "height";
 // a floating pane placed further down than there is room for goes to the bottom of the screen
 const BOTTOM_ROW: &str = "65535";
-// the messages to the command palette that ask for the AI tasks open in this session (with the id
-// of this plugin, or without one to stop) and that send them (see `TabMenu::set_ai_tasks`)
-const AI_TASK_MENU_MESSAGE: &str = "ai_task_menu";
+// the message the command palette sends the AI tasks open in this session with (see
+// `TabMenu::set_ai_tasks`)
 pub const AI_TASK_MENU_ITEMS_MESSAGE: &str = "ai_task_menu_items";
 // the longest an AI task's label is shown
 const MAX_AI_TASK_LABEL: usize = 40;
@@ -86,87 +87,98 @@ enum Line {
     Item(MenuItem),
 }
 
-/// What a menu is for: the meters it opened from.
+/// What a menu is for: the meters it opened from (right clicking them), or the AI agent panes
+/// of this session and how each is going (the "Agent panes" item of the AI menu opens it).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct MenuOf(MeterMenu);
+pub enum MenuOf {
+    Meter(MeterMenu),
+    AgentPanes,
+}
 
 impl MenuOf {
     /// What the `menu` configuration says.
     fn name(self) -> &'static str {
         match self {
-            MenuOf(MeterMenu::AiUsage) => "ai_usage",
-            MenuOf(MeterMenu::Git) => "git",
-            MenuOf(MeterMenu::Cpu) => "cpu",
-            MenuOf(MeterMenu::Ram) => "ram",
-            MenuOf(MeterMenu::Disk) => "disk",
-            MenuOf(MeterMenu::Net) => "net",
+            MenuOf::Meter(MeterMenu::AiUsage) => "ai_usage",
+            MenuOf::Meter(MeterMenu::Git) => "git",
+            MenuOf::Meter(MeterMenu::Cpu) => "cpu",
+            MenuOf::Meter(MeterMenu::Ram) => "ram",
+            MenuOf::Meter(MeterMenu::Disk) => "disk",
+            MenuOf::Meter(MeterMenu::Net) => "net",
+            MenuOf::AgentPanes => "agent_panes",
         }
     }
     fn from_config(config: &BTreeMap<String, String>) -> Option<MenuOf> {
         let name = config.get(CONFIG_MENU)?;
         MeterMenu::ALL
             .into_iter()
-            .map(MenuOf)
+            .map(MenuOf::Meter)
+            .chain([MenuOf::AgentPanes])
             .find(|of| of.name() == name)
     }
-    /// Whether it can be pinned to stay open (with the pin checkbox of its frame).
+    /// Whether it can be pinned to stay open (with the pin checkbox of its frame) - and then
+    /// follows the client to every tab.
     fn is_pinnable(self) -> bool {
-        self == MenuOf(MeterMenu::AiUsage)
+        self == MenuOf::AgentPanes
     }
     /// What its title says.
     fn title(self) -> String {
         match self {
-            MenuOf(MeterMenu::AiUsage) => "AI".to_owned(),
-            MenuOf(MeterMenu::Git) => "Git".to_owned(),
-            MenuOf(MeterMenu::Cpu) => "CPU".to_owned(),
-            MenuOf(MeterMenu::Ram) => "Memory".to_owned(),
-            MenuOf(MeterMenu::Disk) => "Disk".to_owned(),
-            MenuOf(MeterMenu::Net) => "Network".to_owned(),
+            MenuOf::Meter(MeterMenu::AiUsage) => "AI".to_owned(),
+            MenuOf::Meter(MeterMenu::Git) => "Git".to_owned(),
+            MenuOf::Meter(MeterMenu::Cpu) => "CPU".to_owned(),
+            MenuOf::Meter(MeterMenu::Ram) => "Memory".to_owned(),
+            MenuOf::Meter(MeterMenu::Disk) => "Disk".to_owned(),
+            MenuOf::Meter(MeterMenu::Net) => "Network".to_owned(),
+            MenuOf::AgentPanes => "AI agents".to_owned(),
         }
     }
     /// What the menu offers. It starts with what clicking the meter does. (The menu of the AI
     /// usage meters offers more, see `lines`.)
     fn items(self) -> Vec<MenuItem> {
         match self {
-            MenuOf(MeterMenu::AiUsage) => vec![
+            MenuOf::Meter(MeterMenu::AiUsage) => vec![
+                MenuItem::ShowAgentStatus,
+                MenuItem::ShowAgentPanes,
                 MenuItem::ShowAgents,
                 MenuItem::ShowAiTasks,
                 MenuItem::ShowClaudeUsage,
             ],
-            MenuOf(MeterMenu::Git) => vec![
+            MenuOf::Meter(MeterMenu::Git) => vec![
                 MenuItem::ShowGitChanges,
                 MenuItem::ShowGitRepos,
                 MenuItem::OpenLazygit,
                 MenuItem::ShowGitProjects,
             ],
-            MenuOf(MeterMenu::Disk) => {
+            MenuOf::Meter(MeterMenu::Disk) => {
                 vec![MenuItem::OpenFiles, MenuItem::OpenYazi, MenuItem::OpenNvim]
             },
-            MenuOf(MeterMenu::Net) => vec![
+            MenuOf::Meter(MeterMenu::Net) => vec![
                 MenuItem::ShowBridgeStatus,
                 MenuItem::StartBridge,
                 MenuItem::StopBridge,
             ],
-            MenuOf(MeterMenu::Cpu) => vec![
+            MenuOf::Meter(MeterMenu::Cpu) => vec![
                 MenuItem::ShowCpu,
                 MenuItem::ShowMemory,
                 MenuItem::OpenTaskManager,
             ],
-            MenuOf(MeterMenu::Ram) => vec![
+            MenuOf::Meter(MeterMenu::Ram) => vec![
                 MenuItem::ShowMemory,
                 MenuItem::ShowCpu,
                 MenuItem::OpenTaskManager,
             ],
+            MenuOf::AgentPanes => vec![MenuItem::GroupByFolder, MenuItem::FullPath],
         }
     }
     /// The lines of the menu: its items, and the lines that only show something among them. The
-    /// menu of the AI usage meters has the agents whose usage they can show, the AI agent panes
-    /// and the AI tasks too.
+    /// menu of the AI usage meters has the agents whose usage they can show too, and the AI agent
+    /// panes are listed in a menu of their own.
     fn lines(self, data: &MenuData) -> Vec<Line> {
-        let mut lines = if self == MenuOf(MeterMenu::AiUsage) {
-            self.ai_lines(data)
-        } else {
-            self.items().into_iter().map(Line::Item).collect()
+        let mut lines = match self {
+            MenuOf::Meter(MeterMenu::AiUsage) => self.ai_lines(data),
+            MenuOf::AgentPanes => return self.agent_lines(data),
+            MenuOf::Meter(_) => self.items().into_iter().map(Line::Item).collect(),
         };
         // every menu ends with which meters are shown
         lines.push(Line::Info("Meters".to_owned()));
@@ -201,9 +213,13 @@ impl MenuOf {
         for agent in AiAgent::ALL.into_iter().filter(|agent| agent.has_usage()) {
             lines.push(Line::Item(MenuItem::UsageOf(agent)));
         }
-        lines.push(Line::Info("AI agent panes".to_owned()));
-        lines.push(Line::Item(MenuItem::GroupByFolder));
-        lines.push(Line::Item(MenuItem::FullPath));
+        lines
+    }
+    /// The lines of the menu of the AI agent panes: how they are listed, and each with how it is
+    /// going.
+    fn agent_lines(self, data: &MenuData) -> Vec<Line> {
+        let meters = data.meters;
+        let mut lines: Vec<Line> = self.items().into_iter().map(Line::Item).collect();
         let rows = data.agents.rows(
             meters.agent_panes_group_by_path(),
             meters.agent_panes_path(),
@@ -244,6 +260,9 @@ fn items_in(lines: &[Line]) -> Vec<MenuItem> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuItem {
+    ShowAgentStatus,
+    // opens the menu of the AI agent panes (see `MenuOf::AgentPanes`)
+    ShowAgentPanes,
     ShowAgents,
     ShowAiTasks,
     ShowClaudeUsage,
@@ -277,6 +296,8 @@ impl MenuItem {
     /// What it says (an AI task says what the task is, see `item_text`).
     pub fn label(&self) -> &'static str {
         match self {
+            MenuItem::ShowAgentStatus => "Show agent status",
+            MenuItem::ShowAgentPanes => "Agent panes",
             MenuItem::ShowAgents => "Agent search",
             MenuItem::ShowAiTasks => "Show AI tasks",
             MenuItem::ShowClaudeUsage => "Show Claude usage",
@@ -304,6 +325,7 @@ impl MenuItem {
     /// The message to the command palette that does it, for the items the palette does.
     fn palette_message(&self) -> Option<&'static str> {
         match self {
+            MenuItem::ShowAgentStatus => Some(AGENT_STATUS_MESSAGE),
             MenuItem::ShowAgents => Some(AGENTS_MESSAGE),
             MenuItem::ShowAiTasks => Some(AI_TASKS_MESSAGE),
             MenuItem::ShowClaudeUsage => Some("show_claude_usage"),
@@ -320,7 +342,8 @@ impl MenuItem {
             MenuItem::StartBridge => Some(START_BRIDGE_MESSAGE),
             MenuItem::StopBridge => Some(STOP_BRIDGE_MESSAGE),
             MenuItem::ShowGitProjects => Some("show_git_projects"),
-            MenuItem::GoToAiTask(_)
+            MenuItem::ShowAgentPanes
+            | MenuItem::GoToAiTask(_)
             | MenuItem::UsageOf(_)
             | MenuItem::GroupByFolder
             | MenuItem::FullPath
@@ -333,7 +356,7 @@ impl MenuItem {
 /// Asks for a menu, from a right click in a bar.
 #[derive(Debug, Clone)]
 pub struct MenuRequest {
-    of: MeterMenu,
+    of: MenuOf,
     pub client_id: ClientId,
     // the column the menu opens at, and the one it does not go past (it moves left instead), if
     // known
@@ -353,7 +376,7 @@ impl MenuRequest {
     ) -> Option<Self> {
         let (menu, column, meters_end) = meters_ranges.menu_at(col)?;
         Some(MenuRequest {
-            of: menu,
+            of: MenuOf::Meter(menu),
             client_id,
             column,
             end: Some(meters_end),
@@ -579,19 +602,7 @@ impl TabMenu {
     }
 
     pub fn slot_removed(&mut self, slot_id: SlotId) {
-        let was_listing_ai_tasks = self.lists_ai_tasks();
         self.slots.remove(&slot_id);
-        if was_listing_ai_tasks && !self.lists_ai_tasks() {
-            // (the palette stops sending them)
-            message_palette_with_payload(AI_TASK_MENU_MESSAGE, None);
-        }
-    }
-
-    /// Whether a menu of the AI usage meters (which lists the AI tasks) is open.
-    fn lists_ai_tasks(&self) -> bool {
-        self.slots
-            .values()
-            .any(|slot| slot.of == MenuOf(MeterMenu::AiUsage))
     }
 
     /// Takes the AI tasks open in this session that the command palette sent (see
@@ -635,7 +646,7 @@ impl TabMenu {
     pub fn open(&mut self, request: MenuRequest, meters: &SystemMeters) {
         self.close_all();
         let client_id = request.client_id;
-        let of = MenuOf(request.of);
+        let of = request.of;
         // a pinned menu stays open: it is shown again rather than opened twice
         if let Some((slot_id, _)) = self.slots.iter().find(|(_, slot)| slot.of == of) {
             let should_float_if_hidden = true;
@@ -647,11 +658,9 @@ impl TabMenu {
             );
             return;
         }
-        if of == MenuOf(MeterMenu::AiUsage) {
-            // (the palette sends them now, and whenever they change while the menu is open)
-            let plugin_id = get_plugin_ids().plugin_id;
-            message_palette_with_payload(AI_TASK_MENU_MESSAGE, Some(plugin_id.to_string()));
-        }
+        // (the AI tasks are not asked for (the `ai_task_menu` message): no menu lists them, and the
+        // message would start the pages' plugin - in a pane of its own - where it is not loaded
+        // in the background)
         let title = of.title();
         let data = self.data(meters);
         let lines = of.lines(&data);
@@ -663,7 +672,7 @@ impl TabMenu {
         if !of.is_pinnable() {
             config.insert(CONFIG_PINNABLE.to_owned(), "false".to_owned());
         }
-        if of == MenuOf(MeterMenu::AiUsage) {
+        if of.is_pinnable() {
             config.insert(CONFIG_STICKY.to_owned(), "true".to_owned());
         }
         config.insert(CONFIG_CLIENT_ID.to_owned(), client_id.to_string());
@@ -730,11 +739,17 @@ impl TabMenu {
         slot.of.lines(&self.data(meters))
     }
 
-    /// The menus of the AI usage meters (which list the AI agent panes).
+    /// The menus of the AI usage meters and of the AI agent panes (which show the usage, the
+    /// agent panes and the settings of both).
     fn ai_slot_ids(&self) -> Vec<SlotId> {
         self.slots
             .iter()
-            .filter(|(_, slot)| slot.of == MenuOf(MeterMenu::AiUsage))
+            .filter(|(_, slot)| {
+                matches!(
+                    slot.of,
+                    MenuOf::Meter(MeterMenu::AiUsage) | MenuOf::AgentPanes
+                )
+            })
             .map(|(slot_id, _)| *slot_id)
             .collect()
     }
@@ -828,6 +843,18 @@ impl TabMenu {
             // menu shows it then)
             let save_configuration_file = true;
             reconfigure(setting, save_configuration_file);
+            return RenderResponse::Nothing;
+        }
+        if let Some(MenuItem::ShowAgentPanes) = item {
+            let request = MenuRequest {
+                of: MenuOf::AgentPanes,
+                client_id: slot.client_id.unwrap_or_default(),
+                column: slot.column,
+                end: slot.end,
+                at_top: slot.at_top,
+            };
+            // (in place of this one)
+            self.open(request, meters);
             return RenderResponse::Nothing;
         }
         if let Some(MenuItem::GoToAgentPane(index)) = item {
@@ -1092,9 +1119,9 @@ not a task",
     }
 
     #[test]
-    fn the_ai_usage_menu_starts_with_what_clicking_does_and_lists_the_agent_panes_not_ai_tasks() {
+    fn the_ai_usage_menu_starts_with_what_clicking_does_and_the_agent_panes_have_their_own() {
         use MenuItem::*;
-        let menu = MenuOf(MeterMenu::AiUsage);
+        let menu = MenuOf::Meter(MeterMenu::AiUsage);
         let meters = SystemMeters::default();
         let tasks = AiTask::parse_all("3\t\tFix the build\n4\t\tWrite the docs\n");
         let agents = AgentPanes::default();
@@ -1108,13 +1135,13 @@ not a task",
         assert_eq!(
             items_in(&lines),
             vec![
+                ShowAgentStatus,
+                ShowAgentPanes,
                 ShowAgents,
                 ShowAiTasks,
                 ShowClaudeUsage,
                 UsageOf(AiAgent::Claude),
                 UsageOf(AiAgent::Antigravity),
-                GroupByFolder,
-                FullPath,
                 ToggleMeter(SystemMeter::Cpu),
                 ToggleMeter(SystemMeter::Ram),
                 ToggleMeter(SystemMeter::Disk),
@@ -1124,11 +1151,16 @@ not a task",
                 ToggleMeter(SystemMeter::ClaudeWeekly),
             ]
         );
-        // the usage first, and a line saying no agent runs
+        // the usage first; the agent panes are in the menu that left clicking opens, which
+        // says when no agent runs
         assert_eq!(lines[0], Line::Info("Claude usage: week -".to_owned()));
-        assert!(lines.contains(&Line::Info(
+        let agent_lines = MenuOf::AgentPanes.lines(&data);
+        assert_eq!(items_in(&agent_lines), vec![GroupByFolder, FullPath]);
+        assert!(agent_lines.contains(&Line::Info(
             "No AI agents running in this session".to_owned()
         )));
+        assert!(MenuOf::AgentPanes.is_pinnable());
+        assert!(!menu.is_pinnable());
         assert_eq!(item_text(UsageOf(AiAgent::Claude), &data).0, "(•) Claude");
         assert_eq!(item_text(GroupByFolder, &data).0, "[ ] Group by folder");
         // the usage it shows is the selected agent's
@@ -1136,27 +1168,27 @@ not a task",
         // the built-in pages first (what clicking the meter does), then the programs they used
         // to open
         assert_eq!(
-            MenuOf(MeterMenu::Git).items(),
+            MenuOf::Meter(MeterMenu::Git).items(),
             vec![ShowGitChanges, ShowGitRepos, OpenLazygit, ShowGitProjects]
         );
         assert_eq!(
-            MenuOf(MeterMenu::Disk).items(),
+            MenuOf::Meter(MeterMenu::Disk).items(),
             vec![OpenFiles, OpenYazi, OpenNvim]
         );
         assert_eq!(
-            MenuOf(MeterMenu::Net).items(),
+            MenuOf::Meter(MeterMenu::Net).items(),
             vec![ShowBridgeStatus, StartBridge, StopBridge]
         );
         assert_eq!(
-            MenuOf(MeterMenu::Cpu).items(),
+            MenuOf::Meter(MeterMenu::Cpu).items(),
             vec![ShowCpu, ShowMemory, OpenTaskManager]
         );
         assert_eq!(
-            MenuOf(MeterMenu::Ram).items(),
+            MenuOf::Meter(MeterMenu::Ram).items(),
             vec![ShowMemory, ShowCpu, OpenTaskManager]
         );
         for meter in MeterMenu::ALL {
-            let first = MenuOf(meter).items()[0];
+            let first = MenuOf::Meter(meter).items()[0];
             assert_eq!(first.palette_message(), Some(meter.click_message()));
         }
     }
@@ -1171,7 +1203,7 @@ not a task",
             agents: &agents,
             now_ms: 0,
         };
-        for of in MeterMenu::ALL.into_iter().map(MenuOf) {
+        for of in MeterMenu::ALL.into_iter().map(MenuOf::Meter) {
             let lines = of.lines(&data);
             let n = SystemMeter::ALL.len();
             assert_eq!(lines[lines.len() - n - 1], Line::Info("Meters".to_owned()));
@@ -1193,7 +1225,11 @@ not a task",
 
     #[test]
     fn each_menu_is_found_again_from_its_configuration() {
-        for of in MeterMenu::ALL.into_iter().map(MenuOf) {
+        for of in MeterMenu::ALL
+            .into_iter()
+            .map(MenuOf::Meter)
+            .chain([MenuOf::AgentPanes])
+        {
             let mut config = BTreeMap::new();
             config.insert(CONFIG_MENU.to_owned(), of.name().to_owned());
             assert_eq!(MenuOf::from_config(&config), Some(of));

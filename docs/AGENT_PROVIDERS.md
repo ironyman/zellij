@@ -11,7 +11,8 @@ over the server, palette, bars, bridge and mobile app.
 
 Also in scope:
 
-1. An **agent panes** list in the AI meter's right-click menu. It shows the status each agent
+1. An **agent panes** list, opened from the AI meter's right-click menu ("Agent panes"; left
+   clicking the meter opens the Agent status page). It shows the status each agent
    reports over OSC, is sorted by when each pane last finished, can be grouped by folder, and
    shows each pane's folder.
 2. A setting that picks **which agent's usage** the `ai` / `ai7` meters show. It defaults to
@@ -410,10 +411,12 @@ Full paths too long for the menu are shortened from the left (`…/repos/zellij`
 
 Built, without hooks:
 
-- **AI meter menu** lists the agent panes of the session from their OSC 7501 status (symbol,
-  agent, folder, state, how long ago), most recently finished first. Settings in the menu (and the
-  config): `ai_usage_agent`, `agent_panes_group_by_path`, `agent_panes_path`. Clicking a pane
-  focuses it.
+- **Agent panes** (from the AI meter's right-click menu) lists the agent panes of the session from
+  their OSC 7501 status (symbol, agent, folder, state, how long ago), most recently finished
+  first, in a menu that can be pinned to stay open; its settings: `agent_panes_group_by_path`,
+  `agent_panes_path`. Clicking a pane focuses it. Left clicking the AI meter opens the Agent
+  status page; its right-click menu has the usage, "Show agent status", "Agent panes", Agent
+  search, and `ai_usage_agent`.
 - **Usage per agent**: `ai_usage_agent "antigravity"` reads `agy usage` into its own cache file.
   An agent without a 5-hour limit shows its weekly usage in the AI meter (labelled `AI7`).
 - **Tab blink + git refresh** when any agent finishes its turn (`AttentionEvent::AgentFinished`,

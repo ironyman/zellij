@@ -280,7 +280,7 @@ impl State {
                 self.meter_press.as_ref().map(|_| RenderResponse::Nothing)
             },
             Mouse::Hold(_, col) => {
-                let press = self.meter_press.as_ref().filter(|press| is_ours(press))?;
+                let press = self.meter_press.as_mut().filter(|press| is_ours(press))?;
                 if let Some(order) = press.hold(&ranges, *col, &self.system_meters) {
                     // (every bar shows the meters in the order they are dragged into)
                     self.system_meters.preview(order);
