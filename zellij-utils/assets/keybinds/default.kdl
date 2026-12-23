@@ -262,7 +262,8 @@ keybinds {
     shared_except "locked" {
         bind "{primary} g" { SwitchToMode "Locked"; }
         bind "{primary} {secondary} q" { Quit; }
-        bind "{primary} l" {
+        // the command palette
+        bind "{primary} Shift ;" {
             MessagePlugin "zellij:command-palette" {
                 name "open"
             };

@@ -394,11 +394,17 @@ mod not_wasm {
                 // Strip modifiers that "produced" the character so the resulting
                 // KeyWithModifier matches what Unix terminals report (just the
                 // character, no redundant modifiers):
-                //   - Shift is always redundant for Char events
+                //   - Shift is redundant for Char events - except with Ctrl on a key that
+                //     is not a letter: Ctrl keeps the console from producing a character
+                //     for it, so crossterm reports the key's unshifted character (Ctrl
+                //     Shift ; comes as ';' + CTRL + SHIFT), and Shift is what tells it
+                //     apart from Ctrl ;
                 //   - Ctrl+Alt together indicates AltGr; strip both when the
                 //     character is printable (not a control code)
-                modifiers.remove(&KeyModifier::Shift);
                 let is_altgr = has_ctrl && has_alt && !c.is_ascii_control();
+                if !(has_ctrl && !is_altgr && !c.is_alphabetic()) {
+                    modifiers.remove(&KeyModifier::Shift);
+                }
                 if is_altgr {
                     modifiers.remove(&KeyModifier::Ctrl);
                     modifiers.remove(&KeyModifier::Alt);
@@ -578,6 +584,29 @@ mod windows_key_tests {
             bytes,
             b"\x1b[13;5u".to_vec(),
             "Ctrl+Enter should get CSI u encoding"
+        );
+    }
+
+    #[test]
+    fn shift_is_kept_with_ctrl_on_a_key_that_is_not_a_letter() {
+        let key = |code: KeyCode, modifiers: KeyModifiers| {
+            cast_crossterm_key(make_key_event(code, modifiers)).unwrap().0
+        };
+        let parsed = |text: &str| text.parse::<crate::data::KeyWithModifier>().unwrap();
+        let ctrl_shift = KeyModifiers::CONTROL | KeyModifiers::SHIFT;
+        // the console reports the unshifted character with Ctrl held
+        assert_eq!(key(KeyCode::Char(';'), ctrl_shift), parsed("Ctrl Shift ;"));
+        assert_eq!(key(KeyCode::Char(';'), KeyModifiers::CONTROL), parsed("Ctrl ;"));
+        // Shift that produced the character is dropped, as are letters' (their case shows it)
+        assert_eq!(key(KeyCode::Char(':'), KeyModifiers::SHIFT), parsed(":"));
+        assert_eq!(key(KeyCode::Char('A'), ctrl_shift), parsed("Ctrl A"));
+        // AltGr (Ctrl+Alt) with Shift produces the character
+        assert_eq!(
+            key(
+                KeyCode::Char('|'),
+                KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SHIFT
+            ),
+            parsed("|")
         );
     }
 }

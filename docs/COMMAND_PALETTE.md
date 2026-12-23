@@ -17,6 +17,8 @@ bind "Ctrl l" {
 }
 This sends an "open" message to the palette that's already running in the background. The palette then opens its own pane at its final size and title, or focuses the pane if it's already open.
 
+The default preset binds it to Ctrl Shift ; ("{primary} Shift ;"). Ctrl ; alone does not open it.
+
 Secondary menus:
 <Ctrl k> on an entry shows a menu of what else can be done with it: on a command, run it or bind it
 to a key; on a git project, open it with VS Code, nvim or yazi, show its details or forget it. <Esc>

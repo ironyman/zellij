@@ -254,6 +254,27 @@ fn decode_key(
         VK_SPACE if ctrl && character.map(|c| c == ' ').unwrap_or(true) => {
             Some(KeyboardInput::Bytes(alt_prefix(vec![0x00])))
         },
+        // Ctrl with a punctuation key: the terminal reports no character for it (or the
+        // character alone), so it is reported as the key - the character it has without Shift,
+        // with all of its modifiers (Ctrl Shift ; is not Ctrl ;) - and the pane gets the
+        // character, if there was one, as before
+        _ if ctrl
+            && !altgr
+            && is_punctuation_key(virtual_key)
+            && character.map_or(true, |c| !c.is_control()) =>
+        {
+            let key = unshifted_char(virtual_key)?;
+            let bytes = character
+                .map(|c| {
+                    let mut buf = [0u8; 4];
+                    alt_prefix(c.encode_utf8(&mut buf).as_bytes().to_vec())
+                })
+                .unwrap_or_default();
+            Some(KeyboardInput::Key(
+                KeyWithModifier::new_with_modifiers(BareKey::Char(key), modifiers()),
+                bytes,
+            ))
+        },
         _ => match character {
             Some(c) => {
                 let mut buf = [0u8; 4];
@@ -264,6 +285,42 @@ fn decode_key(
                 .map(|bytes| KeyboardInput::Bytes(bytes)),
         },
     }
+}
+
+/// The OEM keys: punctuation, whose characters depend on the keyboard layout.
+fn is_punctuation_key(virtual_key: u32) -> bool {
+    matches!(virtual_key, 0xBA..=0xC0 | 0xDB..=0xDF | 0xE2)
+}
+
+/// The character a key produces without modifiers, in the current keyboard layout.
+#[cfg(windows)]
+fn unshifted_char(virtual_key: u32) -> Option<char> {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{MapVirtualKeyW, MAPVK_VK_TO_CHAR};
+    let mapped = unsafe { MapVirtualKeyW(virtual_key, MAPVK_VK_TO_CHAR) };
+    // (the top bit marks a dead key)
+    if mapped == 0 || mapped & 0x8000_0000 != 0 {
+        return None;
+    }
+    char::from_u32(mapped).filter(|c| !c.is_control())
+}
+
+/// The character a key produces without modifiers, in the US keyboard layout.
+#[cfg(not(windows))]
+fn unshifted_char(virtual_key: u32) -> Option<char> {
+    Some(match virtual_key {
+        0xBA => ';',
+        0xBB => '=',
+        0xBC => ',',
+        0xBD => '-',
+        0xBE => '.',
+        0xBF => '/',
+        0xC0 => '`',
+        0xDB => '[',
+        0xDC => '\\',
+        0xDD => ']',
+        0xDE => '\'',
+        _ => return None,
+    })
 }
 
 /// Keys that do not produce a character (arrows, function keys...) or whose character was
@@ -372,6 +429,38 @@ mod tests {
         assert_eq!(
             feed(&mut decoder, &input),
             vec![bytes(b"a\x0c\x1bk\x7f\x1b\x7f")]
+        );
+    }
+
+    #[test]
+    fn ctrl_with_a_punctuation_key_is_that_key_with_its_modifiers() {
+        let mut decoder = Win32InputDecoder::default();
+        let key = |text: &str| text.parse::<KeyWithModifier>().unwrap();
+        // ; is 0xBA (on a US layout); with Ctrl the terminal reports no character
+        assert_eq!(
+            feed(&mut decoder, &key_down(0xBA, 0, LEFT_CTRL_PRESSED)),
+            vec![KeyboardInput::Key(key("Ctrl ;"), vec![])]
+        );
+        assert_eq!(
+            feed(
+                &mut decoder,
+                &key_down(0xBA, 0, LEFT_CTRL_PRESSED | SHIFT_PRESSED)
+            ),
+            vec![KeyboardInput::Key(key("Ctrl Shift ;"), vec![])]
+        );
+        // a character the terminal did report goes to the pane, unless the key is bound
+        assert_eq!(
+            feed(&mut decoder, &key_down(0xBA, ';' as u32, LEFT_CTRL_PRESSED)),
+            vec![KeyboardInput::Key(key("Ctrl ;"), b";".to_vec())]
+        );
+        // without Ctrl, and for the control characters of Ctrl [ and the like, as before
+        assert_eq!(
+            feed(&mut decoder, &key_down(0xBA, ':' as u32, SHIFT_PRESSED)),
+            vec![bytes(b":")]
+        );
+        assert_eq!(
+            feed(&mut decoder, &key_down(0xDB, 0x1b, LEFT_CTRL_PRESSED)),
+            vec![bytes(b"\x1b")]
         );
     }
 
