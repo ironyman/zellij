@@ -94,7 +94,7 @@ pub use super::generated_api::api::{
         OpenCommandPaneNearPluginPayload,
         OpenCommandPaneNearPluginResponse as ProtobufOpenCommandPaneNearPluginResponse,
         OpenCommandPanePayload, OpenCommandPaneResponse as ProtobufOpenCommandPaneResponse,
-        OpenContextMenuPayload, OpenEditPaneInPlaceOfPaneIdPayload,
+        OpenContextMenuPayload, OpenCustomContextMenuPayload, OpenEditPaneInPlaceOfPaneIdPayload,
         OpenEditPaneInPlaceOfPaneIdResponse as ProtobufOpenEditPaneInPlaceOfPaneIdResponse,
         OpenFileFloatingNearPluginPayload,
         OpenFileFloatingNearPluginResponse as ProtobufOpenFileFloatingNearPluginResponse,
@@ -139,6 +139,7 @@ pub use super::generated_api::api::{
         ScrollToBottomInPaneIdPayload, ScrollToTopInPaneIdPayload, ScrollUpInPaneIdPayload,
         SendKeyToSessionPanePayload, SessionListSnapshot as ProtobufSessionListSnapshot,
         SessionPanePayload, SetCliPipeExitCodePayload, SetCollapsedSlotPayload,
+        SetSlotRightClicksPayload,
         SetFloatingPanePinnedPayload, SetLiveViewInputPayload, SetLiveViewPayload,
         SetOverlaidSlotPayload, SetPaneBorderStylePayload, SetPaneBorderlessPayload,
         SetPaneColorPayload, SetPaneFrameStylePayload as ProtobufSetPaneFrameStylePayload,
@@ -2628,6 +2629,12 @@ impl TryFrom<ProtobufPluginCommand> for PluginCommand {
                 ),
                 _ => Err("Mismatched payload for SetCollapsedSlot"),
             },
+            Some(CommandName::SetSlotRightClicks) => match protobuf_plugin_command.payload {
+                Some(Payload::SetSlotRightClicksPayload(payload)) => Ok(
+                    PluginCommand::SetSlotRightClicks(payload.slot_id, payload.handled),
+                ),
+                _ => Err("Mismatched payload for SetSlotRightClicks"),
+            },
             Some(CommandName::SetOverlaidSlot) => match protobuf_plugin_command.payload {
                 Some(Payload::SetOverlaidSlotPayload(payload)) => Ok(
                     PluginCommand::SetOverlaidSlot(payload.slot_id, payload.overlaid),
@@ -2663,6 +2670,18 @@ impl TryFrom<ProtobufPluginCommand> for PluginCommand {
                     })
                 },
                 _ => Err("Mismatched payload for OpenContextMenu"),
+            },
+            Some(CommandName::OpenCustomContextMenu) => match protobuf_plugin_command.payload {
+                Some(Payload::OpenCustomContextMenuPayload(payload)) => {
+                    Ok(PluginCommand::OpenCustomContextMenu {
+                        entries: crate::plugin_api::event::context_menu_entries_from_protobuf(
+                            payload.entries,
+                        )?,
+                        line: payload.line as usize,
+                        column: payload.column as usize,
+                    })
+                },
+                _ => Err("Mismatched payload for OpenCustomContextMenu"),
             },
             Some(CommandName::OpenPluginPopup) => match protobuf_plugin_command.payload {
                 Some(Payload::OpenPluginPopupPayload(payload)) => {
@@ -4931,6 +4950,13 @@ impl TryFrom<PluginCommand> for ProtobufPluginCommand {
                     overlaid,
                 })),
             }),
+            PluginCommand::SetSlotRightClicks(slot_id, handled) => Ok(ProtobufPluginCommand {
+                name: CommandName::SetSlotRightClicks as i32,
+                payload: Some(Payload::SetSlotRightClicksPayload(SetSlotRightClicksPayload {
+                    slot_id,
+                    handled,
+                })),
+            }),
             PluginCommand::SetCollapsedSlot(slot_id, collapsed) => Ok(ProtobufPluginCommand {
                 name: CommandName::SetCollapsedSlot as i32,
                 payload: Some(Payload::SetCollapsedSlotPayload(SetCollapsedSlotPayload {
@@ -4959,6 +4985,22 @@ impl TryFrom<PluginCommand> for ProtobufPluginCommand {
                     })),
                 })
             },
+            PluginCommand::OpenCustomContextMenu {
+                entries,
+                line,
+                column,
+            } => Ok(ProtobufPluginCommand {
+                name: CommandName::OpenCustomContextMenu as i32,
+                payload: Some(Payload::OpenCustomContextMenuPayload(
+                    OpenCustomContextMenuPayload {
+                        entries: crate::plugin_api::event::context_menu_entries_to_protobuf(
+                            entries,
+                        )?,
+                        line: line as u32,
+                        column: column as u32,
+                    },
+                )),
+            }),
             PluginCommand::OpenPluginPopup {
                 plugin_url,
                 configuration,

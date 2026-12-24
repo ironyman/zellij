@@ -276,6 +276,8 @@ enum CommandName {
   UnregisterSettingsEntry = 285;
   RemoteConnections = 286;
   RequestDiagnostics = 287;
+  OpenCustomContextMenu = 288;
+  SetSlotRightClicks = 289;
   SetOverlaidSlot = 357;
   WatchSystemDetail = 358;
   KillProcess = 359;
@@ -492,6 +494,8 @@ message PluginCommand {
     string register_settings_entry_payload = 226;
     string remote_connections_payload = 227;
     api.diagnostics.DiagnosticsRequest request_diagnostics_payload = 228;
+    OpenCustomContextMenuPayload open_custom_context_menu_payload = 229;
+    SetSlotRightClicksPayload set_slot_right_clicks_payload = 230;
     SetOverlaidSlotPayload set_overlaid_slot_payload = 300;
     bool watch_system_detail_payload = 301;
     KillProcessPayload kill_process_payload = 302;
@@ -754,6 +758,13 @@ message OpenContextMenuPayload {
   bool target_is_new_tab_button = 125;
 }
 
+// a context menu with the plugin's own entries
+message OpenCustomContextMenuPayload {
+  repeated api.event.ContextMenuEntry entries = 1;
+  uint32 line = 2;
+  uint32 column = 3;
+}
+
 message OpenPluginPopupPayload {
   string plugin_url = 1;
   repeated ContextItem configuration = 2;
@@ -786,6 +797,11 @@ message SetOverlaidSlotPayload {
   uint32 slot_id = 1;
   // while collapsed, drawn over the panes along the edge instead of hidden
   bool overlaid = 2;
+}
+
+message SetSlotRightClicksPayload {
+  uint32 slot_id = 1;
+  bool handled = 2;
 }
 
 message SetCollapsedSlotPayload {

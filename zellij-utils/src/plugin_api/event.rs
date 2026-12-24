@@ -256,6 +256,66 @@ pub fn plugin_event_from_protobuf_bytes(
 
 /// The keys held with a mouse event (none for other events), which `Event` leaves out (see
 /// `plugin_event_from_protobuf_bytes`).
+/// The entries of a context menu, from their protobuf form (the ContextMenu event, and a plugin's
+/// menu of its own).
+pub fn context_menu_entries_from_protobuf(
+    protobuf_entries: Vec<ProtobufContextMenuEntry>,
+) -> Result<Vec<ContextMenuEntry>, &'static str> {
+    let mut entries = vec![];
+    for entry in protobuf_entries {
+        if entry.is_separator {
+            entries.push(ContextMenuEntry::Separator);
+        } else {
+            let mut actions = vec![];
+            for action in entry.actions {
+                actions.push(ContextMenuAction::try_from(action)?);
+            }
+            entries.push(ContextMenuEntry::Item {
+                label: entry.label,
+                actions,
+                toggled_label: entry.toggled_label,
+            });
+        }
+    }
+    Ok(entries)
+}
+
+/// The entries of a context menu, in their protobuf form.
+pub fn context_menu_entries_to_protobuf(
+    entries: Vec<ContextMenuEntry>,
+) -> Result<Vec<ProtobufContextMenuEntry>, &'static str> {
+    let mut protobuf_entries = vec![];
+    for entry in entries {
+        match entry {
+            ContextMenuEntry::Separator => {
+                protobuf_entries.push(ProtobufContextMenuEntry {
+                    is_separator: true,
+                    label: String::new(),
+                    actions: vec![],
+                    toggled_label: None,
+                });
+            },
+            ContextMenuEntry::Item {
+                label,
+                actions,
+                toggled_label,
+            } => {
+                let mut protobuf_actions = vec![];
+                for action in actions {
+                    protobuf_actions.push(ProtobufContextMenuAction::try_from(action)?);
+                }
+                protobuf_entries.push(ProtobufContextMenuEntry {
+                    is_separator: false,
+                    label,
+                    actions: protobuf_actions,
+                    toggled_label,
+                });
+            },
+        }
+    }
+    Ok(protobuf_entries)
+}
+
 pub fn mouse_modifiers_from_protobuf_bytes(bytes: &[u8]) -> std::collections::BTreeSet<KeyModifier> {
     use prost::Message;
     ProtobufEvent::decode(bytes)
@@ -976,22 +1036,7 @@ impl TryFrom<ProtobufEvent> for Event {
                         Some(pane_id) => Some(PaneId::try_from(pane_id)?),
                         None => None,
                     };
-                    let mut entries = vec![];
-                    for entry in payload.entries {
-                        if entry.is_separator {
-                            entries.push(ContextMenuEntry::Separator);
-                        } else {
-                            let mut actions = vec![];
-                            for action in entry.actions {
-                                actions.push(ContextMenuAction::try_from(action)?);
-                            }
-                            entries.push(ContextMenuEntry::Item {
-                                label: entry.label,
-                                actions,
-                                toggled_label: entry.toggled_label,
-                            });
-                        }
-                    }
+                    let entries = context_menu_entries_from_protobuf(payload.entries)?;
                     Ok(Event::ContextMenu(
                         ContextMenuContext {
                             kind,
@@ -2035,35 +2080,7 @@ impl TryFrom<Event> for ProtobufEvent {
                     Some(pane_id) => Some(pane_id.try_into()?),
                     None => None,
                 };
-                let mut protobuf_entries = vec![];
-                for entry in entries {
-                    match entry {
-                        ContextMenuEntry::Separator => {
-                            protobuf_entries.push(ProtobufContextMenuEntry {
-                                is_separator: true,
-                                label: String::new(),
-                                actions: vec![],
-                                toggled_label: None,
-                            });
-                        },
-                        ContextMenuEntry::Item {
-                            label,
-                            actions,
-                            toggled_label,
-                        } => {
-                            let mut protobuf_actions = vec![];
-                            for action in actions {
-                                protobuf_actions.push(ProtobufContextMenuAction::try_from(action)?);
-                            }
-                            protobuf_entries.push(ProtobufContextMenuEntry {
-                                is_separator: false,
-                                label,
-                                actions: protobuf_actions,
-                                toggled_label,
-                            });
-                        },
-                    }
-                }
+                let protobuf_entries = context_menu_entries_to_protobuf(entries)?;
                 Ok(ProtobufEvent {
                     name: ProtobufEventType::ContextMenu as i32,
                     payload: Some(event::Payload::ContextMenuPayload(
@@ -6065,4 +6082,50 @@ mod unreadable_event_tests {
             std::collections::BTreeSet::from([KeyModifier::Ctrl])
         );
     }
+}
+
+#[test]
+fn a_plugin_s_own_context_menu_and_its_right_clicks_reach_the_server() {
+    use crate::data::PluginCommand;
+    use crate::plugin_api::generated_api::api::plugin_command::PluginCommand as ProtobufPluginCommand;
+    let entries = vec![
+        ContextMenuEntry::item(
+            "Show git changes",
+            vec![ContextMenuAction::Action(Action::KeybindPipe {
+                name: Some("show_git_changes".to_owned()),
+                payload: None,
+                args: Some(BTreeMap::from([("cwd".to_owned(), "/tmp/work".to_owned())])),
+                plugin: Some("zellij:pages".to_owned()),
+                plugin_id: None,
+                configuration: None,
+                launch_new: false,
+                skip_cache: false,
+                floating: Some(true),
+                in_place: None,
+                cwd: None,
+                pane_title: None,
+            })],
+        ),
+        ContextMenuEntry::Separator,
+    ];
+    let round_trip = |command: PluginCommand| {
+        let protobuf: ProtobufPluginCommand = command.try_into().unwrap();
+        PluginCommand::try_from(protobuf).unwrap()
+    };
+    match round_trip(PluginCommand::OpenCustomContextMenu {
+        entries: entries.clone(),
+        line: 3,
+        column: 7,
+    }) {
+        PluginCommand::OpenCustomContextMenu {
+            entries: received,
+            line: 3,
+            column: 7,
+        } => assert_eq!(received, entries),
+        other => panic!("unexpected {:?}", other),
+    }
+    assert!(matches!(
+        round_trip(PluginCommand::SetSlotRightClicks(12, true)),
+        PluginCommand::SetSlotRightClicks(12, true)
+    ));
 }

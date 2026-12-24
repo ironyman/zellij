@@ -119,6 +119,12 @@ pub fn close_slot(slot_id: SlotId) -> Result<(), String> {
     run_slot_command(PluginCommand::CloseSlot(slot_id))
 }
 
+/// Whether right clicks in the slot's pane come to the plugin (as `Mouse::RightClick`, eg. for a
+/// menu of its own: see `open_custom_context_menu`) rather than opening the pane's context menu.
+pub fn set_slot_right_clicks(slot_id: SlotId, handled: bool) -> Result<(), String> {
+    run_slot_command(PluginCommand::SetSlotRightClicks(slot_id, handled))
+}
+
 /// The slot form of `set_self_collapsed`, for a shared plugin that decides outside of `render`.
 pub fn set_collapsed_slot(slot_id: SlotId, collapsed: bool) -> Result<(), String> {
     run_slot_command(PluginCommand::SetCollapsedSlot(slot_id, collapsed))
@@ -939,6 +945,19 @@ pub fn web_request<S: AsRef<str>>(
 pub fn open_context_menu(target: ContextMenuTarget, line: usize, column: usize) {
     let plugin_command = PluginCommand::OpenContextMenu {
         target,
+        line,
+        column,
+    };
+    let protobuf_plugin_command: ProtobufPluginCommand = plugin_command.try_into().unwrap();
+    object_to_stdout(&protobuf_plugin_command.encode_to_vec());
+    unsafe { host_run_plugin_command() };
+}
+
+/// Opens the context menu with these entries, at `line` and `column` of the plugin's pane (eg.
+/// where it was right clicked).
+pub fn open_custom_context_menu(entries: Vec<ContextMenuEntry>, line: usize, column: usize) {
+    let plugin_command = PluginCommand::OpenCustomContextMenu {
+        entries,
         line,
         column,
     };

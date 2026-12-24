@@ -756,6 +756,39 @@ impl Screen {
         };
         self.open_context_menu(context, false, None);
     }
+    /// A plugin's own menu (see `PluginCommand::OpenCustomContextMenu`): its entries as they are,
+    /// at the plugin's `line` and `column`.
+    pub fn open_custom_context_menu_from_plugin(
+        &mut self,
+        plugin_id: u32,
+        client_id: ClientId,
+        entries: Vec<ContextMenuEntry>,
+        line: usize,
+        column: usize,
+    ) {
+        let (line, column) = self.plugin_relative_to_screen(plugin_id, client_id, line, column);
+        let Ok(tab) = self.get_active_tab(client_id) else {
+            return;
+        };
+        let context = ContextMenuContext {
+            kind: ContextMenuKind::Bar,
+            pane_id: None,
+            pane_is_floating: false,
+            tab_index: Some(tab.position),
+            tab_id: Some(tab.id),
+            tab_count: self.tabs.len(),
+            line,
+            column,
+            client_id,
+            paste_shortcut: None,
+        };
+        let entries = zellij_utils::input::context_menu::normalize_separators(entries);
+        if entries.is_empty() {
+            return;
+        }
+        self.context_menu_paths.remove(&client_id);
+        self.show_context_menu(context, entries);
+    }
     fn plugin_relative_to_screen(
         &self,
         plugin_id: u32,
@@ -855,6 +888,11 @@ impl Screen {
                 self.context_menu_paths.remove(&client_id);
             },
         }
+        self.show_context_menu(context, entries);
+    }
+    /// Opens the context menu plugin with these entries, where `context` says.
+    fn show_context_menu(&mut self, context: ContextMenuContext, entries: Vec<ContextMenuEntry>) {
+        let client_id = context.client_id;
         let keybinds = self.keybinds_for_client(client_id);
         let mut mode_info = self
             .mode_info

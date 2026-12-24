@@ -6,6 +6,7 @@ mod copy_command;
 mod docks;
 mod layout_applier;
 mod mouse_handler;
+pub use mouse_handler::set_plugin_right_clicks;
 mod popup;
 mod swap_layouts;
 

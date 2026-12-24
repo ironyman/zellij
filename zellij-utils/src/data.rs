@@ -6206,6 +6206,9 @@ pub enum PluginCommand {
     ShowSlot(SlotId, bool),
     CloseSlot(SlotId),
     SetCollapsedSlot(SlotId, bool),
+    /// Whether right clicks in the slot's pane go to the plugin (as `Mouse::RightClick`) rather
+    /// than opening the pane's context menu
+    SetSlotRightClicks(SlotId, bool),
     SetOverlaidSlot(SlotId, bool), // bool -> overlaid
     /// Start (true) or stop watching `Event::SystemDetail`
     WatchSystemDetail(bool),
@@ -6217,6 +6220,12 @@ pub enum PluginCommand {
     },
     OpenContextMenu {
         target: ContextMenuTarget,
+        line: usize,
+        column: usize,
+    },
+    /// The context menu, with these entries (at `line` and `column` of the plugin's pane)
+    OpenCustomContextMenu {
+        entries: Vec<ContextMenuEntry>,
         line: usize,
         column: usize,
     },

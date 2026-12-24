@@ -4,7 +4,7 @@
 pub struct PluginCommand {
     #[prost(enumeration="CommandName", tag="1")]
     pub name: i32,
-    #[prost(oneof="plugin_command::Payload", tags="2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 222, 223, 224, 225, 226, 227, 228, 300, 301, 302")]
+    #[prost(oneof="plugin_command::Payload", tags="2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 222, 223, 224, 225, 226, 227, 228, 229, 230, 300, 301, 302")]
     pub payload: ::core::option::Option<plugin_command::Payload>,
 }
 /// Nested message and enum types in `PluginCommand`.
@@ -426,6 +426,10 @@ pub mod plugin_command {
         RemoteConnectionsPayload(::prost::alloc::string::String),
         #[prost(message, tag="228")]
         RequestDiagnosticsPayload(super::super::diagnostics::DiagnosticsRequest),
+        #[prost(message, tag="229")]
+        OpenCustomContextMenuPayload(super::OpenCustomContextMenuPayload),
+        #[prost(message, tag="230")]
+        SetSlotRightClicksPayload(super::SetSlotRightClicksPayload),
         #[prost(message, tag="300")]
         SetOverlaidSlotPayload(super::SetOverlaidSlotPayload),
         #[prost(bool, tag="301")]
@@ -848,6 +852,16 @@ pub struct ResetKeysPayload {
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
+pub struct OpenCustomContextMenuPayload {
+    #[prost(message, repeated, tag="1")]
+    pub entries: ::prost::alloc::vec::Vec<super::event::ContextMenuEntry>,
+    #[prost(uint32, tag="2")]
+    pub line: u32,
+    #[prost(uint32, tag="3")]
+    pub column: u32,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct OpenContextMenuPayload {
     #[prost(bool, tag="1")]
     pub target_is_tab: bool,
@@ -916,6 +930,14 @@ pub struct SetOverlaidSlotPayload {
     /// while collapsed, drawn over the panes along the edge instead of hidden
     #[prost(bool, tag="2")]
     pub overlaid: bool,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SetSlotRightClicksPayload {
+    #[prost(uint32, tag="1")]
+    pub slot_id: u32,
+    #[prost(bool, tag="2")]
+    pub handled: bool,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -2963,6 +2985,8 @@ pub enum CommandName {
     UnregisterSettingsEntry = 285,
     RemoteConnections = 286,
     RequestDiagnostics = 287,
+    OpenCustomContextMenu = 288,
+    SetSlotRightClicks = 289,
     SetOverlaidSlot = 357,
     WatchSystemDetail = 358,
     KillProcess = 359,
@@ -3232,6 +3256,8 @@ impl CommandName {
             CommandName::UnregisterSettingsEntry => "UnregisterSettingsEntry",
             CommandName::RemoteConnections => "RemoteConnections",
             CommandName::RequestDiagnostics => "RequestDiagnostics",
+            CommandName::OpenCustomContextMenu => "OpenCustomContextMenu",
+            CommandName::SetSlotRightClicks => "SetSlotRightClicks",
             CommandName::SetOverlaidSlot => "SetOverlaidSlot",
             CommandName::WatchSystemDetail => "WatchSystemDetail",
             CommandName::KillProcess => "KillProcess",
@@ -3498,6 +3524,8 @@ impl CommandName {
             "UnregisterSettingsEntry" => Some(Self::UnregisterSettingsEntry),
             "RemoteConnections" => Some(Self::RemoteConnections),
             "RequestDiagnostics" => Some(Self::RequestDiagnostics),
+            "OpenCustomContextMenu" => Some(Self::OpenCustomContextMenu),
+            "SetSlotRightClicks" => Some(Self::SetSlotRightClicks),
             "SetOverlaidSlot" => Some(Self::SetOverlaidSlot),
             "WatchSystemDetail" => Some(Self::WatchSystemDetail),
             "KillProcess" => Some(Self::KillProcess),

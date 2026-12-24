@@ -25,7 +25,7 @@ use wasmi::{Caller, Linker};
 use zellij_utils::data::{
     BorderStyleOverride, BreakPanesToNewTabResponse, BreakPanesToTabWithIdResponse,
     BreakPanesToTabWithIndexResponse, CommandType, ConfigSnapshot, ConnectToSession,
-    ContextMenuTarget, DeleteAllDeadSessionsResponse, DeleteDeadSessionResponse,
+    ContextMenuEntry, ContextMenuTarget, DeleteAllDeadSessionsResponse, DeleteDeadSessionResponse,
     DeleteLayoutResponse, EditLayoutResponse, Event, FloatingPaneCoordinates,
     FocusOrCreateTabResponse, GetFocusedPaneInfoResponse, GetPaneCwdResponse, GetPanePidResponse,
     GetPaneRunningCommandResponse, HttpVerb, KeyWithModifier, KillSessionsResponse, LayoutInfo,
@@ -476,6 +476,24 @@ fn set_collapsed_slot(env: &PluginEnv, slot_id: PluginId, collapsed: bool) {
     write_slot_command_response(env, result);
 }
 
+fn open_custom_context_menu(
+    env: &PluginEnv,
+    entries: Vec<ContextMenuEntry>,
+    line: usize,
+    column: usize,
+) {
+    env.senders
+        .send_to_screen(ScreenInstruction::OpenCustomContextMenuFromPlugin {
+            plugin_id: self_pane_id(env),
+            client_id: acting_client(env),
+            entries,
+            line,
+            column,
+        })
+        .with_context(|| format!("failed to open context menu"))
+        .non_fatal();
+}
+
 fn open_context_menu(env: &PluginEnv, target: ContextMenuTarget, line: usize, column: usize) {
     env.senders
         .send_to_screen(ScreenInstruction::OpenContextMenuFromPlugin {
@@ -864,6 +882,12 @@ fn host_run_plugin_command(mut caller: Caller<'_, PluginEnv>) {
                         show_slot(env, slot_id, should_float_if_hidden)
                     },
                     PluginCommand::CloseSlot(slot_id) => close_slot(env, slot_id),
+                    PluginCommand::SetSlotRightClicks(slot_id, handled) => {
+                        let result = slot_command_target(env, slot_id).map(|_| {
+                            crate::tab::set_plugin_right_clicks(slot_id, handled)
+                        });
+                        write_slot_command_response(env, result);
+                    },
                     PluginCommand::SetCollapsedSlot(slot_id, collapsed) => {
                         set_collapsed_slot(env, slot_id, collapsed)
                     },
@@ -881,6 +905,11 @@ fn host_run_plugin_command(mut caller: Caller<'_, PluginEnv>) {
                         line,
                         column,
                     } => open_context_menu(env, target, line, column),
+                    PluginCommand::OpenCustomContextMenu {
+                        entries,
+                        line,
+                        column,
+                    } => open_custom_context_menu(env, entries, line, column),
                     PluginCommand::OpenPluginPopup {
                         plugin_url,
                         configuration,
@@ -7210,6 +7239,7 @@ fn required_permission(command: &PluginCommand) -> Option<PermissionType> {
         | PluginCommand::ClearPaneHighlights(..)
         | PluginCommand::SetSoftKeyboard(..)
         | PluginCommand::OpenContextMenu { .. }
+        | PluginCommand::OpenCustomContextMenu { .. }
         | PluginCommand::OpenPluginPopup { .. }
         | PluginCommand::SetPopupSize { .. }
         | PluginCommand::SetPopupFocused(..)

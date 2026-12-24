@@ -72,6 +72,29 @@ fn clear_hover_for_client_keeping_plugin(
     cleared
 }
 
+
+/// The plugin panes (eg. a slot of a shared plugin) whose right clicks go to the plugin rather
+/// than opening the pane's context menu.
+static RIGHT_CLICK_PLUGINS: std::sync::Mutex<std::collections::BTreeSet<u32>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+
+pub fn set_plugin_right_clicks(plugin_id: u32, handled: bool) {
+    if let Ok(mut plugins) = RIGHT_CLICK_PLUGINS.lock() {
+        if handled {
+            plugins.insert(plugin_id);
+        } else {
+            plugins.remove(&plugin_id);
+        }
+    }
+}
+
+fn plugin_handles_right_clicks(plugin_id: u32) -> bool {
+    RIGHT_CLICK_PLUGINS
+        .lock()
+        .map(|plugins| plugins.contains(&plugin_id))
+        .unwrap_or(false)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ContextMenuRequest {
     pub kind: ContextMenuKind,
@@ -3680,6 +3703,20 @@ impl MouseHandler {
         event: &MouseEvent,
         ctx: &MouseEventContext,
     ) -> MouseAction {
+        // (a plugin that handles right clicks itself: see `set_plugin_right_clicks`)
+        if let Some(details) = ctx.clicked_pane.as_ref() {
+            if let PaneId::Plugin(id) = details.pane_id {
+                if !details.on_frame
+                    && event.event_type == MouseEventType::Press
+                    && plugin_handles_right_clicks(id)
+                {
+                    return MouseAction::ForwardRightClickToPlugin {
+                        pane_id: details.pane_id,
+                        position: event.position,
+                    };
+                }
+            }
+        }
         if !ctx.context_menu_enabled {
             return match ctx.pane_id_at_position {
                 Some(pane_id) if Some(pane_id) == ctx.active_pane_id => {

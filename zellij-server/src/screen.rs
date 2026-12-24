@@ -1042,6 +1042,13 @@ pub enum ScreenInstruction {
     TogglePaneIdInGroup(PaneId, ClientId, Option<NotificationEnd>),
     StartRenamePaneWithPaneId(PaneId, ClientId),
     StartRenameTabWithTabId(usize, ClientId),
+    OpenCustomContextMenuFromPlugin {
+        plugin_id: u32,
+        client_id: ClientId,
+        entries: Vec<ContextMenuEntry>,
+        line: usize,
+        column: usize,
+    },
     OpenContextMenuFromPlugin {
         plugin_id: u32,
         client_id: ClientId,
@@ -1697,6 +1704,9 @@ impl From<&ScreenInstruction> for ScreenContext {
                 ScreenContext::StartRenameTabWithTabId
             },
             ScreenInstruction::OpenContextMenuFromPlugin { .. } => {
+                ScreenContext::OpenContextMenuFromPlugin
+            },
+            ScreenInstruction::OpenCustomContextMenuFromPlugin { .. } => {
                 ScreenContext::OpenContextMenuFromPlugin
             },
             ScreenInstruction::OpenPluginPopup { .. } => ScreenContext::OpenPluginPopup,
@@ -16898,6 +16908,17 @@ pub(crate) fn screen_thread_main(
                 column,
             } => {
                 screen.open_context_menu_from_plugin(plugin_id, client_id, target, line, column);
+            },
+            ScreenInstruction::OpenCustomContextMenuFromPlugin {
+                plugin_id,
+                client_id,
+                entries,
+                line,
+                column,
+            } => {
+                screen.open_custom_context_menu_from_plugin(
+                    plugin_id, client_id, entries, line, column,
+                );
             },
             ScreenInstruction::OpenSessionCard(client_id, away_since_ms) => {
                 match away_since_ms {
