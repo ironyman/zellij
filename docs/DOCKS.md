@@ -62,7 +62,8 @@ The command palette lists them all ("Dock pane on the left", "Show or hide the r
   dock's title row is also its border: the middle third of it is the title.)
 - Dragging the border between a dock and the tabs resizes the dock.
 - The pane's right-click menu has "Dock left", "Dock right", "Dock at the bottom" and "Undock"
-  (only the ones that apply to the pane are shown).
+  (only the ones that apply to the pane are shown). A docked pane's menu also has "Hide the
+  left/right/bottom dock" for its side, and no "Make floating" (Undock does that).
 
 ### Meters and dock layouts
 

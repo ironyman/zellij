@@ -173,24 +173,48 @@ fn context_menu_item_action(
 
 /// The entries without the dock items that don't apply: docking is for a floating pane,
 /// undocking for a docked one (a tiled pane has neither).
+/// The dock items that fit the clicked pane: Undock (and hiding its dock) on a docked pane,
+/// where "Make floating" would do the same as Undock and is left out; the Dock items on a
+/// floating pane.
 pub fn entries_for_dock(
     entries: Vec<ContextMenuEntry>,
     docked: Option<zellij_utils::data::DockSide>,
     is_floating: bool,
 ) -> Vec<ContextMenuEntry> {
-    entries
-        .into_iter()
-        .filter(|entry| match entry {
+    let mut kept = vec![];
+    for entry in entries {
+        let keep = match &entry {
             ContextMenuEntry::Separator => true,
             ContextMenuEntry::Item { actions, .. } => actions.iter().all(|action| match action {
                 ContextMenuAction::Action(Action::UndockPane { .. }) => docked.is_some(),
                 ContextMenuAction::Action(Action::DockPane { .. }) => {
                     is_floating && docked.is_none()
                 },
+                ContextMenuAction::Action(Action::TogglePaneEmbedOrFloatingByPaneId { .. })
+                | ContextMenuAction::ClickedPane(ClickedPaneAction::ToggleEmbedOrFloating) => {
+                    docked.is_none()
+                },
                 _ => true,
             }),
-        })
-        .collect()
+        };
+        if !keep {
+            continue;
+        }
+        let is_undock = matches!(&entry, ContextMenuEntry::Item { actions, .. }
+            if actions.iter().any(|action| matches!(action, ContextMenuAction::Action(Action::UndockPane { .. }))));
+        kept.push(entry);
+        if let (true, Some(side)) = (is_undock, docked) {
+            kept.push(ContextMenuEntry::item(
+                hide_dock_label(side),
+                vec![ContextMenuAction::Action(Action::ToggleDock { side })],
+            ));
+        }
+    }
+    kept
+}
+
+fn hide_dock_label(side: zellij_utils::data::DockSide) -> String {
+    format!("Hide the {} dock", side)
 }
 
 /// The entries without the items for a command (see `Action::CommandBlock`) that can't be done
@@ -1804,6 +1828,48 @@ mod tests {
                 ContextMenuEntry::Separator => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn a_docked_pane_offers_to_undock_and_to_hide_its_dock_but_not_to_make_it_floating() {
+        use zellij_utils::data::DockSide;
+        let menu = vec![
+            ContextMenuEntry::item(
+                "Make floating",
+                vec![ContextMenuAction::ClickedPane(
+                    ClickedPaneAction::ToggleEmbedOrFloating,
+                )],
+            ),
+            ContextMenuEntry::item(
+                "Dock left",
+                vec![ContextMenuAction::Action(Action::DockPane {
+                    side: DockSide::Left,
+                    pane_id: None,
+                })],
+            ),
+            ContextMenuEntry::item(
+                "Undock",
+                vec![ContextMenuAction::Action(Action::UndockPane { pane_id: None })],
+            ),
+        ];
+        let labels = |entries: Vec<ContextMenuEntry>| -> Vec<String> {
+            entries
+                .iter()
+                .filter_map(|entry| entry.label().map(str::to_owned))
+                .collect()
+        };
+        assert_eq!(
+            labels(entries_for_dock(menu.clone(), Some(DockSide::Right), true)),
+            vec!["Undock", "Hide the right dock"]
+        );
+        assert_eq!(
+            labels(entries_for_dock(menu.clone(), None, true)),
+            vec!["Make floating", "Dock left"]
+        );
+        assert_eq!(
+            labels(entries_for_dock(menu, None, false)),
+            vec!["Make floating"]
+        );
     }
 
     #[test]
