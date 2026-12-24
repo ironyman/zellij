@@ -65,6 +65,8 @@ pub struct Row {
     pub agent: String,
     /// The folder it runs in (its name)
     pub folder: String,
+    /// The folder it runs in (its path), if known
+    pub cwd: String,
     /// What it says it does or asks for (eg. "Approve Bash: cargo test")
     pub what: String,
     /// Since when it is in its section (milliseconds since the epoch): done and idle are one
@@ -238,18 +240,20 @@ impl AgentStatus {
                     },
                     _ => String::new(),
                 };
-                let folder = pane
+                let cwd = pane
                     .command_state
                     .cwd
                     .as_ref()
-                    .map(|cwd| folder_name(&cwd.path))
+                    .map(|cwd| cwd.path.clone())
                     .unwrap_or_default();
+                let folder = folder_name(&cwd);
                 rows.push(Row {
                     pane_id: pane.id,
                     section,
                     title: sanitize_display_text(&title),
                     agent: known.agent.label().to_owned(),
                     folder,
+                    cwd,
                     what: sanitize_display_text(&what),
                     since_ms,
                     tab_position: *position,

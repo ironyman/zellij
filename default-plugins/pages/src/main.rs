@@ -19,7 +19,7 @@ mod text_search;
 mod timers;
 mod usage;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -308,6 +308,8 @@ struct Panel {
     // and where the mouse pointer last was over the page: the wheel scrolls the diff over it
     diff_rect: Option<(usize, usize, usize, usize)>,
     pointer: Option<(isize, usize)>,
+    /// The button of the page under the mouse (see `agent_status_mouse`)
+    hovered_button: Option<StatusButton>,
     // the Zellij Remote panel's sections and focus (`View::Bridge`)
     bridge: bridge_panel::BridgePanel,
     // the conversations shown on the Agents page
@@ -365,6 +367,7 @@ impl Default for Panel {
             diff_scroll: 0,
             diff_rect: None,
             pointer: None,
+            hovered_button: None,
             bridge: bridge_panel::BridgePanel::default(),
             agent_filters: agents::Filters::default(),
             agent_folder_here: None,
@@ -469,6 +472,11 @@ struct State {
     // the "Git changes" page's repository (see `changes`), and the folder and time `git status`
     // last started for it
     git_changes: Option<changes::Repo>,
+    /// The folder the "Git changes" page shows, when it was opened for one (eg. from an agent's
+    /// menu); else the focused pane's
+    changes_folder: Option<String>,
+    /// The slots whose right clicks come here (see `sync_right_clicks`)
+    right_click_slots: BTreeSet<SlotId>,
     git_changes_started: Option<(String, u64)>,
     // the AI agents in panes, for the "Agent status" page (see `agent_status`)
     agent_status: agent_status::AgentStatus,
@@ -594,6 +602,8 @@ impl Default for State {
             projects: vec![],
             project_stats: BTreeMap::new(),
             git_changes: None,
+            changes_folder: None,
+            right_click_slots: BTreeSet::new(),
             git_changes_started: None,
             agent_status: agent_status::AgentStatus::default(),
             agent_status_grouping: agent_status::Grouping::default(),
@@ -730,21 +740,25 @@ impl ZellijSharedPlugin for State {
             self.panels.insert(slot.id, panel);
         }
         self.sync_editing_lock();
+        self.sync_right_clicks();
     }
     fn slot_removed(&mut self, slot_id: SlotId) {
         self.panels.remove(&slot_id);
         self.sync_editing_lock();
+        self.sync_right_clicks();
         self.sync_system_detail_watch();
     }
     fn pipe(&mut self, pipe_message: PipeMessage, context: EventContext) -> RenderResponse {
         let response = self.handle_pipe(pipe_message, context);
         self.sync_editing_lock();
+        self.sync_right_clicks();
         self.sync_system_detail_watch();
         response
     }
     fn update(&mut self, event: Event, context: EventContext) -> RenderResponse {
         let response = self.handle_event(event, context);
         self.sync_editing_lock();
+        self.sync_right_clicks();
         self.sync_system_detail_watch();
         // (after any event: it may have opened a page, or brought one into view)
         self.set_wake_up();
@@ -904,6 +918,24 @@ impl State {
             self.editing_lock = editing;
         }
     }
+    /// Right clicks in the "Agent status" page open a menu of the agent clicked (see
+    /// `agent_menu_at`): its panes handle them, other pages leave them to the pane's menu.
+    fn sync_right_clicks(&mut self) {
+        for (slot_id, panel) in &self.panels {
+            let wanted = panel.view == View::Pick(Picker::Status);
+            if self.right_click_slots.contains(slot_id) != wanted {
+                if set_slot_right_clicks(*slot_id, wanted).is_ok() {
+                    if wanted {
+                        self.right_click_slots.insert(*slot_id);
+                    } else {
+                        self.right_click_slots.remove(slot_id);
+                    }
+                }
+            }
+        }
+        self.right_click_slots
+            .retain(|slot_id| self.panels.contains_key(slot_id));
+    }
     /// The server samples what the CPU and Memory pages show only while one is open.
     fn sync_system_detail_watch(&mut self) {
         let watched = self
@@ -974,6 +1006,12 @@ impl State {
             self.read_bridge_status();
         }
         let cwd = args.get("cwd").cloned();
+        if kind == PaneKind::Page(Picker::Changes) {
+            // (the folder it was opened for, else the focused pane's)
+            self.changes_folder = cwd.clone();
+            self.git_changes_started = None;
+            self.refresh_git_changes();
+        }
         if new_pane {
             self.open_kind(kind, view, cwd, None);
             return Some(RenderResponse::Nothing);
@@ -1916,6 +1954,11 @@ impl State {
             || matches!(panel.view, View::AgentPreview(_));
         if let Some((line, column)) = mouse.position() {
             panel.pointer = Some((line as isize, column));
+        }
+        if panel.view == View::Pick(Picker::Status) {
+            if let Some(handled) = self.agent_status_mouse(panel, mouse) {
+                return handled;
+            }
         }
         if let Mouse::Hover(line, column) = mouse {
             panel.pointer = Some((line, column));
@@ -3869,12 +3912,76 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             .filter(|row| !self.agent_status_folded.contains(&row.group_key(grouping)))
             .collect()
     }
+    /// The buttons of the "Agent status" page ([Remote] in its header, and the one that opens the
+    /// git repos when there are no agents), and the menu of an agent on a right click. None when
+    /// the mouse event is for the rest of the page.
+    fn agent_status_mouse(&mut self, panel: &mut Panel, mouse: Mouse) -> Option<bool> {
+        match mouse {
+            // (drawn again only when the mouse goes onto a button or off it)
+            Mouse::Hover(line, column) => {
+                panel.pointer = Some((line, column));
+                let hovered = self.status_button_at(panel, line, column);
+                let changed = hovered != panel.hovered_button;
+                panel.hovered_button = hovered;
+                Some(changed)
+            },
+            Mouse::LeftClick(line, column) => match self.status_button_at(panel, line, column) {
+                Some(StatusButton::Remote) => {
+                    self.read_bridge_status();
+                    self.open_kind(PaneKind::Bridge, Some(View::Bridge), None, None);
+                    Some(true)
+                },
+                Some(StatusButton::Repos) => {
+                    self.open_kind(
+                        PaneKind::Page(Picker::Repos),
+                        Some(View::Pick(Picker::Repos)),
+                        None,
+                        None,
+                    );
+                    Some(true)
+                },
+                None => None,
+            },
+            Mouse::RightClick(line, column) => {
+                if let Some(index) = panel.entry_at(line) {
+                    panel.selected = index;
+                    if let Some(row) = self.agent_status_rows(panel).get(index) {
+                        open_custom_context_menu(
+                            agent_menu_entries(&row.cwd),
+                            line.max(0) as usize,
+                            column,
+                        );
+                    }
+                }
+                Some(true)
+            },
+            _ => None,
+        }
+    }
+    /// The button of the "Agent status" page at this place, if any.
+    fn status_button_at(&self, panel: &Panel, line: isize, column: usize) -> Option<StatusButton> {
+        let rows = self.agent_status_all_rows(panel);
+        if line == 0 && agent_status_remote_button(rows.len()).contains(&column) {
+            Some(StatusButton::Remote)
+        } else if line == AGENT_STATUS_REPOS_LINE as isize
+            && rows.is_empty()
+            && panel.input.is_empty()
+            && agent_status_repos_button().contains(&column)
+        {
+            Some(StatusButton::Repos)
+        } else {
+            None
+        }
+    }
     fn render_agent_status_header(&self, panel: &Panel, cols: usize) {
         // (the page's name is in the pane frame already)
         let title = String::new();
         let rows = self.agent_status_all_rows(panel);
         let counts = agent_status::counts(&rows);
         let mut line = format!("{} {} agents", title, rows.len());
+        let remote = agent_status_remote_button(rows.len());
+        // (the button is drawn over these)
+        line.push_str(&" ".repeat(remote.end.saturating_sub(line.chars().count())));
         let needs_you = counts
             .get(&agent_status::Section::NeedsYou)
             .copied()
@@ -3898,6 +4005,13 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             );
         }
         print_text_with_coordinates(text, 0, 0, Some(cols), None);
+        if remote.end <= cols {
+            let mut button = Button::new(AGENT_STATUS_REMOTE);
+            if panel.hovered_button == Some(StatusButton::Remote) {
+                button = button.hovered();
+            }
+            button.render(remote.start, 0);
+        }
     }
     /// The "Agent status" page: a header for each section (or tab), with its count, then its
     /// agents: their sign, title, what they are and do, and since when (see `agent_status`).
@@ -3914,6 +4028,14 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             };
             let text = Text::from(truncate(message, cols)).dim_all();
             print_text_with_coordinates(text, 0, 2, Some(cols), None);
+            let button_fits = agent_status_repos_button().end <= cols;
+            if panel.input.is_empty() && height > AGENT_STATUS_REPOS_LINE - 2 && button_fits {
+                let mut button = Button::new(AGENT_STATUS_REPOS);
+                if panel.hovered_button == Some(StatusButton::Repos) {
+                    button = button.hovered();
+                }
+                button.render(agent_status_repos_button().start, AGENT_STATUS_REPOS_LINE);
+            }
             return;
         }
         let narrow = cols < NARROW_AGENT_ROWS;
@@ -4293,7 +4415,10 @@ dd bs=1 count=1 >/dev/null 2>&1"#
     /// Runs `git status` again for the "Git changes" page, in the folder of the terminal the user
     /// is in, at most every `changes::REFRESH_EVERY` seconds (unless that folder changed).
     fn refresh_git_changes(&mut self) {
-        let folder = self.default_task_cwd(None);
+        let folder = self
+            .changes_folder
+            .clone()
+            .unwrap_or_else(|| self.default_task_cwd(None));
         let now = tasks::now();
         let due = match &self.git_changes_started {
             Some((started, at)) => {
@@ -8660,6 +8785,68 @@ fn place_from_args(args: &BTreeMap<String, String>, source: &PipeSource) -> Opti
     })
 }
 
+/// The buttons of the "Agent status" page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StatusButton {
+    /// in its header: opens Zellij Remote's page
+    Remote,
+    /// while no agent is in a pane: opens the git repos
+    Repos,
+}
+const AGENT_STATUS_REMOTE: &str = "Remote";
+const AGENT_STATUS_REPOS: &str = "Open git repos";
+const AGENT_STATUS_REPOS_LINE: usize = 4;
+
+/// The columns of a button with this label ("[ label ]") starting at `start`.
+fn button_columns(label: &str, start: usize) -> std::ops::Range<usize> {
+    start..start + Button::new(label).natural_width()
+}
+
+/// Where the [ Remote ] button is in the header of the "Agent status" page: after " N agents".
+fn agent_status_remote_button(agents: usize) -> std::ops::Range<usize> {
+    let start = format!(" {} agents", agents).chars().count() + 1;
+    button_columns(AGENT_STATUS_REMOTE, start)
+}
+
+fn agent_status_repos_button() -> std::ops::Range<usize> {
+    button_columns(AGENT_STATUS_REPOS, 1)
+}
+
+/// The menu of an agent of the "Agent status" page (on a right click): the file manager and the
+/// "Git changes" page, floating, for the folder it runs in.
+fn agent_menu_entries(cwd: &str) -> Vec<ContextMenuEntry> {
+    let message = |name: &str| {
+        let mut args = BTreeMap::from([(commands::NEW_PANE_ARG.to_owned(), "true".to_owned())]);
+        if !cwd.is_empty() {
+            args.insert("cwd".to_owned(), cwd.to_owned());
+        }
+        vec![ContextMenuAction::Action(actions::Action::KeybindPipe {
+            name: Some(name.to_owned()),
+            payload: None,
+            args: Some(args),
+            plugin: Some(commands::PAGES_URL.to_owned()),
+            plugin_id: None,
+            configuration: None,
+            launch_new: false,
+            skip_cache: false,
+            floating: Some(true),
+            in_place: None,
+            cwd: None,
+            pane_title: None,
+        })]
+    };
+    vec![
+        ContextMenuEntry::item(
+            "Open file browser",
+            message(commands::OPEN_FILES_MESSAGE),
+        ),
+        ContextMenuEntry::item(
+            "Show git changes",
+            message(Picker::Changes.message()),
+        ),
+    ]
+}
+
 fn set_view(slot_id: SlotId, panel: &mut Panel, view: View) {
     panel.unassigned = false;
     scan_sessions_for(&view);
@@ -8959,6 +9146,42 @@ fn truncate_start(s: &str, width: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_remote_button_follows_the_count_of_agents() {
+        use super::agent_status_remote_button;
+        // " 1 agents [ Remote ]"
+        assert_eq!(agent_status_remote_button(1), 10..20);
+        assert_eq!(agent_status_remote_button(12), 11..21);
+    }
+
+    #[test]
+    fn an_agent_s_menu_opens_the_file_manager_and_git_changes_in_its_folder() {
+        use super::{actions::Action, agent_menu_entries, ContextMenuAction, ContextMenuEntry};
+        let entries = agent_menu_entries("/tmp/work");
+        let opened: Vec<(String, String, Option<String>)> = entries
+            .iter()
+            .filter_map(|entry| match entry {
+                ContextMenuEntry::Item { label, actions, .. } => match actions.as_slice() {
+                    [ContextMenuAction::Action(Action::KeybindPipe {
+                        name: Some(name),
+                        args: Some(args),
+                        ..
+                    })] => Some((label.clone(), name.clone(), args.get("cwd").cloned())),
+                    _ => None,
+                },
+                ContextMenuEntry::Separator => None,
+            })
+            .collect();
+        let work = Some("/tmp/work".to_owned());
+        assert_eq!(
+            opened,
+            vec![
+                ("Open file browser".to_owned(), "open_files".to_owned(), work.clone()),
+                ("Show git changes".to_owned(), "show_git_changes".to_owned(), work),
+            ]
+        );
+    }
+
     #[test]
     fn what_is_typed_is_edited_at_the_cursor() {
         use super::{edit_input, Panel, TextEdit};
