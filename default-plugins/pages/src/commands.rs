@@ -1,6 +1,15 @@
 /// This plugin: the pages of the command palette that keep track of things (AI tasks, agents,
 /// git, Zellij Remote), apart from it so that what they do never holds up the palette.
 pub const PAGES_URL: &str = "zellij:pages";
+/// The message of the menus of an agent's folder (a step of them: the agents, the worktrees, a
+/// new worktree...), see `MenuAt` in main.
+pub const AGENT_MENU_MESSAGE: &str = "agent_menu";
+/// Opens the page of the prompts queued for an agent's pane (args "pane", and "title").
+pub const QUEUE_PROMPTS_MESSAGE: &str = "queue_prompts";
+/// Opens a review of the changes of the repository a folder is in (arg "cwd").
+pub const REVIEW_MESSAGE: &str = "review_changes";
+/// Opens the task board (from the palette).
+pub const TASK_BOARD_MESSAGE: &str = "show_task_board";
 /// Tells the palette that the page it closes for has been drawn over it (see `Place`).
 pub const PAGE_SHOWN_MESSAGE: &str = "page_shown";
 /// The name of the message that launches a task manager (eg. when the system meters are clicked).

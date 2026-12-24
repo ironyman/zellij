@@ -3859,6 +3859,7 @@ impl WasmBridge {
             Event::ModeUpdate(mode_info) => {
                 let mut mode_info = mode_info.clone();
                 mode_info.keybinds = vec![];
+                mode_info.ai_agents = crate::ai_agents::installed();
                 if mode_info.base_mode.is_none() {
                     mode_info.base_mode = Some(
                         client_id
@@ -4398,6 +4399,7 @@ pub fn apply_event_to_plugin(
             let mut keybinds = None;
             if let Event::ModeUpdate(mode_info) = &mut event {
                 mode_info.keybinds = vec![];
+                mode_info.ai_agents = crate::ai_agents::installed();
                 if mode_info.base_mode.is_none() {
                     mode_info.base_mode = Some(running_plugin.store.data().default_mode);
                 }

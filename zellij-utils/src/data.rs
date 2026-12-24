@@ -3522,6 +3522,10 @@ pub struct ModeInfo {
     pub notification_duration: Option<String>,
     pub ai_notifications_focused_pane: Option<bool>,
     pub sticky_pinned_panes: Option<bool>,
+    /// The AI agents that are installed (their names, eg. "claude"; see `ai_agents::AiAgent`):
+    /// filled in as it is sent to a plugin
+    #[serde(default)]
+    pub ai_agents: Vec<String>,
 }
 
 pub const ALL_BARS: &str = "all";
@@ -6237,11 +6241,13 @@ pub enum PluginCommand {
         line: usize,
         column: usize,
     },
-    /// The context menu, with these entries (at `line` and `column` of the plugin's pane)
+    /// The context menu, with these entries (at `line` and `column` of the plugin's pane, or of
+    /// `pane`: one of a shared plugin's panes, eg. when it opens a menu as it handles a message)
     OpenCustomContextMenu {
         entries: Vec<ContextMenuEntry>,
         line: usize,
         column: usize,
+        pane: Option<u32>,
     },
     OpenPluginPopup {
         plugin_url: String,

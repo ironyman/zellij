@@ -136,6 +136,10 @@ pub struct AgentStatus {
 }
 
 impl AgentStatus {
+    /// The state of the agent in the pane, if one runs in it.
+    pub fn state(&self, pane_id: u32) -> Option<ProgramState> {
+        self.known.get(&pane_id).map(|known| known.state)
+    }
     /// Takes the status of the panes in `manifest`. Whether an agent changed.
     pub fn update(&mut self, manifest: &PaneManifest) -> bool {
         let mut known = BTreeMap::new();

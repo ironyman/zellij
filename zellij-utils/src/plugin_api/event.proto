@@ -1005,6 +1005,8 @@ message ModeUpdatePayload {
   optional string tab_attention_style = 155;
   reserved 156; // was tab_menu
   optional string expand_blinking_tabs = 157;
+  // the AI agents that are installed (their names, eg. "claude")
+  repeated string ai_agents = 158;
 }
 
 enum WebSharing {

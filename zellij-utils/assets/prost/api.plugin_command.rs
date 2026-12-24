@@ -859,6 +859,8 @@ pub struct OpenCustomContextMenuPayload {
     pub line: u32,
     #[prost(uint32, tag="3")]
     pub column: u32,
+    #[prost(uint32, optional, tag="4")]
+    pub pane: ::core::option::Option<u32>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

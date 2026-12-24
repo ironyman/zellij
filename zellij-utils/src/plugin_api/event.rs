@@ -316,7 +316,9 @@ pub fn context_menu_entries_to_protobuf(
     Ok(protobuf_entries)
 }
 
-pub fn mouse_modifiers_from_protobuf_bytes(bytes: &[u8]) -> std::collections::BTreeSet<KeyModifier> {
+pub fn mouse_modifiers_from_protobuf_bytes(
+    bytes: &[u8],
+) -> std::collections::BTreeSet<KeyModifier> {
     use prost::Message;
     ProtobufEvent::decode(bytes)
         .map(|protobuf_event| mouse_modifiers(&protobuf_event))
@@ -3031,6 +3033,7 @@ impl TryFrom<ProtobufModeUpdatePayload> for ModeInfo {
         let ai_notifications_focused_pane =
             protobuf_mode_update_payload.ai_notifications_focused_pane;
         let sticky_pinned_panes = protobuf_mode_update_payload.sticky_pinned_panes;
+        let ai_agents = protobuf_mode_update_payload.ai_agents;
         let bottom_bar_style = protobuf_mode_update_payload
             .bottom_bar_style
             .as_deref()
@@ -3075,6 +3078,7 @@ impl TryFrom<ProtobufModeUpdatePayload> for ModeInfo {
             notification_duration,
             ai_notifications_focused_pane,
             sticky_pinned_panes,
+            ai_agents,
         };
         Ok(mode_info)
     }
@@ -3132,6 +3136,7 @@ impl TryFrom<ModeInfo> for ProtobufModeUpdatePayload {
         let notification_duration = mode_info.notification_duration;
         let ai_notifications_focused_pane = mode_info.ai_notifications_focused_pane;
         let sticky_pinned_panes = mode_info.sticky_pinned_panes;
+        let ai_agents = mode_info.ai_agents;
         let bottom_bar_style = mode_info.bottom_bar_style.map(|s| s.name().to_owned());
         let protobuf_input_mode_keybinds = keybinds_to_protobuf(mode_info.keybinds);
         Ok(ProtobufModeUpdatePayload {
@@ -3173,6 +3178,7 @@ impl TryFrom<ModeInfo> for ProtobufModeUpdatePayload {
             notification_duration,
             ai_notifications_focused_pane,
             sticky_pinned_panes,
+            ai_agents,
         })
     }
 }
@@ -3596,6 +3602,7 @@ fn serialize_mode_update_event_with_non_default_values() {
         notification_duration: Some("persistent".to_owned()),
         ai_notifications_focused_pane: Some(false),
         sticky_pinned_panes: Some(true),
+        ai_agents: vec!["claude".to_owned(), "codex".to_owned()],
         bottom_bar_style: Some(crate::input::options::BottomBarStyle::Hidden),
         session_dimmed: Some(true),
         session_ancestry: vec!["work".to_owned(), "prod".to_owned()],
@@ -4940,12 +4947,15 @@ fn a_mouse_event_with_modifiers_keeps_them_across_the_plugin_boundary() {
 #[test]
 fn a_shared_plugin_reads_the_modifiers_of_a_mouse_event() {
     use prost::Message;
-    let modifiers: std::collections::BTreeSet<KeyModifier> = [KeyModifier::Ctrl].into_iter().collect();
+    let modifiers: std::collections::BTreeSet<KeyModifier> =
+        [KeyModifier::Ctrl].into_iter().collect();
     let event = Event::MouseWithModifiers(crate::data::Mouse::LeftClick(0, 3), modifiers.clone());
     let protobuf_event: ProtobufEvent = event.try_into().unwrap();
     let bytes = protobuf_event.encode_to_vec();
     assert_eq!(mouse_modifiers_from_protobuf_bytes(&bytes), modifiers);
-    let plain: ProtobufEvent = Event::Mouse(crate::data::Mouse::LeftClick(0, 3)).try_into().unwrap();
+    let plain: ProtobufEvent = Event::Mouse(crate::data::Mouse::LeftClick(0, 3))
+        .try_into()
+        .unwrap();
     assert!(mouse_modifiers_from_protobuf_bytes(&plain.encode_to_vec()).is_empty());
 }
 
@@ -6116,11 +6126,13 @@ fn a_plugin_s_own_context_menu_and_its_right_clicks_reach_the_server() {
         entries: entries.clone(),
         line: 3,
         column: 7,
+        pane: Some(4),
     }) {
         PluginCommand::OpenCustomContextMenu {
             entries: received,
             line: 3,
             column: 7,
+            pane: Some(4),
         } => assert_eq!(received, entries),
         other => panic!("unexpected {:?}", other),
     }
@@ -6128,6 +6140,24 @@ fn a_plugin_s_own_context_menu_and_its_right_clicks_reach_the_server() {
         round_trip(PluginCommand::SetSlotRightClicks(12, true)),
         PluginCommand::SetSlotRightClicks(12, true)
     ));
+}
+
+#[test]
+fn an_agent_tab_a_plugin_opens_keeps_its_folder() {
+    use crate::plugin_api::action::ProtobufAction;
+    for action in [
+        Action::NewAgentTab {
+            agent: "claude".to_owned(),
+            cwd: Some(PathBuf::from("/tmp/repo/.wt/try-it")),
+        },
+        Action::NewAgentTab {
+            agent: "codex".to_owned(),
+            cwd: None,
+        },
+    ] {
+        let protobuf: ProtobufAction = action.clone().try_into().unwrap();
+        assert_eq!(Action::try_from(protobuf).unwrap(), action);
+    }
 }
 
 #[test]

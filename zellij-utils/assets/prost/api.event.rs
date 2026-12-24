@@ -1450,6 +1450,9 @@ pub struct ModeUpdatePayload {
     pub tab_attention_style: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(string, optional, tag="157")]
     pub expand_blinking_tabs: ::core::option::Option<::prost::alloc::string::String>,
+    /// the AI agents that are installed (their names, eg. "claude")
+    #[prost(string, repeated, tag="158")]
+    pub ai_agents: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

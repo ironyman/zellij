@@ -263,6 +263,7 @@ message Action {
     BarNamesPayload bar_names_payload = 71;
     KeybindPipePayload keybind_pipe_payload = 185;
     string detected_path_payload = 186;
+    // "<agent>", or "<agent>\n<folder>" to open it in that folder
     string new_agent_tab_payload = 187;
     string command_block_payload = 188;
     // DockPane: "<side>" or "<side> <pane id>"; ToggleDock: "<side>"; UndockPane: "" or "<pane id>"

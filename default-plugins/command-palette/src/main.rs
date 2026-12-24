@@ -1196,6 +1196,10 @@ impl State {
                         self.hand_over(slot_id, commands::NEW_TASK_MESSAGE, None);
                         return;
                     },
+                    CommandKind::TaskBoard => {
+                        self.hand_over(slot_id, commands::TASK_BOARD_MESSAGE, None);
+                        return;
+                    },
                     CommandKind::RenameSession => {
                         set_view(slot_id, panel, View::RenameSession);
                         // start on the current name, like renaming a tab starts on its name
@@ -1549,10 +1553,7 @@ impl State {
     /// focused pane.
     fn open_files(&mut self, client_id: Option<ClientId>) {
         let cwd = PathBuf::from(self.default_task_cwd(client_id));
-        let configuration = BTreeMap::from([(
-            "caller_cwd".to_owned(),
-            cwd.display().to_string(),
-        )]);
+        let configuration = BTreeMap::from([("caller_cwd".to_owned(), cwd.display().to_string())]);
         let plugin = match RunPluginOrAlias::from_url(
             commands::FILES_URL,
             &Some(configuration),
@@ -3196,8 +3197,7 @@ impl State {
 /// The "Notify" row: when to be told about a run (see `Task::notify_every_turn`).
 // The Agents page (see `agents`)
 
-impl State {
-}
+impl State {}
 
 /// Draws the text cursor over `under`, the character it is on.
 fn print_cursor(under: char, x: usize, y: usize) {

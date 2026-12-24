@@ -763,6 +763,8 @@ message OpenCustomContextMenuPayload {
   repeated api.event.ContextMenuEntry entries = 1;
   uint32 line = 2;
   uint32 column = 3;
+  // the plugin pane that line and column are in (else the plugin's own)
+  optional uint32 pane = 4;
 }
 
 message OpenPluginPopupPayload {

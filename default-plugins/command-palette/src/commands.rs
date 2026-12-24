@@ -34,6 +34,8 @@ pub enum CommandKind {
     Pick(Picker),
     // the form that creates an AI task
     NewTask,
+    // the AI tasks as cards: to do, running, review
+    TaskBoard,
     ShowClaudeUsage,
     // the bridge to the Zellij Remote apps, see `remote`
     Remote(RemoteCommand),
@@ -48,8 +50,14 @@ pub enum CommandKind {
 
 /// The built-in keybinding presets: the palette's command, and the preset's name in the config.
 pub const KEYBIND_PRESETS: &[(&str, &str)] = &[
-    ("Use the Default keybinding preset (Ctrl p, Ctrl t... reach the modes)", "default"),
-    ("Use the Unlock first keybinding preset (Ctrl g, then p, t...)", "unlock-first"),
+    (
+        "Use the Default keybinding preset (Ctrl p, Ctrl t... reach the modes)",
+        "default",
+    ),
+    (
+        "Use the Unlock first keybinding preset (Ctrl g, then p, t...)",
+        "unlock-first",
+    ),
 ];
 
 impl CommandKind {
@@ -58,6 +66,7 @@ impl CommandKind {
     pub fn message(&self) -> Option<&'static str> {
         match self {
             CommandKind::NewTask => Some(NEW_TASK_MESSAGE),
+            CommandKind::TaskBoard => Some(TASK_BOARD_MESSAGE),
             CommandKind::ShowClaudeUsage => Some(SHOW_CLAUDE_USAGE_MESSAGE),
             CommandKind::OpenYazi => Some(OPEN_YAZI_MESSAGE),
             CommandKind::OpenLazygit => Some(OPEN_LAZYGIT_MESSAGE),
@@ -97,6 +106,7 @@ pub fn is_pages_message(name: &str) -> bool {
         SHOW_CPU_MESSAGE,
         SHOW_MEMORY_MESSAGE,
         NEW_TASK_MESSAGE,
+        TASK_BOARD_MESSAGE,
         SHOW_CLAUDE_USAGE_MESSAGE,
         BRIDGE_STATUS_MESSAGE,
         START_BRIDGE_MESSAGE,
@@ -167,6 +177,8 @@ pub const SHOW_MEMORY_MESSAGE: &str = "show_memory";
 pub const OPEN_FILES_MESSAGE: &str = "open_files";
 /// The name of the message that opens the form creating an AI task.
 pub const NEW_TASK_MESSAGE: &str = "new_ai_task";
+/// The task board (the AI tasks as cards: to do, running, review) of the pages' plugin.
+pub const TASK_BOARD_MESSAGE: &str = "show_task_board";
 /// The name of the message that shows Claude Code's `/usage` (eg. when the Claude usage meters
 /// are clicked).
 pub const SHOW_CLAUDE_USAGE_MESSAGE: &str = "show_claude_usage";
@@ -526,6 +538,11 @@ pub fn all() -> Vec<Command> {
         kind: CommandKind::NewTask,
     });
     commands.push(Command {
+        name: "Show AI task board (to do, running, review)",
+        category: "ai",
+        kind: CommandKind::TaskBoard,
+    });
+    commands.push(Command {
         name: "Show Claude usage",
         category: "ai",
         kind: CommandKind::ShowClaudeUsage,
@@ -683,6 +700,7 @@ mod tests {
         }
         for message in [
             NEW_TASK_MESSAGE,
+            TASK_BOARD_MESSAGE,
             SHOW_CLAUDE_USAGE_MESSAGE,
             OPEN_YAZI_MESSAGE,
             OPEN_LAZYGIT_MESSAGE,

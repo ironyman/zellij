@@ -25,6 +25,7 @@ const CLAIMS_DIR: &str = "/cache/ai_task_runs";
 pub const MISSED_AFTER_SECONDS: u64 = 10 * 60;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Task {
     pub id: u64,
     pub prompt: String,
@@ -47,6 +48,12 @@ pub struct Task {
     pub finished_before: bool,
     // tell about every turn Claude finishes, not only the first one
     pub notify_every_turn: bool,
+    // on the task board (see `board`): the worktree it runs in, its branch, and the repository
+    // it was made in (its main worktree); and whether it was archived (off the board)
+    pub worktree: Option<String>,
+    pub branch: Option<String>,
+    pub repo: Option<String>,
+    pub archived: bool,
 }
 
 /// How a run of a task is going.
@@ -434,6 +441,8 @@ pub struct TaskForm {
     pub prompt_width: usize,
     // opened from the task list, so going back returns there
     pub from_list: bool,
+    // opened from the task board: going back (and saving) returns there
+    pub to_board: bool,
 }
 
 impl TaskForm {
@@ -451,6 +460,7 @@ impl TaskForm {
             field: Field::Prompt,
             prompt_width: 40,
             from_list,
+            to_board: false,
         }
     }
     pub fn edit(task: &Task, now: u64, offset: i32, from_list: bool) -> Self {
@@ -636,6 +646,10 @@ pub fn upsert(tasks: &mut Vec<Task>, task: Task) {
                 run_status: existing.run_status,
                 run_updated: existing.run_updated,
                 finished_before: existing.finished_before,
+                worktree: existing.worktree.take(),
+                branch: existing.branch.take(),
+                repo: existing.repo.take(),
+                archived: existing.archived,
                 ..task
             }
         },
@@ -781,6 +795,18 @@ pub fn to_kdl(tasks: &[Task]) -> String {
         if task.notify_every_turn {
             kdl.push_str("    notify_every_turn true\n");
         }
+        for (key, value) in [
+            ("worktree", &task.worktree),
+            ("branch", &task.branch),
+            ("repo", &task.repo),
+        ] {
+            if let Some(value) = value {
+                kdl.push_str(&format!("    {} {}\n", key, string(value)));
+            }
+        }
+        if task.archived {
+            kdl.push_str("    archived true\n");
+        }
         kdl.push_str("}\n");
     }
     kdl
@@ -842,6 +868,13 @@ pub fn from_kdl(kdl: &str) -> Result<Vec<Task>, String> {
                 .unwrap_or(false),
             notify_every_turn: children
                 .get_arg("notify_every_turn")
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false),
+            worktree: text("worktree"),
+            branch: text("branch"),
+            repo: text("repo"),
+            archived: children
+                .get_arg("archived")
                 .and_then(|value| value.as_bool())
                 .unwrap_or(false),
         });
@@ -1323,6 +1356,10 @@ mod tests {
                 run_updated: Some(NOW + 60),
                 finished_before: true,
                 notify_every_turn: true,
+                worktree: Some("C:/Users/me/repo/.wt/say-hi".to_owned()),
+                branch: Some("say-hi".to_owned()),
+                repo: Some("C:/Users/me/repo".to_owned()),
+                archived: true,
             },
             Task {
                 id: 3,

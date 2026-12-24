@@ -794,6 +794,10 @@ impl Screen {
         let Ok(tab) = self.get_active_tab(client_id) else {
             return;
         };
+        // (the AI agents that aren't installed)
+        let entries = crate::ai_agents::entries_with_installed_agents(entries, |agent| {
+            crate::ai_agents::command_for(agent).is_some()
+        });
         let context = ContextMenuContext {
             kind: ContextMenuKind::Bar,
             pane_id: None,
@@ -1849,7 +1853,9 @@ mod tests {
             ),
             ContextMenuEntry::item(
                 "Undock",
-                vec![ContextMenuAction::Action(Action::UndockPane { pane_id: None })],
+                vec![ContextMenuAction::Action(Action::UndockPane {
+                    pane_id: None,
+                })],
             ),
         ];
         let labels = |entries: Vec<ContextMenuEntry>| -> Vec<String> {

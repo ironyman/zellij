@@ -139,12 +139,11 @@ pub use super::generated_api::api::{
         ScrollToBottomInPaneIdPayload, ScrollToTopInPaneIdPayload, ScrollUpInPaneIdPayload,
         SendKeyToSessionPanePayload, SessionListSnapshot as ProtobufSessionListSnapshot,
         SessionPanePayload, SetCliPipeExitCodePayload, SetCollapsedSlotPayload,
-        SetSlotRightClicksPayload,
         SetFloatingPanePinnedPayload, SetLiveViewInputPayload, SetLiveViewPayload,
         SetOverlaidSlotPayload, SetPaneBorderStylePayload, SetPaneBorderlessPayload,
         SetPaneColorPayload, SetPaneFrameStylePayload as ProtobufSetPaneFrameStylePayload,
         SetPaneRegexHighlightsPayload, SetPopupSizePayload, SetSelectableSlotPayload,
-        SetSelfCollapsedPayload, SetSelfMouseSelectionSupportPayload,
+        SetSelfCollapsedPayload, SetSelfMouseSelectionSupportPayload, SetSlotRightClicksPayload,
         SetSoftKeyboardPayload as ProtobufSetSoftKeyboardPayload, SetTimeoutPayload,
         ShowCursorPayload, ShowFloatingPanesPayload as ProtobufShowFloatingPanesPayload,
         ShowFloatingPanesResponse as ProtobufShowFloatingPanesResponse, ShowPaneWithIdPayload,
@@ -2683,6 +2682,7 @@ impl TryFrom<ProtobufPluginCommand> for PluginCommand {
                         )?,
                         line: payload.line as usize,
                         column: payload.column as usize,
+                        pane: payload.pane,
                     })
                 },
                 _ => Err("Mismatched payload for OpenCustomContextMenu"),
@@ -4957,10 +4957,9 @@ impl TryFrom<PluginCommand> for ProtobufPluginCommand {
             }),
             PluginCommand::SetSlotRightClicks(slot_id, handled) => Ok(ProtobufPluginCommand {
                 name: CommandName::SetSlotRightClicks as i32,
-                payload: Some(Payload::SetSlotRightClicksPayload(SetSlotRightClicksPayload {
-                    slot_id,
-                    handled,
-                })),
+                payload: Some(Payload::SetSlotRightClicksPayload(
+                    SetSlotRightClicksPayload { slot_id, handled },
+                )),
             }),
             PluginCommand::SetCollapsedSlot(slot_id, collapsed) => Ok(ProtobufPluginCommand {
                 name: CommandName::SetCollapsedSlot as i32,
@@ -4994,6 +4993,7 @@ impl TryFrom<PluginCommand> for ProtobufPluginCommand {
                 entries,
                 line,
                 column,
+                pane,
             } => Ok(ProtobufPluginCommand {
                 name: CommandName::OpenCustomContextMenu as i32,
                 payload: Some(Payload::OpenCustomContextMenuPayload(
@@ -5003,6 +5003,7 @@ impl TryFrom<PluginCommand> for ProtobufPluginCommand {
                         )?,
                         line: line as u32,
                         column: column as u32,
+                        pane,
                     },
                 )),
             }),

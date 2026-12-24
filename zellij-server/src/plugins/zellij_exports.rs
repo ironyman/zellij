@@ -481,10 +481,11 @@ fn open_custom_context_menu(
     entries: Vec<ContextMenuEntry>,
     line: usize,
     column: usize,
+    pane: Option<u32>,
 ) {
     env.senders
         .send_to_screen(ScreenInstruction::OpenCustomContextMenuFromPlugin {
-            plugin_id: self_pane_id(env),
+            plugin_id: pane.unwrap_or_else(|| self_pane_id(env)),
             client_id: acting_client(env),
             entries,
             line,
@@ -909,7 +910,8 @@ fn host_run_plugin_command(mut caller: Caller<'_, PluginEnv>) {
                         entries,
                         line,
                         column,
-                    } => open_custom_context_menu(env, entries, line, column),
+                        pane,
+                    } => open_custom_context_menu(env, entries, line, column, pane),
                     PluginCommand::OpenPluginPopup {
                         plugin_url,
                         configuration,

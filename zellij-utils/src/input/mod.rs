@@ -87,6 +87,7 @@ mod not_wasm {
             tab_attention_style: None,
             ai_notifications_focused_pane: None,
             sticky_pinned_panes: None,
+            ai_agents: vec![],
         }
     }
 

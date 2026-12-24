@@ -956,10 +956,31 @@ pub fn open_context_menu(target: ContextMenuTarget, line: usize, column: usize) 
 /// Opens the context menu with these entries, at `line` and `column` of the plugin's pane (eg.
 /// where it was right clicked).
 pub fn open_custom_context_menu(entries: Vec<ContextMenuEntry>, line: usize, column: usize) {
+    open_custom_context_menu_with_pane(entries, line, column, None);
+}
+
+/// Like `open_custom_context_menu`, at `line` and `column` of `pane` (one of a shared plugin's
+/// panes: its slot), eg. a menu opened as the plugin handles a message.
+pub fn open_custom_context_menu_in(
+    pane: u32,
+    entries: Vec<ContextMenuEntry>,
+    line: usize,
+    column: usize,
+) {
+    open_custom_context_menu_with_pane(entries, line, column, Some(pane));
+}
+
+fn open_custom_context_menu_with_pane(
+    entries: Vec<ContextMenuEntry>,
+    line: usize,
+    column: usize,
+    pane: Option<u32>,
+) {
     let plugin_command = PluginCommand::OpenCustomContextMenu {
         entries,
         line,
         column,
+        pane,
     };
     let protobuf_plugin_command: ProtobufPluginCommand = plugin_command.try_into().unwrap();
     object_to_stdout(&protobuf_plugin_command.encode_to_vec());

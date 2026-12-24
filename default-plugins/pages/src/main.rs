@@ -1,5 +1,6 @@
 mod agent_status;
 mod agents;
+mod board;
 mod bridge_panel;
 mod changes;
 mod claude_sessions;
@@ -7,17 +8,22 @@ mod commands;
 mod dock_layouts;
 mod inbox;
 mod monitor;
+mod multiline;
 mod notify;
 mod pickers;
 mod projects;
+mod prompt_queue;
 mod remote;
 mod repos;
+mod review;
 mod settings;
 mod tasks;
 mod text_edit;
 mod text_search;
 mod timers;
 mod usage;
+mod worktree_form;
+mod worktrees;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -90,6 +96,15 @@ enum View {
     },
     // the CPU and Memory pages: a task manager, see `monitor`
     Monitor(monitor::Monitor),
+    // the prompts queued for an agent's pane, see `prompt_queue`
+    PromptQueue(prompt_queue::QueueView),
+    // a review of a repository's changes: comments on lines, sent to its agent (see `review`)
+    Review(review::ReviewView),
+    // the AI tasks as cards: to do, running, review (see `board`)
+    Board(board::BoardView),
+    // an agent to open in a new worktree (and branch): which one, the branch, a first prompt;
+    // or the branch of a card of the task board (see `worktree_form`)
+    NewWorktree(Box<worktree_form::Form>),
     // whether to delete these conversations (agent, id, title): <y> deletes them
     AgentDelete {
         conversations: Vec<(String, String, String)>,
@@ -241,6 +256,9 @@ enum MenuAction {
     AgentOpenTranscriptFolder,
     AgentDelete,
     AgentDeleteShown,
+    // an AI agent in the folder of the entry (a project, or an agent's): see `MenuAt`
+    OpenAgent,
+    NewWorktreeForAgent,
 }
 
 /// What adding up the stats of a Claude session (see `claude_sessions::start_stats`) came to.
@@ -480,6 +498,23 @@ struct State {
     git_changes_started: Option<(String, u64)>,
     // the AI agents in panes, for the "Agent status" page (see `agent_status`)
     agent_status: agent_status::AgentStatus,
+    // the prompts queued for agents' panes
+    prompt_queues: prompt_queue::Queues,
+    // the queue pages are to be drawn again (after the event)
+    prompt_queues_changed: bool,
+    // the review comments (read when a review first opens), and the diffs reviewed (by
+    // repository), read again regularly while shown
+    review_comments: Option<review::Comments>,
+    review_diffs: BTreeMap<String, review::RepoDiff>,
+    review_turns: Regular,
+    // worktrees of archived cards to remove once their agent's pane is closed (a folder a
+    // process runs in can't be removed on Windows): (repository, worktree, branch, when, tries)
+    pending_removals: Vec<(String, String, Option<String>, Instant, u32)>,
+    // the AI agents that are installed (their names, see `ModeInfo::ai_agents`)
+    ai_agents: Vec<String>,
+    // the first prompts of agents opened in new worktrees, for when they're ready: (worktree,
+    // prompt, since, the agents' panes then: the new one is another)
+    first_prompts: Vec<(String, String, Instant, BTreeSet<u32>)>,
     // how that page puts them together, and its folded sections (the keys of their headers)
     agent_status_grouping: agent_status::Grouping,
     agent_status_folded: std::collections::BTreeSet<String>,
@@ -606,6 +641,14 @@ impl Default for State {
             right_click_slots: BTreeSet::new(),
             git_changes_started: None,
             agent_status: agent_status::AgentStatus::default(),
+            prompt_queues: prompt_queue::Queues::default(),
+            prompt_queues_changed: false,
+            review_comments: None,
+            review_diffs: BTreeMap::new(),
+            review_turns: Regular::every(review::REFRESH_EVERY),
+            pending_removals: vec![],
+            ai_agents: vec![],
+            first_prompts: vec![],
             agent_status_grouping: agent_status::Grouping::default(),
             agent_status_folded: std::collections::BTreeSet::new(),
             agent_status_frame: 0,
@@ -756,7 +799,20 @@ impl ZellijSharedPlugin for State {
         response
     }
     fn update(&mut self, event: Event, context: EventContext) -> RenderResponse {
-        let response = self.handle_event(event, context);
+        let mut response = self.handle_event(event, context);
+        if std::mem::take(&mut self.prompt_queues_changed) {
+            response = response.merge(self.prompt_queue_slots());
+        }
+        // (the board follows the tasks and their agents)
+        let boards: Vec<SlotId> = self
+            .panels
+            .iter()
+            .filter(|(_, panel)| matches!(panel.view, View::Board(_)))
+            .map(|(slot_id, _)| *slot_id)
+            .collect();
+        if !boards.is_empty() {
+            response = response.merge(RenderResponse::Slots(boards));
+        }
         self.sync_editing_lock();
         self.sync_right_clicks();
         self.sync_system_detail_watch();
@@ -830,6 +886,16 @@ impl State {
         if self.agent_status_in_view() {
             next = next.min(self.agent_status_turns.next(now));
         }
+        if self.review_open() {
+            next = next.min(self.review_turns.next(now));
+        }
+        if let Some(due) = self.pending_removals.iter().map(|removal| removal.3).min() {
+            next = next.min(due);
+        }
+        if let Some(due_ms) = self.prompt_queues.next_due_ms() {
+            let after = due_ms.saturating_sub(prompt_queue::now_ms());
+            next = next.min(now + Duration::from_millis(after));
+        }
         if let Some(after) = self.wake_up.ask(now, next) {
             set_timeout(after.as_secs_f64());
         }
@@ -843,6 +909,13 @@ impl State {
         if self.bridge_panel_open() && self.bridge_panel_turns.take_due(now) {
             self.read_bridge_status();
         }
+        if self.run_prompt_queues() {
+            self.render_prompt_queues();
+        }
+        if self.review_open() && self.review_turns.take_due(now) {
+            self.refresh_reviews();
+        }
+        self.remove_due_worktrees();
         if self.agents_page_open() || self.picker_open(Picker::Repos) {
             self.refresh_agents();
         }
@@ -853,8 +926,7 @@ impl State {
             self.refresh_git_changes();
         }
         // (the spinner of the working agents turns, the times go on)
-        let status_slots = if self.agent_status_in_view() && self.agent_status_turns.take_due(now)
-        {
+        let status_slots = if self.agent_status_in_view() && self.agent_status_turns.take_due(now) {
             self.agent_status_frame = self.agent_status_frame.wrapping_add(1);
             self.render_picking(&[Picker::Status])
         } else {
@@ -904,10 +976,12 @@ impl State {
     /// keys zellij binds - like Ctrl s, which goes to scroll mode - reach the editor rather than
     /// running their actions. Back to the base mode once nothing is edited anymore.
     fn sync_editing_lock(&mut self) {
-        let editing = self
-            .panels
-            .values()
-            .any(|panel| matches!(panel.view, View::TaskForm(_)));
+        let editing = self.panels.values().any(|panel| {
+            // (a prompt queued is edited: Zellij's keys are for its page, eg. Ctrl s saves)
+            matches!(panel.view, View::TaskForm(_) | View::NewWorktree(_))
+                || matches!(&panel.view, View::PromptQueue(view) if view.editing.is_some())
+                || matches!(&panel.view, View::Review(view) if view.editing.is_some())
+        });
         if editing != self.editing_lock {
             let mode = if editing {
                 InputMode::Locked
@@ -987,21 +1061,21 @@ impl State {
             commands::SHOW_MEMORY_MESSAGE => Some(monitor::Tab::Memory),
             _ => None,
         };
-        let (kind, view) =
-            if let Some(picker) = Picker::from_message(name).filter(|p| p.in_pages()) {
-                (PaneKind::Page(picker), Some(View::Pick(picker)))
-            } else if let Some(tab) = monitor_tab {
-                (
-                    PaneKind::Monitor,
-                    Some(View::Monitor(monitor::Monitor::new(tab))),
-                )
-            } else if name == commands::BRIDGE_STATUS_MESSAGE {
-                (PaneKind::Bridge, Some(View::Bridge))
-            } else if name == commands::OPEN_FILES_MESSAGE {
-                (PaneKind::Files, None)
-            } else {
-                return None;
-            };
+        let (kind, view) = if let Some(picker) = Picker::from_message(name).filter(|p| p.in_pages())
+        {
+            (PaneKind::Page(picker), Some(View::Pick(picker)))
+        } else if let Some(tab) = monitor_tab {
+            (
+                PaneKind::Monitor,
+                Some(View::Monitor(monitor::Monitor::new(tab))),
+            )
+        } else if name == commands::BRIDGE_STATUS_MESSAGE {
+            (PaneKind::Bridge, Some(View::Bridge))
+        } else if name == commands::OPEN_FILES_MESSAGE {
+            (PaneKind::Files, None)
+        } else {
+            return None;
+        };
         if kind == PaneKind::Bridge {
             self.read_bridge_status();
         }
@@ -1278,7 +1352,10 @@ impl State {
             }
         }
         let waiting = self.pending_files_dock.is_some()
-            || self.panels.values().any(|panel| panel.dock_on_start.is_some());
+            || self
+                .panels
+                .values()
+                .any(|panel| panel.dock_on_start.is_some());
         if !waiting {
             self.refocus_after_dock = None;
         }
@@ -1343,9 +1420,7 @@ impl State {
                         run_action(Action::ToggleDock { side }, BTreeMap::new());
                     }
                 },
-                Apply::ToggleDock(side) => {
-                    run_action(Action::ToggleDock { side }, BTreeMap::new())
-                },
+                Apply::ToggleDock(side) => run_action(Action::ToggleDock { side }, BTreeMap::new()),
                 Apply::Open(side) => {
                     let view = Self::view_of_kind(placement.kind);
                     self.open_kind(placement.kind, view, None, Some(side));
@@ -1420,6 +1495,7 @@ impl State {
                 self.top_bar_style = mode_info.top_bar_style;
                 self.compact_tabs = mode_info.compact_tabs;
                 self.task_manager = mode_info.task_manager;
+                self.ai_agents = mode_info.ai_agents;
                 self.bottom_bar_style = mode_info.bottom_bar_style;
                 self.shell_integration = mode_info.shell_integration;
                 self.shell_integration_args = mode_info.shell_integration_args;
@@ -1434,6 +1510,20 @@ impl State {
             Event::RunCommandResult(exit_code, stdout, stderr, context) => {
                 if notify::handle_result(exit_code, &context) {
                     return RenderResponse::Nothing;
+                }
+                if let Some(outcome) =
+                    worktrees::handle_result(exit_code, &stdout, &stderr, &context)
+                {
+                    return self.worktrees_outcome(outcome);
+                }
+                if let Some(outcome) = review::handle_result(
+                    exit_code,
+                    &stdout,
+                    &stderr,
+                    &context,
+                    &mut self.review_diffs,
+                ) {
+                    return self.review_outcome(outcome);
                 }
                 if self.repos.handle_result(exit_code, &stdout, &context) {
                     self.resolve_repos();
@@ -1595,8 +1685,14 @@ impl State {
                 self.ensure_usable_size(&pane_manifest);
                 self.ensure_titles(&pane_manifest);
                 self.notify_agent_turns(&pane_manifest);
-                self.agent_status.update(&pane_manifest);
+                let agents_changed = self.agent_status.update(&pane_manifest);
                 self.pane_manifest = pane_manifest;
+                if agents_changed {
+                    self.hand_first_prompts();
+                }
+                if agents_changed && self.run_prompt_queues() {
+                    self.render_prompt_queues();
+                }
                 self.dock_opened_panels();
                 if !self.dock_layout_applied && !self.tabs.is_empty() {
                     self.dock_layout_applied = true;
@@ -1772,18 +1868,20 @@ impl State {
             coordinates: match self.handed_over_place.take() {
                 // (docked as it opens, never drawn floating; `dock_opened_panels` docks it if
                 // it isn't)
-                _ if self.pending_dock.is_some() => self.pending_dock.map(|side| {
-                    FloatingPaneCoordinates {
+                _ if self.pending_dock.is_some() => {
+                    self.pending_dock.map(|side| FloatingPaneCoordinates {
                         dock: Some(side),
                         ..self.dock_coordinates(side).unwrap_or_default()
-                    }
-                }),
+                    })
+                },
                 Some(place) => {
                     self.opening_place = Some(place);
                     place.coordinates()
                 },
-                // (a task manager shows a lot)
-                None if matches!(view, View::Monitor(_)) => self.large_pane_coordinates(),
+                // (a task manager, a review show a lot)
+                None if matches!(view, View::Monitor(_) | View::Review(_)) => {
+                    self.large_pane_coordinates()
+                },
                 None => self.palette_coordinates(),
             },
             no_focus: false,
@@ -1828,6 +1926,42 @@ impl State {
     /// The messages that open the pages, or run what they do (see `commands`).
     fn handle_page_message(&mut self, pipe_message: PipeMessage) -> RenderResponse {
         let name = pipe_message.name.as_str();
+        if name == commands::TASK_BOARD_MESSAGE {
+            let large = self.large_pane_rect();
+            if let (Some(place), Some((x, y, width, height))) =
+                (self.handed_over_place.as_mut(), large)
+            {
+                (place.x, place.y, place.width, place.height) = (x, y, width, height);
+            }
+            return self.open_from_mode(
+                View::Board(board::BoardView::default()),
+                None,
+                Some(self.input_mode),
+            );
+        }
+        if name == commands::REVIEW_MESSAGE {
+            if let Some(cwd) = pipe_message.args.get("cwd") {
+                self.open_review(cwd);
+            }
+            return RenderResponse::Nothing;
+        }
+        if name == commands::QUEUE_PROMPTS_MESSAGE {
+            let args = &pipe_message.args;
+            if let Some(pane_id) = args.get("pane").and_then(|pane| pane.parse().ok()) {
+                let title = args.get("title").cloned().unwrap_or_default();
+                self.open_prompt_queue(pane_id, title);
+            }
+            return RenderResponse::Nothing;
+        }
+        if name == commands::AGENT_MENU_MESSAGE {
+            let args = &pipe_message.args;
+            if let (Some(step), Some(cwd), Some(at)) =
+                (args.get("step"), args.get("cwd"), MenuAt::from_args(args))
+            {
+                self.agent_menu_step(step, cwd, at);
+            }
+            return RenderResponse::Nothing;
+        }
         if let Some(response) = self.meter_click(name, &pipe_message.args) {
             return response;
         }
@@ -1952,8 +2086,7 @@ impl State {
             self.do_bridge_action(slot_id, panel, action);
             return true;
         }
-        if let (View::Monitor(monitor), Mouse::LeftClick(line, column)) = (&mut panel.view, mouse)
-        {
+        if let (View::Monitor(monitor), Mouse::LeftClick(line, column)) = (&mut panel.view, mouse) {
             let outcome = monitor.click(line, column);
             if outcome != monitor::Outcome::Nothing {
                 return self.monitor_outcome(slot_id, panel, outcome);
@@ -1965,8 +2098,54 @@ impl State {
         if let Some((line, column)) = mouse.position() {
             panel.pointer = Some((line as isize, column));
         }
+        if let View::Board(view) = &mut panel.view {
+            return match mouse {
+                Mouse::LeftClick(line, column) => view.click(line.max(0) as usize, column),
+                Mouse::DoubleClick(line, column) => {
+                    if view.click(line.max(0) as usize, column) {
+                        let columns = self.board_cards();
+                        let enter = KeyWithModifier::new(BareKey::Enter);
+                        let action = view.handle_key(&enter, &columns);
+                        self.board_action(slot_id, panel, action);
+                    }
+                    true
+                },
+                _ => false,
+            };
+        }
+        if let View::Review(view) = &mut panel.view {
+            let empty = review::RepoDiff::default();
+            let diff = self.review_diffs.get(&view.root).unwrap_or(&empty);
+            let empty_comments = review::Comments::default();
+            let comments = self.review_comments.as_ref().unwrap_or(&empty_comments);
+            return match mouse {
+                Mouse::LeftClick(line, _) => {
+                    view.click(line.max(0) as usize, false, diff, comments)
+                },
+                Mouse::Hold(line, _) => view.click(line.max(0) as usize, true, diff, comments),
+                Mouse::ScrollUp(_) | Mouse::ScrollDown(_) => {
+                    let step = if matches!(mouse, Mouse::ScrollUp(_)) {
+                        'k'
+                    } else {
+                        'j'
+                    };
+                    let mut comments = self.review_comments.take().unwrap_or_default();
+                    for _ in 0..3 {
+                        view.handle_key(
+                            &KeyWithModifier::new(BareKey::Char(step)),
+                            diff,
+                            &mut comments,
+                            &[],
+                        );
+                    }
+                    self.review_comments = Some(comments);
+                    true
+                },
+                _ => false,
+            };
+        }
         if panel.view == View::Pick(Picker::Status) {
-            if let Some(handled) = self.agent_status_mouse(panel, mouse) {
+            if let Some(handled) = self.agent_status_mouse(slot_id, panel, mouse) {
                 return handled;
             }
         }
@@ -2098,6 +2277,37 @@ impl State {
         } = panel.view
         {
             return self.handle_agent_filters_key(slot_id, panel, row, back_selected, &key);
+        }
+        if let View::NewWorktree(_) = &panel.view {
+            return self.handle_new_worktree_key(slot_id, panel, &key);
+        }
+        if let View::Review(_) = &panel.view {
+            return self.handle_review_key(slot_id, panel, &key);
+        }
+        if let View::Board(_) = &panel.view {
+            return self.handle_board_key(slot_id, panel, &key);
+        }
+        if let View::PromptQueue(view) = &mut panel.view {
+            match view.handle_key(&mut self.prompt_queues, &key) {
+                prompt_queue::Outcome::Close => close(slot_id),
+                prompt_queue::Outcome::SendNow => {
+                    let pane_id = view.pane_id;
+                    match self.prompt_queues.send_now(pane_id, prompt_queue::now_ms()) {
+                        Some(write) => {
+                            write_chars_to_pane_id(&write.chars, PaneId::Terminal(write.pane_id));
+                            self.set_wake_up();
+                        },
+                        None => self.status = Some(Status::Error("nothing queued".to_owned())),
+                    }
+                },
+                prompt_queue::Outcome::Unhandled => return false,
+                prompt_queue::Outcome::Nothing | prompt_queue::Outcome::Changed => {},
+            }
+            // (a prompt queued for an idle agent goes now)
+            self.run_prompt_queues();
+            // (its other pages show the same queue)
+            self.render_prompt_queues();
+            return true;
         }
         if let View::AgentDetails {
             agent,
@@ -2304,6 +2514,17 @@ impl State {
                 }
             }
             match key.bare_key {
+                // a review of the changes: comments on lines, for the agent
+                BareKey::Char('r')
+                    if key.has_only_modifiers(&[KeyModifier::Alt])
+                        && panel.changes_commit.is_none() =>
+                {
+                    if let Some(repo) = self.git_changes.as_ref() {
+                        let folder = repo.root_folder().to_owned();
+                        self.open_review(&folder);
+                    }
+                    return true;
+                },
                 BareKey::Char('c')
                     if key.has_only_modifiers(&[KeyModifier::Alt])
                         && panel.changes_commit.is_none() =>
@@ -2381,6 +2602,13 @@ impl State {
                     return true;
                 }
             }
+        }
+        if panel.view == View::Pick(Picker::Tasks)
+            && key.bare_key == BareKey::Char('b')
+            && key.has_only_modifiers(&[KeyModifier::Alt])
+        {
+            set_view(slot_id, panel, View::Board(board::BoardView::default()));
+            return true;
         }
         if panel.view == View::Pick(Picker::Status) {
             // by what they need, or by tab
@@ -2519,6 +2747,10 @@ impl State {
             | View::AgentFilters { .. }
             | View::AgentDetails { .. }
             | View::AgentDelete { .. }
+            | View::NewWorktree(_)
+            | View::PromptQueue(_)
+            | View::Review(_)
+            | View::Board(_)
             | View::Monitor(_)
             | View::Menu(_) => 0,
             View::Pick(picker) => self.picker_matches(*picker, panel).len(),
@@ -2593,6 +2825,10 @@ impl State {
             | View::AgentFilters { .. }
             | View::AgentDetails { .. }
             | View::AgentDelete { .. }
+            | View::NewWorktree(_)
+            | View::PromptQueue(_)
+            | View::Review(_)
+            | View::Board(_)
             | View::Monitor(_)
             | View::Menu(_) => {},
         }
@@ -2650,6 +2886,12 @@ impl State {
                 ),
                 ("Details", "Ctrl d", MenuAction::ProjectDetails),
                 ("Forget", "Ctrl x", MenuAction::ForgetProject),
+                ("Open an agent here ›", "", MenuAction::OpenAgent),
+                (
+                    "Open an agent in a new worktree…",
+                    "",
+                    MenuAction::NewWorktreeForAgent,
+                ),
             ],
             MenuOf::Item(Target::Agent { agent, id }) => {
                 return self.agent_menu_entries(agent, id);
@@ -2763,11 +3005,20 @@ impl State {
                 MenuAction::AgentOnlyAgent | MenuAction::AgentOnlyFolder => {
                     self.toggle_agent_filter(panel, &entry, action)
                 },
+                MenuAction::OpenAgent | MenuAction::NewWorktreeForAgent => {
+                    if let Some(cwd) = entry.cwd.clone() {
+                        self.agent_menu_from_page(slot_id, panel, action, &cwd);
+                    }
+                },
                 _ => {},
             }
             return;
         }
         match (action, project) {
+            (MenuAction::OpenAgent | MenuAction::NewWorktreeForAgent, Some(path)) => {
+                self.leave_menu(slot_id, panel, &menu);
+                self.agent_menu_from_page(slot_id, panel, action, &path);
+            },
             (MenuAction::OpenProject(app), Some(path)) => {
                 close(slot_id);
                 open_project(&path, app);
@@ -3295,6 +3546,36 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             self.render_footer(panel, rows, cols);
             return;
         }
+        if let View::PromptQueue(view) = &mut panel.view {
+            view.render(&self.prompt_queues, rows, cols);
+            self.render_footer(panel, rows, cols);
+            return;
+        }
+        if let View::Board(view) = &mut panel.view {
+            let columns = self.board_cards();
+            view.render(&columns, rows.saturating_sub(1), cols);
+            self.render_footer(panel, rows, cols);
+            return;
+        }
+        if let View::Review(view) = &mut panel.view {
+            let agents = self.review_agents();
+            let empty = review::Comments::default();
+            view.render(
+                self.review_diffs.get(&view.root),
+                self.review_comments.as_ref().unwrap_or(&empty),
+                &agents,
+                rows,
+                cols,
+            );
+            self.render_footer(panel, rows, cols);
+            return;
+        }
+        if let View::NewWorktree(form) = &mut panel.view {
+            let agents = installed_agents(&self.ai_agents);
+            form.render(&agents, rows.saturating_sub(1), cols);
+            self.render_footer(panel, rows, cols);
+            return;
+        }
         self.render_header(panel, cols);
         render_input(panel, cols);
         let list_height = rows.saturating_sub(4);
@@ -3310,6 +3591,10 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             | View::AgentFilters { .. }
             | View::AgentDetails { .. }
             | View::AgentDelete { .. }
+            | View::NewWorktree(_)
+            | View::PromptQueue(_)
+            | View::Review(_)
+            | View::Board(_)
             | View::Monitor(_)
             | View::Menu(_) => {},
         }
@@ -3630,6 +3915,13 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                         "<↑↓> select  <←→> change  <Space> on/off (columns)  <Enter> back  <Esc> back"
                     },
                     View::AgentDelete { .. } => "<y> delete  <Esc> cancel",
+                    View::NewWorktree(ref form) => form.hints(),
+                    View::PromptQueue(ref view) => view.hints(),
+                    View::Review(ref view) => view.hints(),
+                    View::Board(ref view) => {
+                        pick_hints = view.hints(&self.board_cards()).to_owned();
+                        pick_hints.as_str()
+                    },
                     View::AgentDetails { .. } => {
                         "<Enter> preview  <Ctrl Enter> go to/resume  <Ctrl r> resume/fork  <Esc> back"
                     },
@@ -3744,10 +4036,9 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 .map(|(_, item)| item)
                 .collect(),
             Picker::Projects => projects::items(&self.projects, panel.project_sort, tasks::now()),
-            Picker::Repos => {
-                self.repos
-                    .items(&self.repo_activity(), &self.projects, tasks::now())
-            },
+            Picker::Repos => self
+                .repos
+                .items(&self.repo_activity(), &self.projects, tasks::now()),
             Picker::Agents => self.agent_items(panel),
             Picker::Changes => self
                 .git_changes
@@ -3925,7 +4216,709 @@ dd bs=1 count=1 >/dev/null 2>&1"#
     /// The buttons of the "Agent status" page ([Remote] in its header, and the one that opens the
     /// git repos when there are no agents), and the menu of an agent on a right click. None when
     /// the mouse event is for the rest of the page.
-    fn agent_status_mouse(&mut self, panel: &mut Panel, mouse: Mouse) -> Option<bool> {
+    /// The cards of the task board.
+    fn board_cards(&self) -> [Vec<board::Card>; 3] {
+        let session = self.session_name.clone();
+        board::cards(
+            &self.tasks,
+            |task| {
+                // (its agent's state, when its pane is in this session)
+                let pane = task.last_pane?;
+                if task.last_session != session {
+                    return None;
+                }
+                self.agent_status.state(pane)
+            },
+            tasks::now(),
+            self.utc_offset(),
+        )
+    }
+    fn handle_board_key(
+        &mut self,
+        slot_id: SlotId,
+        panel: &mut Panel,
+        key: &KeyWithModifier,
+    ) -> bool {
+        let columns = self.board_cards();
+        let View::Board(view) = &mut panel.view else {
+            return false;
+        };
+        let action = view.handle_key(key, &columns);
+        if action == board::Action::Unhandled {
+            return false;
+        }
+        self.board_action(slot_id, panel, action);
+        true
+    }
+    fn board_action(&mut self, slot_id: SlotId, panel: &mut Panel, action: board::Action) {
+        let task_of =
+            |state: &Self, id: u64| state.tasks.iter().find(|task| task.id == id).cloned();
+        match action {
+            board::Action::Changed | board::Action::Unhandled => {},
+            board::Action::Close => close(slot_id),
+            board::Action::New => {
+                let mut form = TaskForm::new("", self.default_task_cwd(None), true);
+                form.to_board = true;
+                set_view(slot_id, panel, View::TaskForm(form));
+            },
+            board::Action::Edit(id) => {
+                if let Some(task) = task_of(self, id) {
+                    let mut form = TaskForm::edit(&task, tasks::now(), self.utc_offset(), true);
+                    form.to_board = true;
+                    set_view(slot_id, panel, View::TaskForm(form));
+                }
+            },
+            board::Action::Start(id) => self.start_card(slot_id, panel, id),
+            board::Action::Open(id) => {
+                let Some(task) = task_of(self, id) else {
+                    return;
+                };
+                let live = task.last_session == self.session_name
+                    && task
+                        .last_pane
+                        .and_then(|pane| self.terminal_pane(pane))
+                        .map_or(false, |pane| !pane.exited);
+                match (live, task.last_pane) {
+                    (true, Some(pane)) => go_to(Target::Pane(PaneId::Terminal(pane))),
+                    // (its pane is gone: an agent in its worktree, to go on)
+                    _ => {
+                        let agent = task.agent.split_whitespace().next().unwrap_or("claude");
+                        run_action(
+                            Action::NewAgentTab {
+                                agent: agent.to_owned(),
+                                cwd: Some(PathBuf::from(&task.cwd)),
+                            },
+                            BTreeMap::new(),
+                        );
+                    },
+                }
+            },
+            board::Action::Review(id) => {
+                if let Some(task) = task_of(self, id) {
+                    self.open_review(task.worktree.as_deref().unwrap_or(&task.cwd));
+                }
+            },
+            board::Action::Merge(id) => match task_of(self, id) {
+                Some(Task {
+                    repo: Some(repo),
+                    branch: Some(branch),
+                    ..
+                }) => {
+                    self.status = Some(Status::Saving(format!("merging {}", branch)));
+                    worktrees::merge(&repo, &branch, BTreeMap::new());
+                },
+                _ => {
+                    self.status = Some(Status::Error(
+                        "it has no branch of its own to merge (no worktree)".to_owned(),
+                    ))
+                },
+            },
+            board::Action::Archive {
+                id,
+                remove_worktree,
+            } => {
+                let Some(task) = task_of(self, id) else {
+                    return;
+                };
+                match tasks::update(|tasks| {
+                    if let Some(task) = tasks.iter_mut().find(|task| task.id == id) {
+                        task.archived = true;
+                    }
+                }) {
+                    Ok(tasks) => self.tasks = tasks,
+                    Err(e) => self.status = Some(Status::Error(e)),
+                }
+                if let (true, Some(repo), Some(worktree)) =
+                    (remove_worktree, task.repo.clone(), task.worktree.clone())
+                {
+                    // (its agent first: done with)
+                    let live_pane = task
+                        .last_pane
+                        .filter(|_| task.last_session == self.session_name)
+                        .filter(|pane| self.terminal_pane(*pane).is_some());
+                    let delay = match live_pane {
+                        Some(pane) => {
+                            close_terminal_pane(pane);
+                            Duration::from_millis(1500)
+                        },
+                        None => Duration::ZERO,
+                    };
+                    self.pending_removals.push((
+                        repo,
+                        worktree,
+                        task.branch.clone(),
+                        Instant::now() + delay,
+                        0,
+                    ));
+                    self.remove_due_worktrees();
+                    self.status = Some(Status::Saving("removing its worktree".to_owned()));
+                } else {
+                    self.status = Some(Status::Done("archived".to_owned()));
+                }
+            },
+        }
+    }
+    /// Removes the worktrees of archived cards that are due (see `pending_removals`).
+    fn remove_due_worktrees(&mut self) {
+        let now = Instant::now();
+        let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pending_removals)
+            .into_iter()
+            .partition(|removal| removal.3 <= now);
+        self.pending_removals = later;
+        for (repo, worktree, branch, _, tries) in due {
+            let context = BTreeMap::from([("tries".to_owned(), tries.to_string())]);
+            worktrees::remove(&repo, &worktree, branch.as_deref(), context);
+        }
+    }
+    /// Starts a card of the board: in its worktree if it has one, else asks for the name of a
+    /// new branch (and worktree) for it, in its folder's repository.
+    fn start_card(&mut self, slot_id: SlotId, panel: &mut Panel, id: u64) {
+        let Some(task) = self.tasks.iter().find(|task| task.id == id).cloned() else {
+            return;
+        };
+        if task.worktree.is_some() {
+            self.launch_task(&task, false);
+            return;
+        }
+        let form = worktree_form::Form::for_card(
+            prompt_queue::now_ms(),
+            &task.cwd,
+            task.id,
+            &task.agent,
+            &task.prompt,
+        );
+        worktrees::list(&task.cwd, form_context(&form));
+        set_view(slot_id, panel, View::NewWorktree(Box::new(form)));
+    }
+    /// Opens the page that opens an agent in a new worktree of the repository `cwd` is in, in a
+    /// pane of its own.
+    fn open_worktree_form(&mut self, cwd: &str) {
+        let agents = installed_agents(&self.ai_agents);
+        let agent = agents.first().map_or("claude", |(name, _)| name.as_str());
+        let form = worktree_form::Form::new(prompt_queue::now_ms(), cwd, agent);
+        worktrees::list(cwd, form_context(&form));
+        self.open_pane(View::NewWorktree(Box::new(form)), true);
+    }
+    /// The page of the form `id` (see `worktree_form::Form::id`), wherever it is.
+    fn worktree_form_mut(&mut self, id: u64) -> Option<(SlotId, &mut worktree_form::Form)> {
+        self.panels
+            .iter_mut()
+            .find_map(|(slot_id, panel)| match &mut panel.view {
+                View::NewWorktree(form) if form.id == id => Some((*slot_id, form.as_mut())),
+                _ => None,
+            })
+            .or_else(|| match &mut self.pending_view {
+                // (its pane isn't open yet)
+                Some((View::NewWorktree(form), _)) if form.id == id => Some((0, form.as_mut())),
+                _ => None,
+            })
+    }
+    /// Gives the first prompts of the agents opened in new worktrees to their queues, once they
+    /// are ready (see `prompt_queue`).
+    fn hand_first_prompts(&mut self) {
+        if self.first_prompts.is_empty() {
+            return;
+        }
+        // (an agent that never started)
+        self.first_prompts
+            .retain(|(_, _, since, _)| since.elapsed() < Duration::from_secs(600));
+        let agents = self.review_agents();
+        let mut handed = false;
+        let agent_status = &self.agent_status;
+        let queues = &mut self.prompt_queues;
+        let mut taken: BTreeSet<u32> = BTreeSet::new();
+        self.first_prompts.retain(|(worktree, prompt, _, known)| {
+            // (an agent's pane that wasn't there: its folder isn't always known yet)
+            let agent = agents.iter().find(|agent| {
+                !known.contains(&agent.pane_id)
+                    && !taken.contains(&agent.pane_id)
+                    && (agent.cwd.is_empty() || review::is_in(&agent.cwd, worktree))
+                    && agent_status.state(agent.pane_id).is_some()
+            });
+            match agent {
+                Some(agent) => {
+                    queues.prompts_mut(agent.pane_id).push(prompt.clone());
+                    taken.insert(agent.pane_id);
+                    handed = true;
+                    false
+                },
+                None => true,
+            }
+        });
+        if handed {
+            self.run_prompt_queues();
+            self.render_prompt_queues();
+        }
+    }
+    /// Opens a review of the changes of the repository `cwd` is in.
+    fn open_review(&mut self, cwd: &str) {
+        if self.review_comments.is_none() {
+            self.review_comments = Some(review::Comments::load());
+        }
+        let shown = self
+            .panels
+            .iter()
+            .find_map(|(slot_id, panel)| match &panel.view {
+                View::Review(view) if review::is_in(cwd, &view.root) => Some(*slot_id),
+                _ => None,
+            });
+        if let Some(slot_id) = shown {
+            focus_palette_pane(slot_id);
+            return;
+        }
+        self.close_unassigned();
+        self.handed_over_place = None;
+        self.open_pane(View::Review(review::ReviewView::new(cwd)), true);
+        review::start(cwd);
+    }
+    fn review_open(&self) -> bool {
+        self.panels
+            .values()
+            .any(|panel| matches!(panel.view, View::Review(_)))
+    }
+    fn refresh_reviews(&mut self) {
+        let roots: Vec<String> = self
+            .panels
+            .values()
+            .filter_map(|panel| match &panel.view {
+                View::Review(view) if view.root_known => Some(view.root.clone()),
+                _ => None,
+            })
+            .collect();
+        for root in roots {
+            review::refresh(&root, self.review_diffs.entry(root.clone()).or_default());
+        }
+    }
+    fn review_slots(&self) -> RenderResponse {
+        RenderResponse::Slots(
+            self.panels
+                .iter()
+                .filter(|(_, panel)| matches!(panel.view, View::Review(_)))
+                .map(|(slot_id, _)| *slot_id)
+                .collect(),
+        )
+    }
+    fn review_outcome(&mut self, outcome: review::Outcome) -> RenderResponse {
+        match outcome {
+            review::Outcome::Root { asked, root } => {
+                for panel in self.panels.values_mut() {
+                    if let View::Review(view) = &mut panel.view {
+                        if !view.root_known && view.root == asked.replace('\\', "/") {
+                            view.root = root.clone();
+                            view.root_known = true;
+                        }
+                    }
+                }
+                review::refresh(&root, self.review_diffs.entry(root.clone()).or_default());
+                self.review_slots()
+            },
+            review::Outcome::NotARepository { asked, error } => {
+                for panel in self.panels.values_mut() {
+                    if let View::Review(view) = &mut panel.view {
+                        if !view.root_known && view.root == asked.replace('\\', "/") {
+                            view.status = Some(Err(format!("{} ({})", error, asked)));
+                        }
+                    }
+                }
+                self.review_slots()
+            },
+            review::Outcome::Read { root, done } => {
+                if !done {
+                    return RenderResponse::Nothing;
+                }
+                if let (Some(comments), Some(diff)) =
+                    (self.review_comments.as_mut(), self.review_diffs.get(&root))
+                {
+                    let drafts = &mut comments.repo_mut(&root).drafts;
+                    if review::reanchor(drafts, &diff.files) {
+                        comments.save();
+                    }
+                }
+                self.review_slots()
+            },
+        }
+    }
+    /// The agents the comments of a review can go to.
+    fn review_agents(&self) -> Vec<review::Agent> {
+        let tabs = self
+            .tabs
+            .values()
+            .next()
+            .map(|tabs| tabs.as_slice())
+            .unwrap_or(&[]);
+        self.agent_status
+            .rows(
+                tabs,
+                &self.pane_manifest,
+                self.agent_status_grouping,
+                |_| false,
+            )
+            .into_iter()
+            .map(|row| review::Agent {
+                pane_id: row.pane_id,
+                label: if row.title.is_empty() || row.title == row.agent {
+                    row.agent.clone()
+                } else {
+                    format!("{}: {}", row.agent, row.title)
+                },
+                cwd: row.cwd,
+            })
+            .collect()
+    }
+    fn handle_review_key(
+        &mut self,
+        slot_id: SlotId,
+        panel: &mut Panel,
+        key: &KeyWithModifier,
+    ) -> bool {
+        let agents = self.review_agents();
+        let View::Review(view) = &mut panel.view else {
+            return false;
+        };
+        let comments = self
+            .review_comments
+            .get_or_insert_with(review::Comments::load);
+        let empty = review::RepoDiff::default();
+        let diff = self.review_diffs.get(&view.root).unwrap_or(&empty);
+        view.status = None;
+        let action = view.handle_key(key, diff, comments, &agents);
+        if key.bare_key == BareKey::Char('r') && key.has_no_modifiers() && view.editing.is_none() {
+            let root = view.root.clone();
+            review::refresh(&root, self.review_diffs.entry(root.clone()).or_default());
+        }
+        match action {
+            review::Action::Unhandled => return false,
+            review::Action::Nothing | review::Action::Changed => {},
+            review::Action::CommentsChanged => comments.save(),
+            review::Action::Close => close(slot_id),
+            review::Action::Send(pane_id) => {
+                let root = view.root.clone();
+                let target = match pane_id {
+                    Some(pane_id) => Some(pane_id),
+                    None => {
+                        let here: Vec<&review::Agent> = agents
+                            .iter()
+                            .filter(|agent| review::is_in(&agent.cwd, &root))
+                            .collect();
+                        match here.as_slice() {
+                            [agent] => Some(agent.pane_id),
+                            [] => {
+                                view.status =
+                                    Some(Err("no agent works in this repository: <S> picks one"
+                                        .to_owned()));
+                                None
+                            },
+                            _ => {
+                                // (which one: picked from those working here)
+                                view.picking = agents
+                                    .iter()
+                                    .position(|agent| review::is_in(&agent.cwd, &root));
+                                None
+                            },
+                        }
+                    },
+                };
+                if let Some(pane_id) = target {
+                    let sent = comments.take_drafts(&root);
+                    comments.save();
+                    let count = sent.len();
+                    self.prompt_queues
+                        .prompts_mut(pane_id)
+                        .insert(0, review::message(&sent));
+                    self.run_prompt_queues();
+                    self.render_prompt_queues();
+                    let label = agents
+                        .iter()
+                        .find(|agent| agent.pane_id == pane_id)
+                        .map_or("the agent".to_owned(), |agent| agent.label.clone());
+                    let queued = self.prompt_queues.len(pane_id) > 0;
+                    let count = review::comments_count(count);
+                    view.status = Some(Ok(if queued {
+                        format!("{} queued for {}: sent when it is idle", count, label)
+                    } else {
+                        format!("{} sent to {}", count, label)
+                    }));
+                }
+            },
+        }
+        true
+    }
+    /// Opens the page of the prompts queued for an agent's pane (`title`: the agent and what it
+    /// works on), or goes to the one that shows them.
+    fn open_prompt_queue(&mut self, pane_id: u32, title: String) {
+        let shown = self
+            .panels
+            .iter()
+            .find_map(|(slot_id, panel)| match &panel.view {
+                View::PromptQueue(view) if view.pane_id == pane_id => Some(*slot_id),
+                _ => None,
+            });
+        match shown {
+            Some(slot_id) => focus_palette_pane(slot_id),
+            None => {
+                self.close_unassigned();
+                self.open_pane(
+                    View::PromptQueue(prompt_queue::QueueView::new(pane_id, title)),
+                    true,
+                );
+            },
+        }
+    }
+    /// Sends the queued prompts that are due. Whether a queue changed.
+    fn run_prompt_queues(&mut self) -> bool {
+        let before: Vec<usize> = self.prompt_queue_lengths();
+        let agent_status = &self.agent_status;
+        let writes = self.prompt_queues.tick(prompt_queue::now_ms(), |pane_id| {
+            agent_status.state(pane_id).map(prompt_queue::Activity::of)
+        });
+        for write in &writes {
+            write_chars_to_pane_id(&write.chars, PaneId::Terminal(write.pane_id));
+        }
+        !writes.is_empty() || before != self.prompt_queue_lengths()
+    }
+    fn prompt_queue_lengths(&self) -> Vec<usize> {
+        self.panels
+            .values()
+            .filter_map(|panel| match &panel.view {
+                View::PromptQueue(view) => Some(self.prompt_queues.len(view.pane_id)),
+                _ => None,
+            })
+            .collect()
+    }
+    /// Draws the queue pages again, after the event.
+    fn render_prompt_queues(&mut self) {
+        self.prompt_queues_changed = true;
+    }
+    fn prompt_queue_slots(&self) -> RenderResponse {
+        RenderResponse::Slots(
+            self.panels
+                .iter()
+                .filter(|(_, panel)| matches!(panel.view, View::PromptQueue(_)))
+                .map(|(slot_id, _)| *slot_id)
+                .collect(),
+        )
+    }
+    /// A step of the menus of an agent's folder (see `MenuAt`): "agents" opens one of them in
+    /// `cwd`; "new_worktree" opens the page that opens one in a new worktree (see
+    /// `worktree_form`).
+    fn agent_menu_step(&mut self, step: &str, cwd: &str, at: MenuAt) {
+        match step {
+            "agents" => {
+                open_custom_context_menu_in(at.slot, open_agent_entries(cwd), at.line, at.column)
+            },
+            "new_worktree" => self.open_worktree_form(cwd),
+            _ => {},
+        }
+    }
+    /// From an entry's Ctrl k menu: the menu of `action`, at the entry.
+    fn agent_menu_from_page(
+        &mut self,
+        slot_id: SlotId,
+        panel: &Panel,
+        action: MenuAction,
+        cwd: &str,
+    ) {
+        let at = MenuAt {
+            slot: slot_id,
+            // (the list starts below the header and the input)
+            line: 2 + panel.selected.saturating_sub(panel.scroll_offset),
+            column: 2,
+        };
+        match action {
+            MenuAction::OpenAgent => self.agent_menu_step("agents", cwd, at),
+            _ => self.open_worktree_form(cwd),
+        }
+    }
+    fn worktrees_outcome(&mut self, outcome: worktrees::Outcome) -> RenderResponse {
+        let form_id = |context: &BTreeMap<String, String>| {
+            context.get(FORM_ARG).and_then(|id| id.parse::<u64>().ok())
+        };
+        match outcome {
+            worktrees::Outcome::Listed(worktrees, context) => {
+                // (the repository of a form: its main worktree comes first)
+                let Some(id) = form_id(&context) else {
+                    return RenderResponse::Nothing;
+                };
+                if let (Some((_, form)), Some(main)) =
+                    (self.worktree_form_mut(id), worktrees.first())
+                {
+                    form.main = Some(main.path.clone());
+                    form.error = None;
+                }
+                RenderResponse::All
+            },
+            worktrees::Outcome::Added(path, context) => {
+                let form = form_id(&context).and_then(|id| {
+                    self.worktree_form_mut(id)
+                        .map(|(slot_id, form)| (slot_id, form.task.clone()))
+                });
+                match form {
+                    // (a card of the board: it runs there)
+                    Some((slot_id, Some((id, _)))) => {
+                        let branch = context.get("branch").cloned();
+                        let main = worktrees_main_of(&path);
+                        match tasks::update(|tasks| {
+                            if let Some(task) = tasks.iter_mut().find(|task| task.id == id) {
+                                task.cwd = path.clone();
+                                task.worktree = Some(path.clone());
+                                task.branch = branch.clone();
+                                task.repo = main.clone();
+                            }
+                        }) {
+                            Ok(tasks) => self.tasks = tasks,
+                            Err(e) => {
+                                self.status = Some(Status::Error(e));
+                                return RenderResponse::All;
+                            },
+                        }
+                        if let Some(task) = self.tasks.iter().find(|task| task.id == id).cloned() {
+                            self.launch_task(&task, false);
+                            self.status = Some(Status::Done(format!(
+                                "Started in {}",
+                                agents::home_as_tilde(&path)
+                            )));
+                        }
+                        self.back_to_board(slot_id);
+                    },
+                    form => {
+                        if let Some(agent) = context.get(AI_AGENT_ARG) {
+                            run_action(
+                                Action::NewAgentTab {
+                                    agent: agent.clone(),
+                                    cwd: Some(PathBuf::from(&path)),
+                                },
+                                BTreeMap::new(),
+                            );
+                            if let Some(prompt) = context.get(PROMPT_ARG) {
+                                let known =
+                                    self.review_agents().iter().map(|a| a.pane_id).collect();
+                                self.first_prompts.push((
+                                    path.clone(),
+                                    prompt.clone(),
+                                    Instant::now(),
+                                    known,
+                                ));
+                            }
+                            self.status = Some(Status::Done(format!(
+                                "Opened {} in {}",
+                                agent_label(agent),
+                                agents::home_as_tilde(&path)
+                            )));
+                        }
+                        if let Some((slot_id, _)) = form {
+                            close(slot_id);
+                        }
+                    },
+                }
+                RenderResponse::All
+            },
+            worktrees::Outcome::Done(message, _) => {
+                self.status = Some(Status::Done(message));
+                RenderResponse::All
+            },
+            worktrees::Outcome::Failed(error, context)
+                if context.contains_key("path")
+                    && context.contains_key("main")
+                    && context
+                        .get("tries")
+                        .and_then(|t| t.parse::<u32>().ok())
+                        .unwrap_or(0)
+                        < 3
+                    && error.to_lowercase().contains("permission denied") =>
+            {
+                // (its agent may still be exiting: again a little later)
+                let tries = context
+                    .get("tries")
+                    .and_then(|t| t.parse::<u32>().ok())
+                    .unwrap_or(0);
+                self.pending_removals.push((
+                    context["main"].clone(),
+                    context["path"].clone(),
+                    context.get("branch").cloned(),
+                    Instant::now() + Duration::from_millis(1500),
+                    tries + 1,
+                ));
+                RenderResponse::Nothing
+            },
+            worktrees::Outcome::Failed(error, context) => {
+                let Some((slot_id, form)) =
+                    form_id(&context).and_then(|id| self.worktree_form_mut(id))
+                else {
+                    self.status = Some(Status::Error(format!("git: {}", error)));
+                    return RenderResponse::All;
+                };
+                let not_a_repository = form.main.is_none();
+                form.creating = false;
+                form.error = Some(if not_a_repository {
+                    format!("not in a git repository ({})", error)
+                } else {
+                    format!("git: {}", error)
+                });
+                // (a card in a folder that isn't a repository: it runs there, without a worktree)
+                if let (true, Some((id, _))) = (not_a_repository, form.task.clone()) {
+                    if let Some(task) = self.tasks.iter().find(|task| task.id == id).cloned() {
+                        self.launch_task(&task, false);
+                        self.status = Some(Status::Done(format!(
+                            "Started in {} (no worktree: {})",
+                            agents::home_as_tilde(&task.cwd),
+                            error
+                        )));
+                        self.back_to_board(slot_id);
+                    }
+                }
+                RenderResponse::All
+            },
+        }
+    }
+    /// The pane `slot_id` shows the task board again (after starting one of its cards).
+    fn back_to_board(&mut self, slot_id: SlotId) {
+        if let Some(panel) = self.panels.get_mut(&slot_id) {
+            set_view(slot_id, panel, View::Board(board::BoardView::default()));
+        }
+    }
+    /// The keys of the page that opens an agent in a new worktree.
+    fn handle_new_worktree_key(
+        &mut self,
+        slot_id: SlotId,
+        panel: &mut Panel,
+        key: &KeyWithModifier,
+    ) -> bool {
+        let agents = installed_agents(&self.ai_agents);
+        let View::NewWorktree(form) = &mut panel.view else {
+            return false;
+        };
+        match form.handle_key(key, &agents) {
+            worktree_form::Outcome::Unhandled => return false,
+            worktree_form::Outcome::Changed => {},
+            worktree_form::Outcome::Close => {
+                if form.task.is_some() {
+                    set_view(slot_id, panel, View::Board(board::BoardView::default()));
+                } else {
+                    self.close_panel(slot_id, panel);
+                }
+            },
+            worktree_form::Outcome::Submit => match form.request() {
+                Ok(request) => {
+                    let mut context = form_context(form);
+                    context.insert(AI_AGENT_ARG.to_owned(), request.agent.clone());
+                    if let Some(prompt) = &request.prompt {
+                        context.insert(PROMPT_ARG.to_owned(), prompt.clone());
+                    }
+                    worktrees::add(&request.main, &request.branch, context);
+                    form.creating = true;
+                    form.error = None;
+                },
+                Err(error) => form.error = Some(error),
+            },
+        }
+        true
+    }
+    fn agent_status_mouse(
+        &mut self,
+        slot_id: SlotId,
+        panel: &mut Panel,
+        mouse: Mouse,
+    ) -> Option<bool> {
         match mouse {
             // (drawn again only when the mouse goes onto a button or off it)
             Mouse::Hover(line, column) => {
@@ -3956,11 +4949,19 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 if let Some(index) = panel.entry_at(line) {
                     panel.selected = index;
                     if let Some(row) = self.agent_status_rows(panel).get(index) {
-                        open_custom_context_menu(
-                            agent_menu_entries(&row.cwd),
-                            line.max(0) as usize,
+                        let at = MenuAt {
+                            slot: slot_id,
+                            line: line.max(0) as usize,
                             column,
-                        );
+                        };
+                        let mut entries = agent_menu_entries(&row.cwd, at);
+                        entries.push(ContextMenuEntry::Separator);
+                        entries.push(review_entry(&row.cwd));
+                        entries.push(queue_prompts_entry(
+                            row,
+                            self.prompt_queues.len(row.pane_id),
+                        ));
+                        open_custom_context_menu_in(slot_id, entries, at.line, at.column);
                     }
                 }
                 Some(true)
@@ -5605,7 +6606,9 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         let offset = self.utc_offset();
         match key.bare_key {
             BareKey::Esc => {
-                if form.from_list {
+                if form.to_board {
+                    set_view(slot_id, panel, View::Board(board::BoardView::default()));
+                } else if form.from_list {
                     set_view(slot_id, panel, View::Pick(Picker::Tasks));
                 } else {
                     close(slot_id);
@@ -5739,6 +6742,13 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 self.status = Some(Status::Error(e));
                 return;
             },
+        }
+        if form.to_board {
+            set_view(slot_id, panel, View::Board(board::BoardView::default()));
+            if run_now {
+                self.start_card(slot_id, panel, task.id);
+            }
+            return;
         }
         if run_now {
             close(slot_id);
@@ -6784,6 +7794,16 @@ impl State {
                 format!("Open its folder in {}", opener),
                 "",
                 MenuAction::AgentOpenFolder,
+            ));
+            entries.push((
+                "Open an agent in its folder ›".to_owned(),
+                "",
+                MenuAction::OpenAgent,
+            ));
+            entries.push((
+                "Open an agent in a new worktree…".to_owned(),
+                "",
+                MenuAction::NewWorktreeForAgent,
             ));
         }
         if entry.transcript.is_some() && !entry.transcript_gone {
@@ -8010,7 +9030,9 @@ impl State {
                     continue;
                 }
                 let rows = match &matcher {
-                    Some(matcher) => wrap_with_ranges(paragraph, width, |text| matcher.ranges(text)),
+                    Some(matcher) => {
+                        wrap_with_ranges(paragraph, width, |text| matcher.ranges(text))
+                    },
                     None => wrap_with_words(paragraph, width, &preview.words),
                 };
                 for (row, ranges) in rows {
@@ -8487,10 +9509,16 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
                 ("<Tab> <c> <m>", "the CPU or the memory page".to_owned()),
                 ("<↑↓> <j> <PgUp> <PgDn>", "select a process".to_owned()),
                 ("<s> <F6>", "sort by the next column".to_owned()),
-                ("<P> <M> <T> <N>", "sort by CPU, memory, elapsed time, PID".to_owned()),
+                (
+                    "<P> <M> <T> <N>",
+                    "sort by CPU, memory, elapsed time, PID".to_owned(),
+                ),
                 ("<r> <I>", "reverse the order".to_owned()),
                 ("<t> <F5>", "tree: each process under its parent".to_owned()),
-                ("</> <F3> <F4>", "filter by name, command line or PID".to_owned()),
+                (
+                    "</> <F3> <F4>",
+                    "filter by name, command line or PID".to_owned(),
+                ),
                 ("<Enter>", "show the whole command line".to_owned()),
                 ("<k> <F9>", "end the process (asks first)".to_owned()),
                 ("<K> <Shift F9>", "kill the process (asks first)".to_owned()),
@@ -8570,7 +9598,10 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
                     "<Alt z>",
                     "fuzzy: close words too (typos; in titles, the letters in order)".to_owned(),
                 ));
-                keys.push(("<Alt r>", "what is typed is a regular expression".to_owned()));
+                keys.push((
+                    "<Alt r>",
+                    "what is typed is a regular expression".to_owned(),
+                ));
                 keys.push((
                     "<Alt c>",
                     "case: smart (only with a capital) / match / ignore".to_owned(),
@@ -8646,6 +9677,10 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
             keys.push(("<y>", "delete them, for good".to_owned()));
             keys.push(("<Esc>", "back to the list, without deleting".to_owned()));
         },
+        View::PromptQueue(view) => keys.extend(view.keys()),
+        View::Review(view) => keys.extend(view.keys()),
+        View::Board(_) => keys.extend(board::BoardView::keys()),
+        View::NewWorktree(_) => keys.extend(worktree_form::Form::keys()),
         View::AgentDetails { .. } => {
             keys.push(("<Enter>", "preview the conversation".to_owned()));
             keys.push((
@@ -8669,10 +9704,16 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
         View::AgentPreview(_) => {
             keys.push(("<↑↓> <PgUp> <PgDn>", "scroll".to_owned()));
             keys.push(("<Home> <End>", "the start / the end".to_owned()));
-            keys.push(("</>", "search in the conversation (<Enter> keeps it, <Esc> cancels)".to_owned()));
+            keys.push((
+                "</>",
+                "search in the conversation (<Enter> keeps it, <Esc> cancels)".to_owned(),
+            ));
             keys.push(("<Alt z>", "fuzzy: close words too (typos)".to_owned()));
             keys.push(("<Alt r>", "a regular expression".to_owned()));
-            keys.push(("<Alt c>", "case: smart (only with a capital) / match / ignore".to_owned()));
+            keys.push((
+                "<Alt c>",
+                "case: smart (only with a capital) / match / ignore".to_owned(),
+            ));
             keys.push(("<n> <N>", "next / previous message that matches".to_owned()));
             keys.push((
                 "<Enter>",
@@ -8824,7 +9865,7 @@ fn agent_status_repos_button() -> std::ops::Range<usize> {
 
 /// The menu of an agent of the "Agent status" page (on a right click): the file manager and the
 /// "Git changes" page, floating, for the folder it runs in.
-fn agent_menu_entries(cwd: &str) -> Vec<ContextMenuEntry> {
+fn agent_menu_entries(cwd: &str, at: MenuAt) -> Vec<ContextMenuEntry> {
     let message = |name: &str| {
         let mut args = BTreeMap::from([(commands::NEW_PANE_ARG.to_owned(), "true".to_owned())]);
         if !cwd.is_empty() {
@@ -8846,15 +9887,193 @@ fn agent_menu_entries(cwd: &str) -> Vec<ContextMenuEntry> {
         })]
     };
     vec![
+        ContextMenuEntry::item("Open file browser", message(commands::OPEN_FILES_MESSAGE)),
+        ContextMenuEntry::item("Show git changes", message(Picker::Changes.message())),
+        ContextMenuEntry::Separator,
         ContextMenuEntry::item(
-            "Open file browser",
-            message(commands::OPEN_FILES_MESSAGE),
+            "Open an agent here ›",
+            agent_menu_action("agents", cwd, at, None),
         ),
         ContextMenuEntry::item(
-            "Show git changes",
-            message(Picker::Changes.message()),
+            "Open an agent in a new worktree…",
+            agent_menu_action("new_worktree", cwd, at, None),
         ),
     ]
+}
+
+/// The main worktree of the repository a worktree at `path` is in, when it is one of ours
+/// (`<main>/.wt/<branch>`).
+fn worktrees_main_of(path: &str) -> Option<String> {
+    let marker = format!("/{}/", worktrees::WORKTREES_FOLDER);
+    path.replace('\\', "/")
+        .split_once(&marker)
+        .map(|(main, _)| main.to_owned())
+}
+
+/// The item of an agent's menu that opens a review of the changes in its folder.
+fn review_entry(cwd: &str) -> ContextMenuEntry {
+    ContextMenuEntry::item(
+        "Review its changes…",
+        vec![ContextMenuAction::Action(actions::Action::KeybindPipe {
+            name: Some(commands::REVIEW_MESSAGE.to_owned()),
+            payload: None,
+            args: Some(BTreeMap::from([("cwd".to_owned(), cwd.to_owned())])),
+            plugin: Some(commands::PAGES_URL.to_owned()),
+            plugin_id: None,
+            configuration: None,
+            launch_new: false,
+            skip_cache: false,
+            floating: Some(true),
+            in_place: None,
+            cwd: None,
+            pane_title: None,
+        })],
+    )
+}
+
+/// The item of an agent's menu that opens the prompts queued for its pane (`queued` of them).
+fn queue_prompts_entry(row: &agent_status::Row, queued: usize) -> ContextMenuEntry {
+    let title = if row.title.is_empty() || row.title == row.agent {
+        row.agent.clone()
+    } else {
+        format!("{}: {}", row.agent, row.title)
+    };
+    let label = match queued {
+        0 => "Queue prompts…".to_owned(),
+        queued => format!("Queued prompts ({})…", queued),
+    };
+    ContextMenuEntry::item(
+        label,
+        vec![ContextMenuAction::Action(actions::Action::KeybindPipe {
+            name: Some(commands::QUEUE_PROMPTS_MESSAGE.to_owned()),
+            payload: None,
+            args: Some(BTreeMap::from([
+                ("pane".to_owned(), row.pane_id.to_string()),
+                ("title".to_owned(), title),
+            ])),
+            plugin: Some(commands::PAGES_URL.to_owned()),
+            plugin_id: None,
+            configuration: None,
+            launch_new: false,
+            skip_cache: false,
+            floating: Some(true),
+            in_place: None,
+            cwd: None,
+            pane_title: None,
+        })],
+    )
+}
+
+/// The AI agents that can be opened in a folder: their name in `Action::NewAgentTab`, and label.
+/// (The server leaves out of a menu the ones that aren't installed.)
+const AI_AGENTS: [(&str, &str); 4] = [
+    ("claude", "Claude"),
+    ("codex", "Codex"),
+    ("opencode", "OpenCode"),
+    ("antigravity", "Antigravity"),
+];
+/// The argument of a menu item's message that names the agent it is for (as the server knows it,
+/// to leave the item out if the agent isn't installed).
+const AI_AGENT_ARG: &str = "ai_agent";
+
+/// Where the menus of an agent's folder open (the next one where the one before was): at `line`
+/// and `column` of the pane `slot` of this plugin. Their items send this plugin
+/// `commands::AGENT_MENU_MESSAGE`, with the step to take, the folder and this place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct MenuAt {
+    slot: SlotId,
+    line: usize,
+    column: usize,
+}
+
+impl MenuAt {
+    fn args(&self) -> BTreeMap<String, String> {
+        BTreeMap::from([
+            ("slot".to_owned(), self.slot.to_string()),
+            ("line".to_owned(), self.line.to_string()),
+            ("column".to_owned(), self.column.to_string()),
+        ])
+    }
+    fn from_args(args: &BTreeMap<String, String>) -> Option<MenuAt> {
+        let number = |key: &str| args.get(key).and_then(|value| value.parse().ok());
+        Some(MenuAt {
+            slot: number("slot")?,
+            line: number("line")? as usize,
+            column: number("column")? as usize,
+        })
+    }
+}
+
+/// What an item of the menus of an agent's folder does: the next step (see `agent_menu_step`).
+fn agent_menu_action(
+    step: &str,
+    cwd: &str,
+    at: MenuAt,
+    agent: Option<&str>,
+) -> Vec<ContextMenuAction> {
+    let mut args = at.args();
+    args.insert("step".to_owned(), step.to_owned());
+    args.insert("cwd".to_owned(), cwd.to_owned());
+    if let Some(agent) = agent {
+        args.insert(AI_AGENT_ARG.to_owned(), agent.to_owned());
+    }
+    vec![ContextMenuAction::Action(actions::Action::KeybindPipe {
+        name: Some(commands::AGENT_MENU_MESSAGE.to_owned()),
+        payload: None,
+        args: Some(args),
+        plugin: Some(commands::PAGES_URL.to_owned()),
+        plugin_id: None,
+        configuration: None,
+        launch_new: false,
+        skip_cache: false,
+        floating: Some(true),
+        in_place: None,
+        cwd: None,
+        pane_title: None,
+    })]
+}
+
+/// The agents, each opened in a new tab in `cwd`.
+fn open_agent_entries(cwd: &str) -> Vec<ContextMenuEntry> {
+    AI_AGENTS
+        .iter()
+        .map(|(agent, label)| {
+            ContextMenuEntry::item(
+                *label,
+                vec![ContextMenuAction::Action(actions::Action::NewAgentTab {
+                    agent: agent.to_string(),
+                    cwd: Some(PathBuf::from(cwd)),
+                })],
+            )
+        })
+        .collect()
+}
+
+fn agent_label(agent: &str) -> &str {
+    AI_AGENTS
+        .iter()
+        .find(|(name, _)| *name == agent)
+        .map(|(_, label)| *label)
+        .unwrap_or(agent)
+}
+
+/// The installed agents (name, label), of `AI_AGENTS`: all of them if the server didn't say
+/// (an older one).
+fn installed_agents(installed: &[String]) -> Vec<(String, String)> {
+    AI_AGENTS
+        .iter()
+        .filter(|(name, _)| installed.is_empty() || installed.iter().any(|i| i == name))
+        .map(|(name, label)| (name.to_string(), label.to_string()))
+        .collect()
+}
+
+/// The argument of a git command's context that names the form it is for (see
+/// `worktree_form::Form::id`), and the one with the first prompt for the agent.
+const FORM_ARG: &str = "worktree_form";
+const PROMPT_ARG: &str = "first_prompt";
+
+fn form_context(form: &worktree_form::Form) -> BTreeMap<String, String> {
+    BTreeMap::from([(FORM_ARG.to_owned(), form.id.to_string())])
 }
 
 fn set_view(slot_id: SlotId, panel: &mut Panel, view: View) {
@@ -8896,6 +10115,10 @@ fn title_of(view: &View) -> &'static str {
         | View::AgentDetails { .. }
         | View::AgentDelete { .. } => "Agent search",
         View::Menu(_) => "Pages",
+        View::NewWorktree(_) => "New worktree",
+        View::PromptQueue(_) => "Queued prompts",
+        View::Review(_) => "Review",
+        View::Board(_) => "Task board",
         View::Monitor(monitor) => monitor.tab.title(),
     }
 }
@@ -8924,7 +10147,9 @@ fn render_input(panel: &Panel, cols: usize) {
         View::Pick(Picker::Agents) => "type to search conversations (in:<path> for a folder)",
         View::Pick(Picker::Projects) => "type to search projects",
         View::Pick(Picker::Repos) => "type to search repos by name",
-        View::Pick(Picker::Changes) => "type to search changed files (Alt c: commit)",
+        View::Pick(Picker::Changes) => {
+            "type to search changed files (Alt c: commit, Alt r: review)"
+        },
         View::Pick(Picker::Inbox) => "type to search what is waiting",
         View::Pick(Picker::Status) => "type to search the agents",
         View::Pick(Picker::DockLayouts) => "type to search the dock layouts",
@@ -9166,8 +10391,15 @@ mod tests {
 
     #[test]
     fn an_agent_s_menu_opens_the_file_manager_and_git_changes_in_its_folder() {
-        use super::{actions::Action, agent_menu_entries, ContextMenuAction, ContextMenuEntry};
-        let entries = agent_menu_entries("/tmp/work");
+        use super::{
+            actions::Action, agent_menu_entries, ContextMenuAction, ContextMenuEntry, MenuAt,
+        };
+        let at = MenuAt {
+            slot: 3,
+            line: 5,
+            column: 9,
+        };
+        let entries = agent_menu_entries("/tmp/work", at);
         let opened: Vec<(String, String, Option<String>)> = entries
             .iter()
             .filter_map(|entry| match entry {
@@ -9186,10 +10418,66 @@ mod tests {
         assert_eq!(
             opened,
             vec![
-                ("Open file browser".to_owned(), "open_files".to_owned(), work.clone()),
-                ("Show git changes".to_owned(), "show_git_changes".to_owned(), work),
+                (
+                    "Open file browser".to_owned(),
+                    "open_files".to_owned(),
+                    work.clone()
+                ),
+                (
+                    "Show git changes".to_owned(),
+                    "show_git_changes".to_owned(),
+                    work.clone()
+                ),
+                (
+                    "Open an agent here ›".to_owned(),
+                    "agent_menu".to_owned(),
+                    work.clone()
+                ),
+                (
+                    "Open an agent in a new worktree…".to_owned(),
+                    "agent_menu".to_owned(),
+                    work
+                ),
             ]
         );
+        // (the next menu opens where this one was)
+        if let Some(ContextMenuEntry::Item { actions, .. }) = entries.last() {
+            if let [ContextMenuAction::Action(Action::KeybindPipe {
+                args: Some(args), ..
+            })] = actions.as_slice()
+            {
+                assert_eq!(MenuAt::from_args(args), Some(at));
+                assert_eq!(args.get("step").map(|s| s.as_str()), Some("new_worktree"));
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_installed_agents_are_offered() {
+        let names = |installed: &[&str]| -> Vec<String> {
+            let installed: Vec<String> = installed.iter().map(|s| s.to_string()).collect();
+            super::installed_agents(&installed)
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect()
+        };
+        assert_eq!(names(&["opencode", "claude"]), vec!["claude", "opencode"]);
+        // (an older server doesn't say)
+        assert_eq!(names(&[]).len(), 4);
+    }
+
+    #[test]
+    fn the_agents_of_a_folder_open_in_it() {
+        use super::{actions::Action, open_agent_entries, ContextMenuAction, ContextMenuEntry};
+        let opened = open_agent_entries("/tmp/repo");
+        assert!(matches!(
+            &opened[0],
+            ContextMenuEntry::Item { actions, .. } if matches!(
+                actions.as_slice(),
+                [ContextMenuAction::Action(Action::NewAgentTab { agent, cwd: Some(cwd) })]
+                    if agent == "claude" && cwd.to_str() == Some("/tmp/repo")
+            )
+        ));
     }
 
     #[test]
@@ -9275,5 +10563,4 @@ mod tests {
         assert!(match_score("New pane", "new") > match_score("Rename pane", "new"));
         assert_eq!(match_score("anything", ""), 0);
     }
-
 }

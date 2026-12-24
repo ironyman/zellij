@@ -1301,8 +1301,13 @@ impl TryFrom<ProtobufAction> for Action {
                 None => Ok(Action::TogglePanePinned),
             },
             Some(ProtobufActionName::NewAgentTab) => match protobuf_action.optional_payload {
-                Some(OptionalPayload::NewAgentTabPayload(agent)) => {
-                    Ok(Action::NewAgentTab { agent, cwd: None })
+                Some(OptionalPayload::NewAgentTabPayload(payload)) => {
+                    // "<agent>", or "<agent>\n<folder>"
+                    let (agent, cwd) = match payload.split_once('\n') {
+                        Some((agent, cwd)) => (agent.to_owned(), Some(PathBuf::from(cwd))),
+                        None => (payload, None),
+                    };
+                    Ok(Action::NewAgentTab { agent, cwd })
                 },
                 _ => Err("Wrong payload for Action::NewAgentTab"),
             },
@@ -2705,10 +2710,12 @@ impl TryFrom<Action> for ProtobufAction {
                 name: ProtobufActionName::TogglePanePinned as i32,
                 optional_payload: None,
             }),
-            // (plugins give no folder)
-            Action::NewAgentTab { agent, cwd: _ } => Ok(ProtobufAction {
+            Action::NewAgentTab { agent, cwd } => Ok(ProtobufAction {
                 name: ProtobufActionName::NewAgentTab as i32,
-                optional_payload: Some(OptionalPayload::NewAgentTabPayload(agent.clone())),
+                optional_payload: Some(OptionalPayload::NewAgentTabPayload(match cwd {
+                    Some(cwd) => format!("{}\n{}", agent, cwd.display()),
+                    None => agent.clone(),
+                })),
             }),
             Action::RedetectAiAgents => Ok(ProtobufAction {
                 name: ProtobufActionName::RedetectAiAgents as i32,
