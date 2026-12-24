@@ -1149,7 +1149,7 @@ fn append_shortcut_separated(
 }
 
 /// On the items' background, so the items read as one band with a mark between each two.
-const SHORTCUT_SEPARATOR: &str = "·";
+const SHORTCUT_SEPARATOR: &str = "│";
 
 fn shortcut_separator(help: &ModeInfo) -> LinePart {
     let part = if help.session_dimmed.unwrap_or(false) {

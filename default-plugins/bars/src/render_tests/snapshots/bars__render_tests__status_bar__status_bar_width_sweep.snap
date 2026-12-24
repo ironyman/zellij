@@ -455,7 +455,7 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 60
- 0 │ Ctrl +  g · Alt p · t · Alt n · h · s · Alt o · Alt q   ...│
+ 0 │ Ctrl +  g │ Alt p │ t │ Alt n │ h │ s │ Alt o │ Alt q   ...│
    │aaaaaaaabcbbbcccccbbbcbbbcccccbbbcbbbcbbbcccccbbbcccccbddddd│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -464,7 +464,7 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 66
- 0 │ Ctrl +  g · Alt p · t · Alt n · h · s · Alt o · Alt q         ...│
+ 0 │ Ctrl +  g │ Alt p │ t │ Alt n │ h │ s │ Alt o │ Alt q         ...│
    │aaaaaaaabcbbbcccccbbbcbbbcccccbbbcbbbcbbbcccccbbbcccccbddddddddddd│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -473,7 +473,7 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 72
- 0 │ Ctrl +  g · Alt p · t · Alt n · h · s · Alt o · Alt q               ...│
+ 0 │ Ctrl +  g │ Alt p │ t │ Alt n │ h │ s │ Alt o │ Alt q               ...│
    │aaaaaaaabcbbbcccccbbbcbbbcccccbbbcbbbcbbbcccccbbbcccccbddddddddddddddddd│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -482,7 +482,7 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 78
- 0 │ Ctrl +  g · Alt p · t · Alt n · h · s · Alt o · Alt q                     ...│
+ 0 │ Ctrl +  g │ Alt p │ t │ Alt n │ h │ s │ Alt o │ Alt q                     ...│
    │aaaaaaaabcbbbcccccbbbcbbbcccccbbbcbbbcbbbcccccbbbcccccbddddddddddddddddddddddd│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -491,7 +491,7 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 84
- 0 │ Ctrl +  g · Alt p · t · Alt n · h · s · Alt o · Alt q                           ...│
+ 0 │ Ctrl +  g │ Alt p │ t │ Alt n │ h │ s │ Alt o │ Alt q                           ...│
    │aaaaaaaabcbbbcccccbbbcbbbcccccbbbcbbbcbbbcccccbbbcccccbddddddddddddddddddddddddddddd│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -500,7 +500,7 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 90
- 0 │ Ctrl +  g · Alt p · t · Alt n · h · s · Alt o · Alt q                                 ...│
+ 0 │ Ctrl +  g │ Alt p │ t │ Alt n │ h │ s │ Alt o │ Alt q                                 ...│
    │aaaaaaaabcbbbcccccbbbcbbbcccccbbbcbbbcbbbcccccbbbcccccbddddddddddddddddddddddddddddddddddd│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -509,7 +509,7 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 96
- 0 │ Ctrl +  g · Alt p · t · Alt n · h · s · Alt o · Alt q                                       ...│
+ 0 │ Ctrl +  g │ Alt p │ t │ Alt n │ h │ s │ Alt o │ Alt q                                       ...│
    │aaaaaaaabcbbbcccccbbbcbbbcccccbbbcbbbcbbbcccccbbbcccccbddddddddddddddddddddddddddddddddddddddddd│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -518,7 +518,7 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 102
- 0 │ Ctrl +  g · Alt p · t · Alt n · h · s · Alt o · Alt q                                             ...│
+ 0 │ Ctrl +  g │ Alt p │ t │ Alt n │ h │ s │ Alt o │ Alt q                                             ...│
    │aaaaaaaabcbbbcccccbbbcbbbcccccbbbcbbbcbbbcccccbbbcccccbddddddddddddddddddddddddddddddddddddddddddddddd│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -527,7 +527,7 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 108
- 0 │ Ctrl +  g · Alt p · t · Alt n · h · s · Alt o · Alt q                                                   ...│
+ 0 │ Ctrl +  g │ Alt p │ t │ Alt n │ h │ s │ Alt o │ Alt q                                                   ...│
    │aaaaaaaabcbbbcccccbbbcbbbcccccbbbcbbbcbbbcccccbbbcccccbddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -536,7 +536,7 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 114
- 0 │ Ctrl +  g · Alt p · t · Alt n · h · s · Alt o · Alt q Alt +  <n> New · <←↓↑→> Focus · <+-> Resize · <f> Floating │
+ 0 │ Ctrl +  g │ Alt p │ t │ Alt n │ h │ s │ Alt o │ Alt q Alt +  <n> New │ <←↓↑→> Focus │ <+-> Resize │ <f> Floating │
    │aaaaaaaabcbbbcccccbbbcbbbcccccbbbcbbbcbbbcccccbbbcccccbddddddbbcbbbbbbbbbccccbbbbbbbbbbbccbbbbbbbbbbbbcbbbbbbbbbbb│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -545,7 +545,7 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 120
- 0 │ Ctrl +  <g> LOCK · <Alt p> PANE · <t> TAB · <Alt n> RESIZE · <h> MOVE · <s> SEARCH · <Alt o> SESSION · <Alt q> QUIT ...│
+ 0 │ Ctrl +  <g> LOCK │ <Alt p> PANE │ <t> TAB │ <Alt n> RESIZE │ <h> MOVE │ <s> SEARCH │ <Alt o> SESSION │ <Alt q> QUIT ...│
    │aaaaaaaabbcbbbbbbbbbbcccccbbbbbbbbbbcbbbbbbbbbcccccbbbbbbbbbbbbcbbbbbbbbbbcbbbbbbbbbbbbcccccbbbbbbbbbbbbbcccccbbbbbbbddd│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -554,7 +554,7 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 126
- 0 │ Ctrl +  <g> LOCK · <Alt p> PANE · <t> TAB · <Alt n> RESIZE · <h> MOVE · <s> SEARCH · <Alt o> SESSION · <Alt q> QUIT       ...│
+ 0 │ Ctrl +  <g> LOCK │ <Alt p> PANE │ <t> TAB │ <Alt n> RESIZE │ <h> MOVE │ <s> SEARCH │ <Alt o> SESSION │ <Alt q> QUIT       ...│
    │aaaaaaaabbcbbbbbbbbbbcccccbbbbbbbbbbcbbbbbbbbbcccccbbbbbbbbbbbbcbbbbbbbbbbcbbbbbbbbbbbbcccccbbbbbbbbbbbbbcccccbbbbbbbddddddddd│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -563,7 +563,7 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 132
- 0 │ Ctrl +  <g> LOCK · <Alt p> PANE · <t> TAB · <Alt n> RESIZE · <h> MOVE · <s> SEARCH · <Alt o> SESSION · <Alt q> QUIT             ...│
+ 0 │ Ctrl +  <g> LOCK │ <Alt p> PANE │ <t> TAB │ <Alt n> RESIZE │ <h> MOVE │ <s> SEARCH │ <Alt o> SESSION │ <Alt q> QUIT             ...│
    │aaaaaaaabbcbbbbbbbbbbcccccbbbbbbbbbbcbbbbbbbbbcccccbbbbbbbbbbbbcbbbbbbbbbbcbbbbbbbbbbbbcccccbbbbbbbbbbbbbcccccbbbbbbbddddddddddddddd│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -572,7 +572,7 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 138
- 0 │ Ctrl +  <g> LOCK · <Alt p> PANE · <t> TAB · <Alt n> RESIZE · <h> MOVE · <s> SEARCH · <Alt o> SESSION · <Alt q> QUIT                   ...│
+ 0 │ Ctrl +  <g> LOCK │ <Alt p> PANE │ <t> TAB │ <Alt n> RESIZE │ <h> MOVE │ <s> SEARCH │ <Alt o> SESSION │ <Alt q> QUIT                   ...│
    │aaaaaaaabbcbbbbbbbbbbcccccbbbbbbbbbbcbbbbbbbbbcccccbbbbbbbbbbbbcbbbbbbbbbbcbbbbbbbbbbbbcccccbbbbbbbbbbbbbcccccbbbbbbbddddddddddddddddddddd│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -581,7 +581,7 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 144
- 0 │ Ctrl +  <g> LOCK · <Alt p> PANE · <t> TAB · <Alt n> RESIZE · <h> MOVE · <s> SEARCH · <Alt o> SESSION · <Alt q> QUIT                         ...│
+ 0 │ Ctrl +  <g> LOCK │ <Alt p> PANE │ <t> TAB │ <Alt n> RESIZE │ <h> MOVE │ <s> SEARCH │ <Alt o> SESSION │ <Alt q> QUIT                         ...│
    │aaaaaaaabbcbbbbbbbbbbcccccbbbbbbbbbbcbbbbbbbbbcccccbbbbbbbbbbbbcbbbbbbbbbbcbbbbbbbbbbbbcccccbbbbbbbbbbbbbcccccbbbbbbbddddddddddddddddddddddddddd│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -590,7 +590,7 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 150
- 0 │ Ctrl +  <g> LOCK · <Alt p> PANE · <t> TAB · <Alt n> RESIZE · <h> MOVE · <s> SEARCH · <Alt o> SESSION · <Alt q> QUIT                               ...│
+ 0 │ Ctrl +  <g> LOCK │ <Alt p> PANE │ <t> TAB │ <Alt n> RESIZE │ <h> MOVE │ <s> SEARCH │ <Alt o> SESSION │ <Alt q> QUIT                               ...│
    │aaaaaaaabbcbbbbbbbbbbcccccbbbbbbbbbbcbbbbbbbbbcccccbbbbbbbbbbbbcbbbbbbbbbbcbbbbbbbbbbbbcccccbbbbbbbbbbbbbcccccbbbbbbbddddddddddddddddddddddddddddddddd│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -599,7 +599,7 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 156
- 0 │ Ctrl +  <g> LOCK · <Alt p> PANE · <t> TAB · <Alt n> RESIZE · <h> MOVE · <s> SEARCH · <Alt o> SESSION · <Alt q> QUIT                                     ...│
+ 0 │ Ctrl +  <g> LOCK │ <Alt p> PANE │ <t> TAB │ <Alt n> RESIZE │ <h> MOVE │ <s> SEARCH │ <Alt o> SESSION │ <Alt q> QUIT                                     ...│
    │aaaaaaaabbcbbbbbbbbbbcccccbbbbbbbbbbcbbbbbbbbbcccccbbbbbbbbbbbbcbbbbbbbbbbcbbbbbbbbbbbbcccccbbbbbbbbbbbbbcccccbbbbbbbddddddddddddddddddddddddddddddddddddddd│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -608,7 +608,7 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 162
- 0 │ Ctrl +  <g> LOCK · <Alt p> PANE · <t> TAB · <Alt n> RESIZE · <h> MOVE · <s> SEARCH · <Alt o> SESSION · <Alt q> QUIT                                           ...│
+ 0 │ Ctrl +  <g> LOCK │ <Alt p> PANE │ <t> TAB │ <Alt n> RESIZE │ <h> MOVE │ <s> SEARCH │ <Alt o> SESSION │ <Alt q> QUIT                                           ...│
    │aaaaaaaabbcbbbbbbbbbbcccccbbbbbbbbbbcbbbbbbbbbcccccbbbbbbbbbbbbcbbbbbbbbbbcbbbbbbbbbbbbcccccbbbbbbbbbbbbbcccccbbbbbbbddddddddddddddddddddddddddddddddddddddddddddd│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -617,7 +617,7 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 168
- 0 │ Ctrl +  <g> LOCK · <Alt p> PANE · <t> TAB · <Alt n> RESIZE · <h> MOVE · <s> SEARCH · <Alt o> SESSION · <Alt q> QUIT                                                 ...│
+ 0 │ Ctrl +  <g> LOCK │ <Alt p> PANE │ <t> TAB │ <Alt n> RESIZE │ <h> MOVE │ <s> SEARCH │ <Alt o> SESSION │ <Alt q> QUIT                                                 ...│
    │aaaaaaaabbcbbbbbbbbbbcccccbbbbbbbbbbcbbbbbbbbbcccccbbbbbbbbbbbbcbbbbbbbbbbcbbbbbbbbbbbbcccccbbbbbbbbbbbbbcccccbbbbbbbddddddddddddddddddddddddddddddddddddddddddddddddddd│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -626,7 +626,7 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 174
- 0 │ Ctrl +  <g> LOCK · <Alt p> PANE · <t> TAB · <Alt n> RESIZE · <h> MOVE · <s> SEARCH · <Alt o> SESSION · <Alt q> QUIT                                                       ...│
+ 0 │ Ctrl +  <g> LOCK │ <Alt p> PANE │ <t> TAB │ <Alt n> RESIZE │ <h> MOVE │ <s> SEARCH │ <Alt o> SESSION │ <Alt q> QUIT                                                       ...│
    │aaaaaaaabbcbbbbbbbbbbcccccbbbbbbbbbbcbbbbbbbbbcccccbbbbbbbbbbbbcbbbbbbbbbbcbbbbbbbbbbbbcccccbbbbbbbbbbbbbcccccbbbbbbbddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -635,7 +635,7 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 180
- 0 │ Ctrl +  <g> LOCK · <Alt p> PANE · <t> TAB · <Alt n> RESIZE · <h> MOVE · <s> SEARCH · <Alt o> SESSION · <Alt q> QUIT    Alt +  <n> New · <←↓↑→> Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl +  <g> LOCK │ <Alt p> PANE │ <t> TAB │ <Alt n> RESIZE │ <h> MOVE │ <s> SEARCH │ <Alt o> SESSION │ <Alt q> QUIT    Alt +  <n> New │ <←↓↑→> Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbcbbbbbbbbbbcccccbbbbbbbbbbcbbbbbbbbbcccccbbbbbbbbbbbbcbbbbbbbbbbcbbbbbbbbbbbbcccccbbbbbbbbbbbbbcccccbbbbbbb...ddddddbbcbbbbbbbbbccccbbbbbbbbbbbccbbbbbbbbbbbbcbbbbbbbbbbb.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -644,7 +644,7 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 186
- 0 │ Ctrl +  <g> LOCK · <Alt p> PANE · <t> TAB · <Alt n> RESIZE · <h> MOVE · <s> SEARCH · <Alt o> SESSION · <Alt q> QUIT          Alt +  <n> New · <←↓↑→> Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl +  <g> LOCK │ <Alt p> PANE │ <t> TAB │ <Alt n> RESIZE │ <h> MOVE │ <s> SEARCH │ <Alt o> SESSION │ <Alt q> QUIT          Alt +  <n> New │ <←↓↑→> Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbcbbbbbbbbbbcccccbbbbbbbbbbcbbbbbbbbbcccccbbbbbbbbbbbbcbbbbbbbbbbcbbbbbbbbbbbbcccccbbbbbbbbbbbbbcccccbbbbbbb.........ddddddbbcbbbbbbbbbccccbbbbbbbbbbbccbbbbbbbbbbbbcbbbbbbbbbbb.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -653,7 +653,7 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 192
- 0 │ Ctrl +  <g> LOCK · <Alt p> PANE · <t> TAB · <Alt n> RESIZE · <h> MOVE · <s> SEARCH · <Alt o> SESSION · <Alt q> QUIT    Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl +  <g> LOCK │ <Alt p> PANE │ <t> TAB │ <Alt n> RESIZE │ <h> MOVE │ <s> SEARCH │ <Alt o> SESSION │ <Alt q> QUIT    Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbcbbbbbbbbbbcccccbbbbbbbbbbcbbbbbbbbbcccccbbbbbbbbbbbbcbbbbbbbbbbcbbbbbbbbbbbbcccccbbbbbbbbbbbbbcccccbbbbbbb...ddddddbbcbbbbbbbbbbbbbbccccbbbbbbbbbbbbbbbbbbccbbbbbbbbbbbbcbbbbbbbbbbb.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -662,7 +662,7 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 198
- 0 │ Ctrl +  <g> LOCK · <Alt p> PANE · <t> TAB · <Alt n> RESIZE · <h> MOVE · <s> SEARCH · <Alt o> SESSION · <Alt q> QUIT          Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl +  <g> LOCK │ <Alt p> PANE │ <t> TAB │ <Alt n> RESIZE │ <h> MOVE │ <s> SEARCH │ <Alt o> SESSION │ <Alt q> QUIT          Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbcbbbbbbbbbbcccccbbbbbbbbbbcbbbbbbbbbcccccbbbbbbbbbbbbcbbbbbbbbbbcbbbbbbbbbbbbcccccbbbbbbbbbbbbbcccccbbbbbbb.........ddddddbbcbbbbbbbbbbbbbbccccbbbbbbbbbbbbbbbbbbccbbbbbbbbbbbbcbbbbbbbbbbb.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -671,7 +671,7 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 204
- 0 │ Ctrl +  <g> LOCK · <Alt p> PANE · <t> TAB · <Alt n> RESIZE · <h> MOVE · <s> SEARCH · <Alt o> SESSION · <Alt q> QUIT                Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl +  <g> LOCK │ <Alt p> PANE │ <t> TAB │ <Alt n> RESIZE │ <h> MOVE │ <s> SEARCH │ <Alt o> SESSION │ <Alt q> QUIT                Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbcbbbbbbbbbbcccccbbbbbbbbbbcbbbbbbbbbcccccbbbbbbbbbbbbcbbbbbbbbbbcbbbbbbbbbbbbcccccbbbbbbbbbbbbbcccccbbbbbbb...............ddddddbbcbbbbbbbbbbbbbbccccbbbbbbbbbbbbbbbbbbccbbbbbbbbbbbbcbbbbbbbbbbb.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -680,7 +680,7 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 210
- 0 │ Ctrl +  <g> LOCK · <Alt p> PANE · <t> TAB · <Alt n> RESIZE · <h> MOVE · <s> SEARCH · <Alt o> SESSION · <Alt q> QUIT                      Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl +  <g> LOCK │ <Alt p> PANE │ <t> TAB │ <Alt n> RESIZE │ <h> MOVE │ <s> SEARCH │ <Alt o> SESSION │ <Alt q> QUIT                      Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbcbbbbbbbbbbcccccbbbbbbbbbbcbbbbbbbbbcccccbbbbbbbbbbbbcbbbbbbbbbbcbbbbbbbbbbbbcccccbbbbbbbbbbbbbcccccbbbbbbb.....................ddddddbbcbbbbbbbbbbbbbbccccbbbbbbbbbbbbbbbbbbccbbbbbbbbbbbbcbbbbbbbbbbb.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -689,7 +689,7 @@ c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 216
- 0 │ Ctrl +  <g> LOCK · <Alt p> PANE · <t> TAB · <Alt n> RESIZE · <h> MOVE · <s> SEARCH · <Alt o> SESSION · <Alt q> QUIT                            Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl +  <g> LOCK │ <Alt p> PANE │ <t> TAB │ <Alt n> RESIZE │ <h> MOVE │ <s> SEARCH │ <Alt o> SESSION │ <Alt q> QUIT                            Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbcbbbbbbbbbbcccccbbbbbbbbbbcbbbbbbbbbcccccbbbbbbbbbbbbcbbbbbbbbbbcbbbbbbbbbbbbcccccbbbbbbbbbbbbbcccccbbbbbbb...........................ddddddbbcbbbbbbbbbbbbbbccccbbbbbbbbbbbbbbbbbbccbbbbbbbbbbbbcbbbbbbbbbbb.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -3821,7 +3821,7 @@ b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 c: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 78
- 0 │ Ctrl g  UNLOCK   Alt +  <n> New · <←↓↑→> Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK   Alt +  <n> New │ <←↓↑→> Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbb..ccccccbbdbbbbbbbbbddddbbbbbbbbbbbddbbbbbbbbbbbbdbbbbbbbbbbb.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -3830,7 +3830,7 @@ c: fg=text_unselected.e0 bg=text_unselected.bg bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 84
- 0 │ Ctrl g  UNLOCK         Alt +  <n> New · <←↓↑→> Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK         Alt +  <n> New │ <←↓↑→> Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbb........ccccccbbdbbbbbbbbbddddbbbbbbbbbbbddbbbbbbbbbbbbdbbbbbbbbbbb.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -3839,7 +3839,7 @@ c: fg=text_unselected.e0 bg=text_unselected.bg bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 90
- 0 │ Ctrl g  UNLOCK   Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK   Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbb..ccccccbbdbbbbbbbbbbbbbbddddbbbbbbbbbbbbbbbbbbddbbbbbbbbbbbbdbbbbbbbbbbb.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -3848,7 +3848,7 @@ c: fg=text_unselected.e0 bg=text_unselected.bg bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 96
- 0 │ Ctrl g  UNLOCK         Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK         Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbb........ccccccbbdbbbbbbbbbbbbbbddddbbbbbbbbbbbbbbbbbbddbbbbbbbbbbbbdbbbbbbbbbbb.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -3857,7 +3857,7 @@ c: fg=text_unselected.e0 bg=text_unselected.bg bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 102
- 0 │ Ctrl g  UNLOCK               Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK               Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbb..............ccccccbbdbbbbbbbbbbbbbbddddbbbbbbbbbbbbbbbbbbddbbbbbbbbbbbbdbbbbbbbbbbb.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -3866,7 +3866,7 @@ c: fg=text_unselected.e0 bg=text_unselected.bg bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 108
- 0 │ Ctrl g  UNLOCK                     Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK                     Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbb....................ccccccbbdbbbbbbbbbbbbbbddddbbbbbbbbbbbbbbbbbbddbbbbbbbbbbbbdbbbbbbbbbbb.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -3875,7 +3875,7 @@ c: fg=text_unselected.e0 bg=text_unselected.bg bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 114
- 0 │ Ctrl g  UNLOCK                           Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK                           Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbb..........................ccccccbbdbbbbbbbbbbbbbbddddbbbbbbbbbbbbbbbbbbddbbbbbbbbbbbbdbbbbbbbbbbb.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -3884,7 +3884,7 @@ c: fg=text_unselected.e0 bg=text_unselected.bg bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 120
- 0 │ Ctrl g  UNLOCK                                 Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK                                 Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbb................................ccccccbbdbbbbbbbbbbbbbbddddbbbbbbbbbbbbbbbbbbddbbbbbbbbbbbbdbbbbbbbbbbb.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -3893,7 +3893,7 @@ c: fg=text_unselected.e0 bg=text_unselected.bg bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 126
- 0 │ Ctrl g  UNLOCK                                       Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK                                       Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbb......................................ccccccbbdbbbbbbbbbbbbbbddddbbbbbbbbbbbbbbbbbbddbbbbbbbbbbbbdbbbbbbbbbbb.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -3902,7 +3902,7 @@ c: fg=text_unselected.e0 bg=text_unselected.bg bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 132
- 0 │ Ctrl g  UNLOCK                                             Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK                                             Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbb............................................ccccccbbdbbbbbbbbbbbbbbddddbbbbbbbbbbbbbbbbbbddbbbbbbbbbbbbdbbbbbbbbbbb.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -3911,7 +3911,7 @@ c: fg=text_unselected.e0 bg=text_unselected.bg bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 138
- 0 │ Ctrl g  UNLOCK                                                   Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK                                                   Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbb..................................................ccccccbbdbbbbbbbbbbbbbbddddbbbbbbbbbbbbbbbbbbddbbbbbbbbbbbbdbbbbbbbbbbb.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -3920,7 +3920,7 @@ c: fg=text_unselected.e0 bg=text_unselected.bg bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 144
- 0 │ Ctrl g  UNLOCK                                                         Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK                                                         Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbb........................................................ccccccbbdbbbbbbbbbbbbbbddddbbbbbbbbbbbbbbbbbbddbbbbbbbbbbbbdbbbbbbbbbbb.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -3929,7 +3929,7 @@ c: fg=text_unselected.e0 bg=text_unselected.bg bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 150
- 0 │ Ctrl g  UNLOCK                                                               Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK                                                               Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbb..............................................................ccccccbbdbbbbbbbbbbbbbbddddbbbbbbbbbbbbbbbbbbddbbbbbbbbbbbbdbbbbbbbbbbb.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -3938,7 +3938,7 @@ c: fg=text_unselected.e0 bg=text_unselected.bg bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 156
- 0 │ Ctrl g  UNLOCK                                                                     Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK                                                                     Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbb....................................................................ccccccbbdbbbbbbbbbbbbbbddddbbbbbbbbbbbbbbbbbbddbbbbbbbbbbbbdbbbbbbbbbbb.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -3947,7 +3947,7 @@ c: fg=text_unselected.e0 bg=text_unselected.bg bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 162
- 0 │ Ctrl g  UNLOCK                                                                           Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK                                                                           Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbb..........................................................................ccccccbbdbbbbbbbbbbbbbbddddbbbbbbbbbbbbbbbbbbddbbbbbbbbbbbbdbbbbbbbbbbb.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -3956,7 +3956,7 @@ c: fg=text_unselected.e0 bg=text_unselected.bg bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 168
- 0 │ Ctrl g  UNLOCK                                                                                 Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK                                                                                 Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbb................................................................................ccccccbbdbbbbbbbbbbbbbbddddbbbbbbbbbbbbbbbbbbddbbbbbbbbbbbbdbbbbbbbbbbb.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -3965,7 +3965,7 @@ c: fg=text_unselected.e0 bg=text_unselected.bg bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 174
- 0 │ Ctrl g  UNLOCK                                                                                       Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK                                                                                       Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbb......................................................................................ccccccbbdbbbbbbbbbbbbbbddddbbbbbbbbbbbbbbbbbbddbbbbbbbbbbbbdbbbbbbbbbbb.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -3974,7 +3974,7 @@ c: fg=text_unselected.e0 bg=text_unselected.bg bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 180
- 0 │ Ctrl g  UNLOCK                                                                                             Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK                                                                                             Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbb............................................................................................ccccccbbdbbbbbbbbbbbbbbddddbbbbbbbbbbbbbbbbbbddbbbbbbbbbbbbdbbbbbbbbbbb.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -3983,7 +3983,7 @@ c: fg=text_unselected.e0 bg=text_unselected.bg bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 186
- 0 │ Ctrl g  UNLOCK                                                                                                   Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK                                                                                                   Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbb..................................................................................................ccccccbbdbbbbbbbbbbbbbbddddbbbbbbbbbbbbbbbbbbddbbbbbbbbbbbbdbbbbbbbbbbb.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -3992,7 +3992,7 @@ c: fg=text_unselected.e0 bg=text_unselected.bg bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 192
- 0 │ Ctrl g  UNLOCK                                                                                                         Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK                                                                                                         Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbb........................................................................................................ccccccbbdbbbbbbbbbbbbbbddddbbbbbbbbbbbbbbbbbbddbbbbbbbbbbbbdbbbbbbbbbbb.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4001,7 +4001,7 @@ c: fg=text_unselected.e0 bg=text_unselected.bg bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 198
- 0 │ Ctrl g  UNLOCK                                                                                                               Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK                                                                                                               Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbb..............................................................................................................ccccccbbdbbbbbbbbbbbbbbddddbbbbbbbbbbbbbbbbbbddbbbbbbbbbbbbdbbbbbbbbbbb.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4010,7 +4010,7 @@ c: fg=text_unselected.e0 bg=text_unselected.bg bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 204
- 0 │ Ctrl g  UNLOCK                                                                                                                     Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK                                                                                                                     Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbb....................................................................................................................ccccccbbdbbbbbbbbbbbbbbddddbbbbbbbbbbbbbbbbbbddbbbbbbbbbbbbdbbbbbbbbbbb.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4019,7 +4019,7 @@ c: fg=text_unselected.e0 bg=text_unselected.bg bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 210
- 0 │ Ctrl g  UNLOCK                                                                                                                           Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK                                                                                                                           Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbb..........................................................................................................................ccccccbbdbbbbbbbbbbbbbbddddbbbbbbbbbbbbbbbbbbddbbbbbbbbbbbbdbbbbbbbbbbb.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4028,7 +4028,7 @@ c: fg=text_unselected.e0 bg=text_unselected.bg bold
 d: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 216
- 0 │ Ctrl g  UNLOCK                                                                                                                                 Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK                                                                                                                                 Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbb................................................................................................................................ccccccbbdbbbbbbbbbbbbbbddddbbbbbbbbbbbbbbbbbbddbbbbbbbbbbbbdbbbbbbbbbbb.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4490,7 +4490,7 @@ a: fg=text_unselected.e0 bg=text_unselected.bg bold
 a: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 60
- 0 │Alt +  <n> New · <←↓↑→> Focus · <+-> Resize · <f> Floating  │
+ 0 │Alt +  <n> New │ <←↓↑→> Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaabbcbbbbbbbbbccccbbbbbbbbbbbccbbbbbbbbbbbbcbbbbbbbbbbb.│
 
 a: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -4515,7 +4515,7 @@ c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 78
- 0 │ Ctrl g  Un · p  Pa · t  Ta · r  Re · m  Mo · s  Se · o  Se · Ctrl q  Qu   ...│
+ 0 │ Ctrl g  Un │ p  Pa │ t  Ta │ r  Re │ m  Mo │ s  Se │ o  Se │ Ctrl q  Qu   ...│
    │aaaaaaaabbbbcaaacccccaaacccccaaacccccaaacccccaaacccccaaacccccaaaaaaaaccccddddd│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4524,7 +4524,7 @@ c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 84
- 0 │ Ctrl g  Un · p  Pa · t  Ta · r  Re · m  Mo · s  Se · o  Se · Ctrl q  Qu         ...│
+ 0 │ Ctrl g  Un │ p  Pa │ t  Ta │ r  Re │ m  Mo │ s  Se │ o  Se │ Ctrl q  Qu         ...│
    │aaaaaaaabbbbcaaacccccaaacccccaaacccccaaacccccaaacccccaaacccccaaaaaaaaccccddddddddddd│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4533,7 +4533,7 @@ c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 90
- 0 │ Ctrl g  Un · p  Pa · t  Ta · r  Re · m  Mo · s  Se · o  Se · Ctrl q  Qu               ...│
+ 0 │ Ctrl g  Un │ p  Pa │ t  Ta │ r  Re │ m  Mo │ s  Se │ o  Se │ Ctrl q  Qu               ...│
    │aaaaaaaabbbbcaaacccccaaacccccaaacccccaaacccccaaacccccaaacccccaaaaaaaaccccddddddddddddddddd│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4542,7 +4542,7 @@ c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 96
- 0 │ Ctrl g  Un · p  Pa · t  Ta · r  Re · m  Mo · s  Se · o  Se · Ctrl q  Qu                     ...│
+ 0 │ Ctrl g  Un │ p  Pa │ t  Ta │ r  Re │ m  Mo │ s  Se │ o  Se │ Ctrl q  Qu                     ...│
    │aaaaaaaabbbbcaaacccccaaacccccaaacccccaaacccccaaacccccaaacccccaaaaaaaaccccddddddddddddddddddddddd│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4551,7 +4551,7 @@ c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 102
- 0 │ Ctrl g  UNLOCK · p  PANE · t  TAB · r  RESIZE · m  MOVE · s  SEARCH · o  SESSION · Ctrl q  QUIT   ...│
+ 0 │ Ctrl g  UNLOCK │ p  PANE │ t  TAB │ r  RESIZE │ m  MOVE │ s  SEARCH │ o  SESSION │ Ctrl q  QUIT   ...│
    │aaaaaaaabbbbbbbbcaaacccccccaaaccccccaaacccccccccaaacccccccaaacccccccccaaaccccccccccaaaaaaaaccccccddddd│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4560,7 +4560,7 @@ c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 108
- 0 │ Ctrl g  UNLOCK · p  PANE · t  TAB · r  RESIZE · m  MOVE · s  SEARCH · o  SESSION · Ctrl q  QUIT         ...│
+ 0 │ Ctrl g  UNLOCK │ p  PANE │ t  TAB │ r  RESIZE │ m  MOVE │ s  SEARCH │ o  SESSION │ Ctrl q  QUIT         ...│
    │aaaaaaaabbbbbbbbcaaacccccccaaaccccccaaacccccccccaaacccccccaaacccccccccaaaccccccccccaaaaaaaaccccccddddddddddd│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4569,7 +4569,7 @@ c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 114
- 0 │ Ctrl g  UNLOCK · p  PANE · t  TAB · r  RESIZE · m  MOVE · s  SEARCH · o  SESSION · Ctrl q  QUIT               ...│
+ 0 │ Ctrl g  UNLOCK │ p  PANE │ t  TAB │ r  RESIZE │ m  MOVE │ s  SEARCH │ o  SESSION │ Ctrl q  QUIT               ...│
    │aaaaaaaabbbbbbbbcaaacccccccaaaccccccaaacccccccccaaacccccccaaacccccccccaaaccccccccccaaaaaaaaccccccddddddddddddddddd│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4578,7 +4578,7 @@ c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 120
- 0 │ Ctrl g  UNLOCK · p  PANE · t  TAB · r  RESIZE · m  MOVE · s  SEARCH · o  SESSION · Ctrl q  QUIT                     ...│
+ 0 │ Ctrl g  UNLOCK │ p  PANE │ t  TAB │ r  RESIZE │ m  MOVE │ s  SEARCH │ o  SESSION │ Ctrl q  QUIT                     ...│
    │aaaaaaaabbbbbbbbcaaacccccccaaaccccccaaacccccccccaaacccccccaaacccccccccaaaccccccccccaaaaaaaaccccccddddddddddddddddddddddd│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4587,7 +4587,7 @@ c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 126
- 0 │ Ctrl g  UNLOCK · p  PANE · t  TAB · r  RESIZE · m  MOVE · s  SEARCH · o  SESSION · Ctrl q  QUIT                           ...│
+ 0 │ Ctrl g  UNLOCK │ p  PANE │ t  TAB │ r  RESIZE │ m  MOVE │ s  SEARCH │ o  SESSION │ Ctrl q  QUIT                           ...│
    │aaaaaaaabbbbbbbbcaaacccccccaaaccccccaaacccccccccaaacccccccaaacccccccccaaaccccccccccaaaaaaaaccccccddddddddddddddddddddddddddddd│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4596,7 +4596,7 @@ c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 132
- 0 │ Ctrl g  UNLOCK · p  PANE · t  TAB · r  RESIZE · m  MOVE · s  SEARCH · o  SESSION · Ctrl q  QUIT                                 ...│
+ 0 │ Ctrl g  UNLOCK │ p  PANE │ t  TAB │ r  RESIZE │ m  MOVE │ s  SEARCH │ o  SESSION │ Ctrl q  QUIT                                 ...│
    │aaaaaaaabbbbbbbbcaaacccccccaaaccccccaaacccccccccaaacccccccaaacccccccccaaaccccccccccaaaaaaaaccccccddddddddddddddddddddddddddddddddddd│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4605,7 +4605,7 @@ c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 138
- 0 │ Ctrl g  UNLOCK · p  PANE · t  TAB · r  RESIZE · m  MOVE · s  SEARCH · o  SESSION · Ctrl q  QUIT                                       ...│
+ 0 │ Ctrl g  UNLOCK │ p  PANE │ t  TAB │ r  RESIZE │ m  MOVE │ s  SEARCH │ o  SESSION │ Ctrl q  QUIT                                       ...│
    │aaaaaaaabbbbbbbbcaaacccccccaaaccccccaaacccccccccaaacccccccaaacccccccccaaaccccccccccaaaaaaaaccccccddddddddddddddddddddddddddddddddddddddddd│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4614,7 +4614,7 @@ c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 144
- 0 │ Ctrl g  UNLOCK · p  PANE · t  TAB · r  RESIZE · m  MOVE · s  SEARCH · o  SESSION · Ctrl q  QUIT                                             ...│
+ 0 │ Ctrl g  UNLOCK │ p  PANE │ t  TAB │ r  RESIZE │ m  MOVE │ s  SEARCH │ o  SESSION │ Ctrl q  QUIT                                             ...│
    │aaaaaaaabbbbbbbbcaaacccccccaaaccccccaaacccccccccaaacccccccaaacccccccccaaaccccccccccaaaaaaaaccccccddddddddddddddddddddddddddddddddddddddddddddddd│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4623,7 +4623,7 @@ c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 150
- 0 │ Ctrl g  UNLOCK · p  PANE · t  TAB · r  RESIZE · m  MOVE · s  SEARCH · o  SESSION · Ctrl q  QUIT                                                   ...│
+ 0 │ Ctrl g  UNLOCK │ p  PANE │ t  TAB │ r  RESIZE │ m  MOVE │ s  SEARCH │ o  SESSION │ Ctrl q  QUIT                                                   ...│
    │aaaaaaaabbbbbbbbcaaacccccccaaaccccccaaacccccccccaaacccccccaaacccccccccaaaccccccccccaaaaaaaaccccccddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4632,7 +4632,7 @@ c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 d: fg=text_unselected.e0 bg=text_unselected.bg bold
 
 == width 156
- 0 │ Ctrl g  UNLOCK · p  PANE · t  TAB · r  RESIZE · m  MOVE · s  SEARCH · o  SESSION · Ctrl q  QUIT Alt +  <n> New · <←↓↑→> Focus · <+-> Resize · <f> Floating │
+ 0 │ Ctrl g  UNLOCK │ p  PANE │ t  TAB │ r  RESIZE │ m  MOVE │ s  SEARCH │ o  SESSION │ Ctrl q  QUIT Alt +  <n> New │ <←↓↑→> Focus │ <+-> Resize │ <f> Floating │
    │aaaaaaaabbbbbbbbcaaacccccccaaaccccccaaacccccccccaaacccccccaaacccccccccaaaccccccccccaaaaaaaaccccccddddddcceccccccccceeeeccccccccccceecccccccccccceccccccccccc│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4642,7 +4642,7 @@ d: fg=text_unselected.e0 bg=text_unselected.bg bold
 e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 162
- 0 │ Ctrl g  UNLOCK · p  PANE · t  TAB · r  RESIZE · m  MOVE · s  SEARCH · o  SESSION · Ctrl q  QUIT      Alt +  <n> New · <←↓↑→> Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK │ p  PANE │ t  TAB │ r  RESIZE │ m  MOVE │ s  SEARCH │ o  SESSION │ Ctrl q  QUIT      Alt +  <n> New │ <←↓↑→> Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbbcaaacccccccaaaccccccaaacccccccccaaacccccccaaacccccccccaaaccccccccccaaaaaaaacccccc.....ddddddcceccccccccceeeeccccccccccceecccccccccccceccccccccccc.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4652,7 +4652,7 @@ d: fg=text_unselected.e0 bg=text_unselected.bg bold
 e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 168
- 0 │ Ctrl g  UNLOCK · p  PANE · t  TAB · r  RESIZE · m  MOVE · s  SEARCH · o  SESSION · Ctrl q  QUIT Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating │
+ 0 │ Ctrl g  UNLOCK │ p  PANE │ t  TAB │ r  RESIZE │ m  MOVE │ s  SEARCH │ o  SESSION │ Ctrl q  QUIT Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating │
    │aaaaaaaabbbbbbbbcaaacccccccaaaccccccaaacccccccccaaacccccccaaacccccccccaaaccccccccccaaaaaaaaccccccddddddccecccccccccccccceeeecccccccccccccccccceecccccccccccceccccccccccc│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4662,7 +4662,7 @@ d: fg=text_unselected.e0 bg=text_unselected.bg bold
 e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 174
- 0 │ Ctrl g  UNLOCK · p  PANE · t  TAB · r  RESIZE · m  MOVE · s  SEARCH · o  SESSION · Ctrl q  QUIT      Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK │ p  PANE │ t  TAB │ r  RESIZE │ m  MOVE │ s  SEARCH │ o  SESSION │ Ctrl q  QUIT      Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbbcaaacccccccaaaccccccaaacccccccccaaacccccccaaacccccccccaaaccccccccccaaaaaaaacccccc.....ddddddccecccccccccccccceeeecccccccccccccccccceecccccccccccceccccccccccc.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4672,7 +4672,7 @@ d: fg=text_unselected.e0 bg=text_unselected.bg bold
 e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 180
- 0 │ Ctrl g  UNLOCK · p  PANE · t  TAB · r  RESIZE · m  MOVE · s  SEARCH · o  SESSION · Ctrl q  QUIT            Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK │ p  PANE │ t  TAB │ r  RESIZE │ m  MOVE │ s  SEARCH │ o  SESSION │ Ctrl q  QUIT            Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbbcaaacccccccaaaccccccaaacccccccccaaacccccccaaacccccccccaaaccccccccccaaaaaaaacccccc...........ddddddccecccccccccccccceeeecccccccccccccccccceecccccccccccceccccccccccc.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4682,7 +4682,7 @@ d: fg=text_unselected.e0 bg=text_unselected.bg bold
 e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 186
- 0 │ Ctrl g  UNLOCK · p  PANE · t  TAB · r  RESIZE · m  MOVE · s  SEARCH · o  SESSION · Ctrl q  QUIT                  Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK │ p  PANE │ t  TAB │ r  RESIZE │ m  MOVE │ s  SEARCH │ o  SESSION │ Ctrl q  QUIT                  Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbbcaaacccccccaaaccccccaaacccccccccaaacccccccaaacccccccccaaaccccccccccaaaaaaaacccccc.................ddddddccecccccccccccccceeeecccccccccccccccccceecccccccccccceccccccccccc.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4692,7 +4692,7 @@ d: fg=text_unselected.e0 bg=text_unselected.bg bold
 e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 192
- 0 │ Ctrl g  UNLOCK · p  PANE · t  TAB · r  RESIZE · m  MOVE · s  SEARCH · o  SESSION · Ctrl q  QUIT                        Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK │ p  PANE │ t  TAB │ r  RESIZE │ m  MOVE │ s  SEARCH │ o  SESSION │ Ctrl q  QUIT                        Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbbcaaacccccccaaaccccccaaacccccccccaaacccccccaaacccccccccaaaccccccccccaaaaaaaacccccc.......................ddddddccecccccccccccccceeeecccccccccccccccccceecccccccccccceccccccccccc.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4702,7 +4702,7 @@ d: fg=text_unselected.e0 bg=text_unselected.bg bold
 e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 198
- 0 │ Ctrl g  UNLOCK · p  PANE · t  TAB · r  RESIZE · m  MOVE · s  SEARCH · o  SESSION · Ctrl q  QUIT                              Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK │ p  PANE │ t  TAB │ r  RESIZE │ m  MOVE │ s  SEARCH │ o  SESSION │ Ctrl q  QUIT                              Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbbcaaacccccccaaaccccccaaacccccccccaaacccccccaaacccccccccaaaccccccccccaaaaaaaacccccc.............................ddddddccecccccccccccccceeeecccccccccccccccccceecccccccccccceccccccccccc.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4712,7 +4712,7 @@ d: fg=text_unselected.e0 bg=text_unselected.bg bold
 e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 204
- 0 │ Ctrl g  UNLOCK · p  PANE · t  TAB · r  RESIZE · m  MOVE · s  SEARCH · o  SESSION · Ctrl q  QUIT                                    Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK │ p  PANE │ t  TAB │ r  RESIZE │ m  MOVE │ s  SEARCH │ o  SESSION │ Ctrl q  QUIT                                    Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbbcaaacccccccaaaccccccaaacccccccccaaacccccccaaacccccccccaaaccccccccccaaaaaaaacccccc...................................ddddddccecccccccccccccceeeecccccccccccccccccceecccccccccccceccccccccccc.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4722,7 +4722,7 @@ d: fg=text_unselected.e0 bg=text_unselected.bg bold
 e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 210
- 0 │ Ctrl g  UNLOCK · p  PANE · t  TAB · r  RESIZE · m  MOVE · s  SEARCH · o  SESSION · Ctrl q  QUIT                                          Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK │ p  PANE │ t  TAB │ r  RESIZE │ m  MOVE │ s  SEARCH │ o  SESSION │ Ctrl q  QUIT                                          Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbbcaaacccccccaaaccccccaaacccccccccaaacccccccaaacccccccccaaaccccccccccaaaaaaaacccccc.........................................ddddddccecccccccccccccceeeecccccccccccccccccceecccccccccccceccccccccccc.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -4732,7 +4732,7 @@ d: fg=text_unselected.e0 bg=text_unselected.bg bold
 e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 
 == width 216
- 0 │ Ctrl g  UNLOCK · p  PANE · t  TAB · r  RESIZE · m  MOVE · s  SEARCH · o  SESSION · Ctrl q  QUIT                                                Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+ 0 │ Ctrl g  UNLOCK │ p  PANE │ t  TAB │ r  RESIZE │ m  MOVE │ s  SEARCH │ o  SESSION │ Ctrl q  QUIT                                                Alt +  <n> New Pane │ <←↓↑→> Change Focus │ <+-> Resize │ <f> Floating  │
    │aaaaaaaabbbbbbbbcaaacccccccaaaccccccaaacccccccccaaacccccccaaacccccccccaaaccccccccccaaaaaaaacccccc...............................................ddddddccecccccccccccccceeeecccccccccccccccccceecccccccccccceccccccccccc.│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -5014,7 +5014,7 @@ e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
    │..............................│
 
 == width 42
- 0 │ Ctrl g  UNLOCK · p  PANE     n  New  ... │
+ 0 │ Ctrl g  UNLOCK │ p  PANE     n  New  ... │
    │aaaaaaaabbbbbbbbcaaabbbbbbdefgggccccc.....│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -5026,7 +5026,7 @@ f: fg=text_unselected.e0 bg=ribbon_selected.base bold
 g: fg=text_unselected.e2 bg=text_unselected.bg bold
 
 == width 54
- 0 │ Ctrl g  UNLOCK · p  PANE     n  New  ←↓↑→  Move  ... │
+ 0 │ Ctrl g  UNLOCK │ p  PANE     n  New  ←↓↑→  Move  ... │
    │aaaaaaaabbbbbbbbcaaabbbbbbdefgggcccccggggggcccccc.....│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -5038,7 +5038,7 @@ f: fg=text_unselected.e0 bg=ribbon_selected.base bold
 g: fg=text_unselected.e2 bg=text_unselected.bg bold
 
 == width 66
- 0 │ Ctrl g  UNLOCK · p  PANE     n  New  ←↓↑→  Move  x  Close  ...   │
+ 0 │ Ctrl g  UNLOCK │ p  PANE     n  New  ←↓↑→  Move  x  Close  ...   │
    │aaaaaaaabbbbbbbbcaaabbbbbbdefgggcccccggggggccccccgggccccccc.......│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -5050,7 +5050,7 @@ f: fg=text_unselected.e0 bg=ribbon_selected.base bold
 g: fg=text_unselected.e2 bg=text_unselected.bg bold
 
 == width 78
- 0 │ Ctrl g  UNLOCK · p  PANE     n  New  ←↓↑→  Move  x  Close  c  Rename  ...    │
+ 0 │ Ctrl g  UNLOCK │ p  PANE     n  New  ←↓↑→  Move  x  Close  c  Rename  ...    │
    │aaaaaaaabbbbbbbbcaaabbbbbbdefgggcccccggggggccccccgggcccccccgggcccccccc........│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -5062,7 +5062,7 @@ f: fg=text_unselected.e0 bg=ribbon_selected.base bold
 g: fg=text_unselected.e2 bg=text_unselected.bg bold
 
 == width 90
- 0 │ Ctrl g  UNLOCK · p  PANE     n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  ... │
+ 0 │ Ctrl g  UNLOCK │ p  PANE     n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  ... │
    │aaaaaaaabbbbbbbbcaaabbbbbbdefgggcccccggggggccccccgggcccccccgggccccccccgggcccccccccccc.....│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -5074,7 +5074,7 @@ f: fg=text_unselected.e0 bg=ribbon_selected.base bold
 g: fg=text_unselected.e2 bg=text_unselected.bg bold
 
 == width 108
- 0 │ Ctrl g  UNLOCK · p  PANE     n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  w  Floating  ...      │
+ 0 │ Ctrl g  UNLOCK │ p  PANE     n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  w  Floating  ...      │
    │aaaaaaaabbbbbbbbcaaabbbbbbdefgggcccccggggggccccccgggcccccccgggccccccccgggccccccccccccgggcccccccccc..........│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -5086,7 +5086,7 @@ f: fg=text_unselected.e0 bg=ribbon_selected.base bold
 g: fg=text_unselected.e2 bg=text_unselected.bg bold
 
 == width 114
- 0 │ Ctrl g  UNLOCK · p  PANE     n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  w  Floating  e  Embed  ...  │
+ 0 │ Ctrl g  UNLOCK │ p  PANE     n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  w  Floating  e  Embed  ...  │
    │aaaaaaaabbbbbbbbcaaabbbbbbdefgggcccccggggggccccccgggcccccccgggccccccccgggccccccccccccgggccccccccccgggccccccc......│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -5098,7 +5098,7 @@ f: fg=text_unselected.e0 bg=ribbon_selected.base bold
 g: fg=text_unselected.e2 bg=text_unselected.bg bold
 
 == width 126
- 0 │ Ctrl g  UNLOCK · p  PANE     n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  w  Floating  e  Embed  r  Right  ...    │
+ 0 │ Ctrl g  UNLOCK │ p  PANE     n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  w  Floating  e  Embed  r  Right  ...    │
    │aaaaaaaabbbbbbbbcaaabbbbbbdefgggcccccggggggccccccgggcccccccgggccccccccgggccccccccccccgggccccccccccgggcccccccgggccccccc........│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -5110,7 +5110,7 @@ f: fg=text_unselected.e0 bg=ribbon_selected.base bold
 g: fg=text_unselected.e2 bg=text_unselected.bg bold
 
 == width 132
- 0 │ Ctrl g  UNLOCK · p  PANE     n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  w  Floating  e  Embed  r  Right  d  Down  ... │
+ 0 │ Ctrl g  UNLOCK │ p  PANE     n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  w  Floating  e  Embed  r  Right  d  Down  ... │
    │aaaaaaaabbbbbbbbcaaabbbbbbdefgggcccccggggggccccccgggcccccccgggccccccccgggccccccccccccgggccccccccccgggcccccccgggcccccccgggcccccc.....│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -5122,7 +5122,7 @@ f: fg=text_unselected.e0 bg=ribbon_selected.base bold
 g: fg=text_unselected.e2 bg=text_unselected.bg bold
 
 == width 144
- 0 │ Ctrl g  UNLOCK · p  PANE     n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  w  Floating  e  Embed  r  Right  d  Down  s  Stack  ...   │
+ 0 │ Ctrl g  UNLOCK │ p  PANE     n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  w  Floating  e  Embed  r  Right  d  Down  s  Stack  ...   │
    │aaaaaaaabbbbbbbbcaaabbbbbbdefgggcccccggggggccccccgggcccccccgggccccccccgggccccccccccccgggccccccccccgggcccccccgggcccccccgggccccccgggccccccc.......│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -5134,7 +5134,7 @@ f: fg=text_unselected.e0 bg=ribbon_selected.base bold
 g: fg=text_unselected.e2 bg=text_unselected.bg bold
 
 == width 168
- 0 │ Ctrl g  UNLOCK · p  PANE     n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  w  Floating  e  Embed  r  Right  d  Down  s  Stack  Shift s  Stack titles  ...    │
+ 0 │ Ctrl g  UNLOCK │ p  PANE     n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  w  Floating  e  Embed  r  Right  d  Down  s  Stack  Shift s  Stack titles  ...    │
    │aaaaaaaabbbbbbbbcaaabbbbbbdefgggcccccggggggccccccgggcccccccgggccccccccgggccccccccccccgggccccccccccgggcccccccgggcccccccgggccccccgggcccccccgggggggggcccccccccccccc........│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -5146,7 +5146,7 @@ f: fg=text_unselected.e0 bg=ribbon_selected.base bold
 g: fg=text_unselected.e2 bg=text_unselected.bg bold
 
 == width 174
- 0 │ Ctrl g  UNLOCK · p  PANE     n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  w  Floating  e  Embed  r  Right  d  Down  s  Stack  Shift s  Stack titles  u  Mute  ... │
+ 0 │ Ctrl g  UNLOCK │ p  PANE     n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  w  Floating  e  Embed  r  Right  d  Down  s  Stack  Shift s  Stack titles  u  Mute  ... │
    │aaaaaaaabbbbbbbbcaaabbbbbbdefgggcccccggggggccccccgggcccccccgggccccccccgggccccccccccccgggccccccccccgggcccccccgggcccccccgggccccccgggcccccccgggggggggccccccccccccccgggcccccc.....│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -5158,7 +5158,7 @@ f: fg=text_unselected.e0 bg=ribbon_selected.base bold
 g: fg=text_unselected.e2 bg=text_unselected.bg bold
 
 == width 186
- 0 │ Ctrl g  UNLOCK · p  PANE     n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  w  Floating  e  Embed  r  Right  d  Down  s  Stack  Shift s  Stack titles  u  Mute  g  Ignore  ...  │
+ 0 │ Ctrl g  UNLOCK │ p  PANE     n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  w  Floating  e  Embed  r  Right  d  Down  s  Stack  Shift s  Stack titles  u  Mute  g  Ignore  ...  │
    │aaaaaaaabbbbbbbbcaaabbbbbbdefgggcccccggggggccccccgggcccccccgggccccccccgggccccccccccccgggccccccccccgggcccccccgggcccccccgggccccccgggcccccccgggggggggccccccccccccccgggccccccgggcccccccc......│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -5170,7 +5170,7 @@ f: fg=text_unselected.e0 bg=ribbon_selected.base bold
 g: fg=text_unselected.e2 bg=text_unselected.bg bold
 
 == width 198
- 0 │ Ctrl g  UNLOCK · p  PANE     n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  w  Floating  e  Embed  r  Right  d  Down  s  Stack  Shift s  Stack titles  u  Mute  g  Ignore  v  Watch  ...    │
+ 0 │ Ctrl g  UNLOCK │ p  PANE     n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  w  Floating  e  Embed  r  Right  d  Down  s  Stack  Shift s  Stack titles  u  Mute  g  Ignore  v  Watch  ...    │
    │aaaaaaaabbbbbbbbcaaabbbbbbdefgggcccccggggggccccccgggcccccccgggccccccccgggccccccccccccgggccccccccccgggcccccccgggcccccccgggccccccgggcccccccgggggggggccccccccccccccgggccccccgggccccccccgggccccccc........│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -5182,7 +5182,7 @@ f: fg=text_unselected.e0 bg=ribbon_selected.base bold
 g: fg=text_unselected.e2 bg=text_unselected.bg bold
 
 == width 210
- 0 │ Ctrl g  UNLOCK · p  PANE     n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  w  Floating  e  Embed  r  Right  d  Down  s  Stack  Shift s  Stack titles  u  Mute  g  Ignore  v  Watch  Shift z  Bars  ... │
+ 0 │ Ctrl g  UNLOCK │ p  PANE     n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  w  Floating  e  Embed  r  Right  d  Down  s  Stack  Shift s  Stack titles  u  Mute  g  Ignore  v  Watch  Shift z  Bars  ... │
    │aaaaaaaabbbbbbbbcaaabbbbbbdefgggcccccggggggccccccgggcccccccgggccccccccgggccccccccccccgggccccccccccgggcccccccgggcccccccgggccccccgggcccccccgggggggggccccccccccccccgggccccccgggccccccccgggcccccccgggggggggcccccc.....│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
