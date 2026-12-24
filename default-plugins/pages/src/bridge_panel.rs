@@ -149,7 +149,8 @@ impl BridgeInfo {
 }
 
 const MENU_WIDTH: usize = 22;
-const LABEL_WIDTH: usize = 12;
+/// (the longest field label, "This machine", and a space)
+const LABEL_WIDTH: usize = 13;
 
 impl BridgePanel {
     fn section(&self) -> Section {
@@ -455,8 +456,7 @@ impl BridgePanel {
         }
         y += 2;
         for setting in Section::Status.settings() {
-            self.setting(*setting, x, y, width);
-            y += 1;
+            y += self.setting(*setting, x, y, width);
         }
     }
 
@@ -544,8 +544,7 @@ impl BridgePanel {
         bottom: usize,
     ) {
         for setting in Section::Forwarding.settings() {
-            self.setting(*setting, x, y, width);
-            y += 1;
+            y += self.setting(*setting, x, y, width);
         }
         y += 1;
         print_line(
@@ -606,8 +605,7 @@ impl BridgePanel {
         width: usize,
     ) {
         for setting in section.settings() {
-            self.setting(*setting, x, y, width);
-            y += 1;
+            y += self.setting(*setting, x, y, width);
         }
         self.restart_note(info, x, y + 1, width);
     }
@@ -623,20 +621,35 @@ impl BridgePanel {
     }
 
     /// An option: a toggle (or, with more values than on and off, a button going through them).
-    fn setting(&mut self, setting: RemoteSetting, x: usize, y: usize, width: usize) {
+    /// Renders a setting at `y`, onto more lines when its label doesn't fit on one (the start of
+    /// the label above the control). Returns the lines it took.
+    fn setting(&mut self, setting: RemoteSetting, x: usize, y: usize, width: usize) -> usize {
         let label = setting.name().trim_start_matches("Zellij Remote: ");
         let value = remote::setting(setting).unwrap_or_default();
         if setting == RemoteSetting::PushContent {
-            let text = format!("{}: {} ▸", label, value);
             // The button adds "[ " and " ]" around its label.
-            let mut button = Button::new(fit(&text, width.saturating_sub(4))).left_aligned();
-            button.render(x, y);
+            let button_width = width.saturating_sub(4);
+            let text = format!("{}: {} ▸", label, value);
+            let (above, text) = if text.chars().count() <= button_width {
+                (vec![], text)
+            } else {
+                (wrap(&format!("{}:", label), width), format!("{} ▸", value))
+            };
+            print_label_lines(&above, x, y, width);
+            let mut button = Button::new(fit(&text, button_width)).left_aligned();
+            button.render(x, y + above.len());
             self.elements.add(Key::Setting(setting), button);
-            return;
+            return above.len() + 1;
         }
-        let mut toggle = Toggle::new(fit(label, width.saturating_sub(8)), value == "on");
-        toggle.render(x, y);
+        // (the switch takes the rest of the line)
+        let label_width = width.saturating_sub(8);
+        let mut lines = wrap(label, label_width);
+        let last = lines.pop().unwrap_or_default();
+        print_label_lines(&lines, x, y, width);
+        let mut toggle = Toggle::new(fit(&last, label_width), value == "on");
+        toggle.render(x, y + lines.len());
         self.elements.add(Key::Setting(setting), toggle);
+        lines.len() + 1
     }
 
     fn button(&mut self, action: Action, label: &str, x: usize, y: usize) -> usize {
@@ -729,6 +742,13 @@ fn render_element(element: &mut Element, x: usize, y: usize) {
 
 fn print_line(text: Text, x: usize, y: usize, width: usize) {
     print_text_with_coordinates(text, x, y, Some(width), None);
+}
+
+/// The lines of a setting's label above its control.
+fn print_label_lines(lines: &[String], x: usize, y: usize, width: usize) {
+    for (i, line) in lines.iter().enumerate() {
+        print_line(Text::from(fit(line, width)), x, y + i, width);
+    }
 }
 
 fn print_field(label: &str, value: &str, x: usize, y: usize, width: usize) {
