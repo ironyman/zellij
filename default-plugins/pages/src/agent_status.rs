@@ -53,6 +53,18 @@ pub enum Grouping {
     #[default]
     Priority,
     Tabs,
+    Agents,
+}
+
+impl Grouping {
+    /// The next one `Alt g` goes to: by need, by tab, by agent.
+    pub fn next(self) -> Grouping {
+        match self {
+            Grouping::Priority => Grouping::Tabs,
+            Grouping::Tabs => Grouping::Agents,
+            Grouping::Agents => Grouping::Priority,
+        }
+    }
 }
 
 /// An agent running in a pane, as the page shows it.
@@ -116,6 +128,7 @@ impl Row {
         match grouping {
             Grouping::Priority => self.section.title().to_owned(),
             Grouping::Tabs => format!("tab {}", self.tab_position),
+            Grouping::Agents => format!("agent {}", self.agent),
         }
     }
 }
@@ -244,11 +257,15 @@ impl AgentStatus {
                     },
                     _ => String::new(),
                 };
+                // (the pane's, else its conversation's: an agent started as a command may have
+                // none known)
                 let cwd = pane
                     .command_state
                     .cwd
                     .as_ref()
                     .map(|cwd| cwd.path.clone())
+                    .filter(|cwd| !cwd.is_empty())
+                    .or_else(|| pane.agent_conversation.as_ref().and_then(|c| c.cwd.clone()))
                     .unwrap_or_default();
                 let folder = folder_name(&cwd);
                 rows.push(Row {
@@ -268,8 +285,9 @@ impl AgentStatus {
         }
         rows.sort_by(|a, b| {
             let group = |row: &Row| match grouping {
-                Grouping::Priority => 0,
-                Grouping::Tabs => row.tab_position,
+                Grouping::Priority => (0, String::new()),
+                Grouping::Tabs => (row.tab_position, String::new()),
+                Grouping::Agents => (0, row.agent.to_lowercase()),
             };
             group(a)
                 .cmp(&group(b))

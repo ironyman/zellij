@@ -91,9 +91,11 @@ pub fn main(args: &[String]) -> i32 {
             search(&index_dir, &query, &mut io::stdout().lock())
         },
         Some("live") => live(&sources, &mut io::stdout().lock()),
+        // (see `checkpoints`)
+        Some("checkpoint") => crate::checkpoints::main(&args[2..]),
         _ => Err(
             "usage: --agents <cache dir> index [--archive-after <days>]|search [--fuzzy] \
-                  [--case-sensitive] [--in <folder>]... [--regex <pattern> | [--] <words>]|live|restore <agent> <id>|delete"
+                  [--case-sensitive] [--in <folder>]... [--regex <pattern> | [--] <words>]|live|restore <agent> <id>|delete|checkpoint ..."
                 .to_owned(),
         ),
     };

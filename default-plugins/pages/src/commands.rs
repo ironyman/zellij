@@ -8,6 +8,8 @@ pub const AGENT_MENU_MESSAGE: &str = "agent_menu";
 pub const QUEUE_PROMPTS_MESSAGE: &str = "queue_prompts";
 /// Opens a review of the changes of the repository a folder is in (arg "cwd").
 pub const REVIEW_MESSAGE: &str = "review_changes";
+/// Opens the checkpoints of a folder (args: "cwd", and "pane", the agent's).
+pub const CHECKPOINTS_MESSAGE: &str = "show_checkpoints";
 /// Opens the task board (from the palette).
 pub const TASK_BOARD_MESSAGE: &str = "show_task_board";
 /// Tells the palette that the page it closes for has been drawn over it (see `Place`).

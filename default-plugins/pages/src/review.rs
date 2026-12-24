@@ -1385,7 +1385,12 @@ pub fn comments_count(count: usize) -> String {
 
 /// Whether `folder` is `root` or in it (Windows: any case, either slash).
 pub fn is_in(folder: &str, root: &str) -> bool {
-    let normal = |path: &str| path.replace('\\', "/").trim_end_matches('/').to_lowercase();
+    // (eg. "\\?\C:\repo", "C:\repo\" and "c:/repo" are one folder)
+    let normal = |path: &str| {
+        let path = path.replace('\\', "/");
+        let path = path.strip_prefix("//?/").unwrap_or(&path);
+        path.trim_end_matches('/').to_lowercase()
+    };
     let (folder, root) = (normal(folder), normal(root));
     !root.is_empty() && (folder == root || folder.starts_with(&format!("{}/", root)))
 }
@@ -1423,6 +1428,13 @@ deleted file mode 100644
             read: true,
             building: None,
         }
+    }
+
+    #[test]
+    fn a_folder_is_in_its_repository_however_it_is_written() {
+        assert!(is_in("\\\\?\\C:\\Repo\\src", "c:/repo"));
+        assert!(is_in("C:\\repo\\", "C:/Repo"));
+        assert!(!is_in("C:/repository", "C:/repo"));
     }
 
     #[test]

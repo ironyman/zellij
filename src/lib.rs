@@ -1,4 +1,5 @@
 mod agent_history;
+mod checkpoints;
 pub mod commands;
 mod double_click;
 #[cfg(target_os = "macos")]

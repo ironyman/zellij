@@ -3,6 +3,7 @@ mod agents;
 mod board;
 mod bridge_panel;
 mod changes;
+mod checkpoints;
 mod claude_sessions;
 mod commands;
 mod dock_layouts;
@@ -25,6 +26,7 @@ mod usage;
 mod worktree_form;
 mod worktrees;
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -102,6 +104,8 @@ enum View {
     Review(review::ReviewView),
     // the AI tasks as cards: to do, running, review (see `board`)
     Board(board::BoardView),
+    // a repository's checkpoints: the files each agent's turn changed, undo (see `checkpoints`)
+    Checkpoints(checkpoints::TimelineView),
     // an agent to open in a new worktree (and branch): which one, the branch, a first prompt;
     // or the branch of a card of the task board (see `worktree_form`)
     NewWorktree(Box<worktree_form::Form>),
@@ -515,6 +519,16 @@ struct State {
     // the first prompts of agents opened in new worktrees, for when they're ready: (worktree,
     // prompt, since, the agents' panes then: the new one is another)
     first_prompts: Vec<(String, String, Instant, BTreeSet<u32>)>,
+    // checkpoints (see `checkpoints`): when each agent's pane started its turn (unix seconds),
+    // the folders that aren't repositories (not to ask again), the repositories' checkpoints and
+    // the blame of the files a review looks at ((repository, file) → which checkpoint wrote
+    // each line), the ones asked for, and the prompts of the checkpoints' turns
+    turn_starts: BTreeMap<u32, u64>,
+    not_repositories: BTreeSet<String>,
+    checkpoint_logs: BTreeMap<String, Vec<checkpoints::Checkpoint>>,
+    review_blames: BTreeMap<(String, String), Vec<checkpoints::BlameRange>>,
+    blames_asked: RefCell<BTreeSet<(String, String)>>,
+    turn_prompts: RefCell<BTreeMap<String, Option<(usize, String)>>>,
     // how that page puts them together, and its folded sections (the keys of their headers)
     agent_status_grouping: agent_status::Grouping,
     agent_status_folded: std::collections::BTreeSet<String>,
@@ -649,6 +663,12 @@ impl Default for State {
             pending_removals: vec![],
             ai_agents: vec![],
             first_prompts: vec![],
+            turn_starts: BTreeMap::new(),
+            not_repositories: BTreeSet::new(),
+            checkpoint_logs: BTreeMap::new(),
+            review_blames: BTreeMap::new(),
+            blames_asked: RefCell::new(BTreeSet::new()),
+            turn_prompts: RefCell::new(BTreeMap::new()),
             agent_status_grouping: agent_status::Grouping::default(),
             agent_status_folded: std::collections::BTreeSet::new(),
             agent_status_frame: 0,
@@ -1516,6 +1536,11 @@ impl State {
                 {
                     return self.worktrees_outcome(outcome);
                 }
+                if let Some(outcome) =
+                    checkpoints::handle_result(exit_code, &stdout, &stderr, &context)
+                {
+                    return self.checkpoints_outcome(outcome);
+                }
                 if let Some(outcome) = review::handle_result(
                     exit_code,
                     &stdout,
@@ -1879,7 +1904,11 @@ impl State {
                     place.coordinates()
                 },
                 // (a task manager, a review show a lot)
-                None if matches!(view, View::Monitor(_) | View::Review(_)) => {
+                None if matches!(
+                    view,
+                    View::Monitor(_) | View::Review(_) | View::Checkpoints(_)
+                ) =>
+                {
                     self.large_pane_coordinates()
                 },
                 None => self.palette_coordinates(),
@@ -1939,6 +1968,14 @@ impl State {
                 Some(self.input_mode),
             );
         }
+        if name == commands::CHECKPOINTS_MESSAGE {
+            let args = &pipe_message.args;
+            if let Some(cwd) = args.get("cwd") {
+                let pane = args.get("pane").and_then(|pane| pane.parse().ok());
+                self.open_checkpoints(cwd, pane);
+            }
+            return RenderResponse::Nothing;
+        }
         if name == commands::REVIEW_MESSAGE {
             if let Some(cwd) = pipe_message.args.get("cwd") {
                 self.open_review(cwd);
@@ -1965,10 +2002,23 @@ impl State {
         if let Some(response) = self.meter_click(name, &pipe_message.args) {
             return response;
         }
-        // (the pane this plugin was started in shows what the message opens, see `open_on`)
+        // (the pane this plugin was started in shows what the message opens, see `open_on`; a
+        // message that opens no page of its own - eg. Claude's usage, in a terminal - closes it,
+        // else it would be left showing the first page, Agent status)
+        let started: Vec<SlotId> = self
+            .panels
+            .iter()
+            .filter(|(_, panel)| panel.unassigned)
+            .map(|(slot_id, _)| *slot_id)
+            .collect();
         for panel in self.panels.values_mut() {
             panel.unassigned = false;
         }
+        let close_started = || {
+            for slot_id in &started {
+                close(*slot_id);
+            }
+        };
         if let Some(picker) = Picker::from_message(name).filter(|picker| picker.in_pages()) {
             return self.open_from_mode(View::Pick(picker), None, Some(self.input_mode));
         }
@@ -1992,6 +2042,7 @@ impl State {
             );
         }
         if name == commands::LAUNCH_TASK_MANAGER_MESSAGE {
+            close_started();
             return self.launch_task_manager();
         } else if name == commands::NEW_TASK_MESSAGE {
             let form = TaskForm::new("", self.default_task_cwd(None), false);
@@ -2028,6 +2079,7 @@ impl State {
                 .map(|plugin_id| (plugin_id, None));
             self.send_ai_task_menu();
         }
+        close_started();
         RenderResponse::Nothing
     }
     fn palette_coordinates(&self) -> Option<FloatingPaneCoordinates> {
@@ -2098,6 +2150,20 @@ impl State {
         if let Some((line, column)) = mouse.position() {
             panel.pointer = Some((line as isize, column));
         }
+        if let View::Checkpoints(view) = &mut panel.view {
+            return match mouse {
+                Mouse::LeftClick(line, _) => view.click(line.max(0) as usize),
+                Mouse::ScrollDown(_) => {
+                    view.handle_key(&KeyWithModifier::new(BareKey::Down));
+                    true
+                },
+                Mouse::ScrollUp(_) => {
+                    view.handle_key(&KeyWithModifier::new(BareKey::Up));
+                    true
+                },
+                _ => false,
+            };
+        }
         if let View::Board(view) = &mut panel.view {
             return match mouse {
                 Mouse::LeftClick(line, column) => view.click(line.max(0) as usize, column),
@@ -2113,36 +2179,10 @@ impl State {
                 _ => false,
             };
         }
-        if let View::Review(view) = &mut panel.view {
-            let empty = review::RepoDiff::default();
-            let diff = self.review_diffs.get(&view.root).unwrap_or(&empty);
-            let empty_comments = review::Comments::default();
-            let comments = self.review_comments.as_ref().unwrap_or(&empty_comments);
-            return match mouse {
-                Mouse::LeftClick(line, _) => {
-                    view.click(line.max(0) as usize, false, diff, comments)
-                },
-                Mouse::Hold(line, _) => view.click(line.max(0) as usize, true, diff, comments),
-                Mouse::ScrollUp(_) | Mouse::ScrollDown(_) => {
-                    let step = if matches!(mouse, Mouse::ScrollUp(_)) {
-                        'k'
-                    } else {
-                        'j'
-                    };
-                    let mut comments = self.review_comments.take().unwrap_or_default();
-                    for _ in 0..3 {
-                        view.handle_key(
-                            &KeyWithModifier::new(BareKey::Char(step)),
-                            diff,
-                            &mut comments,
-                            &[],
-                        );
-                    }
-                    self.review_comments = Some(comments);
-                    true
-                },
-                _ => false,
-            };
+        if matches!(panel.view, View::Review(_)) {
+            let handled = self.handle_review_mouse(panel, mouse);
+            self.ask_for_cursor_turn(panel);
+            return handled;
         }
         if panel.view == View::Pick(Picker::Status) {
             if let Some(handled) = self.agent_status_mouse(slot_id, panel, mouse) {
@@ -2282,10 +2322,15 @@ impl State {
             return self.handle_new_worktree_key(slot_id, panel, &key);
         }
         if let View::Review(_) = &panel.view {
-            return self.handle_review_key(slot_id, panel, &key);
+            let handled = self.handle_review_key(slot_id, panel, &key);
+            self.ask_for_cursor_turn(panel);
+            return handled;
         }
         if let View::Board(_) = &panel.view {
             return self.handle_board_key(slot_id, panel, &key);
+        }
+        if let View::Checkpoints(_) = &panel.view {
+            return self.handle_checkpoints_key(slot_id, panel, &key);
         }
         if let View::PromptQueue(view) = &mut panel.view {
             match view.handle_key(&mut self.prompt_queues, &key) {
@@ -2611,12 +2656,9 @@ impl State {
             return true;
         }
         if panel.view == View::Pick(Picker::Status) {
-            // by what they need, or by tab
+            // by what they need, by tab, or by agent
             if key.bare_key == BareKey::Char('g') && key.has_modifiers(&[KeyModifier::Alt]) {
-                self.agent_status_grouping = match self.agent_status_grouping {
-                    agent_status::Grouping::Priority => agent_status::Grouping::Tabs,
-                    agent_status::Grouping::Tabs => agent_status::Grouping::Priority,
-                };
+                self.agent_status_grouping = self.agent_status_grouping.next();
                 panel.selected = 0;
                 panel.scroll_offset = 0;
                 return true;
@@ -2635,6 +2677,28 @@ impl State {
             if key.bare_key == BareKey::Char('u') && key.has_modifiers(&[KeyModifier::Alt]) {
                 self.agent_status_folded.clear();
                 return true;
+            }
+            // the selected agent's folder: its review, its checkpoints; its queued prompts
+            if key.has_only_modifiers(&[KeyModifier::Alt]) {
+                let row = self.agent_status_rows(panel).get(panel.selected).cloned();
+                if let (BareKey::Char(c @ ('r' | 'c' | 'p')), Some(row)) = (key.bare_key, row) {
+                    match c {
+                        'p' => {
+                            let title = if row.title.is_empty() || row.title == row.agent {
+                                row.agent.clone()
+                            } else {
+                                format!("{}: {}", row.agent, row.title)
+                            };
+                            self.open_prompt_queue(row.pane_id, title);
+                        },
+                        _ if row.cwd.is_empty() => {
+                            self.status = Some(Status::Error("its folder isn't known".to_owned()));
+                        },
+                        'r' => self.open_review(&row.cwd),
+                        _ => self.open_checkpoints(&row.cwd, Some(row.pane_id)),
+                    }
+                    return true;
+                }
             }
         }
         if matches!(panel.view, View::Pick(Picker::Projects | Picker::Repos)) {
@@ -2751,6 +2815,7 @@ impl State {
             | View::PromptQueue(_)
             | View::Review(_)
             | View::Board(_)
+            | View::Checkpoints(_)
             | View::Monitor(_)
             | View::Menu(_) => 0,
             View::Pick(picker) => self.picker_matches(*picker, panel).len(),
@@ -2829,6 +2894,7 @@ impl State {
             | View::PromptQueue(_)
             | View::Review(_)
             | View::Board(_)
+            | View::Checkpoints(_)
             | View::Monitor(_)
             | View::Menu(_) => {},
         }
@@ -3557,6 +3623,11 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             self.render_footer(panel, rows, cols);
             return;
         }
+        if let View::Checkpoints(view) = &mut panel.view {
+            view.render(rows.saturating_sub(1), cols, tasks::now());
+            self.render_footer(panel, rows, cols);
+            return;
+        }
         if let View::Review(view) = &mut panel.view {
             let agents = self.review_agents();
             let empty = review::Comments::default();
@@ -3564,9 +3635,14 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 self.review_diffs.get(&view.root),
                 self.review_comments.as_ref().unwrap_or(&empty),
                 &agents,
-                rows,
+                rows.saturating_sub(1),
                 cols,
             );
+            // (which turn wrote the line under the cursor, and its prompt)
+            let (root, cursor) = (view.root.clone(), view.cursor.clone());
+            let turn = self.turn_of_cursor(&root, cursor.as_ref()).0;
+            let shown = Text::from(truncate(&format!(" {}", turn), cols)).dim_all();
+            print_text_with_coordinates(shown, 0, rows.saturating_sub(2), Some(cols), None);
             self.render_footer(panel, rows, cols);
             return;
         }
@@ -3595,6 +3671,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             | View::PromptQueue(_)
             | View::Review(_)
             | View::Board(_)
+            | View::Checkpoints(_)
             | View::Monitor(_)
             | View::Menu(_) => {},
         }
@@ -3883,7 +3960,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                                 picker.enter_hint()
                             },
                             if picker == Picker::Status {
-                                "  <Tab> peek  <Alt g> by tab/by need  <Alt f> fold  <Alt u> unfold all  <Ctrl x> mute"
+                                "  <Tab> peek  <Alt g> by need/tab/agent  <Alt r> review  <Alt c> checkpoints  <Alt p> queue  <Alt f> fold  <Ctrl x> mute"
                             } else if picker.can_peek() {
                                 "  <Tab> peek"
                             } else if picker == Picker::Tasks {
@@ -3922,6 +3999,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                         pick_hints = view.hints(&self.board_cards()).to_owned();
                         pick_hints.as_str()
                     },
+                    View::Checkpoints(ref view) => view.hints(),
                     View::AgentDetails { .. } => {
                         "<Enter> preview  <Ctrl Enter> go to/resume  <Ctrl r> resume/fork  <Esc> back"
                     },
@@ -4450,8 +4528,455 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             self.render_prompt_queues();
         }
     }
+    /// Takes a checkpoint of an agent's folder when its turn starts and when it ends (see
+    /// `checkpoints`), from its status going from `before` to `after`.
+    fn checkpoint_turns(
+        &mut self,
+        panes: &[&PaneInfo],
+        before: &BTreeMap<u32, ProgramStatusRecord>,
+        after: &BTreeMap<u32, ProgramStatusRecord>,
+    ) {
+        let Some(cache_dir) = self.host_cache_dir.clone() else {
+            return;
+        };
+        let busy = |state: Option<ProgramState>| {
+            matches!(state, Some(ProgramState::Working | ProgramState::Blocked))
+        };
+        for pane in panes {
+            let Some(record) = after.get(&pane.id) else {
+                continue;
+            };
+            let Some(agent) = record
+                .app
+                .as_deref()
+                .and_then(AiAgent::from_status_app)
+                .or_else(|| {
+                    before
+                        .get(&pane.id)
+                        .and_then(|r| r.app.as_deref())
+                        .and_then(AiAgent::from_status_app)
+                })
+            else {
+                continue;
+            };
+            let (was, now) = (
+                before.get(&pane.id).map(|r| r.state()),
+                Some(record.state()),
+            );
+            let kind = if now == Some(ProgramState::Working) && !busy(was) {
+                "start"
+            } else if busy(was) && !busy(now) {
+                "end"
+            } else {
+                continue;
+            };
+            let cwd = pane
+                .command_state
+                .cwd
+                .as_ref()
+                .map(|cwd| cwd.path.clone())
+                .or_else(|| pane.agent_conversation.as_ref().and_then(|c| c.cwd.clone()));
+            let Some(cwd) = cwd.filter(|cwd| !cwd.is_empty()) else {
+                continue;
+            };
+            if self.not_repositories.contains(&cwd) {
+                continue;
+            }
+            if kind == "start" {
+                self.turn_starts.insert(pane.id, tasks::now());
+            }
+            let turn = checkpoints::Turn {
+                agent: agent.name().to_owned(),
+                conversation: pane.agent_conversation.as_ref().map(|c| c.id.clone()),
+                pane: pane.id,
+                turn_start: self.turn_starts.get(&pane.id).copied(),
+            };
+            checkpoints::save(&cache_dir, &cwd, kind, &turn);
+        }
+    }
+    fn checkpoints_outcome(&mut self, outcome: checkpoints::Outcome) -> RenderResponse {
+        let Some(cache_dir) = self.host_cache_dir.clone() else {
+            return RenderResponse::Nothing;
+        };
+        match outcome {
+            checkpoints::Outcome::Saved { repo } => {
+                // (a timeline or a review of it shows it)
+                let shown = self.panels.values().any(|panel| match &panel.view {
+                    View::Checkpoints(view) => {
+                        review::is_in(&repo, &view.repo) || review::is_in(&view.repo, &repo)
+                    },
+                    View::Review(view) => review::is_in(&repo, &view.root),
+                    _ => false,
+                });
+                if shown {
+                    self.refresh_checkpoint_logs();
+                }
+                RenderResponse::Nothing
+            },
+            checkpoints::Outcome::Log { repo, checkpoints } => {
+                if self.agent_conversations.is_empty() {
+                    self.agent_conversations = agents::load_conversations();
+                }
+                for panel in self.panels.values_mut() {
+                    if let View::Checkpoints(view) = &mut panel.view {
+                        if view.repo == repo {
+                            view.set_log(&checkpoints, &self.agent_conversations);
+                        }
+                    }
+                }
+                self.turn_prompts.borrow_mut().clear();
+                self.blames_asked
+                    .borrow_mut()
+                    .remove(&(repo.clone(), String::new()));
+                self.checkpoint_logs.insert(repo, checkpoints);
+                self.ask_for_cursor_turns();
+                RenderResponse::All
+            },
+            checkpoints::Outcome::Blame { repo, file, ranges } => {
+                self.blames_asked
+                    .borrow_mut()
+                    .remove(&(repo.clone(), file.clone()));
+                self.review_blames.insert((repo, file), ranges);
+                self.review_slots()
+            },
+            checkpoints::Outcome::Plan { repo, plan, label } => {
+                for panel in self.panels.values_mut() {
+                    if let View::Checkpoints(view) = &mut panel.view {
+                        if view.repo == repo {
+                            view.busy = None;
+                            view.confirm = Some(checkpoints::Confirm {
+                                plan: plan.clone(),
+                                label: label.clone(),
+                                tell: view
+                                    .pane
+                                    .map_or(false, |pane| self.agent_status.state(pane).is_some()),
+                            });
+                        }
+                    }
+                }
+                RenderResponse::All
+            },
+            checkpoints::Outcome::Restored {
+                repo,
+                restored,
+                branch_asked,
+                tell,
+            } => {
+                if let Some((pane, label)) = tell {
+                    self.prompt_queues
+                        .prompts_mut(pane)
+                        .push(checkpoints::told(&label, &restored));
+                    self.run_prompt_queues();
+                    self.render_prompt_queues();
+                }
+                let message = format!(
+                    "Restored {} {}, deleted {}{}{} (\"Before an undo\" takes it back)",
+                    restored.restored,
+                    if restored.restored == 1 {
+                        "file"
+                    } else {
+                        "files"
+                    },
+                    restored.deleted,
+                    if restored.branch_moved {
+                        ", moved the branch back"
+                    } else if branch_asked {
+                        ", the branch stayed"
+                    } else {
+                        ""
+                    },
+                    if restored.index_restored {
+                        ", staged state too"
+                    } else {
+                        ""
+                    }
+                );
+                for panel in self.panels.values_mut() {
+                    if let View::Checkpoints(view) = &mut panel.view {
+                        if view.repo == repo {
+                            view.busy = None;
+                            view.selected = 0;
+                        }
+                    }
+                }
+                self.status = Some(Status::Done(message));
+                checkpoints::log(&cache_dir, &repo);
+                self.refresh_reviews();
+                RenderResponse::All
+            },
+            checkpoints::Outcome::Failed {
+                repo,
+                command,
+                error,
+                not_a_repository,
+            } => {
+                if not_a_repository {
+                    self.not_repositories.insert(repo.clone());
+                }
+                if command == "blame" {
+                    // (not asked again until the review is read again)
+                    return RenderResponse::Nothing;
+                }
+                let mut shown = false;
+                for panel in self.panels.values_mut() {
+                    if let View::Checkpoints(view) = &mut panel.view {
+                        if view.repo == repo {
+                            view.busy = None;
+                            view.error = Some(error.clone());
+                            view.entries.get_or_insert_with(Vec::new);
+                            shown = true;
+                        }
+                    }
+                }
+                // (a turn's checkpoint that failed isn't worth a word, unless it's shown)
+                if command != "save" && !shown {
+                    self.status = Some(Status::Error(format!("checkpoint: {}", error)));
+                }
+                RenderResponse::All
+            },
+        }
+    }
+    /// Asks again for the checkpoints of the repositories a timeline or a review shows.
+    fn refresh_checkpoint_logs(&mut self) {
+        let Some(cache_dir) = self.host_cache_dir.clone() else {
+            return;
+        };
+        let repos: BTreeSet<String> = self
+            .panels
+            .values()
+            .filter_map(|panel| match &panel.view {
+                View::Checkpoints(view) => Some(view.repo.clone()),
+                View::Review(view) if view.root_known => Some(view.root.clone()),
+                _ => None,
+            })
+            .collect();
+        for repo in repos {
+            checkpoints::log(&cache_dir, &repo);
+        }
+    }
+    /// Opens the checkpoints of the repository `cwd` is in (`pane`: the agent's it was opened
+    /// from).
+    fn open_checkpoints(&mut self, cwd: &str, pane: Option<u32>) {
+        let Some(cache_dir) = self.host_cache_dir.clone() else {
+            return;
+        };
+        checkpoints::log(&cache_dir, cwd);
+        self.open_pane(
+            View::Checkpoints(checkpoints::TimelineView::new(cwd, pane)),
+            true,
+        );
+    }
+    fn handle_checkpoints_key(
+        &mut self,
+        slot_id: SlotId,
+        panel: &mut Panel,
+        key: &KeyWithModifier,
+    ) -> bool {
+        let Some(cache_dir) = self.host_cache_dir.clone() else {
+            return false;
+        };
+        let View::Checkpoints(view) = &mut panel.view else {
+            return false;
+        };
+        view.error = None;
+        match view.handle_key(key) {
+            checkpoints::Action::Unhandled => return false,
+            checkpoints::Action::Changed => {},
+            checkpoints::Action::Close => self.close_panel(slot_id, panel),
+            checkpoints::Action::Refresh => checkpoints::log(&cache_dir, &view.repo),
+            checkpoints::Action::Plan { to, label } => {
+                view.busy = Some("looking at what it would change".to_owned());
+                checkpoints::plan(&cache_dir, &view.repo, &to, &label);
+            },
+            checkpoints::Action::Restore {
+                to,
+                move_branch,
+                tell,
+                label,
+            } => {
+                view.busy = Some("restoring".to_owned());
+                let tell = view.pane.filter(|_| tell).map(|pane| (pane, label));
+                checkpoints::restore(&cache_dir, &view.repo, &to, move_branch, tell);
+            },
+            checkpoints::Action::OpenConversation { agent, id, line } => {
+                self.open_conversation_at(&agent, &id, line)
+            },
+        }
+        true
+    }
+    /// What the review says of the line under its cursor: which turn wrote it, and its prompt;
+    /// and the conversation to open there (agent, id, its line).
+    fn turn_of_cursor(
+        &self,
+        root: &str,
+        cursor: Option<&review::Cursor>,
+    ) -> (String, Option<(String, String, usize)>) {
+        let (path, line) = match cursor {
+            Some(review::Cursor::Line { path, line }) => (path.clone(), Some(line.clone())),
+            Some(review::Cursor::File(path)) => (path.clone(), None),
+            _ => return (String::new(), None),
+        };
+        let Some(log) = self.checkpoint_logs.get(root) else {
+            return ("reading the checkpoints…".to_owned(), None);
+        };
+        let latest_for_file = || {
+            log.iter()
+                .find(|c| c.files.iter().any(|f| f.path == path))
+                .map(|c| c.sha.clone())
+        };
+        let sha = match &line {
+            Some(line) if line.side == review::Side::New => {
+                let key = (root.to_owned(), path.clone());
+                match self.review_blames.get(&key) {
+                    Some(ranges) => match checkpoints::sha_of_line(ranges, line.number as usize) {
+                        Some(sha) => Some(sha.to_owned()),
+                        None if line.sign == '+' => {
+                            return (
+                                "changed since the last checkpoint (not by a finished turn)"
+                                    .to_owned(),
+                                None,
+                            )
+                        },
+                        None => None,
+                    },
+                    None => return ("…".to_owned(), None),
+                }
+            },
+            // (a removed line, or the file: the last turn that changed it)
+            _ => latest_for_file(),
+        };
+        let Some(sha) = sha else {
+            return (String::new(), None);
+        };
+        let Some(checkpoint) = log.iter().find(|c| c.sha == sha).cloned() else {
+            return ("from before checkpoints were kept here".to_owned(), None);
+        };
+        let now = tasks::now();
+        let when = checkpoint
+            .created
+            .map(|t| checkpoints::ago(now, t))
+            .unwrap_or_default();
+        let removed = line.as_ref().map_or(false, |l| l.side == review::Side::Old);
+        let label = format!(
+            "{}{} · {}",
+            if removed {
+                "removed? last changed by "
+            } else if line.is_none() {
+                "last changed by "
+            } else {
+                "✎ "
+            },
+            checkpoints::kind_label(&checkpoint),
+            when
+        );
+        if checkpoint.kind != "end" {
+            let who = if checkpoint.kind == "start" {
+                " (you, or another program)"
+            } else {
+                ""
+            };
+            return (format!("{}{}", label, who), None);
+        }
+        let cached = self.turn_prompts.borrow().get(&sha).cloned();
+        let prompt = match cached {
+            Some(prompt) => prompt,
+            None => {
+                let prompt = match (
+                    &checkpoint.agent,
+                    &checkpoint.conversation,
+                    checkpoint.turn_start,
+                ) {
+                    (Some(agent), Some(id), Some(start)) => self
+                        .agent_conversations
+                        .iter()
+                        .find(|c| &c.agent == agent && &c.id == id)
+                        .and_then(|c| checkpoints::prompt_of(c, start)),
+                    _ => None,
+                };
+                self.turn_prompts
+                    .borrow_mut()
+                    .insert(sha.clone(), prompt.clone());
+                prompt
+            },
+        };
+        match (prompt, checkpoint.agent, checkpoint.conversation) {
+            (Some((at, text)), Some(agent), Some(id)) => (
+                format!(
+                    "{} · “{}”  <o> its conversation",
+                    label,
+                    text.split_whitespace().collect::<Vec<_>>().join(" ")
+                ),
+                Some((agent, id, at)),
+            ),
+            _ => (format!("{} · its prompt isn't indexed yet", label), None),
+        }
+    }
+    /// Asks for what the review of `panel` needs to say which turn wrote the line under its
+    /// cursor: its repository's checkpoints and the blame of the file. (Not while rendering: a
+    /// plugin's calls to Zellij go through its output, which a render is.)
+    fn ask_for_cursor_turn(&self, panel: &Panel) {
+        let (View::Review(view), Some(cache_dir)) = (&panel.view, self.host_cache_dir.as_ref())
+        else {
+            return;
+        };
+        let root = view.root.clone();
+        if !self.checkpoint_logs.contains_key(&root) {
+            if self
+                .blames_asked
+                .borrow_mut()
+                .insert((root.clone(), String::new()))
+            {
+                checkpoints::log(cache_dir, &root);
+            }
+            return;
+        }
+        if let Some(review::Cursor::Line { path, line }) = &view.cursor {
+            let key = (root.clone(), path.clone());
+            if line.side == review::Side::New && !self.review_blames.contains_key(&key) {
+                if self.blames_asked.borrow_mut().insert(key) {
+                    checkpoints::blame(cache_dir, &root, path);
+                }
+            }
+        }
+    }
+    /// `ask_for_cursor_turn` for every review.
+    fn ask_for_cursor_turns(&self) {
+        for panel in self.panels.values() {
+            self.ask_for_cursor_turn(panel);
+        }
+    }
+    /// Opens the conversation `id` of `agent` at its line `line`, in a pane of its own.
+    fn open_conversation_at(&mut self, agent: &str, id: &str, line: usize) {
+        if self.agent_conversations.is_empty() {
+            self.agent_conversations = agents::load_conversations();
+        }
+        let preview = AgentPreview {
+            agent: agent.to_owned(),
+            id: id.to_owned(),
+            scroll: None,
+            start_at: Some(line),
+            match_row: None,
+            words: vec![],
+            all_of: vec![],
+            back_input: String::new(),
+            back_selected: 0,
+            rows_shown: 0,
+            typing: None,
+            before_typing: None,
+            search_origin: 0,
+            searched: None,
+            options: self.conversation_search,
+            matches: 0,
+            match_index: None,
+        };
+        self.open_pane(View::AgentPreview(preview), true);
+    }
     /// Opens a review of the changes of the repository `cwd` is in.
     fn open_review(&mut self, cwd: &str) {
+        // (to show the prompts of the turns that wrote its lines)
+        if self.agent_conversations.is_empty() {
+            self.agent_conversations = agents::load_conversations();
+        }
         if self.review_comments.is_none() {
             self.review_comments = Some(review::Comments::load());
         }
@@ -4523,9 +5048,17 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 self.review_slots()
             },
             review::Outcome::Read { root, done } => {
+                if done {
+                    // (its files may have changed: their blame is asked for again)
+                    self.review_blames.retain(|(repo, _), _| repo != &root);
+                    self.blames_asked
+                        .borrow_mut()
+                        .retain(|(repo, _)| repo != &root);
+                }
                 if !done {
                     return RenderResponse::Nothing;
                 }
+                self.ask_for_cursor_turns();
                 if let (Some(comments), Some(diff)) =
                     (self.review_comments.as_mut(), self.review_diffs.get(&root))
                 {
@@ -4536,6 +5069,38 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 }
                 self.review_slots()
             },
+        }
+    }
+    fn handle_review_mouse(&mut self, panel: &mut Panel, mouse: Mouse) -> bool {
+        let View::Review(view) = &mut panel.view else {
+            return false;
+        };
+        let empty = review::RepoDiff::default();
+        let diff = self.review_diffs.get(&view.root).unwrap_or(&empty);
+        let empty_comments = review::Comments::default();
+        let comments = self.review_comments.as_ref().unwrap_or(&empty_comments);
+        match mouse {
+            Mouse::LeftClick(line, _) => view.click(line.max(0) as usize, false, diff, comments),
+            Mouse::Hold(line, _) => view.click(line.max(0) as usize, true, diff, comments),
+            Mouse::ScrollUp(_) | Mouse::ScrollDown(_) => {
+                let step = if matches!(mouse, Mouse::ScrollUp(_)) {
+                    'k'
+                } else {
+                    'j'
+                };
+                let mut comments = self.review_comments.take().unwrap_or_default();
+                for _ in 0..3 {
+                    view.handle_key(
+                        &KeyWithModifier::new(BareKey::Char(step)),
+                        diff,
+                        &mut comments,
+                        &[],
+                    );
+                }
+                self.review_comments = Some(comments);
+                true
+            },
+            _ => false,
         }
     }
     /// The agents the comments of a review can go to.
@@ -4581,6 +5146,22 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         let empty = review::RepoDiff::default();
         let diff = self.review_diffs.get(&view.root).unwrap_or(&empty);
         view.status = None;
+        // (the conversation of the turn that wrote the line under the cursor)
+        if key.bare_key == BareKey::Char('o') && key.has_no_modifiers() && view.editing.is_none() {
+            let (root, cursor) = (view.root.clone(), view.cursor.clone());
+            match self.turn_of_cursor(&root, cursor.as_ref()).1 {
+                Some((agent, id, line)) => self.open_conversation_at(&agent, &id, line),
+                None => {
+                    if let View::Review(view) = &mut panel.view {
+                        view.status = Some(Err(
+                            "no conversation is known for this line (see the line above)"
+                                .to_owned(),
+                        ));
+                    }
+                },
+            }
+            return true;
+        }
         let action = view.handle_key(key, diff, comments, &agents);
         if key.bare_key == BareKey::Char('r') && key.has_no_modifiers() && view.editing.is_none() {
             let root = view.root.clone();
@@ -4957,6 +5538,9 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                         let mut entries = agent_menu_entries(&row.cwd, at);
                         entries.push(ContextMenuEntry::Separator);
                         entries.push(review_entry(&row.cwd));
+                        if !row.cwd.is_empty() {
+                            entries.push(checkpoints_entry(&row.cwd, row.pane_id));
+                        }
                         entries.push(queue_prompts_entry(
                             row,
                             self.prompt_queues.len(row.pane_id),
@@ -5002,8 +5586,10 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         if needs_you > 0 {
             line.push_str(&format!(" · {}", needs_you_text));
         }
-        if self.agent_status_grouping == agent_status::Grouping::Tabs {
-            line.push_str(" · by tab");
+        match self.agent_status_grouping {
+            agent_status::Grouping::Tabs => line.push_str(" · by tab"),
+            agent_status::Grouping::Agents => line.push_str(" · by agent"),
+            agent_status::Grouping::Priority => {},
         }
         let line = truncate(&line, cols);
         let len = line.chars().count();
@@ -5072,6 +5658,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                     title: match grouping {
                         agent_status::Grouping::Priority => row.section.title().to_owned(),
                         agent_status::Grouping::Tabs => row.tab_name.clone(),
+                        agent_status::Grouping::Agents => row.agent.clone(),
                     },
                     count: group.len(),
                     top: group
@@ -5990,6 +6577,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         let Some(before) = self.agent_records.replace(records.clone()) else {
             return;
         };
+        self.checkpoint_turns(&panes, &before, &records);
         // how the AI tasks in these panes are going, from their agent's status: every agent's
         // run is known to be done this way (not only Claude's, whose hooks say so too)
         let mut runs = vec![];
@@ -8468,6 +9056,7 @@ impl State {
             BareKey::Char('n') if key.has_modifiers(&[KeyModifier::Shift]) => {
                 preview.start_at = Some(PREVIOUS_MATCH)
             },
+            BareKey::Esc if panel.close_on_back => close(slot_id),
             BareKey::Esc => {
                 let (input, selected) = (preview.back_input.clone(), preview.back_selected);
                 set_view(slot_id, panel, View::Pick(Picker::Agents));
@@ -9549,6 +10138,30 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
             if picker.can_peek() {
                 keys.push(("<Tab>", "go there, keeping the palette open".to_owned()));
             }
+            if *picker == Picker::Status {
+                keys.extend([
+                    ("<Alt g>", "group by need / by tab / by agent".to_owned()),
+                    (
+                        "<Alt r>",
+                        "review the changes in the selected agent's folder".to_owned(),
+                    ),
+                    (
+                        "<Alt c>",
+                        "checkpoints: what each turn changed, undo to before one".to_owned(),
+                    ),
+                    ("<Alt p>", "queue prompts for the selected agent".to_owned()),
+                    ("<Alt f>", "fold the selected one's group".to_owned()),
+                    ("<Alt u>", "unfold them all".to_owned()),
+                    (
+                        "<Ctrl x>",
+                        "mute the selected one (until it changes)".to_owned(),
+                    ),
+                    (
+                        "<right click>",
+                        "its menu: open an agent, review, checkpoints…".to_owned(),
+                    ),
+                ]);
+            }
             if *picker == Picker::Tasks {
                 keys.push((
                     "<Ctrl d>",
@@ -9680,6 +10293,7 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
         View::PromptQueue(view) => keys.extend(view.keys()),
         View::Review(view) => keys.extend(view.keys()),
         View::Board(_) => keys.extend(board::BoardView::keys()),
+        View::Checkpoints(_) => keys.extend(checkpoints::TimelineView::keys()),
         View::NewWorktree(_) => keys.extend(worktree_form::Form::keys()),
         View::AgentDetails { .. } => {
             keys.push(("<Enter>", "preview the conversation".to_owned()));
@@ -9910,6 +10524,30 @@ fn worktrees_main_of(path: &str) -> Option<String> {
         .map(|(main, _)| main.to_owned())
 }
 
+/// The item of an agent's menu that opens the checkpoints of its folder.
+fn checkpoints_entry(cwd: &str, pane: u32) -> ContextMenuEntry {
+    ContextMenuEntry::item(
+        "Checkpoints…",
+        vec![ContextMenuAction::Action(actions::Action::KeybindPipe {
+            name: Some(commands::CHECKPOINTS_MESSAGE.to_owned()),
+            payload: None,
+            args: Some(BTreeMap::from([
+                ("cwd".to_owned(), cwd.to_owned()),
+                ("pane".to_owned(), pane.to_string()),
+            ])),
+            plugin: Some(commands::PAGES_URL.to_owned()),
+            plugin_id: None,
+            configuration: None,
+            launch_new: false,
+            skip_cache: false,
+            floating: Some(true),
+            in_place: None,
+            cwd: None,
+            pane_title: None,
+        })],
+    )
+}
+
 /// The item of an agent's menu that opens a review of the changes in its folder.
 fn review_entry(cwd: &str) -> ContextMenuEntry {
     ContextMenuEntry::item(
@@ -10119,6 +10757,7 @@ fn title_of(view: &View) -> &'static str {
         View::PromptQueue(_) => "Queued prompts",
         View::Review(_) => "Review",
         View::Board(_) => "Task board",
+        View::Checkpoints(_) => "Checkpoints",
         View::Monitor(monitor) => monitor.tab.title(),
     }
 }
