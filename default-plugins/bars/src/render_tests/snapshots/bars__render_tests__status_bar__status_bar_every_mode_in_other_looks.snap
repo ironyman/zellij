@@ -1,6 +1,5 @@
 ---
 source: default-plugins/bars/src/render_tests/status_bar.rs
-assertion_line: 74
 expression: report.finish()
 ---
 == EightBit, simplified_ui false, Normal
@@ -428,8 +427,8 @@ f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 
 == Rgb, simplified_ui true, Normal
- 0 │ Ctrl +  <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                          Alt +  <n> New Pane  <←↓↑→> Change Focus  <+-> Resize  <f> Floating  │
-   │aaaaaaaabbcbbbbbbbbbcccccbbbbbbbbbcbbbbbbbbcccccbbbbbbbbbbbcbbbbbbbbbcbbbbbbbbbbbcccccbbbbbbbbbbbbcccccbbbbbbb.........................................ddddddbbcbbbbbbbbbbbbbccccbbbbbbbbbbbbbbbbbccbbbbbbbbbbbcbbbbbbbbbbb.│
+ 0 │ Ctrl +  <g> LOCK · <Alt p> PANE · <t> TAB · <Alt n> RESIZE · <h> MOVE · <s> SEARCH · <Alt o> SESSION · <Alt q> QUIT                                Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+   │aaaaaaaabbcbbbbbbbbbbcccccbbbbbbbbbbcbbbbbbbbbcccccbbbbbbbbbbbbcbbbbbbbbbbcbbbbbbbbbbbbcccccbbbbbbbbbbbbbcccccbbbbbbb...............................ddddddbbcbbbbbbbbbbbbbbccccbbbbbbbbbbbbbbbbbbccbbbbbbbbbbbbcbbbbbbbbbbb.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -592,8 +591,8 @@ d: fg=text_unselected.e2 bg=text_unselected.bg bold
 e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 
 == EightBit, simplified_ui true, Normal
- 0 │ Ctrl +  <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                          Alt +  <n> New Pane  <←↓↑→> Change Focus  <+-> Resize  <f> Floating  │
-   │aaaaaaaabbcbbbbbbbbbcccccbbbbbbbbbcbbbbbbbbcccccbbbbbbbbbbbcbbbbbbbbbcbbbbbbbbbbbcccccbbbbbbbbbbbbcccccbbbbbbb.........................................ddddddbbcbbbbbbbbbbbbbccccbbbbbbbbbbbbbbbbbccbbbbbbbbbbbcbbbbbbbbbbb.│
+ 0 │ Ctrl +  <g> LOCK · <Alt p> PANE · <t> TAB · <Alt n> RESIZE · <h> MOVE · <s> SEARCH · <Alt o> SESSION · <Alt q> QUIT                                Alt +  <n> New Pane · <←↓↑→> Change Focus · <+-> Resize · <f> Floating  │
+   │aaaaaaaabbcbbbbbbbbbbcccccbbbbbbbbbbcbbbbbbbbbcccccbbbbbbbbbbbbcbbbbbbbbbbcbbbbbbbbbbbbcccccbbbbbbbbbbbbbcccccbbbbbbb...............................ddddddbbcbbbbbbbbbbbbbbccccbbbbbbbbbbbbbbbbbbccbbbbbbbbbbbbcbbbbbbbbbbb.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold

@@ -563,12 +563,19 @@ fn render_mode_key_indicators(
                 if line_part_to_render.len + full_shortcut_list.len <= max_len {
                     line_part_to_render.append(&full_shortcut_list);
                 } else {
-                    let shortened_shortcut_list = shortened_inline_keys_modes_shortcut_list(
-                        &keys_without_common_modifiers,
-                        help,
-                        &modifiers,
-                    );
-                    if line_part_to_render.len + shortened_shortcut_list.len <= max_len {
+                    // (without the separators of the simplified UI if they don't fit with them)
+                    let shortened_shortcut_list = [true, false]
+                        .into_iter()
+                        .map(|separate| {
+                            shortened_inline_keys_modes_shortcut_list(
+                                &keys_without_common_modifiers,
+                                help,
+                                &modifiers,
+                                separate,
+                            )
+                        })
+                        .find(|list| line_part_to_render.len + list.len <= max_len);
+                    if let Some(shortened_shortcut_list) = shortened_shortcut_list {
                         line_part_to_render.append(&shortened_shortcut_list);
                     }
                 }
@@ -580,9 +587,13 @@ fn render_mode_key_indicators(
                 if line_part_to_render.len + full_shortcut_list.len <= max_len {
                     line_part_to_render.append(&full_shortcut_list);
                 } else {
-                    let shortened_shortcut_list =
-                        shortened_modes_shortcut_list(&default_keys, help);
-                    if line_part_to_render.len + shortened_shortcut_list.len <= max_len {
+                    let shortened_shortcut_list = [true, false]
+                        .into_iter()
+                        .map(|separate| {
+                            shortened_modes_shortcut_list(&default_keys, help, separate)
+                        })
+                        .find(|list| line_part_to_render.len + list.len <= max_len);
+                    if let Some(shortened_shortcut_list) = shortened_shortcut_list {
                         line_part_to_render.append(&shortened_shortcut_list);
                     }
                 }
@@ -602,6 +613,7 @@ fn full_inline_keys_modes_shortcut_list(
     stripped_modifiers: &[KeyModifier],
 ) -> LinePart {
     let mut full_shortcut_list = LinePart::default();
+    let mut shown = 0;
     for key in keys_without_common_modifiers {
         let is_selected = key.is_selected();
         let shortcut = add_shortcut_with_inline_key(
@@ -614,7 +626,7 @@ fn full_inline_keys_modes_shortcut_list(
             is_selected,
             stripped_modifiers,
         );
-        full_shortcut_list.append(&shortcut);
+        append_shortcut(&mut full_shortcut_list, &shortcut, help, &mut shown);
     }
     full_shortcut_list
 }
@@ -623,8 +635,10 @@ fn shortened_inline_keys_modes_shortcut_list(
     keys_without_common_modifiers: &Vec<KeyShortcut>,
     help: &ModeInfo,
     stripped_modifiers: &[KeyModifier],
+    separate: bool,
 ) -> LinePart {
     let mut shortened_shortcut_list = LinePart::default();
+    let mut shown = 0;
     for key in keys_without_common_modifiers {
         let is_selected = key.is_selected();
         let shortcut = add_shortcut_with_key_only(
@@ -636,16 +650,23 @@ fn shortened_inline_keys_modes_shortcut_list(
             is_selected,
             stripped_modifiers,
         );
-        shortened_shortcut_list.append(&shortcut);
+        append_shortcut_separated(
+            &mut shortened_shortcut_list,
+            &shortcut,
+            help,
+            &mut shown,
+            separate,
+        );
     }
     shortened_shortcut_list
 }
 
 fn full_modes_shortcut_list(default_keys: &Vec<KeyShortcut>, help: &ModeInfo) -> LinePart {
     let mut full_shortcut_list = LinePart::default();
+    let mut shown = 0;
     for key in default_keys {
         let is_selected = key.is_selected();
-        full_shortcut_list.append(&add_shortcut(
+        let shortcut = add_shortcut(
             help,
             &key.full_text(),
             &key.key
@@ -654,16 +675,22 @@ fn full_modes_shortcut_list(default_keys: &Vec<KeyShortcut>, help: &ModeInfo) ->
                 .unwrap_or_else(|| vec![]),
             is_selected,
             Some(3),
-        ));
+        );
+        append_shortcut(&mut full_shortcut_list, &shortcut, help, &mut shown);
     }
     full_shortcut_list
 }
 
-fn shortened_modes_shortcut_list(default_keys: &Vec<KeyShortcut>, help: &ModeInfo) -> LinePart {
+fn shortened_modes_shortcut_list(
+    default_keys: &Vec<KeyShortcut>,
+    help: &ModeInfo,
+    separate: bool,
+) -> LinePart {
     let mut shortened_shortcut_list = LinePart::default();
+    let mut shown = 0;
     for key in default_keys {
         let is_selected = key.is_selected();
-        shortened_shortcut_list.append(&add_shortcut(
+        let shortcut = add_shortcut(
             help,
             &key.short_text(),
             &key.key
@@ -672,7 +699,14 @@ fn shortened_modes_shortcut_list(default_keys: &Vec<KeyShortcut>, help: &ModeInf
                 .unwrap_or_else(|| vec![]),
             is_selected,
             Some(3),
-        ));
+        );
+        append_shortcut_separated(
+            &mut shortened_shortcut_list,
+            &shortcut,
+            help,
+            &mut shown,
+            separate,
+        );
     }
     shortened_shortcut_list
 }
@@ -949,37 +983,46 @@ fn secondary_keybinds(help: &ModeInfo, tab_info: Option<&TabInfo>, max_len: usiz
     let no_common_modifier = common_modifiers.is_empty();
     let hint_line = |new_pane_text: &str, focus_text: &str| -> LinePart {
         let mut line = LinePart::default();
+        let mut shown = 0;
         if no_common_modifier {
-            line.append(&add_shortcut(
+            append_shortcut(
+                &mut line,
+                &add_shortcut(
+                    help,
+                    new_pane_text,
+                    &new_pane_key_to_display,
+                    false,
+                    Some(0),
+                ),
                 help,
-                new_pane_text,
-                &new_pane_key_to_display,
-                false,
-                Some(0),
-            ));
+                &mut shown,
+            );
             if should_show_focus_and_resize_shortcuts {
-                line.append(&add_shortcut(
+                append_shortcut(
+                    &mut line,
+                    &add_shortcut(help, focus_text, &move_focus_shortcuts, false, Some(0)),
                     help,
-                    focus_text,
-                    &move_focus_shortcuts,
-                    false,
-                    Some(0),
-                ));
-                line.append(&add_shortcut(
+                    &mut shown,
+                );
+                append_shortcut(
+                    &mut line,
+                    &add_shortcut(help, "Resize", &resize_shortcuts, false, Some(0)),
                     help,
-                    "Resize",
-                    &resize_shortcuts,
-                    false,
-                    Some(0),
-                ));
+                    &mut shown,
+                );
             }
-            line.append(&add_shortcut(
+            append_shortcut(
+                &mut line,
+                &add_shortcut(
+                    help,
+                    "Floating",
+                    &toggle_floating_key_to_display,
+                    are_floating_panes_visible,
+                    Some(0),
+                ),
                 help,
-                "Floating",
-                &toggle_floating_key_to_display,
-                are_floating_panes_visible,
-                Some(0),
-            ));
+                &mut shown,
+            );
         } else {
             let modifier_str = text_as_line_part_with_emphasis(
                 format!(
@@ -999,36 +1042,56 @@ fn secondary_keybinds(help: &ModeInfo, tab_info: Option<&TabInfo>, max_len: usiz
                     .map(|k| k.strip_common_modifiers(&common_modifiers))
                     .collect()
             };
-            line.append(&add_shortcut_with_inline_key(
+            append_shortcut(
+                &mut line,
+                &add_shortcut_with_inline_key(
+                    help,
+                    new_pane_text,
+                    strip(&new_pane_key_to_display),
+                    false,
+                    &common_modifiers,
+                ),
                 help,
-                new_pane_text,
-                strip(&new_pane_key_to_display),
-                false,
-                &common_modifiers,
-            ));
+                &mut shown,
+            );
             if should_show_focus_and_resize_shortcuts {
-                line.append(&add_shortcut_with_inline_key(
+                append_shortcut(
+                    &mut line,
+                    &add_shortcut_with_inline_key(
+                        help,
+                        focus_text,
+                        strip(&move_focus_shortcuts),
+                        false,
+                        &common_modifiers,
+                    ),
                     help,
-                    focus_text,
-                    strip(&move_focus_shortcuts),
-                    false,
-                    &common_modifiers,
-                ));
-                line.append(&add_shortcut_with_inline_key(
+                    &mut shown,
+                );
+                append_shortcut(
+                    &mut line,
+                    &add_shortcut_with_inline_key(
+                        help,
+                        "Resize",
+                        strip(&resize_shortcuts),
+                        false,
+                        &common_modifiers,
+                    ),
                     help,
-                    "Resize",
-                    strip(&resize_shortcuts),
-                    false,
-                    &common_modifiers,
-                ));
+                    &mut shown,
+                );
             }
-            line.append(&add_shortcut_with_inline_key(
+            append_shortcut(
+                &mut line,
+                &add_shortcut_with_inline_key(
+                    help,
+                    "Floating",
+                    strip(&toggle_floating_key_to_display),
+                    are_floating_panes_visible,
+                    &common_modifiers,
+                ),
                 help,
-                "Floating",
-                strip(&toggle_floating_key_to_display),
-                are_floating_panes_visible,
-                &common_modifiers,
-            ));
+                &mut shown,
+            );
         }
         line
     };
@@ -1055,6 +1118,50 @@ fn secondary_keybinds(help: &ModeInfo, tab_info: Option<&TabInfo>, max_len: usiz
         }
     } else {
         LinePart::default()
+    }
+}
+
+/// Appends a keymap item to `line`. In the simplified UI (no arrow fonts, so nothing marks where
+/// an item's background ends and the next one's starts) a separator goes between two items.
+/// `shown` counts the items appended so far.
+fn append_shortcut(line: &mut LinePart, shortcut: &LinePart, help: &ModeInfo, shown: &mut usize) {
+    append_shortcut_separated(line, shortcut, help, shown, true)
+}
+
+/// `append_shortcut`, without the separator unless `separate` (for when the separated items don't
+/// fit).
+fn append_shortcut_separated(
+    line: &mut LinePart,
+    shortcut: &LinePart,
+    help: &ModeInfo,
+    shown: &mut usize,
+    separate: bool,
+) {
+    if shortcut.len == 0 {
+        return;
+    }
+    let simplified_ui = help.capabilities.arrow_fonts;
+    if *shown > 0 && simplified_ui && separate {
+        line.append(&shortcut_separator(help));
+    }
+    line.append(shortcut);
+    *shown += 1;
+}
+
+/// On the items' background, so the items read as one band with a mark between each two.
+const SHORTCUT_SEPARATOR: &str = "·";
+
+fn shortcut_separator(help: &ModeInfo) -> LinePart {
+    let part = if help.session_dimmed.unwrap_or(false) {
+        // (a disabled ribbon pads its text: plain text instead)
+        serialize_text(&Text::from(SHORTCUT_SEPARATOR).disabled().opaque())
+    } else {
+        serialize_ribbon(&Text::from(SHORTCUT_SEPARATOR).unpadded())
+    };
+    LinePart {
+        part,
+        len: display_width(SHORTCUT_SEPARATOR),
+        ..Default::default()
     }
 }
 
