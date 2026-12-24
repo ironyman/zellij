@@ -149,6 +149,8 @@ impl BridgeInfo {
 }
 
 const MENU_WIDTH: usize = 22;
+/// The width of a switch ("[on ]")
+const TOGGLE_WIDTH: usize = 5;
 /// (the longest field label, "This machine", and a space)
 const LABEL_WIDTH: usize = 13;
 
@@ -212,6 +214,14 @@ impl BridgePanel {
     }
 
     pub fn handle_mouse(&mut self, mouse: Mouse, info: &BridgeInfo) -> Option<Action> {
+        // (the focus follows the mouse over the buttons and switches)
+        if let Mouse::Hover(line, column) = mouse {
+            if let Some(key) = self.elements.element_at(line, column).cloned() {
+                if self.elements.focus(&key) {
+                    self.focus = Focus::Content;
+                }
+            }
+        }
         if let Mouse::LeftClick(line, column) = mouse {
             if let Some(index) = self.menu.item_at(line, column) {
                 self.menu.set_selected(index);
@@ -641,12 +651,13 @@ impl BridgePanel {
             self.elements.add(Key::Setting(setting), button);
             return above.len() + 1;
         }
-        // (the switch takes the rest of the line)
-        let label_width = width.saturating_sub(8);
-        let mut lines = wrap(label, label_width);
+        // (every switch at the right edge of the column, the label padded up to it)
+        let label_width = width.saturating_sub(TOGGLE_WIDTH);
+        let mut lines = wrap(label, label_width.saturating_sub(1));
         let last = lines.pop().unwrap_or_default();
         print_label_lines(&lines, x, y, width);
-        let mut toggle = Toggle::new(fit(&last, label_width), value == "on");
+        let mut toggle = Toggle::new(fit(&last, label_width.saturating_sub(1)), value == "on")
+            .label_width(label_width);
         toggle.render(x, y + lines.len());
         self.elements.add(Key::Setting(setting), toggle);
         lines.len() + 1
