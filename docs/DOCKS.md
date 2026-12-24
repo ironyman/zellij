@@ -88,7 +88,7 @@ settings screen does).
 
 | Layout | Left | Right | Bottom | Settings |
 | --- | --- | --- | --- | --- |
-| Default | | | | the bottom bar with the keys (`bottom_bar_style "default"`) |
+| Default | Agent status (hidden) | Git changes (hidden) | | the bottom bar with the keys (`bottom_bar_style "default"`) |
 | Minimal | | | | no bottom bar (`bottom_bar_style "hidden"`) |
 | Agent status on the left | Agent status | Git changes (hidden) | | |
 | Agent status at the bottom | Files (hidden) | Git changes (hidden) | Agent status | |

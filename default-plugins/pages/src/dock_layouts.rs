@@ -1,7 +1,7 @@
 //! Dock layouts: which pages are docked along which edge of the screen (see docs/DOCKS.md), and
 //! whether each is shown or hidden there. Clicking a meter shows or hides its page's pane; a page
 //! that isn't open yet opens where the layout puts it (docked, hidden or shown), or floating if
-//! the layout doesn't place it. The Dock layouts page picks one (Default and Minimal place nothing; Default shows the bottom bar, Minimal hides it).
+//! the layout doesn't place it. The Dock layouts page picks one (Minimal places nothing; Default docks Agent status on the left and Git changes on the right, both hidden, and shows the bottom bar, Minimal hides it).
 
 use std::fs;
 
@@ -64,7 +64,18 @@ pub const LAYOUTS: [DockLayout; 4] = [
     DockLayout {
         id: "default",
         name: "Default",
-        placements: &[],
+        placements: &[
+            Placement {
+                kind: AGENT_STATUS,
+                side: DockSide::Left,
+                shown: false,
+            },
+            Placement {
+                kind: GIT_CHANGES,
+                side: DockSide::Right,
+                shown: false,
+            },
+        ],
         settings: &[BOTTOM_BAR_SHOWN],
     },
     DockLayout {
@@ -288,7 +299,7 @@ mod tests {
         assert!(DockLayout::by_id("nope").is_none());
         assert_eq!(
             DockLayout::by_id("default").unwrap().description(),
-            "nothing docked · bottom bar with the keys"
+            "Agent status: left, hidden · Git changes: right, hidden · bottom bar with the keys"
         );
         assert_eq!(
             DockLayout::by_id("minimal").unwrap().configuration().as_deref(),
