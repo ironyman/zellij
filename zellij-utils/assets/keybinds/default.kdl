@@ -1,7 +1,7 @@
 preset {
     name "Default"
     description "All modes available directly from the base mode, eg.:"
-    example "{primary} {secondary} p" "to enter PANE mode"
+    example "{primary} p" "to enter PANE mode"
     example "{primary} t" "to enter TAB mode"
     defaults {
         primary "Ctrl"
@@ -17,7 +17,7 @@ keybinds {
         bind "{primary} g" { SwitchToMode "Normal"; }
     }
     resize {
-        bind "{primary} {secondary} n" { SwitchToMode "Normal"; }
+        bind "{primary} n" { SwitchToMode "Normal"; }
         bind "h" "Left" { Resize "Increase Left"; }
         bind "j" "Down" { Resize "Increase Down"; }
         bind "k" "Up" { Resize "Increase Up"; }
@@ -30,7 +30,7 @@ keybinds {
         bind "-" { Resize "Decrease"; }
     }
     pane {
-        bind "{primary} {secondary} p" { SwitchToMode "Normal"; }
+        bind "{primary} p" { SwitchToMode "Normal"; }
         bind "h" "Left" { MoveFocus "Left"; }
         bind "l" "Right" { MoveFocus "Right"; }
         bind "j" "Down" { MoveFocus "Down"; }
@@ -173,7 +173,7 @@ keybinds {
         bind "Esc" { UndoRenameSession; SwitchToMode "Session"; }
     }
     session {
-        bind "{primary} {secondary} o" { SwitchToMode "Normal"; }
+        bind "{primary} o" { SwitchToMode "Normal"; }
         bind "{primary} s" { SwitchToMode "Scroll"; }
         bind "d" { Detach; }
         bind "i" { ToggleSessionCard; SwitchToMode "Normal"; }
@@ -324,16 +324,16 @@ keybinds {
         bind "Enter" "Esc" { SwitchToMode "Normal"; }
     }
     shared_except "pane" "locked" {
-        bind "{primary} {secondary} p" { SwitchToMode "Pane"; }
+        bind "{primary} p" { SwitchToMode "Pane"; }
     }
     shared_except "resize" "locked" {
-        bind "{primary} {secondary} n" { SwitchToMode "Resize"; }
+        bind "{primary} n" { SwitchToMode "Resize"; }
     }
     shared_except "scroll" "locked" {
         bind "{primary} s" { SwitchToMode "Scroll"; }
     }
     shared_except "session" "locked" {
-        bind "{primary} {secondary} o" { SwitchToMode "Session"; }
+        bind "{primary} o" { SwitchToMode "Session"; }
     }
     shared_except "tab" "locked" {
         bind "{primary} t" { SwitchToMode "Tab"; }

@@ -1,5 +1,6 @@
 ---
 source: zellij-utils/src/kdl/mod.rs
+assertion_line: 12442
 expression: fake_config_stringified
 ---
 plugins {
@@ -14,6 +15,7 @@ plugins {
     filepicker location="zellij:strider" {
         cwd "/"
     }
+    pages location="zellij:pages"
     plugin-manager location="zellij:plugin-manager"
     prompt location="zellij:prompt"
     session-manager location="zellij:session-manager"
@@ -33,6 +35,7 @@ load_plugins {
         role "link"
     }
     zellij:command-palette
+    zellij:pages
 }
 web_client {
     font "monospace"

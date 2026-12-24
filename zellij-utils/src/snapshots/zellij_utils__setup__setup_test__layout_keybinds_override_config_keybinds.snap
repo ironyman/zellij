@@ -1,5 +1,6 @@
 ---
 source: zellij-utils/src/setup.rs
+assertion_line: 1104
 expression: "format!(\"{:#?}\", config)"
 ---
 Config {
@@ -1447,7 +1448,7 @@ Config {
                 path: None,
                 examples: [
                     (
-                        "{primary} {secondary} p",
+                        "{primary} p",
                         "to enter PANE mode",
                     ),
                     (

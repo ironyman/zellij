@@ -1,5 +1,6 @@
 ---
 source: zellij-utils/src/setup.rs
+assertion_line: 1076
 expression: "format!(\"{:#?}\", config)"
 ---
 Config {
@@ -409,7 +410,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -436,7 +436,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -461,7 +460,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -1138,7 +1136,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -1165,7 +1162,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -1190,7 +1186,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -1953,7 +1948,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -1980,7 +1974,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -2013,7 +2006,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -2873,7 +2865,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -2900,7 +2891,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -2925,7 +2915,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -3732,7 +3721,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -3772,7 +3760,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -3807,7 +3794,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -4365,7 +4351,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -4392,7 +4377,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -4417,7 +4401,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -5092,7 +5075,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -5129,7 +5111,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -5164,7 +5145,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -5714,7 +5694,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -5741,7 +5720,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -5766,7 +5744,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -6277,7 +6254,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -6304,7 +6280,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -6329,7 +6304,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -7003,7 +6977,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -7030,7 +7003,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -7085,7 +7057,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -7810,7 +7781,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -7837,7 +7807,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -7870,7 +7839,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -8376,7 +8344,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -8403,7 +8370,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -8428,7 +8394,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -9143,7 +9108,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -9178,7 +9142,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -9214,7 +9177,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -9746,7 +9708,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -9773,7 +9734,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -9798,7 +9758,6 @@ Config {
                 ),
                 key_modifiers: {
                     Ctrl,
-                    Alt,
                 },
             }: [
                 SwitchToMode {
@@ -11137,7 +11096,7 @@ Config {
                 path: None,
                 examples: [
                     (
-                        "{primary} {secondary} p",
+                        "{primary} p",
                         "to enter PANE mode",
                     ),
                     (

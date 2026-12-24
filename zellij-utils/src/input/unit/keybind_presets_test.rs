@@ -362,11 +362,11 @@ fn a_missing_preset_falls_back_to_the_default_preset_with_an_error() {
 fn placeholders_take_the_block_attributes_first() {
     let config = user_config("keybinds primary=\"Alt\" secondary=\"Ctrl\"");
     assert_eq!(
-        actions_for(&config, InputMode::Normal, "Alt Ctrl p"),
+        actions_for(&config, InputMode::Normal, "Alt p"),
         Some(switch_to(InputMode::Pane))
     );
     assert_eq!(
-        actions_for(&config, InputMode::Normal, "Alt Ctrl n"),
+        actions_for(&config, InputMode::Normal, "Alt n"),
         Some(switch_to(InputMode::Resize))
     );
     assert!(actions_for(&config, InputMode::Normal, "Ctrl n").is_some());

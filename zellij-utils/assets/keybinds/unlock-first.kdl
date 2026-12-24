@@ -264,6 +264,12 @@ keybinds {
         bind "{secondary} Shift h" { ToggleDock "left"; }
         bind "{secondary} Shift l" { ToggleDock "right"; }
         bind "{secondary} Shift j" { ToggleDock "bottom"; }
+        // the command palette
+        bind "{primary} Shift ;" {
+            MessagePlugin "zellij:command-palette" {
+                name "open"
+            };
+        }
         bind "Ctrl Shift i" {
             LaunchOrFocusPlugin "zellij:devtools" {
                 floating true

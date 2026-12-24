@@ -1,5 +1,4 @@
-default_mode "locked"
-keybinds clear-defaults=true {
+keybinds {
     normal {
     }
     locked {
@@ -44,6 +43,11 @@ keybinds clear-defaults=true {
         bind "u" { MutePane; SwitchToMode "Locked"; }
         bind "g" { IgnorePaneOutput; SwitchToMode "Locked"; }
         bind "v" { WatchPane; SwitchToMode "Locked"; }
+        // dock the pane along an edge of the screen (shown in every tab), or float it again
+        bind "Shift h" { DockPane "left"; SwitchToMode "Locked"; }
+        bind "Shift l" { DockPane "right"; SwitchToMode "Locked"; }
+        bind "Shift j" { DockPane "bottom"; SwitchToMode "Locked"; }
+        bind "Shift k" { UndockPane; SwitchToMode "Locked"; }
     }
     move {
         bind "m" { SwitchToMode "Normal"; }
@@ -244,6 +248,16 @@ keybinds clear-defaults=true {
         bind "Alt ]" { NextSwapLayout; }
         bind "Alt p" { TogglePaneInGroup; }
         bind "Alt Shift p" { ToggleGroupMarking; }
+        // show or hide the docks
+        bind "Alt Shift h" { ToggleDock "left"; }
+        bind "Alt Shift l" { ToggleDock "right"; }
+        bind "Alt Shift j" { ToggleDock "bottom"; }
+        // the command palette
+        bind "Ctrl Shift ;" {
+            MessagePlugin "zellij:command-palette" {
+                name "open"
+            };
+        }
         bind "Ctrl Shift i" {
             LaunchOrFocusPlugin "zellij:devtools" {
                 floating true
@@ -251,7 +265,17 @@ keybinds clear-defaults=true {
             };
             SwitchToMode "Locked"
         }
+        // back to the last session (run again to return)
+        bind "Alt s" { ToggleSession; SwitchToMode "Locked"; }
+        // the sessions in the command palette; the session manager's pages: its sessions, and the
+        // inbox (opened if it is not)
         bind "Alt m" {
+            MessagePlugin "zellij:command-palette" {
+                name "show_sessions"
+            };
+            SwitchToMode "Locked"
+        }
+        bind "Alt Shift m" {
             MessagePlugin "session-manager" {
                 floating true
                 name "show_page"
@@ -288,5 +312,31 @@ keybinds clear-defaults=true {
     }
     shared_except "move" "locked" "renametab" "renamepane" "renamesession" "entersearch" {
         bind "m" { SwitchToMode "Move"; }
+    }
+}
+mousebinds {
+    shared {
+        bind "Left" { Click; }
+        bind "Double Left" on="content" { Select; }
+        bind "Triple Left" on="content" { Select; }
+        bind "Double Left" on="frame" { ToggleFullscreen; }
+        bind "Ctrl Left" on="frame" { ResizePane; }
+        bind "Ctrl Left" on="content" { DrawFloatingPane; }
+        bind "Alt Left" { GroupToggle; }
+        bind "Alt Right" { Ungroup; }
+        bind "Alt Middle" { Ignore; }
+        bind "Right" { ContextMenu; }
+        bind "Ctrl Right" { ContextMenu; }
+        bind "ScrollUp" { Scroll 3; }
+        bind "ScrollDown" { Scroll 3; }
+        bind "ScrollLeft" { ScrollColumns 4; }
+        bind "ScrollRight" { ScrollColumns 4; }
+        bind "Ctrl ScrollUp" { ResizeScroll "increase"; }
+        bind "Ctrl ScrollDown" { ResizeScroll "decrease"; }
+        bind "Ctrl ScrollLeft" { ScrollColumns 4; }
+        bind "Ctrl ScrollRight" { ScrollColumns 4; }
+        bind "Alt ScrollUp" { ScrollToPrompt "previous"; }
+        bind "Alt ScrollDown" { ScrollToPrompt "next"; }
+        bind "Alt ScrollLeft" "Alt ScrollRight" { Ignore; }
     }
 }

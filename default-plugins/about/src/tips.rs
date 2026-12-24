@@ -205,7 +205,7 @@ impl Page {
                             .color_range(3, 5..=10)
                             .color_range(3, 14..15)
                             .color_range(3, 18..19),
-                        _ => Text::from("With Ctrl Alt p + i")
+                        _ => Text::from("With Ctrl p + i")
                             .color_range(3, 5..=14)
                             .color_range(3, 18..19),
                     })),
@@ -324,7 +324,7 @@ impl Page {
                                         .color_indices(3, vec![44, 48])
                                 },
                                 _ => {
-                                    Text::from("Open the Zellij configuration with Ctrl Alt o + c")
+                                    Text::from("Open the Zellij configuration with Ctrl o + c")
                                         .color_range(3, 35..=44)
                                         .color_indices(3, vec![48])
                                 }
@@ -567,8 +567,8 @@ impl Page {
                         .color_substring(3, "Ctrl g")
                         .color_nth_substring(3, "o", 1)
                         .color_last_substring(3, "w"),
-                    _ => Text::from("Check it out with: Ctrl Alt o + w")
-                        .color_substring(3, "Ctrl Alt o")
+                    _ => Text::from("Check it out with: Ctrl o + w")
+                        .color_substring(3, "Ctrl o")
                         .color_last_substring(3, "w"),
                 }),
             )])])
@@ -667,8 +667,8 @@ impl Page {
                                         .color_last_substring(3, "p")
                                 },
                                 _ => {
-                                    Text::from("Check it out with: Ctrl Alt o + p")
-                                        .color_substring(3, "Ctrl Alt o")
+                                    Text::from("Check it out with: Ctrl o + p")
+                                        .color_substring(3, "Ctrl o")
                                         .color_last_substring(3, "p")
                                 }
                             }

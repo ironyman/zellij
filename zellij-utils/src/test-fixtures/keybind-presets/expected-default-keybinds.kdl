@@ -7,7 +7,7 @@ keybinds {
         bind "Ctrl g" { SwitchToMode "Normal"; }
     }
     resize {
-        bind "Ctrl Alt n" { SwitchToMode "Normal"; }
+        bind "Ctrl n" { SwitchToMode "Normal"; }
         bind "h" "Left" { Resize "Increase Left"; }
         bind "j" "Down" { Resize "Increase Down"; }
         bind "k" "Up" { Resize "Increase Up"; }
@@ -20,7 +20,7 @@ keybinds {
         bind "-" { Resize "Decrease"; }
     }
     pane {
-        bind "Ctrl Alt p" { SwitchToMode "Normal"; }
+        bind "Ctrl p" { SwitchToMode "Normal"; }
         bind "h" "Left" { MoveFocus "Left"; }
         bind "l" "Right" { MoveFocus "Right"; }
         bind "j" "Down" { MoveFocus "Down"; }
@@ -45,6 +45,11 @@ keybinds {
         bind "u" { MutePane; SwitchToMode "Normal"; }
         bind "g" { IgnorePaneOutput; SwitchToMode "Normal"; }
         bind "v" { WatchPane; SwitchToMode "Normal"; }
+        // dock the pane along an edge of the screen (shown in every tab), or float it again
+        bind "Shift h" { DockPane "left"; SwitchToMode "Normal"; }
+        bind "Shift l" { DockPane "right"; SwitchToMode "Normal"; }
+        bind "Shift j" { DockPane "bottom"; SwitchToMode "Normal"; }
+        bind "Shift k" { UndockPane; SwitchToMode "Normal"; }
     }
     move {
         bind "Ctrl h" { SwitchToMode "Normal"; }
@@ -158,7 +163,7 @@ keybinds {
         bind "Esc" { UndoRenameSession; SwitchToMode "Session"; }
     }
     session {
-        bind "Ctrl Alt o" { SwitchToMode "Normal"; }
+        bind "Ctrl o" { SwitchToMode "Normal"; }
         bind "Ctrl s" { SwitchToMode "Scroll"; }
         bind "d" { Detach; }
         bind "i" { ToggleSessionCard; SwitchToMode "Normal"; }
@@ -247,7 +252,8 @@ keybinds {
     shared_except "locked" {
         bind "Ctrl g" { SwitchToMode "Locked"; }
         bind "Ctrl Alt q" { Quit; }
-        bind "Ctrl l" {
+        // the command palette
+        bind "Ctrl Shift ;" {
             MessagePlugin "zellij:command-palette" {
                 name "open"
             };
@@ -266,6 +272,10 @@ keybinds {
         bind "Alt ]" { NextSwapLayout; }
         bind "Alt p" { TogglePaneInGroup; }
         bind "Alt Shift p" { ToggleGroupMarking; }
+        // show or hide the docks
+        bind "Alt Shift h" { ToggleDock "left"; }
+        bind "Alt Shift l" { ToggleDock "right"; }
+        bind "Alt Shift j" { ToggleDock "bottom"; }
         bind "Ctrl Shift i" {
             LaunchOrFocusPlugin "zellij:devtools" {
                 floating true
@@ -273,7 +283,17 @@ keybinds {
             };
             SwitchToMode "Normal"
         }
+        // back to the last session (run again to return)
+        bind "Alt s" { ToggleSession; SwitchToMode "Normal"; }
+        // the sessions in the command palette; the session manager's pages: its sessions, and the
+        // inbox (opened if it is not)
         bind "Alt m" {
+            MessagePlugin "zellij:command-palette" {
+                name "show_sessions"
+            };
+            SwitchToMode "Normal"
+        }
+        bind "Alt Shift m" {
             MessagePlugin "session-manager" {
                 floating true
                 name "show_page"
@@ -294,21 +314,47 @@ keybinds {
         bind "Enter" "Esc" { SwitchToMode "Normal"; }
     }
     shared_except "pane" "locked" {
-        bind "Ctrl Alt p" { SwitchToMode "Pane"; }
+        bind "Ctrl p" { SwitchToMode "Pane"; }
     }
     shared_except "resize" "locked" {
-        bind "Ctrl Alt n" { SwitchToMode "Resize"; }
+        bind "Ctrl n" { SwitchToMode "Resize"; }
     }
     shared_except "scroll" "locked" {
         bind "Ctrl s" { SwitchToMode "Scroll"; }
     }
     shared_except "session" "locked" {
-        bind "Ctrl Alt o" { SwitchToMode "Session"; }
+        bind "Ctrl o" { SwitchToMode "Session"; }
     }
     shared_except "tab" "locked" {
         bind "Ctrl t" { SwitchToMode "Tab"; }
     }
     shared_except "move" "locked" {
         bind "Ctrl h" { SwitchToMode "Move"; }
+    }
+}
+mousebinds {
+    shared {
+        bind "Left" { Click; }
+        bind "Double Left" on="content" { Select; }
+        bind "Triple Left" on="content" { Select; }
+        bind "Double Left" on="frame" { ToggleFullscreen; }
+        bind "Ctrl Left" on="frame" { ResizePane; }
+        bind "Ctrl Left" on="content" { DrawFloatingPane; }
+        bind "Alt Left" { GroupToggle; }
+        bind "Alt Right" { Ungroup; }
+        bind "Alt Middle" { Ignore; }
+        bind "Right" { ContextMenu; }
+        bind "Ctrl Right" { ContextMenu; }
+        bind "ScrollUp" { Scroll 3; }
+        bind "ScrollDown" { Scroll 3; }
+        bind "ScrollLeft" { ScrollColumns 4; }
+        bind "ScrollRight" { ScrollColumns 4; }
+        bind "Ctrl ScrollUp" { ResizeScroll "increase"; }
+        bind "Ctrl ScrollDown" { ResizeScroll "decrease"; }
+        bind "Ctrl ScrollLeft" { ScrollColumns 4; }
+        bind "Ctrl ScrollRight" { ScrollColumns 4; }
+        bind "Alt ScrollUp" { ScrollToPrompt "previous"; }
+        bind "Alt ScrollDown" { ScrollToPrompt "next"; }
+        bind "Alt ScrollLeft" "Alt ScrollRight" { Ignore; }
     }
 }
