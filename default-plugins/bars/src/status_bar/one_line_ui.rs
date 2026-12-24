@@ -583,17 +583,13 @@ fn render_mode_key_indicators(
         },
         None => {
             if let Some(default_keys) = default_keys.get(&help.mode) {
+                // (no separators: each item's key and label are apart from the next item's)
                 let full_shortcut_list = full_modes_shortcut_list(&default_keys, help);
                 if line_part_to_render.len + full_shortcut_list.len <= max_len {
                     line_part_to_render.append(&full_shortcut_list);
                 } else {
-                    let shortened_shortcut_list = [true, false]
-                        .into_iter()
-                        .map(|separate| {
-                            shortened_modes_shortcut_list(&default_keys, help, separate)
-                        })
-                        .find(|list| line_part_to_render.len + list.len <= max_len);
-                    if let Some(shortened_shortcut_list) = shortened_shortcut_list {
+                    let shortened_shortcut_list = shortened_modes_shortcut_list(&default_keys, help);
+                    if line_part_to_render.len + shortened_shortcut_list.len <= max_len {
                         line_part_to_render.append(&shortened_shortcut_list);
                     }
                 }
@@ -676,16 +672,12 @@ fn full_modes_shortcut_list(default_keys: &Vec<KeyShortcut>, help: &ModeInfo) ->
             is_selected,
             Some(3),
         );
-        append_shortcut(&mut full_shortcut_list, &shortcut, help, &mut shown);
+        append_shortcut_separated(&mut full_shortcut_list, &shortcut, help, &mut shown, false);
     }
     full_shortcut_list
 }
 
-fn shortened_modes_shortcut_list(
-    default_keys: &Vec<KeyShortcut>,
-    help: &ModeInfo,
-    separate: bool,
-) -> LinePart {
+fn shortened_modes_shortcut_list(default_keys: &Vec<KeyShortcut>, help: &ModeInfo) -> LinePart {
     let mut shortened_shortcut_list = LinePart::default();
     let mut shown = 0;
     for key in default_keys {
@@ -705,7 +697,7 @@ fn shortened_modes_shortcut_list(
             &shortcut,
             help,
             &mut shown,
-            separate,
+            false,
         );
     }
     shortened_shortcut_list

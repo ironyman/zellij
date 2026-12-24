@@ -1,11 +1,10 @@
 ---
 source: default-plugins/bars/src/render_tests/status_bar.rs
-assertion_line: 329
 expression: report.finish()
 ---
 == Default, Rgb, simplified_ui false, Normal, two rows
- 0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                               │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf..............................................................................................│
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                           │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceeeeeccdddddf..........................................................................................................│
  1 │ Tip: Alt + <n> => open new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate between panes. Alt + <+|-> => increase/decrease pane size.                                                                                       │
    │......ggghhhhih...................ggghhhhiiiih....ggghhhhiiiih............................ggghhhhihih.......................................................................................................................│
 
@@ -20,8 +19,8 @@ h: fg=text_unselected.base
 i: fg=text_unselected.e2 bold
 
 == Default, Rgb, simplified_ui false, Normal, one row
- 0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                               │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf..............................................................................................│
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                           │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceeeeeccdddddf..........................................................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -54,8 +53,8 @@ j: fg=text_unselected.base bold
 a: fg=text_unselected.base bold
 
 == Default, Rgb, simplified_ui false, Resize, two rows
- 0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                               │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfghhiiiiihhhhhhhhhjcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf..............................................................................................│
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                           │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfghhihhhhhhhhhjcddedddddddfccceccdddddddfcddeddddddddddfccceeeeeccdddddf..........................................................................................................│
  1 │ <+|-> Increase/Decrease size / <←↓↑→> Increase to / <HJKL> Decrease from / <ENTER> Select pane                                                                                                                             │
    │kklklkmmmmmmmmmmmmmmmmmmmmmmmkkkkllllkmmmmmmmmmmmmkkkkllllkmmmmmmmmmmmmmmkkkklllllkmmmmmmmmmmmm.............................................................................................................................│
 
@@ -82,8 +81,8 @@ b: fg=text_unselected.e2 bold
 c: fg=text_unselected.base bold
 
 == Default, Rgb, simplified_ui false, Pane, two rows
- 0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                               │
-   │aaaaaaabcddedddddddfghhiiiiihhhhhhhjcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf..............................................................................................│
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                           │
+   │aaaaaaabcddedddddddfghhihhhhhhhjcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceeeeeccdddddf..........................................................................................................│
  1 │ <n> New / <←↓↑→> Move / <x> Close / <c> Rename / <f> Fullscreen / <w> Floating / <e> Embed / Shift + <s> Stack titles / <u> Mute / <g> Ignore / <v> Watch / Shift + <z> Bars / <ENTER> Select                              │
    │kklkmmmmkkkkllllkmmmmmkkkklkmmmmmmkkkklkmmmmmmmkkkklkmmmmmmmmmmmkkkklkmmmmmmmmmkkkklkmmmmmmkkknnnnnkkkklkmmmmmmmmmmmmmkkkklkmmmmmkkkklkmmmmmmmkkkklkmmmmmmkkknnnnnkkkklkmmmmmkkkklllllkmmmmmmm..............................│
 
@@ -112,8 +111,8 @@ c: fg=text_unselected.base bold
 d: fg=text_unselected.e0 bold
 
 == Default, Rgb, simplified_ui false, Tab, two rows
- 0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                               │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfghhihhhhhhjccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf..............................................................................................│
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                           │
+   │aaaaaaabcddedddddddfccceccdddddfghhihhhhhhjccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceeeeeccdddddf..........................................................................................................│
  1 │ <n> New / <←→> Change focus / <x> Close / <r> Rename / <s> Sync / <b> Break pane to new tab / <[]> Break pane left/right / <TAB> Toggle / <SPACE|Shift SPACE> Layout / <ENTER> Select pane                                 │
    │kklkmmmmkkkkllkmmmmmmmmmmmmmkkkklkmmmmmmkkkklkmmmmmmmkkkklkmmmmmkkkklkmmmmmmmmmmmmmmmmmmmmmmkkkkllkmmmmmmmmmmmmmmmmmmmmmmkkkklllkmmmmmmmkkkklllllklllllllllllkmmmmmmmkkkklllllkmmmmmmmmmmmm.................................│
 
@@ -140,8 +139,8 @@ b: fg=text_unselected.e2 bold
 c: fg=text_unselected.base bold
 
 == Default, Rgb, simplified_ui false, Scroll, two rows
- 0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                               │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfghhihhhhhhhhhjcddeeeeeddddddddddfccceeeeeccdddddf..............................................................................................│
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                           │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfghhihhhhhhhhhjcddeddddddddddfccceeeeeccdddddf..........................................................................................................│
  1 │ <s> Search / <F1> Help / <p|n> Previous/next path / <ENTER> Path menu                                                                                                                                                      │
    │kklkmmmmmmmkkkkllkmmmmmkkkklklkmmmmmmmmmmmmmmmmmmmkkkklllllkmmmmmmmmmm......................................................................................................................................................│
 
@@ -168,8 +167,8 @@ b: fg=text_unselected.e2 bold
 c: fg=text_unselected.base bold
 
 == Default, Rgb, simplified_ui false, EnterSearch, two rows
- 0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <Alt o> SESSION  <Alt q> QUIT                                                                                                             │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfcddeeeeeddddddddddfccceeeeeccdddddf............................................................................................................│
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <o> SESSION  <Alt q> QUIT                                                                                                                         │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfcddeddddddddddfccceeeeeccdddddf........................................................................................................................│
  1 │ <ENTER> When done                                                                                                                                                                                                          │
    │gghhhhhgiiiiiiiiii..........................................................................................................................................................................................................│
 
@@ -192,8 +191,8 @@ b: fg=text_unselected.e2 bold
 c: fg=text_unselected.base bold
 
 == Default, Rgb, simplified_ui false, Search, two rows
- 0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                               │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfghhihhhhhhhhhjcddeeeeeddddddddddfccceeeeeccdddddf..............................................................................................│
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                           │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfghhihhhhhhhhhjcddeddddddddddfccceeeeeccdddddf..........................................................................................................│
  1 │ <↓↑> Scroll / <PgDn|PgUp> Scroll page / <d|u> Scroll half page / <n> Search down / <p> Search up / <c> Case sensitive / <w> Wrap / <o> Whole words / <r> Regex                                                             │
    │kkllkmmmmmmmkkkkllllkllllkmmmmmmmmmmmmkkkklklkmmmmmmmmmmmmmmmmmkkkklkmmmmmmmmmmmmkkkklkmmmmmmmmmmkkkklkmmmmmmmmmmmmmmmkkkklkmmmmmkkkklkmmmmmmmmmmmmkkkklkmmmmmm.............................................................│
 
@@ -220,8 +219,8 @@ b: fg=text_unselected.e2 bold
 c: fg=text_unselected.base bold
 
 == Default, Rgb, simplified_ui false, RenameTab, two rows
- 0 │ Ctrl + <g> LOCK  <Alt p> PANE  <c> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                               │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfghhihhhhhhjccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf..............................................................................................│
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <c> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                           │
+   │aaaaaaabcddedddddddfccceccdddddfghhihhhhhhjccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceeeeeccdddddf..........................................................................................................│
  1 │ <ENTER> When done / Alt + <↓↑> Select pane                                                                                                                                                                                 │
    │kklllllkmmmmmmmmmmkkknnnkkkkllkmmmmmmmmmmmm.................................................................................................................................................................................│
 
@@ -250,8 +249,8 @@ c: fg=text_unselected.base bold
 d: fg=text_unselected.e0 bold
 
 == Default, Rgb, simplified_ui false, RenamePane, two rows
- 0 │ Ctrl + <g> LOCK  <c> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                                   │
-   │aaaaaaabcddedddddddfghhihhhhhhhjcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf..................................................................................................│
+ 0 │ Ctrl + <g> LOCK  <c> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                           │
+   │aaaaaaabcddedddddddfghhihhhhhhhjcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceeeeeccdddddf..........................................................................................................│
  1 │ <ENTER> When done / Alt + <↓↑> Select pane                                                                                                                                                                                 │
    │kklllllkmmmmmmmmmmkkknnnkkkkllkmmmmmmmmmmmm.................................................................................................................................................................................│
 
@@ -280,8 +279,8 @@ c: fg=text_unselected.base bold
 d: fg=text_unselected.e0 bold
 
 == Default, Rgb, simplified_ui false, Session, two rows
- 0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                               │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfghhiiiiihhhhhhhhhhjccceeeeeccdddddf..............................................................................................│
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                           │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfghhihhhhhhhhhhjccceeeeeccdddddf..........................................................................................................│
  1 │ <n> Next item / <i> Inbox / <d> Detach / <r> Rename / <a|c|Ctrl Shift i|l|p|s|w> Session Manager / <ENTER> Select pane                                                                                                     │
    │kklkmmmmmmmmmmkkkklkmmmmmmkkkklkmmmmmmmkkkklkmmmmmmmkkkklklkllllllllllllklklklklkmmmmmmmmmmmmmmmmkkkklllllkmmmmmmmmmmmm.....................................................................................................│
 
@@ -308,8 +307,8 @@ b: fg=text_unselected.e2 bold
 c: fg=text_unselected.base bold
 
 == Default, Rgb, simplified_ui false, Move, two rows
- 0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                               │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfghhihhhhhhhjccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf..............................................................................................│
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                           │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfghhihhhhhhhjccceccdddddddfcddeddddddddddfccceeeeeccdddddf..........................................................................................................│
  1 │ <←↓↑→> Switch Location                                                                                                                                                                                                     │
    │kkllllkmmmmmmmmmmmmmmmm.....................................................................................................................................................................................................│
 
@@ -336,8 +335,8 @@ b: fg=text_unselected.e2 bold
 c: fg=text_unselected.base bold
 
 == Default, Rgb, simplified_ui false, Prompt, two rows
- 0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                               │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf..............................................................................................│
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                           │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceeeeeccdddddf..........................................................................................................│
  1 │                                                                                                                                                                                                                            │
    │............................................................................................................................................................................................................................│
 
@@ -353,8 +352,8 @@ f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
    │............................................................................................................................................................................................................................│
 
 == Default, Rgb, simplified_ui false, Tmux, two rows
- 0 │ <Ctrl g> LOCK  <Ctrl Alt p> PANE  <Ctrl t> TAB  <Ctrl Alt n> RESIZE  <Ctrl h> MOVE  <[> SEARCH  <Ctrl Alt o> SESSION  <Ctrl Alt q> QUIT  <ESC> TMUX                                                       │
-   │aabbbbbbaaaaaaacdddbbbbbbbbbbddaaaaacdaabbbbbbaaaaaacdddbbbbbbbbbbddaaaaaaacdaabbbbbbaaaaaaacdddbddaaaaaaacdaabbbbbbbbbbaaaaaaaaaacdddbbbbbbbbbbddaaaaaceffgggfffffffh......................................................│
+ 0 │ <Ctrl g> LOCK  <Ctrl p> PANE  <Ctrl t> TAB  <Ctrl n> RESIZE  <Ctrl h> MOVE  <[> SEARCH  <Ctrl o> SESSION  <Ctrl Alt q> QUIT  <ESC> TMUX                                                                   │
+   │aabbbbbbaaaaaaacdddbbbbbbddaaaaacdaabbbbbbaaaaaacdddbbbbbbddaaaaaaacdaabbbbbbaaaaaaacdddbddaaaaaaacdaabbbbbbaaaaaaaaaacdddbbbbbbbbbbddaaaaaceffgggfffffffh..................................................................│
  1 │ Alt + <↓↑> Move focus / <"> Split down / <%> Split right / <z> Fullscreen / <c> New tab / <p> Previous Tab / <n> Next Tab / <ENTER> Select pane                                                                            │
    │ijjjiiiikkillllllllllliiiikillllllllllliiiikilllllllllllliiiikillllllllllliiiikilllllllliiiikillllllllllllliiiikillllllllliiiikkkkkillllllllllll............................................................................│
 
@@ -381,8 +380,8 @@ c: fg=text_unselected.e2 bold
 d: fg=text_unselected.base bold
 
 == Default, Rgb, simplified_ui false, RenameSession, two rows
- 0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <c> SESSION  <Alt q> QUIT                                                                                                   │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfghhihhhhhhhhhhjccceeeeeccdddddf..................................................................................................│
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <c> SESSION  <Alt q> QUIT                                                                                                           │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfghhihhhhhhhhhhjccceeeeeccdddddf..........................................................................................................│
  1 │ <ENTER> When done / Alt + <↓↑> Select pane                                                                                                                                                                                 │
    │kklllllkmmmmmmmmmmkkknnnkkkkllkmmmmmmmmmmmm.................................................................................................................................................................................│
 
@@ -411,8 +410,8 @@ c: fg=text_unselected.base bold
 d: fg=text_unselected.e0 bold
 
 == Default, EightBit, simplified_ui false, Normal, two rows
- 0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                               │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf..............................................................................................│
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                           │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceeeeeccdddddf..........................................................................................................│
  1 │ Tip: Alt + <n> => open new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate between panes. Alt + <+|-> => increase/decrease pane size.                                                                                       │
    │......ggghhhhih...................ggghhhhiiiih....ggghhhhiiiih............................ggghhhhihih.......................................................................................................................│
 
@@ -427,8 +426,8 @@ h: fg=text_unselected.base
 i: fg=text_unselected.e2 bold
 
 == Default, EightBit, simplified_ui false, Normal, one row
- 0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                               │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf..............................................................................................│
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                           │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceeeeeccdddddf..........................................................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -461,8 +460,8 @@ j: fg=text_unselected.base bold
 a: fg=text_unselected.base bold
 
 == Default, EightBit, simplified_ui false, Resize, two rows
- 0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                               │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfghhiiiiihhhhhhhhhjcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf..............................................................................................│
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                           │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfghhihhhhhhhhhjcddedddddddfccceccdddddddfcddeddddddddddfccceeeeeccdddddf..........................................................................................................│
  1 │ <+|-> Increase/Decrease size / <←↓↑→> Increase to / <HJKL> Decrease from / <ENTER> Select pane                                                                                                                             │
    │kklklkmmmmmmmmmmmmmmmmmmmmmmmkkkkllllkmmmmmmmmmmmmkkkkllllkmmmmmmmmmmmmmmkkkklllllkmmmmmmmmmmmm.............................................................................................................................│
 
@@ -489,8 +488,8 @@ b: fg=text_unselected.e2 bold
 c: fg=text_unselected.base bold
 
 == Default, EightBit, simplified_ui false, Pane, two rows
- 0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                               │
-   │aaaaaaabcddedddddddfghhiiiiihhhhhhhjcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf..............................................................................................│
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                           │
+   │aaaaaaabcddedddddddfghhihhhhhhhjcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceeeeeccdddddf..........................................................................................................│
  1 │ <n> New / <←↓↑→> Move / <x> Close / <c> Rename / <f> Fullscreen / <w> Floating / <e> Embed / Shift + <s> Stack titles / <u> Mute / <g> Ignore / <v> Watch / Shift + <z> Bars / <ENTER> Select                              │
    │kklkmmmmkkkkllllkmmmmmkkkklkmmmmmmkkkklkmmmmmmmkkkklkmmmmmmmmmmmkkkklkmmmmmmmmmkkkklkmmmmmmkkknnnnnkkkklkmmmmmmmmmmmmmkkkklkmmmmmkkkklkmmmmmmmkkkklkmmmmmmkkknnnnnkkkklkmmmmmkkkklllllkmmmmmmm..............................│
 
@@ -519,8 +518,8 @@ c: fg=text_unselected.base bold
 d: fg=text_unselected.e0 bold
 
 == Default, EightBit, simplified_ui false, Tab, two rows
- 0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                               │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfghhihhhhhhjccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf..............................................................................................│
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                           │
+   │aaaaaaabcddedddddddfccceccdddddfghhihhhhhhjccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceeeeeccdddddf..........................................................................................................│
  1 │ <n> New / <←→> Change focus / <x> Close / <r> Rename / <s> Sync / <b> Break pane to new tab / <[]> Break pane left/right / <TAB> Toggle / <SPACE|Shift SPACE> Layout / <ENTER> Select pane                                 │
    │kklkmmmmkkkkllkmmmmmmmmmmmmmkkkklkmmmmmmkkkklkmmmmmmmkkkklkmmmmmkkkklkmmmmmmmmmmmmmmmmmmmmmmkkkkllkmmmmmmmmmmmmmmmmmmmmmmkkkklllkmmmmmmmkkkklllllklllllllllllkmmmmmmmkkkklllllkmmmmmmmmmmmm.................................│
 
@@ -547,8 +546,8 @@ b: fg=text_unselected.e2 bold
 c: fg=text_unselected.base bold
 
 == Default, EightBit, simplified_ui false, Scroll, two rows
- 0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                               │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfghhihhhhhhhhhjcddeeeeeddddddddddfccceeeeeccdddddf..............................................................................................│
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                           │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfghhihhhhhhhhhjcddeddddddddddfccceeeeeccdddddf..........................................................................................................│
  1 │ <s> Search / <F1> Help / <p|n> Previous/next path / <ENTER> Path menu                                                                                                                                                      │
    │kklkmmmmmmmkkkkllkmmmmmkkkklklkmmmmmmmmmmmmmmmmmmmkkkklllllkmmmmmmmmmm......................................................................................................................................................│
 
@@ -575,8 +574,8 @@ b: fg=text_unselected.e2 bold
 c: fg=text_unselected.base bold
 
 == Default, EightBit, simplified_ui false, EnterSearch, two rows
- 0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <Alt o> SESSION  <Alt q> QUIT                                                                                                             │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfcddeeeeeddddddddddfccceeeeeccdddddf............................................................................................................│
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <o> SESSION  <Alt q> QUIT                                                                                                                         │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfcddeddddddddddfccceeeeeccdddddf........................................................................................................................│
  1 │ <ENTER> When done                                                                                                                                                                                                          │
    │gghhhhhgiiiiiiiiii..........................................................................................................................................................................................................│
 
@@ -599,8 +598,8 @@ b: fg=text_unselected.e2 bold
 c: fg=text_unselected.base bold
 
 == Default, EightBit, simplified_ui false, Search, two rows
- 0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                               │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfghhihhhhhhhhhjcddeeeeeddddddddddfccceeeeeccdddddf..............................................................................................│
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                           │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfghhihhhhhhhhhjcddeddddddddddfccceeeeeccdddddf..........................................................................................................│
  1 │ <↓↑> Scroll / <PgDn|PgUp> Scroll page / <d|u> Scroll half page / <n> Search down / <p> Search up / <c> Case sensitive / <w> Wrap / <o> Whole words / <r> Regex                                                             │
    │kkllkmmmmmmmkkkkllllkllllkmmmmmmmmmmmmkkkklklkmmmmmmmmmmmmmmmmmkkkklkmmmmmmmmmmmmkkkklkmmmmmmmmmmkkkklkmmmmmmmmmmmmmmmkkkklkmmmmmkkkklkmmmmmmmmmmmmkkkklkmmmmmm.............................................................│
 
@@ -627,8 +626,8 @@ b: fg=text_unselected.e2 bold
 c: fg=text_unselected.base bold
 
 == Default, EightBit, simplified_ui false, RenameTab, two rows
- 0 │ Ctrl + <g> LOCK  <Alt p> PANE  <c> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                               │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfghhihhhhhhjccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf..............................................................................................│
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <c> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                           │
+   │aaaaaaabcddedddddddfccceccdddddfghhihhhhhhjccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceeeeeccdddddf..........................................................................................................│
  1 │ <ENTER> When done / Alt + <↓↑> Select pane                                                                                                                                                                                 │
    │kklllllkmmmmmmmmmmkkknnnkkkkllkmmmmmmmmmmmm.................................................................................................................................................................................│
 
@@ -657,8 +656,8 @@ c: fg=text_unselected.base bold
 d: fg=text_unselected.e0 bold
 
 == Default, EightBit, simplified_ui false, RenamePane, two rows
- 0 │ Ctrl + <g> LOCK  <c> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                                   │
-   │aaaaaaabcddedddddddfghhihhhhhhhjcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf..................................................................................................│
+ 0 │ Ctrl + <g> LOCK  <c> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                           │
+   │aaaaaaabcddedddddddfghhihhhhhhhjcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceeeeeccdddddf..........................................................................................................│
  1 │ <ENTER> When done / Alt + <↓↑> Select pane                                                                                                                                                                                 │
    │kklllllkmmmmmmmmmmkkknnnkkkkllkmmmmmmmmmmmm.................................................................................................................................................................................│
 
@@ -687,8 +686,8 @@ c: fg=text_unselected.base bold
 d: fg=text_unselected.e0 bold
 
 == Default, EightBit, simplified_ui false, Session, two rows
- 0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                               │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfghhiiiiihhhhhhhhhhjccceeeeeccdddddf..............................................................................................│
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                           │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfghhihhhhhhhhhhjccceeeeeccdddddf..........................................................................................................│
  1 │ <n> Next item / <i> Inbox / <d> Detach / <r> Rename / <a|c|Ctrl Shift i|l|p|s|w> Session Manager / <ENTER> Select pane                                                                                                     │
    │kklkmmmmmmmmmmkkkklkmmmmmmkkkklkmmmmmmmkkkklkmmmmmmmkkkklklkllllllllllllklklklklkmmmmmmmmmmmmmmmmkkkklllllkmmmmmmmmmmmm.....................................................................................................│
 
@@ -715,8 +714,8 @@ b: fg=text_unselected.e2 bold
 c: fg=text_unselected.base bold
 
 == Default, EightBit, simplified_ui false, Move, two rows
- 0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                               │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfghhihhhhhhhjccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf..............................................................................................│
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                           │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfghhihhhhhhhjccceccdddddddfcddeddddddddddfccceeeeeccdddddf..........................................................................................................│
  1 │ <←↓↑→> Switch Location                                                                                                                                                                                                     │
    │kkllllkmmmmmmmmmmmmmmmm.....................................................................................................................................................................................................│
 
@@ -743,8 +742,8 @@ b: fg=text_unselected.e2 bold
 c: fg=text_unselected.base bold
 
 == Default, EightBit, simplified_ui false, Prompt, two rows
- 0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                               │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfcddeeeeeddddddddddfccceeeeeccdddddf..............................................................................................│
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                           │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceeeeeccdddddf..........................................................................................................│
  1 │                                                                                                                                                                                                                            │
    │............................................................................................................................................................................................................................│
 
@@ -760,8 +759,8 @@ f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
    │............................................................................................................................................................................................................................│
 
 == Default, EightBit, simplified_ui false, Tmux, two rows
- 0 │ <Ctrl g> LOCK  <Ctrl Alt p> PANE  <Ctrl t> TAB  <Ctrl Alt n> RESIZE  <Ctrl h> MOVE  <[> SEARCH  <Ctrl Alt o> SESSION  <Ctrl Alt q> QUIT  <ESC> TMUX                                                       │
-   │aabbbbbbaaaaaaacdddbbbbbbbbbbddaaaaacdaabbbbbbaaaaaacdddbbbbbbbbbbddaaaaaaacdaabbbbbbaaaaaaacdddbddaaaaaaacdaabbbbbbbbbbaaaaaaaaaacdddbbbbbbbbbbddaaaaaceffgggfffffffh......................................................│
+ 0 │ <Ctrl g> LOCK  <Ctrl p> PANE  <Ctrl t> TAB  <Ctrl n> RESIZE  <Ctrl h> MOVE  <[> SEARCH  <Ctrl o> SESSION  <Ctrl Alt q> QUIT  <ESC> TMUX                                                                   │
+   │aabbbbbbaaaaaaacdddbbbbbbddaaaaacdaabbbbbbaaaaaacdddbbbbbbddaaaaaaacdaabbbbbbaaaaaaacdddbddaaaaaaacdaabbbbbbaaaaaaaaaacdddbbbbbbbbbbddaaaaaceffgggfffffffh..................................................................│
  1 │ Alt + <↓↑> Move focus / <"> Split down / <%> Split right / <z> Fullscreen / <c> New tab / <p> Previous Tab / <n> Next Tab / <ENTER> Select pane                                                                            │
    │ijjjiiiikkillllllllllliiiikillllllllllliiiikilllllllllllliiiikillllllllllliiiikilllllllliiiikillllllllllllliiiikillllllllliiiikkkkkillllllllllll............................................................................│
 
@@ -788,8 +787,8 @@ c: fg=text_unselected.e2 bold
 d: fg=text_unselected.base bold
 
 == Default, EightBit, simplified_ui false, RenameSession, two rows
- 0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <c> SESSION  <Alt q> QUIT                                                                                                   │
-   │aaaaaaabcddedddddddfccceeeeeccdddddfcddeddddddfccceeeeeccdddddddfcddedddddddfccceccdddddddfghhihhhhhhhhhhjccceeeeeccdddddf..................................................................................................│
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <c> SESSION  <Alt q> QUIT                                                                                                           │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfghhihhhhhhhhhhjccceeeeeccdddddf..........................................................................................................│
  1 │ <ENTER> When done / Alt + <↓↑> Select pane                                                                                                                                                                                 │
    │kklllllkmmmmmmmmmmkkknnnkkkkllkmmmmmmmmmmmm.................................................................................................................................................................................│
 
@@ -818,8 +817,8 @@ c: fg=text_unselected.base bold
 d: fg=text_unselected.e0 bold
 
 == Default, Rgb, simplified_ui true, Normal, two rows
- 0 │ Ctrl +  <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                                               │
-   │aaaaaaaabbcbbbbbbbddeeeeeddfffffbbcbbbbbbddeeeeeddfffffffbbcbbbbbbbddeddfffffffbbcccccbbbbbbbbbbddeeeeeddfffff..............................................................................................................│
+ 0 │ Ctrl +  <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                                           │
+   │aaaaaaaabbcbbbbbbbddeddfffffbbcbbbbbbddeddfffffffbbcbbbbbbbddeddfffffffbbcbbbbbbbbbbddeeeeeddfffff..........................................................................................................................│
  1 │ Tip: Alt + <n> => open new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate between panes. Alt + <+|-> => increase/decrease pane size.                                                                                       │
    │......ggghhhhih...................ggghhhhiiiih....ggghhhhiiiih............................ggghhhhihih.......................................................................................................................│
 
@@ -834,8 +833,8 @@ h: fg=text_unselected.base
 i: fg=text_unselected.e2 bold
 
 == Default, Rgb, simplified_ui true, Normal, one row
- 0 │ Ctrl +  <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                                               │
-   │aaaaaaaabbcbbbbbbbddeeeeeddfffffbbcbbbbbbddeeeeeddfffffffbbcbbbbbbbddeddfffffffbbcccccbbbbbbbbbbddeeeeeddfffff..............................................................................................................│
+ 0 │ Ctrl +  <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                                           │
+   │aaaaaaaabbcbbbbbbbddeddfffffbbcbbbbbbddeddfffffffbbcbbbbbbbddeddfffffffbbcbbbbbbbbbbddeeeeeddfffff..........................................................................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -863,8 +862,8 @@ e: fg=text_unselected.base bold
 a: fg=text_unselected.base bold
 
 == Default, Rgb, simplified_ui true, Resize, two rows
- 0 │ Ctrl +  <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                                               │
-   │aaaaaaaabbcbbbbbbbddeeeeeddfffffbbcbbbbbbgghhhhhgggggggggbbcbbbbbbbddeddfffffffbbcccccbbbbbbbbbbddeeeeeddfffff..............................................................................................................│
+ 0 │ Ctrl +  <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                                           │
+   │aaaaaaaabbcbbbbbbbddeddfffffbbcbbbbbbgghgggggggggbbcbbbbbbbddeddfffffffbbcbbbbbbbbbbddeeeeeddfffff..........................................................................................................................│
  1 │ <+|-> Increase/Decrease size / <←↓↑→> Increase to / <HJKL> Decrease from / <ENTER> Select pane                                                                                                                             │
    │iijijikkkkkkkkkkkkkkkkkkkkkkkiiiijjjjikkkkkkkkkkkkiiiijjjjikkkkkkkkkkkkkkiiiijjjjjikkkkkkkkkkkk.............................................................................................................................│
 
@@ -889,8 +888,8 @@ b: fg=text_unselected.e2 bold
 c: fg=text_unselected.base bold
 
 == Default, Rgb, simplified_ui true, Pane, two rows
- 0 │ Ctrl +  <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                                               │
-   │aaaaaaaabbcbbbbbbbddeeeeedddddddbbcbbbbbbffgggggffhhhhhhhbbcbbbbbbbffgffhhhhhhhbbcccccbbbbbbbbbbffgggggffhhhhh..............................................................................................................│
+ 0 │ Ctrl +  <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                                           │
+   │aaaaaaaabbcbbbbbbbddedddddddbbcbbbbbbffgffhhhhhhhbbcbbbbbbbffgffhhhhhhhbbcbbbbbbbbbbffgggggffhhhhh..........................................................................................................................│
  1 │ <n> New / <←↓↑→> Move / <x> Close / <c> Rename / <f> Fullscreen / <w> Floating / <e> Embed / Shift + <s> Stack titles / <u> Mute / <g> Ignore / <v> Watch / Shift + <z> Bars / <ENTER> Select                              │
    │iijikkkkiiiijjjjikkkkkiiiijikkkkkkiiiijikkkkkkkiiiijikkkkkkkkkkkiiiijikkkkkkkkkiiiijikkkkkkiiillllliiiijikkkkkkkkkkkkkiiiijikkkkkiiiijikkkkkkkiiiijikkkkkkiiillllliiiijikkkkkiiiijjjjjikkkkkkk..............................│
 
@@ -917,8 +916,8 @@ c: fg=text_unselected.base bold
 d: fg=text_unselected.e0 bold
 
 == Default, Rgb, simplified_ui true, Tab, two rows
- 0 │ Ctrl +  <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                                               │
-   │aaaaaaaabbcbbbbbbbddeeeeeddfffffgghggggggddeeeeeddfffffffbbcbbbbbbbddeddfffffffbbcccccbbbbbbbbbbddeeeeeddfffff..............................................................................................................│
+ 0 │ Ctrl +  <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                                           │
+   │aaaaaaaabbcbbbbbbbddeddfffffgghggggggddeddfffffffbbcbbbbbbbddeddfffffffbbcbbbbbbbbbbddeeeeeddfffff..........................................................................................................................│
  1 │ <n> New / <←→> Change focus / <x> Close / <r> Rename / <s> Sync / <b> Break pane to new tab / <[]> Break pane left/right / <TAB> Toggle / <SPACE|Shift SPACE> Layout / <ENTER> Select pane                                 │
    │iijikkkkiiiijjikkkkkkkkkkkkkiiiijikkkkkkiiiijikkkkkkkiiiijikkkkkiiiijikkkkkkkkkkkkkkkkkkkkkkiiiijjikkkkkkkkkkkkkkkkkkkkkkiiiijjjikkkkkkkiiiijjjjjijjjjjjjjjjjikkkkkkkiiiijjjjjikkkkkkkkkkkk.................................│
 
@@ -943,8 +942,8 @@ b: fg=text_unselected.e2 bold
 c: fg=text_unselected.base bold
 
 == Default, Rgb, simplified_ui true, Scroll, two rows
- 0 │ Ctrl +  <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                                               │
-   │aaaaaaaabbcbbbbbbbddeeeeeddfffffbbcbbbbbbddeeeeeddfffffffbbcbbbbbbbgghgggggggggbbcccccbbbbbbbbbbddeeeeeddfffff..............................................................................................................│
+ 0 │ Ctrl +  <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                                           │
+   │aaaaaaaabbcbbbbbbbddeddfffffbbcbbbbbbddeddfffffffbbcbbbbbbbgghgggggggggbbcbbbbbbbbbbddeeeeeddfffff..........................................................................................................................│
  1 │ <s> Search / <F1> Help / <p|n> Previous/next path / <ENTER> Path menu                                                                                                                                                      │
    │iijikkkkkkkiiiijjikkkkkiiiijijikkkkkkkkkkkkkkkkkkkiiiijjjjjikkkkkkkkkk......................................................................................................................................................│
 
@@ -969,8 +968,8 @@ b: fg=text_unselected.e2 bold
 c: fg=text_unselected.base bold
 
 == Default, Rgb, simplified_ui true, EnterSearch, two rows
- 0 │ Ctrl +  <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <Alt o> SESSION  <Alt q> QUIT                                                                                                                           │
-   │aaaaaaaabbcbbbbbbbddeeeeeddfffffbbcbbbbbbddeeeeeddfffffffbbcbbbbbbbbbcccccbbbbbbbbbbddeeeeeddfffff..........................................................................................................................│
+ 0 │ Ctrl +  <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <o> SESSION  <Alt q> QUIT                                                                                                                                       │
+   │aaaaaaaabbcbbbbbbbddeddfffffbbcbbbbbbddeddfffffffbbcbbbbbbbbbcbbbbbbbbbbddeeeeeddfffff......................................................................................................................................│
  1 │ <ENTER> When done                                                                                                                                                                                                          │
    │gghhhhhgiiiiiiiiii..........................................................................................................................................................................................................│
 
@@ -993,8 +992,8 @@ b: fg=text_unselected.e2 bold
 c: fg=text_unselected.base bold
 
 == Default, Rgb, simplified_ui true, Search, two rows
- 0 │ Ctrl +  <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                                               │
-   │aaaaaaaabbcbbbbbbbddeeeeeddfffffbbcbbbbbbddeeeeeddfffffffbbcbbbbbbbgghgggggggggbbcccccbbbbbbbbbbddeeeeeddfffff..............................................................................................................│
+ 0 │ Ctrl +  <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                                           │
+   │aaaaaaaabbcbbbbbbbddeddfffffbbcbbbbbbddeddfffffffbbcbbbbbbbgghgggggggggbbcbbbbbbbbbbddeeeeeddfffff..........................................................................................................................│
  1 │ <↓↑> Scroll / <PgDn|PgUp> Scroll page / <d|u> Scroll half page / <n> Search down / <p> Search up / <c> Case sensitive / <w> Wrap / <o> Whole words / <r> Regex                                                             │
    │iijjikkkkkkkiiiijjjjijjjjikkkkkkkkkkkkiiiijijikkkkkkkkkkkkkkkkkiiiijikkkkkkkkkkkkiiiijikkkkkkkkkkiiiijikkkkkkkkkkkkkkkiiiijikkkkkiiiijikkkkkkkkkkkkiiiijikkkkkk.............................................................│
 
@@ -1019,8 +1018,8 @@ b: fg=text_unselected.e2 bold
 c: fg=text_unselected.base bold
 
 == Default, Rgb, simplified_ui true, RenameTab, two rows
- 0 │ Ctrl +  <g> LOCK  <Alt p> PANE  <c> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                                               │
-   │aaaaaaaabbcbbbbbbbddeeeeeddfffffgghggggggddeeeeeddfffffffbbcbbbbbbbddeddfffffffbbcccccbbbbbbbbbbddeeeeeddfffff..............................................................................................................│
+ 0 │ Ctrl +  <g> LOCK  <p> PANE  <c> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                                           │
+   │aaaaaaaabbcbbbbbbbddeddfffffgghggggggddeddfffffffbbcbbbbbbbddeddfffffffbbcbbbbbbbbbbddeeeeeddfffff..........................................................................................................................│
  1 │ <ENTER> When done / Alt + <↓↑> Select pane                                                                                                                                                                                 │
    │iijjjjjikkkkkkkkkkiiillliiiijjikkkkkkkkkkkk.................................................................................................................................................................................│
 
@@ -1047,8 +1046,8 @@ c: fg=text_unselected.base bold
 d: fg=text_unselected.e0 bold
 
 == Default, Rgb, simplified_ui true, RenamePane, two rows
- 0 │ Ctrl +  <g> LOCK  <c> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                                                   │
-   │aaaaaaaabbcbbbbbbbddedddddddbbcbbbbbbffgggggffhhhhhhhbbcbbbbbbbffgffhhhhhhhbbcccccbbbbbbbbbbffgggggffhhhhh..................................................................................................................│
+ 0 │ Ctrl +  <g> LOCK  <c> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                                           │
+   │aaaaaaaabbcbbbbbbbddedddddddbbcbbbbbbffgffhhhhhhhbbcbbbbbbbffgffhhhhhhhbbcbbbbbbbbbbffgggggffhhhhh..........................................................................................................................│
  1 │ <ENTER> When done / Alt + <↓↑> Select pane                                                                                                                                                                                 │
    │iijjjjjikkkkkkkkkkiiillliiiijjikkkkkkkkkkkk.................................................................................................................................................................................│
 
@@ -1075,8 +1074,8 @@ c: fg=text_unselected.base bold
 d: fg=text_unselected.e0 bold
 
 == Default, Rgb, simplified_ui true, Session, two rows
- 0 │ Ctrl +  <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                                               │
-   │aaaaaaaabbcbbbbbbbddeeeeeddfffffbbcbbbbbbddeeeeeddfffffffbbcbbbbbbbddeddfffffffgghhhhhggggggggggddeeeeeddfffff..............................................................................................................│
+ 0 │ Ctrl +  <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                                           │
+   │aaaaaaaabbcbbbbbbbddeddfffffbbcbbbbbbddeddfffffffbbcbbbbbbbddeddfffffffgghggggggggggddeeeeeddfffff..........................................................................................................................│
  1 │ <n> Next item / <i> Inbox / <d> Detach / <r> Rename / <a|c|Ctrl Shift i|l|p|s|w> Session Manager / <ENTER> Select pane                                                                                                     │
    │iijikkkkkkkkkkiiiijikkkkkkiiiijikkkkkkkiiiijikkkkkkkiiiijijijjjjjjjjjjjjijijijijikkkkkkkkkkkkkkkkiiiijjjjjikkkkkkkkkkkk.....................................................................................................│
 
@@ -1101,8 +1100,8 @@ b: fg=text_unselected.e2 bold
 c: fg=text_unselected.base bold
 
 == Default, Rgb, simplified_ui true, Move, two rows
- 0 │ Ctrl +  <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                                               │
-   │aaaaaaaabbcbbbbbbbddeeeeeddfffffbbcbbbbbbddeeeeeddfffffffgghgggggggddeddfffffffbbcccccbbbbbbbbbbddeeeeeddfffff..............................................................................................................│
+ 0 │ Ctrl +  <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                                           │
+   │aaaaaaaabbcbbbbbbbddeddfffffbbcbbbbbbddeddfffffffgghgggggggddeddfffffffbbcbbbbbbbbbbddeeeeeddfffff..........................................................................................................................│
  1 │ <←↓↑→> Switch Location                                                                                                                                                                                                     │
    │iijjjjikkkkkkkkkkkkkkkk.....................................................................................................................................................................................................│
 
@@ -1127,8 +1126,8 @@ b: fg=text_unselected.e2 bold
 c: fg=text_unselected.base bold
 
 == Default, Rgb, simplified_ui true, Prompt, two rows
- 0 │ Ctrl +  <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT                                                                                                               │
-   │aaaaaaaabbcbbbbbbbddeeeeeddfffffbbcbbbbbbddeeeeeddfffffffbbcbbbbbbbddeddfffffffbbcccccbbbbbbbbbbddeeeeeddfffff..............................................................................................................│
+ 0 │ Ctrl +  <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT                                                                                                                           │
+   │aaaaaaaabbcbbbbbbbddeddfffffbbcbbbbbbddeddfffffffbbcbbbbbbbddeddfffffffbbcbbbbbbbbbbddeeeeeddfffff..........................................................................................................................│
  1 │                                                                                                                                                                                                                            │
    │............................................................................................................................................................................................................................│
 
@@ -1144,8 +1143,8 @@ f: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
    │............................................................................................................................................................................................................................│
 
 == Default, Rgb, simplified_ui true, Tmux, two rows
- 0 │ <Ctrl g> LOCK  <Ctrl Alt p> PANE  <Ctrl t> TAB  <Ctrl Alt n> RESIZE  <Ctrl h> MOVE  <[> SEARCH  <Ctrl Alt o> SESSION  <Ctrl Alt q> QUIT  <ESC> TMUX                                                                        │
-   │aabbbbbbaaaaaaaccddddddddddcceeeeeaabbbbbbaaaaaaccddddddddddcceeeeeeeaabbbbbbaaaaaaaccdcceeeeeeeaabbbbbbbbbbaaaaaaaaaaccddddddddddcceeeeeffgggfffffff.......................................................................│
+ 0 │ <Ctrl g> LOCK  <Ctrl p> PANE  <Ctrl t> TAB  <Ctrl n> RESIZE  <Ctrl h> MOVE  <[> SEARCH  <Ctrl o> SESSION  <Ctrl Alt q> QUIT  <ESC> TMUX                                                                                    │
+   │aabbbbbbaaaaaaaccddddddcceeeeeaabbbbbbaaaaaaccddddddcceeeeeeeaabbbbbbaaaaaaaccdcceeeeeeeaabbbbbbaaaaaaaaaaccddddddddddcceeeeeffgggfffffff...................................................................................│
  1 │ Alt + <↓↑> Move focus / <"> Split down / <%> Split right / <z> Fullscreen / <c> New tab / <p> Previous Tab / <n> Next Tab / <ENTER> Select pane                                                                            │
    │hiiihhhhjjhkkkkkkkkkkkhhhhjhkkkkkkkkkkkhhhhjhkkkkkkkkkkkkhhhhjhkkkkkkkkkkkhhhhjhkkkkkkkkhhhhjhkkkkkkkkkkkkkhhhhjhkkkkkkkkkhhhhjjjjjhkkkkkkkkkkkk............................................................................│
 
@@ -1171,8 +1170,8 @@ c: fg=text_unselected.e2 bold
 d: fg=text_unselected.base bold
 
 == Default, Rgb, simplified_ui true, RenameSession, two rows
- 0 │ Ctrl +  <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <c> SESSION  <Alt q> QUIT                                                                                                                   │
-   │aaaaaaaabbcbbbbbbbddeeeeeddfffffbbcbbbbbbddeeeeeddfffffffbbcbbbbbbbddeddfffffffgghggggggggggddeeeeeddfffff..................................................................................................................│
+ 0 │ Ctrl +  <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <c> SESSION  <Alt q> QUIT                                                                                                                           │
+   │aaaaaaaabbcbbbbbbbddeddfffffbbcbbbbbbddeddfffffffbbcbbbbbbbddeddfffffffgghggggggggggddeeeeeddfffff..........................................................................................................................│
  1 │ <ENTER> When done / Alt + <↓↑> Select pane                                                                                                                                                                                 │
    │iijjjjjikkkkkkkkkkiiillliiiijjikkkkkkkkkkkk.................................................................................................................................................................................│
 

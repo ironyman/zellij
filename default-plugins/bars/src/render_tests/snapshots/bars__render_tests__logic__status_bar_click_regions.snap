@@ -1,11 +1,10 @@
 ---
 source: default-plugins/bars/src/render_tests/logic.rs
-assertion_line: 122
 expression: report.finish()
 ---
 == Default, Normal, width 200
- 0 │ Ctrl + <g> LOCK  <Alt p> PANE  <t> TAB  <Alt n> RESIZE  <h> MOVE  <s> SEARCH  <Alt o> SESSION  <Alt q> QUIT          Alt +  <n> New  <←↓↑→> Focus  <+-> Resize  <f> Floating  │
-   │aaaaaaabcddedddddddfcddeeeeedddddddfcddeddddddfcddeeeeedddddddddfcddedddddddfcddedddddddddfcddeeeeeddddddddddfcddeeeeedddddddf.........ggggggcddeddddddfcddeeeeddddddddfcddeedddddddddfcddedddddddddddf.│
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <Alt q> QUIT          Alt +  <n> New Pane  <←↓↑→> Change Focus  <+-> Resize  <f> Floating  │
+   │aaaaaaabcddedddddddfcddedddddddfcddeddddddfcddedddddddddfcddedddddddfcddedddddddddfcddeddddddddddfcddeeeeedddddddf.........ggggggcddedddddddddddfcddeeeedddddddddddddddfcddeedddddddddfcddedddddddddddf.│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -16,25 +15,25 @@ f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 g: fg=text_unselected.e0 bg=text_unselected.bg bold
 click regions
 8..20 [SwitchToMode { input_mode: Locked }]
-20..36 [SwitchToMode { input_mode: Pane }]
-36..47 [SwitchToMode { input_mode: Tab }]
-47..65 [SwitchToMode { input_mode: Resize }]
-65..77 [SwitchToMode { input_mode: Move }]
-77..91 [SwitchToMode { input_mode: Scroll }]
-91..110 [SwitchToMode { input_mode: Session }]
-110..126 [Quit]
-141..152 [NewPane { direction: None, pane_name: None, start_suppressed: false }]
-155..156 [MoveFocusOrTab { direction: Left }]
-156..157 [MoveFocus { direction: Down }]
-157..158 [MoveFocus { direction: Up }]
-158..159 [MoveFocusOrTab { direction: Right }]
+20..32 [SwitchToMode { input_mode: Pane }]
+32..43 [SwitchToMode { input_mode: Tab }]
+43..57 [SwitchToMode { input_mode: Resize }]
+57..69 [SwitchToMode { input_mode: Move }]
+69..83 [SwitchToMode { input_mode: Scroll }]
+83..98 [SwitchToMode { input_mode: Session }]
+98..114 [Quit]
+129..145 [NewPane { direction: None, pane_name: None, start_suppressed: false }]
+148..149 [MoveFocusOrTab { direction: Left }]
+149..150 [MoveFocus { direction: Down }]
+150..151 [MoveFocus { direction: Up }]
+151..152 [MoveFocusOrTab { direction: Right }]
 171..172 [Resize { resize: Increase, direction: None }]
 172..173 [Resize { resize: Decrease, direction: None }]
 183..199 [ToggleFloatingPanes]
 
 == Default, Normal, width 100
- 0 │ Ctrl + g  Alt p  t  Alt n  h  s  Alt o  Alt q                                  ...│
-   │aaaaaaabcdedfcdeeeeedfcdedfcdeeeeedfcdedfcdedfcdeeeeedfcdeeeeedfgggggggggggggggggggggggggggggggggggg│
+ 0 │ Ctrl + g  p  t  n  h  s  o  Alt q                                              ...│
+   │aaaaaaabcdedfcdedfcdedfcdedfcdedfcdedfcdedfcdeeeeedfgggggggggggggggggggggggggggggggggggggggggggggggg│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -45,27 +44,38 @@ f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 g: fg=text_unselected.e0 bg=text_unselected.bg bold
 click regions
 8..13 [SwitchToMode { input_mode: Locked }]
-13..22 [SwitchToMode { input_mode: Pane }]
-22..27 [SwitchToMode { input_mode: Tab }]
-27..36 [SwitchToMode { input_mode: Resize }]
-36..41 [SwitchToMode { input_mode: Move }]
-41..46 [SwitchToMode { input_mode: Scroll }]
-46..55 [SwitchToMode { input_mode: Session }]
-55..64 [Quit]
+13..18 [SwitchToMode { input_mode: Pane }]
+18..23 [SwitchToMode { input_mode: Tab }]
+23..28 [SwitchToMode { input_mode: Resize }]
+28..33 [SwitchToMode { input_mode: Move }]
+33..38 [SwitchToMode { input_mode: Scroll }]
+38..43 [SwitchToMode { input_mode: Session }]
+43..52 [Quit]
 
 == Default, Normal, width 60
- 0 │ Ctrl +                                                 ...│
-   │aaaaaaabcccccccccccccccccccccccccccccccccccccccccccccccccccc│
+ 0 │ Ctrl + g  p  t  n  h  s  o  Alt q      ...│
+   │aaaaaaabcdedfcdedfcdedfcdedfcdedfcdedfcdedfcdeeeeedfgggggggg│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
-c: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.e0 bg=text_unselected.bg bold
 click regions
-
+8..13 [SwitchToMode { input_mode: Locked }]
+13..18 [SwitchToMode { input_mode: Pane }]
+18..23 [SwitchToMode { input_mode: Tab }]
+23..28 [SwitchToMode { input_mode: Resize }]
+28..33 [SwitchToMode { input_mode: Move }]
+33..38 [SwitchToMode { input_mode: Scroll }]
+38..43 [SwitchToMode { input_mode: Session }]
+43..52 [Quit]
 
 == Default, Pane, width 200
- 0 │ Ctrl + <Alt p> PANE   n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  Alt f  Floating  e  Embed  r  Right  d  Down  s  Stack  Shift s  Stack titles  u  Mute  ... │
-   │aaaaaaabcddeeeeedddddddfghijjjklllllmjjjjjjkllllllmjjjklllllllmjjjkllllllllmjjjkllllllllllllmjjjjjjjkllllllllllmjjjklllllllmjjjklllllllmjjjkllllllmjjjklllllllmjjjjjjjjjkllllllllllllllmjjjkllllllm.....│
+ 0 │ Ctrl + <p> PANE   n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  Alt f  Floating  e  Embed  r  Right  d  Down  s  Stack  Shift s  Stack titles  u  Mute  ...     │
+   │aaaaaaabcddedddddddfghijjjklllllmjjjjjjkllllllmjjjklllllllmjjjkllllllllmjjjkllllllllllllmjjjjjjjkllllllllllmjjjklllllllmjjjklllllllmjjjkllllllmjjjklllllllmjjjjjjjjjkllllllllllllllmjjjkllllllm.........│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -81,26 +91,26 @@ k: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 l: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 m: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 click regions
-8..24 [SwitchToMode { input_mode: Normal }]
-27..37 [NewPane { direction: None, pane_name: None, start_suppressed: false }, SwitchToMode { input_mode: Normal }]
-38..39 [MoveFocus { direction: Left }]
-39..40 [MoveFocus { direction: Down }]
-40..41 [MoveFocus { direction: Up }]
-41..42 [MoveFocus { direction: Right }]
-51..63 [CloseFocus, SwitchToMode { input_mode: Normal }]
-63..76 [SwitchToMode { input_mode: RenamePane }, PaneNameInput { input: [0] }]
-76..93 [ToggleFocusFullscreen, SwitchToMode { input_mode: Normal }]
-93..112 [ToggleFloatingPanes]
-112..124 [TogglePaneEmbedOrFloating, SwitchToMode { input_mode: Normal }]
-124..136 [NewPane { direction: Some(Right), pane_name: None, start_suppressed: false }, SwitchToMode { input_mode: Normal }]
-136..147 [NewPane { direction: Some(Down), pane_name: None, start_suppressed: false }, SwitchToMode { input_mode: Normal }]
-147..159 [NewStackedPane { command: None, pane_name: None, near_current_pane: false, no_focus: false, tab_id: None }, SwitchToMode { input_mode: Normal }]
-159..184 [ToggleStackListOrientation, SwitchToMode { input_mode: Normal }]
-184..195 [MutePane, SwitchToMode { input_mode: Normal }]
+8..20 [SwitchToMode { input_mode: Normal }]
+23..33 [NewPane { direction: None, pane_name: None, start_suppressed: false }, SwitchToMode { input_mode: Normal }]
+34..35 [MoveFocus { direction: Left }]
+35..36 [MoveFocus { direction: Down }]
+36..37 [MoveFocus { direction: Up }]
+37..38 [MoveFocus { direction: Right }]
+47..59 [CloseFocus, SwitchToMode { input_mode: Normal }]
+59..72 [SwitchToMode { input_mode: RenamePane }, PaneNameInput { input: [0] }]
+72..89 [ToggleFocusFullscreen, SwitchToMode { input_mode: Normal }]
+89..108 [ToggleFloatingPanes]
+108..120 [TogglePaneEmbedOrFloating, SwitchToMode { input_mode: Normal }]
+120..132 [NewPane { direction: Some(Right), pane_name: None, start_suppressed: false }, SwitchToMode { input_mode: Normal }]
+132..143 [NewPane { direction: Some(Down), pane_name: None, start_suppressed: false }, SwitchToMode { input_mode: Normal }]
+143..155 [NewStackedPane { command: None, pane_name: None, near_current_pane: false, no_focus: false, tab_id: None }, SwitchToMode { input_mode: Normal }]
+155..180 [ToggleStackListOrientation, SwitchToMode { input_mode: Normal }]
+180..191 [MutePane, SwitchToMode { input_mode: Normal }]
 
 == Default, Pane, width 100
- 0 │ Ctrl + <Alt p> PANE   n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  ...   │
-   │aaaaaaabcddeeeeedddddddfghijjjklllllmjjjjjjkllllllmjjjklllllllmjjjkllllllllmjjjkllllllllllllm.......│
+ 0 │ Ctrl + <p> PANE   n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  ...       │
+   │aaaaaaabcddedddddddfghijjjklllllmjjjjjjkllllllmjjjklllllllmjjjkllllllllmjjjkllllllllllllm...........│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -116,19 +126,19 @@ k: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 l: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 m: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 click regions
-8..24 [SwitchToMode { input_mode: Normal }]
-27..37 [NewPane { direction: None, pane_name: None, start_suppressed: false }, SwitchToMode { input_mode: Normal }]
-38..39 [MoveFocus { direction: Left }]
-39..40 [MoveFocus { direction: Down }]
-40..41 [MoveFocus { direction: Up }]
-41..42 [MoveFocus { direction: Right }]
-51..63 [CloseFocus, SwitchToMode { input_mode: Normal }]
-63..76 [SwitchToMode { input_mode: RenamePane }, PaneNameInput { input: [0] }]
-76..93 [ToggleFocusFullscreen, SwitchToMode { input_mode: Normal }]
+8..20 [SwitchToMode { input_mode: Normal }]
+23..33 [NewPane { direction: None, pane_name: None, start_suppressed: false }, SwitchToMode { input_mode: Normal }]
+34..35 [MoveFocus { direction: Left }]
+35..36 [MoveFocus { direction: Down }]
+36..37 [MoveFocus { direction: Up }]
+37..38 [MoveFocus { direction: Right }]
+47..59 [CloseFocus, SwitchToMode { input_mode: Normal }]
+59..72 [SwitchToMode { input_mode: RenamePane }, PaneNameInput { input: [0] }]
+72..89 [ToggleFocusFullscreen, SwitchToMode { input_mode: Normal }]
 
 == Default, Pane, width 60
- 0 │ Ctrl + <Alt p> PANE   n  New  ←↓↑→  Move  ...     │
-   │aaaaaaabcddeeeeedddddddfghijjjklllllmjjjjjjkllllllm.........│
+ 0 │ Ctrl + <p> PANE   n  New  ←↓↑→  Move  ...         │
+   │aaaaaaabcddedddddddfghijjjklllllmjjjjjjkllllllm.............│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -144,12 +154,12 @@ k: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 l: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 m: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 click regions
-8..24 [SwitchToMode { input_mode: Normal }]
-27..37 [NewPane { direction: None, pane_name: None, start_suppressed: false }, SwitchToMode { input_mode: Normal }]
-38..39 [MoveFocus { direction: Left }]
-39..40 [MoveFocus { direction: Down }]
-40..41 [MoveFocus { direction: Up }]
-41..42 [MoveFocus { direction: Right }]
+8..20 [SwitchToMode { input_mode: Normal }]
+23..33 [NewPane { direction: None, pane_name: None, start_suppressed: false }, SwitchToMode { input_mode: Normal }]
+34..35 [MoveFocus { direction: Left }]
+35..36 [MoveFocus { direction: Down }]
+36..37 [MoveFocus { direction: Up }]
+37..38 [MoveFocus { direction: Right }]
 
 == Default, Locked, width 200
  0 │ Ctrl + <g> LOCK                                                                                                                                                                                     │
@@ -191,8 +201,8 @@ click regions
 8..20 [SwitchToMode { input_mode: Normal }]
 
 == Default, Resize, width 200
- 0 │ Ctrl + <Alt n> RESIZE   +|-  Increase/Decrease size  ←↓↑→  Increase to  HJKL  Decrease from  ENTER  Select pane                                                                           │
-   │aaaaaaabcddeeeeedddddddddfghijjjjjkllllllllllllllllllllllllmjjjjjjklllllllllllllmjjjjjjklllllllllllllllmjjjjjjjklllllllllllllm..........................................................................│
+ 0 │ Ctrl + <n> RESIZE   +|-  Increase/Decrease size  ←↓↑→  Increase to  HJKL  Decrease from  ENTER  Select pane                                                                               │
+   │aaaaaaabcddedddddddddfghijjjjjkllllllllllllllllllllllllmjjjjjjklllllllllllllmjjjjjjklllllllllllllllmjjjjjjjklllllllllllllm..............................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -208,22 +218,22 @@ k: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 l: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 m: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 click regions
-8..26 [SwitchToMode { input_mode: Normal }]
-30..31 [Resize { resize: Increase, direction: None }]
-32..33 [Resize { resize: Decrease, direction: None }]
-61..62 [Resize { resize: Increase, direction: Some(Left) }]
-62..63 [Resize { resize: Increase, direction: Some(Down) }]
-63..64 [Resize { resize: Increase, direction: Some(Up) }]
-64..65 [Resize { resize: Increase, direction: Some(Right) }]
-82..83 [Resize { resize: Decrease, direction: Some(Left) }]
-83..84 [Resize { resize: Decrease, direction: Some(Down) }]
-84..85 [Resize { resize: Decrease, direction: Some(Up) }]
-85..86 [Resize { resize: Decrease, direction: Some(Right) }]
-104..126 [SwitchToMode { input_mode: Normal }]
+8..22 [SwitchToMode { input_mode: Normal }]
+26..27 [Resize { resize: Increase, direction: None }]
+28..29 [Resize { resize: Decrease, direction: None }]
+57..58 [Resize { resize: Increase, direction: Some(Left) }]
+58..59 [Resize { resize: Increase, direction: Some(Down) }]
+59..60 [Resize { resize: Increase, direction: Some(Up) }]
+60..61 [Resize { resize: Increase, direction: Some(Right) }]
+78..79 [Resize { resize: Decrease, direction: Some(Left) }]
+79..80 [Resize { resize: Decrease, direction: Some(Down) }]
+80..81 [Resize { resize: Decrease, direction: Some(Up) }]
+81..82 [Resize { resize: Decrease, direction: Some(Right) }]
+100..122 [SwitchToMode { input_mode: Normal }]
 
 == Default, Resize, width 100
- 0 │ Ctrl + <Alt n> RESIZE   +|-  Increase/Decrease  ←↓↑→  Increase  HJKL  Decrease  ...     │
-   │aaaaaaabcddeeeeedddddddddfghijjjjjklllllllllllllllllllmjjjjjjkllllllllllmjjjjjjkllllllllllm.........│
+ 0 │ Ctrl + <n> RESIZE   +|-  Increase/Decrease  ←↓↑→  Increase  HJKL  Decrease  ...         │
+   │aaaaaaabcddedddddddddfghijjjjjklllllllllllllllllllmjjjjjjkllllllllllmjjjjjjkllllllllllm.............│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -239,21 +249,21 @@ k: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 l: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 m: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 click regions
-8..26 [SwitchToMode { input_mode: Normal }]
-30..31 [Resize { resize: Increase, direction: None }]
-32..33 [Resize { resize: Decrease, direction: None }]
-56..57 [Resize { resize: Increase, direction: Some(Left) }]
-57..58 [Resize { resize: Increase, direction: Some(Down) }]
-58..59 [Resize { resize: Increase, direction: Some(Up) }]
-59..60 [Resize { resize: Increase, direction: Some(Right) }]
-74..75 [Resize { resize: Decrease, direction: Some(Left) }]
-75..76 [Resize { resize: Decrease, direction: Some(Down) }]
-76..77 [Resize { resize: Decrease, direction: Some(Up) }]
-77..78 [Resize { resize: Decrease, direction: Some(Right) }]
+8..22 [SwitchToMode { input_mode: Normal }]
+26..27 [Resize { resize: Increase, direction: None }]
+28..29 [Resize { resize: Decrease, direction: None }]
+52..53 [Resize { resize: Increase, direction: Some(Left) }]
+53..54 [Resize { resize: Increase, direction: Some(Down) }]
+54..55 [Resize { resize: Increase, direction: Some(Up) }]
+55..56 [Resize { resize: Increase, direction: Some(Right) }]
+70..71 [Resize { resize: Decrease, direction: Some(Left) }]
+71..72 [Resize { resize: Decrease, direction: Some(Down) }]
+72..73 [Resize { resize: Decrease, direction: Some(Up) }]
+73..74 [Resize { resize: Decrease, direction: Some(Right) }]
 
 == Default, Resize, width 60
- 0 │ Ctrl + <Alt n> RESIZE   +|-  Increase/Decrease  ... │
-   │aaaaaaabcddeeeeedddddddddfghijjjjjklllllllllllllllllllm.....│
+ 0 │ Ctrl + <n> RESIZE   +|-  Increase/Decrease  ...     │
+   │aaaaaaabcddedddddddddfghijjjjjklllllllllllllllllllm.........│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -269,9 +279,9 @@ k: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 l: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 m: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 click regions
-8..26 [SwitchToMode { input_mode: Normal }]
-30..31 [Resize { resize: Increase, direction: None }]
-32..33 [Resize { resize: Decrease, direction: None }]
+8..22 [SwitchToMode { input_mode: Normal }]
+26..27 [Resize { resize: Increase, direction: None }]
+28..29 [Resize { resize: Decrease, direction: None }]
 
 == UnlockFirst, Normal, width 200
  0 │ Ctrl g  UNLOCK  p  PANE  t  TAB  r  RESIZE  m  MOVE  s  SEARCH  o  SESSION  Ctrl q  QUIT                  Alt +  <n> New Pane  <←↓↑→> Change Focus  <+-> Resize  <f> Floating  │

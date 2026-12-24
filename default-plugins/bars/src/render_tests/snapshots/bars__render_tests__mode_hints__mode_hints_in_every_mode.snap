@@ -1,15 +1,14 @@
 ---
 source: default-plugins/bars/src/render_tests/mode_hints.rs
-assertion_line: 31
 expression: report.finish()
 ---
 == Rgb, Default, Normal
- 0 │╭─ NORMAL ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│
-   │aaabbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
- 1 ││ Ctrl g  Lock  Ctrl Alt p  Pane  Ctrl t  Tab  Ctrl Alt n  Resize  Ctrl h  Move  Ctrl s  Scroll  Ctrl Alt o  Session ...                  ││
-   │a.cccccccdeeeeeefccccccccccccdeeeeeefccccccccdeeeeefccccccccccccdeeeeeeeefccccccccdeeeeeefccccccccdeeeeeeeefccccccccccccdeeeeeeeeefgggggggggggggggggggg.a│
- 2 │╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯│
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+ 0 │╭─ NORMAL ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│
+   │aaabbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+ 1 ││ Ctrl g  Lock  Ctrl p  Pane  Ctrl t  Tab  Ctrl n  Resize  Ctrl h  Move  Ctrl s  Scroll  Ctrl o  Session ...                  ││
+   │a.cccccccdeeeeeefccccccccdeeeeeefccccccccdeeeeefccccccccdeeeeeeeefccccccccdeeeeeefccccccccdeeeeeeeefccccccccdeeeeeeeeefgggggggggggggggggggg.a│
+ 2 │╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯│
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
 
 a: fg=text_unselected.base bold
 b: fg=text_unselected.e2 bold
