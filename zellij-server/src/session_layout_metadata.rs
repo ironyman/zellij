@@ -790,7 +790,7 @@ mod tests {
     #[test]
     fn interactive_shells_are_told_by_their_file_name() {
         assert!(is_plain_shell(
-            "C:\\Users\\tests\\AppData\\Local\\Microsoft\\WindowsApps\\pwsh.exe"
+            "C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps\\pwsh.exe"
         ));
         assert!(is_plain_shell("C:\\WINDOWS\\system32\\cmd.EXE"));
         assert!(is_plain_shell("/bin/zsh"));

@@ -11774,7 +11774,7 @@ fn shorten_exe_path_title_reduces_absolute_exe_paths() {
         Some("tool.exe")
     );
     assert_eq!(shorten_exe_path_title("cmd.exe"), None);
-    assert_eq!(shorten_exe_path_title(r"C:\Users\tests"), None);
+    assert_eq!(shorten_exe_path_title(r"C:\Temp\work"), None);
     assert_eq!(shorten_exe_path_title("vim foo.txt"), None);
 }
 

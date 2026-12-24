@@ -88,7 +88,7 @@ impl TextEdit {
         self.word_left();
         self.chars.drain(self.cursor..end);
     }
-    /// To the start of the path component before the cursor (eg. `admin\` of `C:\Users\tests\`).
+    /// To the start of the path component before the cursor (eg. `work\` of `C:\Temp\work\`).
     pub fn path_component_left(&mut self) {
         while self.cursor > 0 && is_path_break(self.chars[self.cursor - 1]) {
             self.cursor -= 1;
@@ -286,11 +286,11 @@ mod tests {
 
     #[test]
     fn deleting_path_components() {
-        let mut edit = TextEdit::new(r"C:\Users\tests\src");
+        let mut edit = TextEdit::new(r"C:\Temp\work\src");
         edit.delete_path_component();
-        assert_eq!(edit.text(), r"C:\Users\tests\");
+        assert_eq!(edit.text(), r"C:\Temp\work\");
         edit.delete_path_component();
-        assert_eq!(edit.text(), r"C:\Users\");
+        assert_eq!(edit.text(), r"C:\Temp\");
         let mut edit = TextEdit::new("/home/me/");
         edit.delete_path_component();
         assert_eq!(edit.text(), "/home/");

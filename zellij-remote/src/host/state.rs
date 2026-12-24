@@ -579,7 +579,7 @@ mod tests {
     const PALETTE_TASKS: &str = r#"// AI tasks of the Zellij command palette
 task 1791794274625615800 {
     prompt "wefwefwef"
-    cwd "C:\\Users\\tests\\source\\repos\\zellij\\"
+    cwd "C:\\Temp\\work\\zellij\\"
     agent "claude"
 }
 task 1791795934932343100 {
@@ -607,7 +607,7 @@ task 1791795934932343100 {
         let tasks = parse_tasks(&document(PALETTE_TASKS));
         assert_eq!(tasks.len(), 2);
         assert_eq!(tasks[0].id, 1791794274625615800);
-        assert_eq!(tasks[0].cwd, "C:\\Users\\tests\\source\\repos\\zellij\\");
+        assert_eq!(tasks[0].cwd, "C:\\Temp\\work\\zellij\\");
         assert_eq!(tasks[0].state(1791969000), "not_started");
         let task = &tasks[1];
         assert_eq!(task.prompt, "asdas\nasd");

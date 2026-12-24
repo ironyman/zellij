@@ -599,8 +599,8 @@ mod tests {
     #[test]
     fn transcripts_are_in_a_folder_named_after_the_working_directory() {
         assert_eq!(
-            project_folder_name("C:\\Users\\tests\\source\\repos\\zellij"),
-            "C--Users-tests-source-repos-zellij"
+            project_folder_name("C:\\Temp\\work\\zellij"),
+            "C--Temp-work-zellij"
         );
         assert_eq!(project_folder_name("/home/me/my app"), "-home-me-my-app");
     }
