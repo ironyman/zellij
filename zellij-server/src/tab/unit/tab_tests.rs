@@ -19928,6 +19928,7 @@ pub fn changing_floating_coordinates_of_a_tiled_pane_floats_it() {
         pinned: None,
         borderless: None,
         border_style: None,
+        dock: None,
     };
     tab.change_floating_pane_coordinates(&PaneId::Terminal(2), coordinates.clone(), true)
         .unwrap();
@@ -20284,6 +20285,7 @@ pub fn changing_coordinates_from_a_plugin_does_not_float_tiled_panes() {
         pinned: None,
         borderless: None,
         border_style: None,
+        dock: None,
     };
     assert!(tab
         .change_floating_pane_coordinates(&PaneId::Terminal(2), coordinates.clone(), false)
@@ -20700,6 +20702,7 @@ pub fn changing_coordinates_from_a_plugin_does_not_float_a_tiled_pane_that_suppr
         pinned: None,
         borderless: None,
         border_style: None,
+        dock: None,
     };
     assert!(tab
         .change_floating_pane_coordinates(&PaneId::Terminal(5), coordinates, false)

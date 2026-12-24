@@ -232,6 +232,7 @@ impl Into<FloatingPaneCoordinates> for ProtobufFloatingPaneCoordinates {
             pinned: self.pinned,
             borderless: self.borderless,
             border_style: self.border_style.map(BorderStyleOverride::from),
+            dock: self.dock.and_then(|side| side.parse().ok()),
         }
     }
 }
@@ -286,6 +287,7 @@ impl Into<ProtobufFloatingPaneCoordinates> for FloatingPaneCoordinates {
             pinned: self.pinned,
             borderless: self.borderless,
             border_style: self.border_style.map(|b| b.into()),
+            dock: self.dock.map(|side| side.to_string()),
         }
     }
 }
@@ -1530,6 +1532,7 @@ impl TryFrom<ProtobufPluginCommand> for PluginCommand {
                     new_plugin_args,
                     destination_plugin_id,
                     floating_pane_coordinates,
+                    to_running_instance,
                 })) => {
                     let plugin_config: BTreeMap<String, String> = plugin_config
                         .into_iter()
@@ -1560,6 +1563,7 @@ impl TryFrom<ProtobufPluginCommand> for PluginCommand {
                         destination_plugin_id,
                         floating_pane_coordinates: floating_pane_coordinates
                             .and_then(|f| f.try_into().ok()),
+                        to_running_instance,
                     }))
                 },
                 _ => Err("Mismatched payload for MessageToPlugin"),
@@ -4001,6 +4005,7 @@ impl TryFrom<PluginCommand> for ProtobufPluginCommand {
                         floating_pane_coordinates: message_to_plugin
                             .floating_pane_coordinates
                             .and_then(|f| f.try_into().ok()),
+                        to_running_instance: message_to_plugin.to_running_instance,
                     })),
                 })
             },

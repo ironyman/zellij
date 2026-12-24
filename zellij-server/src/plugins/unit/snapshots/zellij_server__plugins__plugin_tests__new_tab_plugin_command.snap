@@ -1,11 +1,12 @@
 ---
 source: zellij-server/src/plugins/./unit/plugin_tests.rs
+assertion_line: 1496
 expression: "format!(\"{:#?}\", new_tab_event)"
 ---
 Some(
     NewTab(
         Some(
-            "/path/to/my/cwd",
+            "C:/path/to/my/cwd",
         ),
         None,
         None,

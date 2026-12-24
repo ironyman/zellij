@@ -4914,6 +4914,7 @@ impl From<crate::data::FloatingPaneCoordinates>
             pinned: coords.pinned,
             borderless: coords.borderless,
             border_style: coords.border_style.map(|b| b.into()),
+            dock: coords.dock.map(|side| side.to_string()),
         }
     }
 }
@@ -4934,6 +4935,7 @@ impl TryFrom<crate::client_server_contract::client_server_contract::FloatingPane
             pinned: coords.pinned,
             borderless: coords.borderless,
             border_style: coords.border_style.map(|b| b.into()),
+            dock: coords.dock.and_then(|side| side.parse().ok()),
         })
     }
 }

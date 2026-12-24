@@ -120,6 +120,17 @@ pub const TOGGLE_ARG: &str = "toggle";
 pub fn send_to_pages(name: &str, payload: Option<&str>, args: BTreeMap<String, String>) {
     send_to_pages_at(name, payload, args, None);
 }
+/// Like `send_to_pages`, to the pages' plugin running in the background when it has no pane open
+/// (rather than a pane started for the message): for a meter's click, which it answers by
+/// showing a pane it has open, or opening one where it goes.
+pub fn send_to_running_pages(name: &str, args: BTreeMap<String, String>) {
+    pipe_message_to_plugin(
+        MessageToPlugin::new(name)
+            .with_plugin_url(PAGES_URL)
+            .with_args(args)
+            .to_running_instance(),
+    );
+}
 /// Like `send_to_pages`, with where the pane the pages' plugin is started in goes, if it is not
 /// loaded yet (it shows the page in it).
 pub fn send_to_pages_at(

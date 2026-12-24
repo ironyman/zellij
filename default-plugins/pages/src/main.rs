@@ -1770,10 +1770,14 @@ impl State {
             skip_cache: false,
             cwd: None,
             coordinates: match self.handed_over_place.take() {
-                // (docked once it is there, see `dock_opened_panels`)
-                _ if self.pending_dock.is_some() => {
-                    self.pending_dock.and_then(|side| self.dock_coordinates(side))
-                },
+                // (docked as it opens, never drawn floating; `dock_opened_panels` docks it if
+                // it isn't)
+                _ if self.pending_dock.is_some() => self.pending_dock.map(|side| {
+                    FloatingPaneCoordinates {
+                        dock: Some(side),
+                        ..self.dock_coordinates(side).unwrap_or_default()
+                    }
+                }),
                 Some(place) => {
                     self.opening_place = Some(place);
                     place.coordinates()

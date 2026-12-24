@@ -1883,6 +1883,7 @@ fn open_new_floating_pane_with_custom_coordinates() {
                 pinned: None,
                 borderless: Some(false),
                 border_style: None,
+                dock: None,
             })),
             Some(1),
             None,
@@ -1920,6 +1921,7 @@ fn open_new_floating_pane_with_custom_coordinates_exceeding_viewport() {
                 pinned: None,
                 borderless: Some(false),
                 border_style: None,
+                dock: None,
             })),
             Some(1),
             None,
@@ -1957,6 +1959,7 @@ fn floating_pane_auto_centers_horizontally_with_only_width() {
                 pinned: None,
                 borderless: Some(false),
                 border_style: None,
+                dock: None,
             })),
             Some(1),
             None,
@@ -1994,6 +1997,7 @@ fn floating_pane_auto_centers_vertically_with_only_height() {
                 pinned: None,
                 borderless: Some(false),
                 border_style: None,
+                dock: None,
             })),
             Some(1),
             None,
@@ -2031,6 +2035,7 @@ fn floating_pane_auto_centers_both_axes_with_only_size() {
                 pinned: None,
                 borderless: Some(false),
                 border_style: None,
+                dock: None,
             })),
             Some(1),
             None,
@@ -2068,6 +2073,7 @@ fn floating_pane_respects_explicit_coordinates_with_size() {
                 pinned: None,
                 borderless: Some(false),
                 border_style: None,
+                dock: None,
             })),
             Some(1),
             None,
@@ -2105,6 +2111,7 @@ fn floating_pane_centers_with_percentage_width() {
                 pinned: None,
                 borderless: Some(false),
                 border_style: None,
+                dock: None,
             })),
             Some(1),
             None,
@@ -2147,6 +2154,7 @@ fn floating_pane_centers_large_pane_safely() {
                 pinned: None,
                 borderless: Some(false),
                 border_style: None,
+                dock: None,
             })),
             Some(1),
             None,
@@ -16424,6 +16432,7 @@ pub fn changing_coordinates_of_a_missing_pane_reports_failure() {
         pinned: None,
         borderless: None,
         border_style: None,
+        dock: None,
     };
     let (completion, mut completion_receiver) = completion_and_receiver();
     let _ = mock_screen
@@ -16782,6 +16791,7 @@ pub fn changing_floating_coordinates_reports_the_new_pane_state_to_plugins() {
         pinned: None,
         borderless: None,
         border_style: None,
+        dock: None,
     };
     let count_updates = |result: &ScreenRunResult| {
         result
@@ -21678,6 +21688,7 @@ fn new_floating_pane_in_active_tab(screen: &mut Screen, pid: u32, pinned: bool) 
                 pinned: Some(pinned),
                 borderless: Some(false),
                 border_style: None,
+                dock: None,
             })),
             Some(1),
             None,

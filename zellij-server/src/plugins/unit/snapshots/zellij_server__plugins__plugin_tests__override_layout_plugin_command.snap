@@ -1,6 +1,6 @@
 ---
 source: zellij-server/src/plugins/./unit/plugin_tests.rs
-assertion_line: 12174
+assertion_line: 13788
 expression: "format!(\"{:#?}\", override_layout_instruction)"
 ---
 Some(
@@ -1969,6 +1969,7 @@ Some(
                                         default_bg: None,
                                         attention_muted: None,
                                         ignore_output: None,
+                                        dock: None,
                                     },
                                     FloatingPaneLayout {
                                         name: None,
@@ -2004,6 +2005,7 @@ Some(
                                         default_bg: None,
                                         attention_muted: None,
                                         ignore_output: None,
+                                        dock: None,
                                     },
                                     FloatingPaneLayout {
                                         name: None,
@@ -2039,6 +2041,7 @@ Some(
                                         default_bg: None,
                                         attention_muted: None,
                                         ignore_output: None,
+                                        dock: None,
                                     },
                                     FloatingPaneLayout {
                                         name: None,
@@ -2074,6 +2077,7 @@ Some(
                                         default_bg: None,
                                         attention_muted: None,
                                         ignore_output: None,
+                                        dock: None,
                                     },
                                     FloatingPaneLayout {
                                         name: None,
@@ -2109,6 +2113,7 @@ Some(
                                         default_bg: None,
                                         attention_muted: None,
                                         ignore_output: None,
+                                        dock: None,
                                     },
                                     FloatingPaneLayout {
                                         name: None,
@@ -2144,6 +2149,7 @@ Some(
                                         default_bg: None,
                                         attention_muted: None,
                                         ignore_output: None,
+                                        dock: None,
                                     },
                                     FloatingPaneLayout {
                                         name: None,
@@ -2179,6 +2185,7 @@ Some(
                                         default_bg: None,
                                         attention_muted: None,
                                         ignore_output: None,
+                                        dock: None,
                                     },
                                     FloatingPaneLayout {
                                         name: None,
@@ -2214,6 +2221,7 @@ Some(
                                         default_bg: None,
                                         attention_muted: None,
                                         ignore_output: None,
+                                        dock: None,
                                     },
                                     FloatingPaneLayout {
                                         name: None,
@@ -2249,6 +2257,7 @@ Some(
                                         default_bg: None,
                                         attention_muted: None,
                                         ignore_output: None,
+                                        dock: None,
                                     },
                                     FloatingPaneLayout {
                                         name: None,
@@ -2284,6 +2293,7 @@ Some(
                                         default_bg: None,
                                         attention_muted: None,
                                         ignore_output: None,
+                                        dock: None,
                                     },
                                 ],
                             },
@@ -2322,6 +2332,7 @@ Some(
                                         default_bg: None,
                                         attention_muted: None,
                                         ignore_output: None,
+                                        dock: None,
                                     },
                                 ],
                                 MaxPanes(
@@ -2357,6 +2368,7 @@ Some(
                                         default_bg: None,
                                         attention_muted: None,
                                         ignore_output: None,
+                                        dock: None,
                                     },
                                     FloatingPaneLayout {
                                         name: None,
@@ -2388,6 +2400,7 @@ Some(
                                         default_bg: None,
                                         attention_muted: None,
                                         ignore_output: None,
+                                        dock: None,
                                     },
                                 ],
                                 MaxPanes(
@@ -2423,6 +2436,7 @@ Some(
                                         default_bg: None,
                                         attention_muted: None,
                                         ignore_output: None,
+                                        dock: None,
                                     },
                                     FloatingPaneLayout {
                                         name: None,
@@ -2454,6 +2468,7 @@ Some(
                                         default_bg: None,
                                         attention_muted: None,
                                         ignore_output: None,
+                                        dock: None,
                                     },
                                     FloatingPaneLayout {
                                         name: None,
@@ -2485,6 +2500,7 @@ Some(
                                         default_bg: None,
                                         attention_muted: None,
                                         ignore_output: None,
+                                        dock: None,
                                     },
                                 ],
                                 MaxPanes(
@@ -2524,6 +2540,7 @@ Some(
                                         default_bg: None,
                                         attention_muted: None,
                                         ignore_output: None,
+                                        dock: None,
                                     },
                                     FloatingPaneLayout {
                                         name: None,
@@ -2559,6 +2576,7 @@ Some(
                                         default_bg: None,
                                         attention_muted: None,
                                         ignore_output: None,
+                                        dock: None,
                                     },
                                     FloatingPaneLayout {
                                         name: None,
@@ -2594,6 +2612,7 @@ Some(
                                         default_bg: None,
                                         attention_muted: None,
                                         ignore_output: None,
+                                        dock: None,
                                     },
                                     FloatingPaneLayout {
                                         name: None,
@@ -2629,6 +2648,7 @@ Some(
                                         default_bg: None,
                                         attention_muted: None,
                                         ignore_output: None,
+                                        dock: None,
                                     },
                                 ],
                             },

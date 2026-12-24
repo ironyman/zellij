@@ -1,6 +1,6 @@
 ---
 source: zellij-server/src/plugins/./unit/plugin_tests.rs
-assertion_line: 5414
+assertion_line: 6586
 expression: "format!(\"{:#?}\", new_tab_event)"
 ---
 Some(
@@ -14,7 +14,7 @@ Some(
         {
             "VAR1": "some_value",
         },
-        "/some/custom/folder",
+        "C:/some/custom/folder",
         {
             "user_key_2": "user_value_2",
         },

@@ -1139,6 +1139,9 @@ message MessageToPluginPayload {
   optional NewPluginArgs new_plugin_args = 6;
   optional uint32 destination_plugin_id = 7;
   optional FloatingPaneCoordinates floating_pane_coordinates = 8;
+  // delivered to the plugin's running instance, a background one included, rather than
+  // starting a pane for it
+  bool to_running_instance = 9;
 }
 
 message NewPluginArgs {
@@ -1270,6 +1273,8 @@ message FloatingPaneCoordinates {
   optional bool pinned = 5;
   optional bool borderless = 6;
   optional style.BorderStyleOverride border_style = 7;
+  // docked along this edge ("left", "right" or "bottom") as soon as it is open, not floating
+  optional string dock = 8;
 }
 
 message FixedOrPercentValue {

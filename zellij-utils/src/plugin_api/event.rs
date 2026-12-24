@@ -6129,3 +6129,28 @@ fn a_plugin_s_own_context_menu_and_its_right_clicks_reach_the_server() {
         PluginCommand::SetSlotRightClicks(12, true)
     ));
 }
+
+#[test]
+fn a_message_for_a_running_plugin_and_a_docked_pane_reach_the_server() {
+    use crate::data::{DockSide, FloatingPaneCoordinates, MessageToPlugin, PluginCommand};
+    use crate::plugin_api::generated_api::api::plugin_command::PluginCommand as ProtobufPluginCommand;
+    let message = MessageToPlugin::new("show_agent_status")
+        .with_plugin_url("zellij:pages")
+        .with_floating_pane_coordinates(FloatingPaneCoordinates {
+            dock: Some(DockSide::Left),
+            ..Default::default()
+        })
+        .to_running_instance();
+    let protobuf: ProtobufPluginCommand =
+        PluginCommand::MessageToPlugin(message).try_into().unwrap();
+    match PluginCommand::try_from(protobuf).unwrap() {
+        PluginCommand::MessageToPlugin(received) => {
+            assert!(received.to_running_instance);
+            assert_eq!(
+                received.floating_pane_coordinates.and_then(|c| c.dock),
+                Some(DockSide::Left)
+            );
+        },
+        other => panic!("unexpected {:?}", other),
+    }
+}

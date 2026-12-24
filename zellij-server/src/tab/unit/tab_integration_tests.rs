@@ -11169,6 +11169,7 @@ fn borderless_floating_pane() {
         pinned: None,
         borderless: Some(true),
         border_style: None,
+        dock: None,
     };
 
     tab.new_floating_pane(
@@ -11217,6 +11218,7 @@ fn borderless_pane_content_fills_edges() {
         pinned: None,
         borderless: Some(true),
         border_style: None,
+        dock: None,
     };
 
     tab.new_floating_pane(
@@ -11266,6 +11268,7 @@ fn borderless_pinned_floating_pane() {
         pinned: Some(true),
         borderless: Some(true),
         border_style: None,
+        dock: None,
     };
 
     tab.new_floating_pane(
@@ -11319,6 +11322,7 @@ fn cursor_hidden_when_floating_pane_is_under_pinned_pane() {
         pinned: Some(false),
         borderless: Some(false),
         border_style: None,
+        dock: None,
     };
 
     tab.new_floating_pane(
@@ -11341,6 +11345,7 @@ fn cursor_hidden_when_floating_pane_is_under_pinned_pane() {
         pinned: Some(true),
         borderless: Some(false),
         border_style: None,
+        dock: None,
     };
 
     tab.new_floating_pane(
@@ -11401,6 +11406,7 @@ fn cursor_visible_when_pinned_pane_is_focused() {
         pinned: Some(false),
         borderless: Some(false),
         border_style: None,
+        dock: None,
     };
 
     tab.new_floating_pane(
@@ -11423,6 +11429,7 @@ fn cursor_visible_when_pinned_pane_is_focused() {
         pinned: Some(true),
         borderless: Some(false),
         border_style: None,
+        dock: None,
     };
 
     tab.new_floating_pane(
@@ -11882,6 +11889,7 @@ fn test_ctrl_drag_resizes_floating_pane_from_edge() {
         pinned: None,
         borderless: Some(false),
         border_style: None,
+        dock: None,
     };
 
     tab.toggle_floating_panes(Some(client_id), None, None)
@@ -11964,6 +11972,7 @@ fn test_ctrl_drag_resizes_floating_pane_from_corner() {
         pinned: None,
         borderless: Some(false),
         border_style: None,
+        dock: None,
     };
 
     tab.toggle_floating_panes(Some(client_id), None, None)
@@ -12046,6 +12055,7 @@ fn test_ctrl_drag_resizes_pinned_floating_pane_when_floating_panes_not_shown() {
         pinned: Some(true),
         borderless: Some(false),
         border_style: None,
+        dock: None,
     };
 
     tab.new_pane(
@@ -12403,6 +12413,7 @@ fn test_left_click_on_floating_pane_changes_focus() {
         pinned: None,
         borderless: Some(false),
         border_style: None,
+        dock: None,
     };
 
     let coordinates_2 = FloatingPaneCoordinates {
@@ -12413,6 +12424,7 @@ fn test_left_click_on_floating_pane_changes_focus() {
         pinned: None,
         borderless: Some(false),
         border_style: None,
+        dock: None,
     };
 
     tab.toggle_floating_panes(Some(client_id), None, None)
@@ -12476,6 +12488,7 @@ fn test_left_click_on_pinned_floating_pane() {
         pinned: None,
         borderless: Some(false),
         border_style: None,
+        dock: None,
     };
 
     let coordinates_2 = FloatingPaneCoordinates {
@@ -12486,6 +12499,7 @@ fn test_left_click_on_pinned_floating_pane() {
         pinned: None,
         borderless: Some(false),
         border_style: None,
+        dock: None,
     };
 
     tab.toggle_floating_panes(Some(client_id), None, None)
@@ -14602,6 +14616,7 @@ fn test_ctrl_scroll_up_increases_pinned_floating_pane_size_when_floating_panes_h
         pinned: Some(true),
         borderless: Some(false),
         border_style: None,
+        dock: None,
     };
 
     tab.new_pane(
@@ -14671,6 +14686,7 @@ fn test_ctrl_scroll_down_decreases_pinned_floating_pane_size_when_floating_panes
         pinned: Some(true),
         borderless: Some(false),
         border_style: None,
+        dock: None,
     };
 
     tab.new_pane(
@@ -17039,6 +17055,7 @@ fn focus_follows_mouse_focuses_floating_pane_on_hover() {
         pinned: None,
         borderless: Some(false),
         border_style: None,
+        dock: None,
     };
 
     let coordinates_2 = FloatingPaneCoordinates {
@@ -17049,6 +17066,7 @@ fn focus_follows_mouse_focuses_floating_pane_on_hover() {
         pinned: None,
         borderless: Some(false),
         border_style: None,
+        dock: None,
     };
 
     tab.toggle_floating_panes(Some(client_id), None, None)
@@ -17265,6 +17283,7 @@ fn focus_follows_mouse_ignores_tiled_pane_when_floating_visible() {
             pinned: None,
             borderless: Some(false),
             border_style: None,
+            dock: None,
         })),
         Some(client_id),
         None,
@@ -17316,6 +17335,7 @@ fn focus_follows_mouse_focuses_floating_pane_when_floating_visible() {
             pinned: None,
             borderless: Some(false),
             border_style: None,
+            dock: None,
         })),
         Some(client_id),
         None,
@@ -17335,6 +17355,7 @@ fn focus_follows_mouse_focuses_floating_pane_when_floating_visible() {
             pinned: None,
             borderless: Some(false),
             border_style: None,
+            dock: None,
         })),
         Some(client_id),
         None,
@@ -20076,6 +20097,7 @@ fn clicking_a_pinned_unselectable_plugin_pane_sends_it_the_click_without_moving_
         pinned: Some(true),
         borderless: Some(false),
         border_style: None,
+        dock: None,
     };
     tab.new_floating_pane(
         PaneId::Plugin(8),

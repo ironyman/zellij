@@ -1,7 +1,8 @@
 ---
 source: zellij-server/src/plugins/./unit/plugin_tests.rs
+assertion_line: 12115
 expression: "format!(\"{:#?}\", plugin_bytes_event)"
 ---
 Some(
-    "Layout dump success: layout {\n\r    pane size=1 borderless=true {\n\r        plugin location=\"tab-bar\"\n\r    }\n\r    pane\n\r    pane size=1 borderless=true {\n\r        plugin location=\"status-bar\"\n\r    }\n\r}\n\r",
+    "Layout dump success: layout {\r\n\r    pane size=1 borderless=true {\r\n\r        plugin location=\"tab-bar\"\r\n\r    }\r\n\r    pane\r\n\r    pane size=1 borderless=true {\r\n\r        plugin location=\"status-bar\"\r\n\r    }\r\n\r}\n\r",
 )

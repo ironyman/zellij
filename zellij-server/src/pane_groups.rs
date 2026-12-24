@@ -170,6 +170,7 @@ impl PaneGroups {
                 pinned: Some(true),
                 borderless: Some(false),
                 border_style: None,
+                dock: None,
             };
             let _ = self.senders.send_to_pty(PtyInstruction::FillPluginCwd(
                 should_float,

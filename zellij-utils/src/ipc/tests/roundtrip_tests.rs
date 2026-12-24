@@ -3673,6 +3673,7 @@ fn test_client_messages() {
                     all: Some(LineStyle::Heavy),
                     ..Default::default()
                 }),
+                dock: Some(crate::data::DockSide::Left),
             }),
             near_current_pane: false,
             no_focus: false,

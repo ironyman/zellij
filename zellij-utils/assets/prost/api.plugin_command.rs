@@ -1474,6 +1474,8 @@ pub struct MessageToPluginPayload {
     pub destination_plugin_id: ::core::option::Option<u32>,
     #[prost(message, optional, tag="8")]
     pub floating_pane_coordinates: ::core::option::Option<FloatingPaneCoordinates>,
+    #[prost(bool, tag="9")]
+    pub to_running_instance: bool,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -1669,6 +1671,8 @@ pub struct FloatingPaneCoordinates {
     pub borderless: ::core::option::Option<bool>,
     #[prost(message, optional, tag="7")]
     pub border_style: ::core::option::Option<super::style::BorderStyleOverride>,
+    #[prost(string, optional, tag="8")]
+    pub dock: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

@@ -434,11 +434,18 @@ impl State {
     fn handle_pipe(&mut self, pipe_message: PipeMessage, _context: EventContext) -> RenderResponse {
         if commands::is_pages_message(&pipe_message.name) {
             // (bound to the palette by an earlier config: the pages are a plugin of their own)
-            commands::send_to_pages(
-                &pipe_message.name,
-                pipe_message.payload.as_deref(),
-                pipe_message.args.clone(),
-            );
+            if pipe_message.args.contains_key(commands::TOGGLE_ARG) {
+                // (a meter's click: the pages' plugin shows the pane it has open - docked or
+                // not - or opens one, docked where the dock layout puts it, else floating; no
+                // pane is started for the message)
+                commands::send_to_running_pages(&pipe_message.name, pipe_message.args.clone());
+            } else {
+                commands::send_to_pages(
+                    &pipe_message.name,
+                    pipe_message.payload.as_deref(),
+                    pipe_message.args.clone(),
+                );
+            }
         } else if pipe_message.name == commands::PAGE_SHOWN_MESSAGE {
             let slot_id = pipe_message
                 .args
@@ -465,7 +472,7 @@ impl State {
                 // layout puts it)
                 let mut args = pipe_message.args.clone();
                 args.insert("cwd".to_owned(), self.default_task_cwd(None));
-                commands::send_to_pages(&pipe_message.name, None, args);
+                commands::send_to_running_pages(&pipe_message.name, args);
             } else {
                 self.open_files(None);
             }

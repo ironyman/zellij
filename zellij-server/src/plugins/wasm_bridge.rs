@@ -2957,12 +2957,15 @@ impl WasmBridge {
         cli_client_id: Option<ClientId>,
         floating_pane_coordinates: Option<FloatingPaneCoordinates>,
         should_focus: bool,
+        to_running_instance: bool,
     ) -> Vec<(PluginId, Option<ClientId>)> {
         let run_plugin = run_plugin_or_alias
             .get_run_plugin()
             .map(|run_plugin| canonical_run_plugin(&run_plugin));
         if let Some(run_plugin) = run_plugin.as_ref() {
-            if let Some(targets) = self.existing_shared_targets(run_plugin, skip_cache) {
+            if let Some(targets) =
+                self.existing_shared_targets(run_plugin, skip_cache, to_running_instance)
+            {
                 return targets;
             }
         }
@@ -3707,10 +3710,14 @@ impl WasmBridge {
             },
         );
     }
+    /// The running instance of a shared plugin a message goes to: its slot (or the instance,
+    /// with several slots), or with `include_background`, when it has no slot, its background
+    /// instance.
     fn existing_shared_targets(
         &mut self,
         run_plugin: &RunPlugin,
         skip_cache: bool,
+        include_background: bool,
     ) -> Option<Vec<(PluginId, Option<ClientId>)>> {
         let plugin_config = PluginConfig::from_run_plugin(run_plugin)?;
         if !self.module_is_shared(&plugin_config, skip_cache) {
@@ -3735,6 +3742,11 @@ impl WasmBridge {
                 .collect()
         };
         match matching_slots.as_slice() {
+            [] if include_background => info
+                .background_slots
+                .iter()
+                .next()
+                .map(|slot_id| vec![(*slot_id, None)]),
             [] => None,
             [slot_id] => Some(vec![(*slot_id, None)]),
             _ => Some(vec![(instance_id, None)]),

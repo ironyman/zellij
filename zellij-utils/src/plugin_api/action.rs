@@ -3354,6 +3354,7 @@ impl TryFrom<ProtobufFloatingPaneCoordinates> for FloatingPaneCoordinates {
             pinned: protobuf_coords.pinned,
             borderless: protobuf_coords.borderless,
             border_style: protobuf_coords.border_style.map(BorderStyleOverride::from),
+            dock: protobuf_coords.dock.and_then(|side| side.parse().ok()),
         })
     }
 }
@@ -3369,6 +3370,7 @@ impl TryFrom<FloatingPaneCoordinates> for ProtobufFloatingPaneCoordinates {
             pinned: coords.pinned,
             borderless: coords.borderless,
             border_style: coords.border_style.map(|b| b.into()),
+            dock: coords.dock.map(|side| side.to_string()),
         })
     }
 }

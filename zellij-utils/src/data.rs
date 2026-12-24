@@ -4921,6 +4921,10 @@ pub struct MessageToPlugin {
     /// since none are running
     pub new_plugin_args: Option<NewPluginArgs>,
     pub floating_pane_coordinates: Option<FloatingPaneCoordinates>,
+    /// Delivered to the plugin's running instance, one running in the background included (a
+    /// shared plugin's background instance doesn't count otherwise, and a pane is started for
+    /// the message): only if none runs is one started.
+    pub to_running_instance: bool,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -5125,6 +5129,11 @@ impl MessageToPlugin {
         floating_pane_coordinates: FloatingPaneCoordinates,
     ) -> Self {
         self.floating_pane_coordinates = Some(floating_pane_coordinates);
+        self
+    }
+    /// See `to_running_instance`.
+    pub fn to_running_instance(mut self) -> Self {
+        self.to_running_instance = true;
         self
     }
     pub fn new_plugin_instance_should_float(mut self, should_float: bool) -> Self {
@@ -5515,6 +5524,9 @@ pub struct FloatingPaneCoordinates {
     pub borderless: Option<bool>,
     #[serde(default)]
     pub border_style: Option<BorderStyleOverride>,
+    /// Docked along this edge as soon as the pane is open (not floating first)
+    #[serde(default)]
+    pub dock: Option<DockSide>,
 }
 
 impl FloatingPaneCoordinates {
@@ -5567,6 +5579,7 @@ impl FloatingPaneCoordinates {
                 pinned,
                 borderless,
                 border_style: None,
+                dock: None,
             })
         }
     }
@@ -5647,6 +5660,7 @@ impl From<PaneGeom> for FloatingPaneCoordinates {
             pinned: Some(pane_geom.is_pinned),
             borderless: None,
             border_style: None,
+            dock: None,
         }
     }
 }

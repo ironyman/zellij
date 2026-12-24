@@ -1886,6 +1886,8 @@ pub struct FloatingPaneCoordinates {
     pub borderless: ::core::option::Option<bool>,
     #[prost(message, optional, tag="7")]
     pub border_style: ::core::option::Option<BorderStyleOverride>,
+    #[prost(string, optional, tag="8")]
+    pub dock: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

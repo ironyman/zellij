@@ -1,6 +1,6 @@
 ---
 source: zellij-server/src/plugins/./unit/plugin_tests.rs
-assertion_line: 5017
+assertion_line: 5068
 expression: "format!(\"{:#?}\", new_tab_event)"
 ---
 Some(
@@ -11,7 +11,7 @@ Some(
                     command: ".",
                     args: [],
                     cwd: Some(
-                        "/path/to/my/file.rs",
+                        "C:/path/to/my/file.rs",
                     ),
                     hold_on_close: false,
                     hold_on_start: false,

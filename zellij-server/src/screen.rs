@@ -9801,6 +9801,7 @@ impl Screen {
                         pinned: Some(pane.current_geom().is_pinned),
                         borderless: Some(pane.borderless()),
                         border_style: None,
+                        dock: None,
                     };
                     new_active_tab
                         .add_floating_pane(
@@ -10650,6 +10651,7 @@ impl Screen {
             pinned: Some(pane.current_geom().is_pinned),
             borderless: Some(pane.borderless()),
             border_style: None,
+            dock: None,
         };
         let should_focus = false;
         let _ = tab
@@ -15466,6 +15468,16 @@ pub(crate) fn screen_thread_main(
                         None,
                         PaneNotCreatedReason::TabNotFound,
                     );
+                }
+                // (docked right away when asked to: never drawn floating first)
+                let dock = floating_pane_coordinates.as_ref().and_then(|c| c.dock);
+                if let (Some(side), false) = (dock, should_be_in_place) {
+                    let dock_client_id = client_id
+                        .or_else(|| screen.get_first_client_id())
+                        .unwrap_or_default();
+                    screen
+                        .dock_pane(side, Some(PaneId::Plugin(plugin_id)), dock_client_id)
+                        .non_fatal();
                 }
                 screen.apply_hidden_bars_to_tab_with_pane(PaneId::Plugin(plugin_id));
                 screen.finish_pane_creation(

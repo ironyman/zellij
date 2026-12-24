@@ -1369,6 +1369,7 @@ pub(crate) fn plugin_thread_main(
                             &plugin_aliases,
                             floating_pane_coordinates,
                             None,
+                            false,
                         );
                     },
                     None => {
@@ -1512,6 +1513,7 @@ pub(crate) fn plugin_thread_main(
                                 &plugin_aliases,
                                 floating_pane_coordinates,
                                 None,
+                                false,
                             );
                         },
                         None => {
@@ -1560,6 +1562,7 @@ pub(crate) fn plugin_thread_main(
                     .as_ref()
                     .and_then(|n| n.pane_id_to_replace);
                 let floating_pane_coordinates = message.floating_pane_coordinates;
+                let to_running_instance = message.to_running_instance;
                 match (message.plugin_url, message.destination_plugin_id) {
                     (Some(plugin_url), None) => {
                         // send to specific plugin(s)
@@ -1582,6 +1585,7 @@ pub(crate) fn plugin_thread_main(
                             &plugin_aliases,
                             floating_pane_coordinates,
                             message.new_plugin_args.and_then(|n| n.should_focus),
+                            to_running_instance,
                         );
                     },
                     (None, Some(destination_plugin_id)) => {
@@ -1930,6 +1934,7 @@ fn pipe_to_specific_plugins(
     plugin_aliases: &PluginAliases,
     floating_pane_coordinates: Option<FloatingPaneCoordinates>,
     should_focus: Option<bool>,
+    to_running_instance: bool,
 ) {
     let is_private = true;
     let size = Size::default();
@@ -1953,6 +1958,7 @@ fn pipe_to_specific_plugins(
                 cli_client_id,
                 floating_pane_coordinates,
                 should_focus.unwrap_or(false),
+                to_running_instance,
             );
             // a shared plugin has no client of its own (unlike a plugin running per client):
             // a keybinding acts for the client that pressed it - eg. to switch its mode

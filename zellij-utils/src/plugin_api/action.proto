@@ -674,6 +674,8 @@ message FloatingPaneCoordinates {
   optional bool pinned = 5;
   optional bool borderless = 6;
   optional style.BorderStyleOverride border_style = 7;
+  // docked along this edge ("left", "right" or "bottom") as soon as it is open, not floating
+  optional string dock = 8;
 }
 
 // SetPaneBorderlessPayload specifies the pane and borderless state

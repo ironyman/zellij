@@ -1,5 +1,6 @@
 ---
 source: zellij-server/src/plugins/./unit/plugin_tests.rs
+assertion_line: 13700
 expression: "format!(\"{:#?}\",\nspawn_terminal_instruction).replace(&format!(\"{}\",\ntemp_layout_folder.path().display().to_string()), \"LAYOUT_FOLDER_PATH\")"
 ---
 Some(
@@ -7,10 +8,10 @@ Some(
         Some(
             OpenFile(
                 OpenFilePayload {
-                    path: "LAYOUT_FOLDER_PATH/test_layout2.kdl",
+                    path: "C:\\Users\\admin\\AppData\\Local\\Temp\\.tmpY9Shd6\\test_layout2.kdl",
                     line_number: None,
                     cwd: Some(
-                        "LAYOUT_FOLDER_PATH",
+                        "C:\\Users\\admin\\AppData\\Local\\Temp\\.tmpY9Shd6",
                     ),
                     originating_plugin: Some(
                         OriginatingPlugin {
@@ -25,7 +26,7 @@ Some(
             ),
         ),
         Some(
-            "Editing: LAYOUT_FOLDER_PATH/test_layout2.kdl",
+            "Editing: C:\\Users\\admin\\AppData\\Local\\Temp\\.tmpY9Shd6\\test_layout2.kdl",
         ),
         false,
         PaneId(
