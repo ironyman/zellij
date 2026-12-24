@@ -209,6 +209,26 @@ pub fn reset_config_file(config_file: &PathBuf) -> std::io::Result<Option<PathBu
     Ok(backup)
 }
 
+/// Where the pages plugin saves the dock layout picked on its Dock layouts page (in its cache
+/// folder, the command palette's, see `plugin_cache_folder_name` in the server).
+pub fn dock_layout_file(cache_dir: &std::path::Path) -> PathBuf {
+    cache_dir
+        .join("zellij_command-palette")
+        .join("plugin_cache")
+        .join("dock_layout")
+}
+
+/// Forgets the dock layout that was picked (`zellij setup --reset-config`), so that the next session starts with the default one
+/// (applied whole, its settings too) as a fresh install does.
+fn forget_dock_layout(cache_dir: &std::path::Path) {
+    let file = dock_layout_file(cache_dir);
+    if file.exists() {
+        if let Err(e) = fs::remove_file(&file) {
+            eprintln!("Failed to remove \"{}\": {}", file.display(), e);
+        }
+    }
+}
+
 pub fn dump_specified_layout(layout: &str) -> std::io::Result<()> {
     if let Some(bundled_layout) = crate::distribution::builtin_layout(layout) {
         return dump_asset(bundled_layout.layout.as_bytes());
@@ -911,6 +931,7 @@ impl Setup {
                 let config_file = config_file_to_reset(cli_args);
                 match reset_config_file(&config_file) {
                     Ok(backup) => {
+                        forget_dock_layout(&ZELLIJ_CACHE_DIR);
                         if let Some(backup) = backup {
                             println!("Saved the old config as \"{}\"", backup.display());
                         }
@@ -978,6 +999,17 @@ mod setup_test {
         assert_eq!(backup, config_file.with_file_name("config.kdl.bak.1"));
         assert_eq!(std::fs::read_to_string(&backup).unwrap(), "mine 2");
         assert_eq!(std::fs::read(&config_file).unwrap(), super::DEFAULT_CONFIG);
+    }
+    #[test]
+    fn resetting_forgets_the_dock_layout_that_was_picked() {
+        let cache = tempfile::tempdir().unwrap();
+        let file = super::dock_layout_file(cache.path());
+        // nothing picked: nothing to do
+        super::forget_dock_layout(cache.path());
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "minimal").unwrap();
+        super::forget_dock_layout(cache.path());
+        assert!(!file.exists());
     }
     use crate::cli::{CliArgs, Command};
     use crate::data::LayoutInfo;

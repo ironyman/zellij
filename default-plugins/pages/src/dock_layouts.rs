@@ -11,6 +11,7 @@ use crate::pickers::Picker;
 
 const LAYOUT_FILE: &str = "/cache/dock_layout";
 
+
 /// A kind of pane that a meter shows or hides (and a layout can dock).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaneKind {
@@ -133,10 +134,14 @@ impl DockLayout {
         LAYOUTS[0]
     }
     pub fn load() -> DockLayout {
+        DockLayout::saved().unwrap_or_else(DockLayout::default_layout)
+    }
+    /// The dock layout that was picked, if one was (none on a fresh install, or after
+    /// `zellij setup --reset-config`).
+    pub fn saved() -> Option<DockLayout> {
         fs::read_to_string(LAYOUT_FILE)
             .ok()
             .and_then(|id| DockLayout::by_id(id.trim()))
-            .unwrap_or_else(DockLayout::default_layout)
     }
     pub fn save(&self) {
         if let Err(e) = fs::write(LAYOUT_FILE, self.id) {

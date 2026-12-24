@@ -1599,9 +1599,15 @@ impl State {
                 self.pane_manifest = pane_manifest;
                 self.dock_opened_panels();
                 if !self.dock_layout_applied && !self.tabs.is_empty() {
-                    // (the panes the dock layout shows, when the session starts)
                     self.dock_layout_applied = true;
-                    self.apply_dock_layout(true);
+                    if DockLayout::saved().is_none() {
+                        // (none picked yet: the default one, whole, its settings too, as if
+                        // picked)
+                        self.use_dock_layout(DockLayout::default_layout().id);
+                    } else {
+                        // (the panes the dock layout shows, when the session starts)
+                        self.apply_dock_layout(true);
+                    }
                 }
                 self.remember_focused_terminals();
                 let runs_changed = self.track_runs();
