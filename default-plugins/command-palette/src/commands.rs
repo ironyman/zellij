@@ -42,7 +42,15 @@ pub enum CommandKind {
     ToggleSetting(&'static str),
     // how long each step of starting this session took (`zellij --startup-profile`)
     ShowStartupProfile,
+    // switches to one of the built-in keybinding presets (its name in the config), and saves it
+    KeybindPreset(&'static str),
 }
+
+/// The built-in keybinding presets: the palette's command, and the preset's name in the config.
+pub const KEYBIND_PRESETS: &[(&str, &str)] = &[
+    ("Use the Default keybinding preset (Ctrl p, Ctrl t... reach the modes)", "default"),
+    ("Use the Unlock first keybinding preset (Ctrl g, then p, t...)", "unlock-first"),
+];
 
 impl CommandKind {
     /// The message to the palette that does the same, for commands that are bound to keys that
@@ -606,6 +614,11 @@ pub fn all() -> Vec<Command> {
         },
         category: "meters",
         kind: CommandKind::ToggleMeter(*meter),
+    }));
+    commands.extend(KEYBIND_PRESETS.iter().map(|(name, preset)| Command {
+        name,
+        category: "setting",
+        kind: CommandKind::KeybindPreset(preset),
     }));
     commands.push(Command {
         name: "Change command palette hotkey",

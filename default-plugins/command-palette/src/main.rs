@@ -1111,6 +1111,15 @@ impl State {
                         self.hand_over(slot_id, commands::SHOW_CLAUDE_USAGE_MESSAGE, None);
                         return;
                     },
+                    CommandKind::KeybindPreset(preset) => {
+                        // (applied and saved in the config file, only that attribute)
+                        let config = format!("keybinds preset=\"{}\"", preset);
+                        let save_configuration_file = true;
+                        reconfigure(config.clone(), save_configuration_file);
+                        self.status = Some(Status::Saving(config));
+                        close(slot_id);
+                        return;
+                    },
                     CommandKind::ShowStartupProfile => {
                         let client_id = panel.client_id;
                         close(slot_id);
