@@ -10,6 +10,14 @@ pub const QUEUE_PROMPTS_MESSAGE: &str = "queue_prompts";
 pub const REVIEW_MESSAGE: &str = "review_changes";
 /// Opens the checkpoints of a folder (args: "cwd", and "pane", the agent's).
 pub const CHECKPOINTS_MESSAGE: &str = "show_checkpoints";
+/// A command of a timeline row's menu (args: slot, command, sha, path).
+pub const CHECKPOINT_MENU_MESSAGE: &str = "checkpoint_menu";
+/// A command of a changed file's menu on the "Git changes" page (args: slot, path, command).
+pub const CHANGE_MENU_MESSAGE: &str = "change_menu";
+/// A command of a review line's menu (args: slot, command).
+pub const REVIEW_MENU_MESSAGE: &str = "review_menu";
+/// Opens a turn's conversation at its prompt (args: agent, id, turn_start, line).
+pub const TURN_MESSAGE: &str = "open_turn_conversation";
 /// Opens the task board (from the palette).
 pub const TASK_BOARD_MESSAGE: &str = "show_task_board";
 /// Tells the palette that the page it closes for has been drawn over it (see `Place`).

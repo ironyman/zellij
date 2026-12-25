@@ -60,9 +60,28 @@ impl Options {
         } else if self.fuzzy {
             parts.push("fuzzy");
         }
+        if words_apart() && !self.regex {
+            parts.push("split words");
+        }
         parts.push(self.case.label());
         parts.join(" · ")
     }
+}
+
+// Whether the words typed are split, searched for apart (a text matches if it has each,
+// anywhere), or searched for together, as one phrase (the default). Set by the Agent search
+// settings (see `agents::SearchSettings::split_words`); every search follows it.
+// (Per thread: the plugin has one, and each test its own.)
+thread_local! {
+    static WORDS_APART: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub fn words_apart() -> bool {
+    WORDS_APART.with(|apart| apart.get())
+}
+
+pub fn set_words_apart(apart: bool) {
+    WORDS_APART.with(|cell| cell.set(apart));
 }
 
 /// A search, ready to look for in texts.
@@ -101,7 +120,13 @@ impl Matcher {
                 },
             );
         }
-        let terms: Vec<String> = terms_of(typed)
+        // (together: what is typed is one phrase, but for what is in quotes)
+        let terms = if words_apart() || typed.contains('"') {
+            terms_of(typed)
+        } else {
+            vec![typed.trim().to_owned()]
+        };
+        let terms: Vec<String> = terms
             .into_iter()
             .map(|term| {
                 if case_sensitive {
@@ -181,7 +206,10 @@ impl Matcher {
             let allowed = if term.chars().count() < 8 { 1 } else { 2 };
             for (at, word) in words_with_positions(&haystack) {
                 let range = at..at + word.len();
-                if ranges.iter().any(|r| r.start < range.end && r.end > range.start) {
+                if ranges
+                    .iter()
+                    .any(|r| r.start < range.end && r.end > range.start)
+                {
                     continue;
                 }
                 if edit_distance_at_most(word, term, allowed) {
@@ -301,7 +329,10 @@ mod tests {
     #[test]
     fn smart_case_matches_case_only_with_a_capital() {
         let options = Options::default();
-        assert_eq!(found("zellij", options, "Zellij and zellij"), ["Zellij", "zellij"]);
+        assert_eq!(
+            found("zellij", options, "Zellij and zellij"),
+            ["Zellij", "zellij"]
+        );
         assert_eq!(found("Zellij", options, "Zellij and zellij"), ["Zellij"]);
         let insensitive = Options {
             case: Case::Insensitive,
@@ -317,6 +348,7 @@ mod tests {
 
     #[test]
     fn all_the_words_are_needed_and_quotes_go_together() {
+        super::set_words_apart(true);
         let matcher = Matcher::new("dock pane", Options::default()).unwrap();
         assert!(matcher.matches("pull the pane off the dock"));
         assert!(!matcher.matches("pull it off the dock"));
@@ -331,7 +363,10 @@ mod tests {
             fuzzy: true,
             ..Options::default()
         };
-        assert_eq!(found("palete", fuzzy, "the command palette opens"), ["palette"]);
+        assert_eq!(
+            found("palete", fuzzy, "the command palette opens"),
+            ["palette"]
+        );
         assert!(found("palete", Options::default(), "the command palette opens").is_empty());
         // (short words: only as they are)
         assert!(found("doc", fuzzy, "the dock").len() == 1);
@@ -344,9 +379,33 @@ mod tests {
             regex: true,
             ..Options::default()
         };
-        assert_eq!(found(r"v\d+\.\d+", regex, "from v0.44 to v0.47"), ["v0.44", "v0.47"]);
+        assert_eq!(
+            found(r"v\d+\.\d+", regex, "from v0.44 to v0.47"),
+            ["v0.44", "v0.47"]
+        );
         let broken = Matcher::new("(unclosed", regex).unwrap();
         assert!(broken.error().is_some());
         assert!(!broken.matches("(unclosed"));
+    }
+
+    #[test]
+    fn the_words_typed_are_one_phrase_unless_split() {
+        use super::{set_words_apart, Matcher, Options};
+        set_words_apart(false);
+        let matcher = Matcher::new("this is", Options::default()).unwrap();
+        assert!(matcher.matches("This is recompiling every library"));
+        assert!(!matcher.matches("this one is a list"), "not apart");
+        assert_eq!(matcher.ranges("so this is it"), vec![3..10]);
+        set_words_apart(true);
+        let matcher = Matcher::new("this is", Options::default()).unwrap();
+        assert!(
+            matcher.matches("this one is a list"),
+            "split: each anywhere"
+        );
+        set_words_apart(false);
+        // (agent search: what was typed is a phrase too)
+        let query = crate::agents::Query::parse("in:~/src this is");
+        assert_eq!(query.phrases, vec!["this is".to_owned()]);
+        assert_eq!(query.folders, vec!["~/src".to_owned()]);
     }
 }

@@ -152,6 +152,75 @@ struct AgentPreview {
     // how many messages match, and which of them the one last gone to is (from 0), when shown
     matches: usize,
     match_index: Option<usize>,
+    // how its messages are shown (<Tab>), and the lists' state
+    views: PreviewViews,
+}
+
+/// How a conversation's messages are shown: in paragraphs (the default), or as a list of a line
+/// each, all or only the prompts typed (to go through them quickly, typing to filter them).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum PreviewMode {
+    #[default]
+    Paragraphs,
+    List,
+    Prompts,
+}
+
+impl PreviewMode {
+    fn next(self, back: bool) -> PreviewMode {
+        match (self, back) {
+            (PreviewMode::Paragraphs, false) | (PreviewMode::Prompts, true) => PreviewMode::List,
+            (PreviewMode::List, false) | (PreviewMode::Paragraphs, true) => PreviewMode::Prompts,
+            (PreviewMode::Prompts, false) | (PreviewMode::List, true) => PreviewMode::Paragraphs,
+        }
+    }
+    fn label(self) -> &'static str {
+        match self {
+            PreviewMode::Paragraphs => "paragraphs",
+            PreviewMode::List => "list",
+            PreviewMode::Prompts => "your prompts",
+        }
+    }
+}
+
+/// See `PreviewMode`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+struct PreviewViews {
+    mode: PreviewMode,
+    // the message selected in a list (its index in the conversation), the first row shown, the
+    // messages opened in it (shown whole under their line)
+    selected: Option<usize>,
+    scroll: usize,
+    expanded: BTreeSet<usize>,
+    // what is typed to filter a list, and how it is searched for (all off at first)
+    filter: String,
+    options: text_search::Options,
+    // when last shown: the messages a list showed (in order) and how many rows it had; the row
+    // each message starts on in paragraphs, and whether it is a prompt typed
+    shown: Vec<usize>,
+    rows_shown: usize,
+    starts: Vec<(usize, bool)>,
+}
+
+impl PreviewViews {
+    /// The message at the top of the paragraphs scrolled to `scroll`.
+    fn message_at(&self, scroll: usize) -> Option<usize> {
+        self.starts.iter().rposition(|(start, _)| *start <= scroll)
+    }
+    /// The row of the next (or previous) message from `scroll` in paragraphs, or of the next
+    /// prompt typed: `None` if there is none.
+    fn next_start(&self, scroll: usize, back: bool, prompts: bool) -> Option<usize> {
+        let mut starts = self
+            .starts
+            .iter()
+            .filter(|(_, user)| !prompts || *user)
+            .map(|(start, _)| *start);
+        if back {
+            starts.filter(|start| *start < scroll).last()
+        } else {
+            starts.find(|start| *start > scroll)
+        }
+    }
 }
 
 /// A conversation's search before a new one was typed (Esc puts it back).
@@ -214,6 +283,105 @@ impl AgentPreview {
     /// The search in the conversation, if there is one.
     fn matcher(&self) -> Option<text_search::Matcher> {
         text_search::Matcher::new(self.searched.as_deref()?, self.options)
+    }
+    /// <Tab>: the next view of its messages (<Shift Tab>: the one before), at the message it was
+    /// at.
+    fn switch_view(&mut self, back: bool) {
+        let views = &mut self.views;
+        let from = views.mode;
+        views.mode = from.next(back);
+        if from == PreviewMode::Paragraphs {
+            views.selected = views
+                .message_at(self.scroll.unwrap_or(0))
+                .or(views.selected);
+            views.scroll = 0;
+        }
+        if views.mode == PreviewMode::Paragraphs {
+            if let Some(message) = views.selected {
+                self.start_at = Some(message);
+                self.match_row = None;
+            }
+        }
+    }
+    /// A key in a list of the messages: `None` for one it leaves to the conversation (<Esc>
+    /// with nothing typed, <Ctrl c>, <Ctrl r>).
+    fn handle_list_key(&mut self, key: &KeyWithModifier) -> Option<bool> {
+        let views = &mut self.views;
+        let ctrl = key.has_modifiers(&[KeyModifier::Ctrl]);
+        if key.has_modifiers(&[KeyModifier::Alt]) {
+            let options = &mut views.options;
+            match key.bare_key {
+                BareKey::Char('z') => options.fuzzy = !options.fuzzy,
+                BareKey::Char('r') => options.regex = !options.regex,
+                BareKey::Char('c') => options.case = options.case.next(),
+                _ => return Some(false),
+            }
+            return Some(true);
+        }
+        let shown = &views.shown;
+        let at = views
+            .selected
+            .and_then(|message| shown.iter().position(|m| *m == message));
+        let last = shown.len().saturating_sub(1);
+        let page = views.rows_shown.saturating_sub(1).max(1);
+        let to = match key.bare_key {
+            BareKey::Up if key.has_no_modifiers() => Some(at.map_or(0, |at| at.saturating_sub(1))),
+            BareKey::Down if key.has_no_modifiers() => Some(at.map_or(0, |at| (at + 1).min(last))),
+            BareKey::PageUp if key.has_no_modifiers() => {
+                Some(at.map_or(0, |at| at.saturating_sub(page)))
+            },
+            BareKey::PageDown if key.has_no_modifiers() => {
+                Some(at.map_or(0, |at| (at + page).min(last)))
+            },
+            BareKey::Home if key.has_no_modifiers() => Some(0),
+            BareKey::End if key.has_no_modifiers() => Some(last),
+            _ => None,
+        };
+        if let Some(to) = to {
+            views.selected = shown.get(to).copied();
+            return Some(true);
+        }
+        let selected = views.selected.filter(|m| shown.contains(m));
+        match key.bare_key {
+            // (open it, or close it)
+            BareKey::Enter if key.has_no_modifiers() => {
+                if let Some(message) = selected {
+                    if !views.expanded.remove(&message) {
+                        views.expanded.insert(message);
+                    }
+                }
+            },
+            BareKey::Right if key.has_no_modifiers() => {
+                if let Some(message) = selected {
+                    views.expanded.insert(message);
+                }
+            },
+            BareKey::Left if key.has_no_modifiers() => {
+                if let Some(message) = selected {
+                    views.expanded.remove(&message);
+                }
+            },
+            BareKey::Backspace if key.has_no_modifiers() => {
+                views.filter.pop();
+            },
+            BareKey::Char('u') if ctrl => views.filter.clear(),
+            BareKey::Esc if !views.filter.is_empty() => views.filter.clear(),
+            BareKey::Char(c)
+                if key.has_no_modifiers() || key.has_modifiers(&[KeyModifier::Shift]) =>
+            {
+                views.filter.push(c);
+            },
+            BareKey::Esc | BareKey::Char('c' | 'r') => return None,
+            _ => return Some(false),
+        }
+        Some(true)
+    }
+    /// The list's filter, if something is typed (and it can be searched for).
+    fn list_matcher(&self) -> Option<text_search::Matcher> {
+        if self.views.filter.is_empty() {
+            return None;
+        }
+        text_search::Matcher::new(&self.views.filter, self.views.options)
     }
     /// Esc while typing a search: the search before it back, where it was.
     fn cancel_typing(&mut self) {
@@ -529,6 +697,8 @@ struct State {
     review_blames: BTreeMap<(String, String), Vec<checkpoints::BlameRange>>,
     blames_asked: RefCell<BTreeSet<(String, String)>>,
     turn_prompts: RefCell<BTreeMap<String, Option<(usize, String)>>>,
+    // a turn's conversation to open once the index has it (agent, id, turn start)
+    conversation_to_open: Option<(String, String, Option<u64>)>,
     // how that page puts them together, and its folded sections (the keys of their headers)
     agent_status_grouping: agent_status::Grouping,
     agent_status_folded: std::collections::BTreeSet<String>,
@@ -669,6 +839,7 @@ impl Default for State {
             review_blames: BTreeMap::new(),
             blames_asked: RefCell::new(BTreeSet::new()),
             turn_prompts: RefCell::new(BTreeMap::new()),
+            conversation_to_open: None,
             agent_status_grouping: agent_status::Grouping::default(),
             agent_status_folded: std::collections::BTreeSet::new(),
             agent_status_frame: 0,
@@ -1016,7 +1187,13 @@ impl State {
     /// `agent_menu_at`): its panes handle them, other pages leave them to the pane's menu.
     fn sync_right_clicks(&mut self) {
         for (slot_id, panel) in &self.panels {
-            let wanted = panel.view == View::Pick(Picker::Status);
+            let wanted = matches!(
+                panel.view,
+                View::Pick(Picker::Status)
+                    | View::Pick(Picker::Changes)
+                    | View::Checkpoints(_)
+                    | View::Review(_)
+            );
             if self.right_click_slots.contains(slot_id) != wanted {
                 if set_slot_right_clicks(*slot_id, wanted).is_ok() {
                     if wanted {
@@ -1606,6 +1783,17 @@ impl State {
                     if self.git_changes == git_changes_before {
                         return RenderResponse::Nothing;
                     }
+                    // (which turns changed its files: the repository's checkpoints, again)
+                    if let (Some(repo), Some(cache_dir)) =
+                        (self.git_changes.as_ref(), self.host_cache_dir.as_ref())
+                    {
+                        if repo.root.is_some()
+                            && repo.error.is_none()
+                            && !self.not_repositories.contains(repo.root_folder())
+                        {
+                            checkpoints::log(cache_dir, repo.root_folder());
+                        }
+                    }
                     return self.render_picking(&[Picker::Changes]);
                 }
                 if let Some(outcome) = projects::handle_result(
@@ -1976,6 +2164,63 @@ impl State {
             }
             return RenderResponse::Nothing;
         }
+        if name == commands::CHECKPOINT_MENU_MESSAGE {
+            let args = pipe_message.args.clone();
+            let slot = args.get("slot").and_then(|slot| slot.parse().ok());
+            let command = args
+                .get("command")
+                .and_then(|command| checkpoints::Command::from_name(command));
+            let (Some(slot_id), Some(command)) = (slot, command) else {
+                return RenderResponse::Nothing;
+            };
+            return self.with_panel(slot_id, |state, panel| {
+                let View::Checkpoints(view) = &mut panel.view else {
+                    return false;
+                };
+                if let Some(sha) = args.get("sha") {
+                    if !view.select_row(sha, args.get("path").map(String::as_str)) {
+                        return false;
+                    }
+                }
+                view.error = None;
+                let action = view.command(command);
+                state.do_checkpoints_action(slot_id, panel, action)
+            });
+        }
+        if name == commands::REVIEW_MENU_MESSAGE {
+            let args = pipe_message.args.clone();
+            let slot = args.get("slot").and_then(|slot| slot.parse().ok());
+            let (Some(slot_id), Some(command)) = (slot, args.get("command")) else {
+                return RenderResponse::Nothing;
+            };
+            return self.with_panel(slot_id, |state, panel| {
+                let handled = state.review_menu_command(slot_id, panel, command);
+                state.ask_for_cursor_turn(panel);
+                handled
+            });
+        }
+        if name == commands::CHANGE_MENU_MESSAGE {
+            let args = pipe_message.args.clone();
+            let slot = args.get("slot").and_then(|slot| slot.parse().ok());
+            let (Some(slot_id), Some(path), Some(command)) =
+                (slot, args.get("path"), args.get("command"))
+            else {
+                return RenderResponse::Nothing;
+            };
+            return self.with_panel(slot_id, |state, panel| {
+                state.change_menu_command(slot_id, panel, path, command)
+            });
+        }
+        if name == commands::TURN_MESSAGE {
+            let args = &pipe_message.args;
+            if let (Some(agent), Some(id)) = (args.get("agent"), args.get("id")) {
+                let turn_start = args.get("turn_start").and_then(|t| t.parse().ok());
+                let line = args.get("line").and_then(|l| l.parse().ok());
+                let (agent, id) = (agent.clone(), id.clone());
+                self.open_turn_conversation(&agent, &id, turn_start, line);
+            }
+            return RenderResponse::All;
+        }
         if name == commands::REVIEW_MESSAGE {
             if let Some(cwd) = pipe_message.args.get("cwd") {
                 self.open_review(cwd);
@@ -2152,7 +2397,42 @@ impl State {
         }
         if let View::Checkpoints(view) = &mut panel.view {
             return match mouse {
-                Mouse::LeftClick(line, _) => view.click(line.max(0) as usize),
+                Mouse::LeftClick(line, _) => {
+                    view.error = None;
+                    let action = view.click(line.max(0) as usize);
+                    self.do_checkpoints_action(slot_id, panel, action)
+                },
+                Mouse::RightClick(line, column) => {
+                    let line = line.max(0) as usize;
+                    if let Some(index) = view.row_at(line) {
+                        view.selected = index;
+                        let key = view.row_key(index);
+                        let entries: Vec<ContextMenuEntry> = view
+                            .menu()
+                            .into_iter()
+                            .map(|(label, command)| {
+                                let mut args = BTreeMap::from([
+                                    ("slot".to_owned(), slot_id.to_string()),
+                                    ("command".to_owned(), command.name().to_owned()),
+                                ]);
+                                if let Some((sha, path)) = &key {
+                                    args.insert("sha".to_owned(), sha.clone());
+                                    if let Some(path) = path {
+                                        args.insert("path".to_owned(), path.clone());
+                                    }
+                                }
+                                ContextMenuEntry::item(
+                                    &label,
+                                    pages_pipe(commands::CHECKPOINT_MENU_MESSAGE, args),
+                                )
+                            })
+                            .collect();
+                        if !entries.is_empty() {
+                            open_custom_context_menu_in(slot_id, entries, line, column);
+                        }
+                    }
+                    true
+                },
                 Mouse::ScrollDown(_) => {
                     view.handle_key(&KeyWithModifier::new(BareKey::Down));
                     true
@@ -2180,13 +2460,40 @@ impl State {
             };
         }
         if matches!(panel.view, View::Review(_)) {
-            let handled = self.handle_review_mouse(panel, mouse);
+            let handled = self.handle_review_mouse(slot_id, panel, mouse);
             self.ask_for_cursor_turn(panel);
             return handled;
         }
         if panel.view == View::Pick(Picker::Status) {
             if let Some(handled) = self.agent_status_mouse(slot_id, panel, mouse) {
                 return handled;
+            }
+        }
+        if let (View::Pick(Picker::Changes), Mouse::RightClick(line, column)) = (&panel.view, mouse)
+        {
+            if let Some(index) = panel.entry_at(line) {
+                panel.selected = index;
+                self.open_change_menu(slot_id, panel, line.max(0) as usize, column);
+            }
+            return true;
+        }
+        // (a click on a message in a list of them: opens it, or closes it)
+        let clicked = match mouse {
+            Mouse::LeftClick(line, _) => panel.entry_at(line),
+            _ => None,
+        };
+        if let View::AgentPreview(preview) = &mut panel.view {
+            if preview.views.mode != PreviewMode::Paragraphs {
+                if let Mouse::LeftClick(..) = mouse {
+                    if let Some(message) = clicked {
+                        let views = &mut preview.views;
+                        views.selected = Some(message);
+                        if !views.expanded.remove(&message) {
+                            views.expanded.insert(message);
+                        }
+                    }
+                    return clicked.is_some();
+                }
             }
         }
         if let Mouse::Hover(line, column) = mouse {
@@ -2471,6 +2778,10 @@ impl State {
                     self.change_agent_settings(panel, |s| s.fuzzy = !s.fuzzy);
                     return true;
                 },
+                BareKey::Char('e') if alt && !ctrl => {
+                    self.change_agent_settings(panel, |s| s.split_words = !s.split_words);
+                    return true;
+                },
                 BareKey::Char('r') if alt && !ctrl => {
                     self.change_agent_settings(panel, |s| s.regex = !s.regex);
                     return true;
@@ -2575,6 +2886,29 @@ impl State {
                         && panel.changes_commit.is_none() =>
                 {
                     panel.changes_commit = Some(std::mem::take(&mut panel.input));
+                    return true;
+                },
+                // the conversation of the turn that last changed the selected file
+                BareKey::Char('o')
+                    if key.has_only_modifiers(&[KeyModifier::Alt])
+                        && panel.changes_commit.is_none() =>
+                {
+                    match self.selected_change(panel).and_then(|(root, path)| {
+                        self.turn_of_cursor(&root, Some(&review::Cursor::File(path)))
+                            .1
+                    }) {
+                        Some(turn) => self.open_turn_conversation(
+                            &turn.agent,
+                            &turn.id,
+                            turn.turn_start,
+                            turn.line,
+                        ),
+                        None => {
+                            self.status = Some(Status::Error(
+                                "no agent's turn is known to have changed it".to_owned(),
+                            ))
+                        },
+                    }
                     return true;
                 },
                 // the diff of the selected file in a pane of its own (a new file: the file)
@@ -3640,7 +3974,11 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             );
             // (which turn wrote the line under the cursor, and its prompt)
             let (root, cursor) = (view.root.clone(), view.cursor.clone());
-            let turn = self.turn_of_cursor(&root, cursor.as_ref()).0;
+            let (turn, known) = self.turn_of_cursor(&root, cursor.as_ref());
+            let turn = match known {
+                Some(_) => format!("{}  <o> its conversation", turn),
+                None => turn,
+            };
             let shown = Text::from(truncate(&format!(" {}", turn), cols)).dim_all();
             print_text_with_coordinates(shown, 0, rows.saturating_sub(2), Some(cols), None);
             self.render_footer(panel, rows, cols);
@@ -3930,21 +4268,31 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                             },
                             (false, None) => format!("{} matches", preview.matches),
                         };
+                        let list_hints;
                         preview_hints = match &preview.typing {
+                            _ if preview.views.mode != PreviewMode::Paragraphs => {
+                                list_hints = format!(
+                                    "<↑↓> select  <Enter> open/close  type to filter  <Alt z> fuzzy  <Alt r> regex  <Alt c> case  <Alt e> split words  <Tab> {}  <Ctrl r> {}  <Esc> {}",
+                                    preview.views.mode.next(false).label(),
+                                    resume,
+                                    if preview.views.filter.is_empty() { "back" } else { "clear" }
+                                );
+                                list_hints
+                            },
                             Some(typed) => format!(
-                                "/{}▏  {}  [{}]  <Alt z> fuzzy  <Alt r> regex  <Alt c> case  <Enter> keep  <Esc> cancel",
+                                "/{}▏  {}  [{}]  <Alt z> fuzzy  <Alt r> regex  <Alt c> case  <Alt e> split words  <Enter> keep  <Esc> cancel",
                                 typed,
                                 found,
                                 preview.options.label()
                             ),
                             None if !found.is_empty() => format!(
-                                "{}  <n/N> next/prev  </> search  <↑↓> <PgUp/PgDn> scroll  <Enter> {}  <Ctrl r> {}  <Esc> back",
+                                "{}  <n/N> next/prev  </> search  <[ ]> message  <{{ }}> prompt  <Tab> list  <↑↓> <PgUp/PgDn> scroll  <Enter> {}  <Ctrl r> {}  <Esc> back",
                                 found,
                                 action.label(),
                                 resume
                             ),
                             None => format!(
-                                "</> search  <↑↓> <PgUp/PgDn> scroll  <Enter> {}  <Ctrl r> {}  <Esc> back",
+                                "</> search  <[ ]> message  <{{ }}> prompt  <Tab> list  <↑↓> <PgUp/PgDn> scroll  <Enter> {}  <Ctrl r> {}  <Esc> back",
                                 action.label(),
                                 resume
                             ),
@@ -3966,9 +4314,9 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                             } else if picker == Picker::Tasks {
                                 "  <Ctrl d> details  <Tab> filter  <Ctrl r> run again/resume  <Ctrl e> edit  <Alt d> compact/detailed"
                             } else if picker == Picker::Agents && panel.docked {
-                                "  <Ctrl Enter> details  <Tab> filters  <Ctrl k> more  <Alt a> this agent  <Alt w> this folder  <Alt s> titles/text  <Alt z> fuzzy  <Alt r> regex  <Alt c> case  <Ctrl r> resume/fork  <Alt d> compact/detailed"
+                                "  <Ctrl Enter> details  <Tab> filters  <Ctrl k> more  <Alt a> this agent  <Alt w> this folder  <Alt s> titles/text  <Alt z> fuzzy  <Alt r> regex  <Alt c> case  <Alt e> split words  <Ctrl r> resume/fork  <Alt d> compact/detailed"
                             } else if picker == Picker::Agents {
-                                "  <Ctrl Enter> go to/resume  <Tab> filters  <Ctrl d> details  <Ctrl k> more  <Alt a> this agent  <Alt w> this folder  <Alt s> titles/text  <Alt z> fuzzy  <Alt r> regex  <Alt c> case  <Ctrl r> resume/fork  <Alt d> compact/detailed"
+                                "  <Ctrl Enter> go to/resume  <Tab> filters  <Ctrl d> details  <Ctrl k> more  <Alt a> this agent  <Alt w> this folder  <Alt s> titles/text  <Alt z> fuzzy  <Alt r> regex  <Alt c> case  <Alt e> split words  <Ctrl r> resume/fork  <Alt d> compact/detailed"
                             } else if picker == Picker::Projects {
                                 "  <Tab> sort  <Ctrl k> open with…  <Ctrl d> details"
                             } else if picker == Picker::Repos {
@@ -3976,7 +4324,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                             } else if picker == Picker::Changes && panel.changes_commit.is_some() {
                                 "  (type the commit's message: <Enter> commits all the changes, <Esc> cancels)"
                             } else if picker == Picker::Changes {
-                                "  <Tab> diff in a pane  <PgUp/PgDn> scroll it  <Ctrl e> edit  <Alt c> commit"
+                                "  <Tab> diff in a pane  <PgUp/PgDn> scroll it  <Ctrl e> edit  <Alt o> its turn's conversation  <Alt r> review  <Alt c> commit  right-click: more"
                             } else {
                                 ""
                             },
@@ -4617,6 +4965,13 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 if self.agent_conversations.is_empty() {
                     self.agent_conversations = agents::load_conversations();
                 }
+                // (turns of conversations the index hasn't read yet: their prompts once it has)
+                let indexed_lately = self
+                    .agent_indexed_at
+                    .map_or(false, |at| tasks::now() < at + 15);
+                if !indexed_lately && self.conversations_missing(&checkpoints) {
+                    self.index_conversations_now();
+                }
                 for panel in self.panels.values_mut() {
                     if let View::Checkpoints(view) = &mut panel.view {
                         if view.repo == repo {
@@ -4757,14 +5112,28 @@ dd bs=1 count=1 >/dev/null 2>&1"#
     /// Opens the checkpoints of the repository `cwd` is in (`pane`: the agent's it was opened
     /// from).
     fn open_checkpoints(&mut self, cwd: &str, pane: Option<u32>) {
+        self.open_checkpoints_at(cwd, pane, None);
+    }
+    /// `open_checkpoints`, with the checkpoint `select` selected and open.
+    fn open_checkpoints_at(&mut self, cwd: &str, pane: Option<u32>, select: Option<String>) {
         let Some(cache_dir) = self.host_cache_dir.clone() else {
             return;
         };
         checkpoints::log(&cache_dir, cwd);
-        self.open_pane(
-            View::Checkpoints(checkpoints::TimelineView::new(cwd, pane)),
-            true,
-        );
+        let mut view = checkpoints::TimelineView::new(cwd, pane);
+        view.select = select;
+        self.open_pane(View::Checkpoints(view), true);
+    }
+    /// What the turn `turn` changed in `path` (relative to the repository's top `root`): the diff
+    /// from the checkpoint before it, in a floating pane.
+    fn open_turn_diff(&self, root: &str, path: &str, turn: &TurnRef) {
+        let before = self.checkpoint_logs.get(root).and_then(|log| {
+            log.iter()
+                .position(|c| c.sha == turn.sha)
+                .and_then(|at| log.get(at + 1))
+                .map(|c| c.sha.clone())
+        });
+        checkpoints::open_diff(root, before.as_deref(), &turn.sha, Some(path));
     }
     fn handle_checkpoints_key(
         &mut self,
@@ -4772,14 +5141,27 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         panel: &mut Panel,
         key: &KeyWithModifier,
     ) -> bool {
+        let View::Checkpoints(view) = &mut panel.view else {
+            return false;
+        };
+        view.error = None;
+        let action = view.handle_key(key);
+        self.do_checkpoints_action(slot_id, panel, action)
+    }
+    /// Does what the timeline asked for (by a key, a click or its menu).
+    fn do_checkpoints_action(
+        &mut self,
+        slot_id: SlotId,
+        panel: &mut Panel,
+        action: checkpoints::Action,
+    ) -> bool {
         let Some(cache_dir) = self.host_cache_dir.clone() else {
             return false;
         };
         let View::Checkpoints(view) = &mut panel.view else {
             return false;
         };
-        view.error = None;
-        match view.handle_key(key) {
+        match action {
             checkpoints::Action::Unhandled => return false,
             checkpoints::Action::Changed => {},
             checkpoints::Action::Close => self.close_panel(slot_id, panel),
@@ -4798,11 +5180,107 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 let tell = view.pane.filter(|_| tell).map(|pane| (pane, label));
                 checkpoints::restore(&cache_dir, &view.repo, &to, move_branch, tell);
             },
-            checkpoints::Action::OpenConversation { agent, id, line } => {
-                self.open_conversation_at(&agent, &id, line)
+            checkpoints::Action::OpenConversation {
+                agent,
+                id,
+                turn_start,
+                line,
+            } => self.open_turn_conversation(&agent, &id, turn_start, line),
+            checkpoints::Action::OpenDiff { from, to, path } => {
+                checkpoints::open_diff(&view.repo, from.as_deref(), &to, path.as_deref())
             },
         }
         true
+    }
+    /// The conversation of a turn of `agent` (conversation `id`, started at `turn_start`), at its
+    /// prompt (`line`, if known): looked up in the index, which is brought up to date first if it
+    /// doesn't have it (eg. the conversation started after the index was last read).
+    fn open_turn_conversation(
+        &mut self,
+        agent: &str,
+        id: &str,
+        turn_start: Option<u64>,
+        line: Option<usize>,
+    ) {
+        if self.agent_conversations.is_empty() {
+            self.agent_conversations = agents::load_conversations();
+        }
+        let conversation = self
+            .agent_conversations
+            .iter()
+            .find(|c| c.agent == agent && c.id == id)
+            .cloned();
+        match conversation {
+            Some(conversation) => {
+                let line = line.or_else(|| {
+                    turn_start
+                        .and_then(|start| checkpoints::prompt_of(&conversation, start))
+                        .map(|(line, _)| line)
+                });
+                self.conversation_to_open = None;
+                self.open_conversation_at(agent, id, line);
+            },
+            None => {
+                self.conversation_to_open = Some((agent.to_owned(), id.to_owned(), turn_start));
+                self.index_conversations_now();
+                self.status = Some(Status::Done(
+                    "Reading the agents' conversations: it opens once its conversation is read…"
+                        .to_owned(),
+                ));
+            },
+        }
+    }
+    /// Brings the index of the agents' conversations up to date now (unless it is being).
+    fn index_conversations_now(&mut self) {
+        let Some(cache_dir) = self.host_cache_dir.clone() else {
+            return;
+        };
+        if !self.agent_indexing {
+            self.agent_indexing = true;
+            agents::start_index(&cache_dir, self.agent_settings.archive_after);
+        }
+    }
+    /// After the index was read again: the prompts of the turns, and a conversation waiting to
+    /// be opened.
+    fn after_conversations_indexed(&mut self) {
+        self.turn_prompts.borrow_mut().clear();
+        let logs: Vec<(String, Vec<checkpoints::Checkpoint>)> = self
+            .checkpoint_logs
+            .iter()
+            .map(|(repo, log)| (repo.clone(), log.clone()))
+            .collect();
+        for panel in self.panels.values_mut() {
+            if let View::Checkpoints(view) = &mut panel.view {
+                if let Some((_, log)) = logs.iter().find(|(repo, _)| *repo == view.repo) {
+                    view.set_log(log, &self.agent_conversations);
+                }
+            }
+        }
+        if let Some((agent, id, turn_start)) = self.conversation_to_open.take() {
+            if self
+                .agent_conversations
+                .iter()
+                .any(|c| c.agent == agent && c.id == id)
+            {
+                self.status = None;
+                self.open_turn_conversation(&agent, &id, turn_start, None);
+            } else {
+                self.status = Some(Status::Error(format!(
+                    "{}'s conversation {} isn't among the agents' conversations (was it deleted?)",
+                    agent, id
+                )));
+            }
+        }
+    }
+    /// Whether the index lacks the conversation of one of these checkpoints' turns.
+    fn conversations_missing(&self, log: &[checkpoints::Checkpoint]) -> bool {
+        log.iter().any(|c| match (&c.agent, &c.conversation) {
+            (Some(agent), Some(id)) if c.kind == "end" => !self
+                .agent_conversations
+                .iter()
+                .any(|known| &known.agent == agent && &known.id == id),
+            _ => false,
+        })
     }
     /// What the review says of the line under its cursor: which turn wrote it, and its prompt;
     /// and the conversation to open there (agent, id, its line).
@@ -4810,7 +5288,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         &self,
         root: &str,
         cursor: Option<&review::Cursor>,
-    ) -> (String, Option<(String, String, usize)>) {
+    ) -> (String, Option<TurnRef>) {
         let (path, line) = match cursor {
             Some(review::Cursor::Line { path, line }) => (path.clone(), Some(line.clone())),
             Some(review::Cursor::File(path)) => (path.clone(), None),
@@ -4900,15 +5378,28 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             },
         };
         match (prompt, checkpoint.agent, checkpoint.conversation) {
-            (Some((at, text)), Some(agent), Some(id)) => (
-                format!(
-                    "{} · “{}”  <o> its conversation",
-                    label,
-                    text.split_whitespace().collect::<Vec<_>>().join(" ")
-                ),
-                Some((agent, id, at)),
-            ),
-            _ => (format!("{} · its prompt isn't indexed yet", label), None),
+            (prompt, Some(agent), Some(id)) => {
+                let text = match &prompt {
+                    Some((_, text)) => format!(
+                        "{} · “{}”",
+                        label,
+                        text.split_whitespace().collect::<Vec<_>>().join(" ")
+                    ),
+                    None => format!("{} · its prompt isn't read yet", label),
+                };
+                (
+                    text,
+                    Some(TurnRef {
+                        agent,
+                        id,
+                        turn_start: checkpoint.turn_start,
+                        line: prompt.as_ref().map(|(line, _)| *line),
+                        prompt: prompt.map(|(_, text)| text),
+                        sha,
+                    }),
+                )
+            },
+            _ => (format!("{} · its conversation isn't known", label), None),
         }
     }
     /// Asks for what the review of `panel` needs to say which turn wrote the line under its
@@ -4946,7 +5437,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         }
     }
     /// Opens the conversation `id` of `agent` at its line `line`, in a pane of its own.
-    fn open_conversation_at(&mut self, agent: &str, id: &str, line: usize) {
+    fn open_conversation_at(&mut self, agent: &str, id: &str, line: Option<usize>) {
         if self.agent_conversations.is_empty() {
             self.agent_conversations = agents::load_conversations();
         }
@@ -4954,7 +5445,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             agent: agent.to_owned(),
             id: id.to_owned(),
             scroll: None,
-            start_at: Some(line),
+            start_at: line,
             match_row: None,
             words: vec![],
             all_of: vec![],
@@ -4968,6 +5459,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             options: self.conversation_search,
             matches: 0,
             match_index: None,
+            views: PreviewViews::default(),
         };
         self.open_pane(View::AgentPreview(preview), true);
     }
@@ -5071,7 +5563,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             },
         }
     }
-    fn handle_review_mouse(&mut self, panel: &mut Panel, mouse: Mouse) -> bool {
+    fn handle_review_mouse(&mut self, slot_id: SlotId, panel: &mut Panel, mouse: Mouse) -> bool {
         let View::Review(view) = &mut panel.view else {
             return false;
         };
@@ -5080,6 +5572,18 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         let empty_comments = review::Comments::default();
         let comments = self.review_comments.as_ref().unwrap_or(&empty_comments);
         match mouse {
+            Mouse::RightClick(line, column) => {
+                let line = line.max(0) as usize;
+                // (on a line of what is selected, the selection stays)
+                let in_selection =
+                    view.anchor.is_some() && view.line_is_selected(line, diff, comments);
+                if !in_selection && !view.click(line, false, diff, comments) {
+                    return false;
+                }
+                self.ask_for_cursor_turn(panel);
+                self.open_review_menu(slot_id, panel, line, column);
+                true
+            },
             Mouse::LeftClick(line, _) => view.click(line.max(0) as usize, false, diff, comments),
             Mouse::Hold(line, _) => view.click(line.max(0) as usize, true, diff, comments),
             Mouse::ScrollUp(_) | Mouse::ScrollDown(_) => {
@@ -5102,6 +5606,145 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             },
             _ => false,
         }
+    }
+    /// The menu of what is under the cursor of a review (a line, the lines selected, a comment,
+    /// a file's name), at `line`, `column` of the page.
+    fn open_review_menu(&self, slot_id: SlotId, panel: &Panel, line: usize, column: usize) {
+        let View::Review(view) = &panel.view else {
+            return;
+        };
+        let item = |label: &str, command: &str| {
+            ContextMenuEntry::item(
+                label,
+                pages_pipe(
+                    commands::REVIEW_MENU_MESSAGE,
+                    BTreeMap::from([
+                        ("slot".to_owned(), slot_id.to_string()),
+                        ("command".to_owned(), command.to_owned()),
+                    ]),
+                ),
+            )
+        };
+        let mut entries = vec![];
+        let (path, on_line) = match &view.cursor {
+            Some(review::Cursor::Line { path, line }) => (Some(path.clone()), Some(line.clone())),
+            Some(review::Cursor::File(path)) => (Some(path.clone()), None),
+            _ => (None, None),
+        };
+        // (which turn wrote it: its conversation, what it changed, the turn among the others)
+        if path.is_some() {
+            let (label, turn) = self.turn_of_cursor(&view.root, view.cursor.as_ref());
+            match turn {
+                Some(turn) => {
+                    entries.push(turn.menu_entry());
+                    entries.push(item("What its turn changed in this file", "turn_diff"));
+                    entries.push(item("Its turn among the checkpoints", "turn_checkpoint"));
+                },
+                None => {
+                    // (its blame may still be on its way: looked up when chosen)
+                    let waiting = label.is_empty() || label == "…" || label.ends_with('…');
+                    if waiting {
+                        entries.push(item(
+                            "Find the conversation that wrote it",
+                            "turn_conversation",
+                        ));
+                    } else {
+                        entries.push(ContextMenuEntry::item(
+                            &format!("No agent's turn: {}", truncate(&label, 50)),
+                            vec![],
+                        ));
+                    }
+                },
+            }
+            entries.push(ContextMenuEntry::Separator);
+            match &view.cursor {
+                Some(review::Cursor::Line { .. }) => entries.push(item(
+                    if view.anchor.is_some() {
+                        "Comment on the lines selected"
+                    } else {
+                        "Comment on this line"
+                    },
+                    "comment",
+                )),
+                _ => {},
+            }
+        }
+        if let Some(review::Cursor::Comment(_)) = &view.cursor {
+            entries.push(item("Edit the comment", "comment"));
+            entries.push(item("Delete the comment", "delete"));
+        }
+        if let Some(line) = &on_line {
+            if line.side == review::Side::New {
+                entries.push(item("Edit the file at this line", "edit"));
+            }
+        } else if path.is_some() {
+            entries.push(item("Edit the file", "edit"));
+        }
+        entries.push(ContextMenuEntry::Separator);
+        entries.push(item("Send the comments to its agent", "send"));
+        entries.push(item("Send the comments to…", "send_to"));
+        entries.push(ContextMenuEntry::item(
+            "Checkpoints…",
+            pages_pipe(
+                commands::CHECKPOINTS_MESSAGE,
+                BTreeMap::from([("cwd".to_owned(), view.root.clone())]),
+            ),
+        ));
+        open_custom_context_menu_in(slot_id, entries, line, column);
+    }
+    /// Does `command` of a review's menu to what is under its cursor.
+    fn review_menu_command(&mut self, slot_id: SlotId, panel: &mut Panel, command: &str) -> bool {
+        let View::Review(view) = &panel.view else {
+            return false;
+        };
+        let (root, cursor) = (view.root.clone(), view.cursor.clone());
+        let path = match &cursor {
+            Some(review::Cursor::Line { path, .. }) | Some(review::Cursor::File(path)) => {
+                Some(path.clone())
+            },
+            _ => None,
+        };
+        let key = |c: char| KeyWithModifier::new(BareKey::Char(c));
+        match command {
+            "comment" => return self.handle_review_key(slot_id, panel, &key('c')),
+            "delete" => return self.handle_review_key(slot_id, panel, &key('x')),
+            "send" => return self.handle_review_key(slot_id, panel, &key('s')),
+            "send_to" => return self.handle_review_key(slot_id, panel, &key('S')),
+            "turn_conversation" => {
+                return self.handle_review_key(slot_id, panel, &key('o'));
+            },
+            "turn_diff" | "turn_checkpoint" => {
+                let Some(path) = path else {
+                    return false;
+                };
+                match self.turn_of_cursor(&root, cursor.as_ref()).1 {
+                    Some(turn) if command == "turn_diff" => {
+                        self.open_turn_diff(&root, &path, &turn)
+                    },
+                    Some(turn) => self.open_checkpoints_at(&root, None, Some(turn.sha)),
+                    None => {
+                        if let View::Review(view) = &mut panel.view {
+                            view.status =
+                                Some(Err("no agent's turn is known to have written it".to_owned()));
+                        }
+                    },
+                }
+            },
+            "edit" => {
+                let Some(path) = path else {
+                    return false;
+                };
+                let full = format!("{}/{}", root.trim_end_matches('/'), path);
+                match &cursor {
+                    Some(review::Cursor::Line { line, .. }) if line.side == review::Side::New => {
+                        changes::open_file_at(&full, line.number as usize)
+                    },
+                    _ => changes::open_file(&full),
+                }
+            },
+            _ => return false,
+        }
+        true
     }
     /// The agents the comments of a review can go to.
     fn review_agents(&self) -> Vec<review::Agent> {
@@ -5150,7 +5793,9 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         if key.bare_key == BareKey::Char('o') && key.has_no_modifiers() && view.editing.is_none() {
             let (root, cursor) = (view.root.clone(), view.cursor.clone());
             match self.turn_of_cursor(&root, cursor.as_ref()).1 {
-                Some((agent, id, line)) => self.open_conversation_at(&agent, &id, line),
+                Some(turn) => {
+                    self.open_turn_conversation(&turn.agent, &turn.id, turn.turn_start, turn.line)
+                },
                 None => {
                     if let View::Review(view) = &mut panel.view {
                         view.status = Some(Err(
@@ -5800,6 +6445,126 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             query_words(&panel.input)
         }
     }
+    /// The repository's top folder and the path (in it) of the changed file selected.
+    fn selected_change(&self, panel: &Panel) -> Option<(String, String)> {
+        let repo = self.git_changes.as_ref()?;
+        let change = changes::matching(repo, &self.changes_words(panel))
+            .get(panel.selected)
+            .map(|change| change.path.clone())?;
+        Some((repo.root_folder().to_owned(), change))
+    }
+    /// The menu of the selected changed file, at `line`, `column` of the page.
+    fn open_change_menu(&self, slot_id: SlotId, panel: &Panel, line: usize, column: usize) {
+        let Some(repo) = self.git_changes.as_ref() else {
+            return;
+        };
+        let Some(change) = changes::matching(repo, &self.changes_words(panel))
+            .get(panel.selected)
+            .map(|change| (*change).clone())
+        else {
+            return;
+        };
+        let root = repo.root_folder().to_owned();
+        let item = |label: &str, command: &str| {
+            ContextMenuEntry::item(
+                label,
+                pages_pipe(
+                    commands::CHANGE_MENU_MESSAGE,
+                    BTreeMap::from([
+                        ("slot".to_owned(), slot_id.to_string()),
+                        ("path".to_owned(), change.path.clone()),
+                        ("command".to_owned(), command.to_owned()),
+                    ]),
+                ),
+            )
+        };
+        let shown = repo.open.as_deref() == Some(change.path.as_str());
+        let mut entries = vec![
+            item(
+                if shown {
+                    "Hide its diff"
+                } else {
+                    "Show its diff here"
+                },
+                "inline",
+            ),
+            item(
+                if change.is_untracked() {
+                    "Open it in a pane"
+                } else {
+                    "Open its diff in a pane"
+                },
+                "pane",
+            ),
+        ];
+        if !change.is_deleted() {
+            entries.push(item("Edit it", "edit"));
+        }
+        entries.push(ContextMenuEntry::Separator);
+        if let Some(turn) = self
+            .turn_of_cursor(&root, Some(&review::Cursor::File(change.path.clone())))
+            .1
+        {
+            entries.push(turn.menu_entry());
+            entries.push(item("What its turn changed in it", "turn_diff"));
+        }
+        entries.push(review_entry(&root));
+        entries.push(ContextMenuEntry::item(
+            "Checkpoints…",
+            pages_pipe(
+                commands::CHECKPOINTS_MESSAGE,
+                BTreeMap::from([("cwd".to_owned(), root.clone())]),
+            ),
+        ));
+        open_custom_context_menu_in(slot_id, entries, line, column);
+    }
+    /// Does `command` of a changed file's menu to the file `path` of the "Git changes" page.
+    fn change_menu_command(
+        &mut self,
+        slot_id: SlotId,
+        panel: &mut Panel,
+        path: &str,
+        command: &str,
+    ) -> bool {
+        let words = self.changes_words(panel);
+        let Some(repo) = self.git_changes.as_ref() else {
+            return false;
+        };
+        let shown = changes::matching(repo, &words);
+        let Some(index) = shown.iter().position(|change| change.path == path) else {
+            return false;
+        };
+        let change = shown[index].clone();
+        let root = repo.root_folder().to_owned();
+        let full = repo.path_of(&change).display().to_string();
+        panel.selected = index;
+        match command {
+            "inline" => self.toggle_inline_diff(panel),
+            "pane" => {
+                close(slot_id);
+                if change.is_untracked() {
+                    changes::open_file(&full);
+                } else {
+                    changes::open_diff(&root, &full);
+                }
+            },
+            "edit" => {
+                close(slot_id);
+                changes::open_file(&full);
+            },
+            "turn_diff" => {
+                let turn = self
+                    .turn_of_cursor(&root, Some(&review::Cursor::File(path.to_owned())))
+                    .1;
+                if let Some(turn) = turn {
+                    close(slot_id);
+                    self.open_turn_diff(&root, path, &turn);
+                }
+            },
+            _ => return false,
+        }
+        true
+    }
     /// Shows the diff of the selected changed file, or no longer.
     fn toggle_inline_diff(&mut self, panel: &mut Panel) {
         self.open_selected_diff(panel, true);
@@ -5955,7 +6720,18 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                 print_text_with_coordinates(text, x - 1, y + row, Some(1), None);
             }
         }
-        let name = format!(" {} ", path);
+        // (the turn that last changed it, and its prompt)
+        let turn = self
+            .turn_of_cursor(
+                repo.root_folder(),
+                Some(&review::Cursor::File(path.to_owned())),
+            )
+            .0;
+        let name = if turn.is_empty() || turn == "…" {
+            format!(" {} ", path)
+        } else {
+            format!(" {} · {} ", path, turn)
+        };
         let rule = if area.beside {
             format!("{:<cols$}", truncate(&name, cols))
         } else {
@@ -7838,13 +8614,22 @@ impl State {
                     Ok(()) => {
                         self.agent_index_error = None;
                         self.agent_conversations = agents::load_conversations();
+                        self.after_conversations_indexed();
                         // (what was added may match too)
                         if self.agent_search.take().is_some() {
                             let input = self.agent_search_input.clone();
                             self.request_agent_search(&input);
                         }
                     },
-                    Err(e) => self.agent_index_error = Some(e),
+                    Err(e) => {
+                        if self.conversation_to_open.take().is_some() {
+                            self.status = Some(Status::Error(format!(
+                                "could not read the agents' conversations: {}",
+                                e
+                            )));
+                        }
+                        self.agent_index_error = Some(e)
+                    },
                 }
             },
             agents::Outcome::Live(processes) => {
@@ -8100,6 +8885,13 @@ impl State {
                 vec!["Off".to_owned(), "On".to_owned()],
                 usize::from(settings.fuzzy),
             ),
+            FilterRow::Words => (
+                vec![
+                    "Off: together, as a phrase".to_owned(),
+                    "On: each anywhere".to_owned(),
+                ],
+                usize::from(settings.split_words),
+            ),
             FilterRow::Sort => (
                 agents::Sort::ALL
                     .iter()
@@ -8198,6 +8990,7 @@ impl State {
                 self.change_agent_settings(panel, |s| s.titles_only = choice == 1)
             },
             FilterRow::Fuzzy => self.change_agent_settings(panel, |s| s.fuzzy = choice == 1),
+            FilterRow::Words => self.change_agent_settings(panel, |s| s.split_words = choice == 1),
             FilterRow::Sort => {
                 panel.agent_filters.sort = agents::Sort::ALL[choice % agents::Sort::ALL.len()]
             },
@@ -8565,6 +9358,7 @@ impl State {
             let label = match filter_row {
                 FilterRow::SearchIn => "Search in",
                 FilterRow::Fuzzy => "Fuzzy",
+                FilterRow::Words => "Split words",
                 FilterRow::Sort => "Sort",
                 FilterRow::Agent => "Agent",
                 FilterRow::Show => "Show",
@@ -8932,6 +9726,7 @@ impl State {
             options: self.conversation_search,
             matches: 0,
             match_index: None,
+            views: PreviewViews::default(),
         };
         // (a search of the list with a regular expression, or matching case, is the
         // conversation's: words would not find what it found)
@@ -8983,6 +9778,27 @@ impl State {
             return false;
         };
         let ctrl = key.has_modifiers(&[KeyModifier::Ctrl]);
+        // the words typed split, or searched for together (kept, for every search)
+        if key.bare_key == BareKey::Char('e') && key.has_modifiers(&[KeyModifier::Alt]) {
+            self.agent_settings.split_words = !self.agent_settings.split_words;
+            self.agent_settings.save();
+            preview.search_again();
+            return true;
+        }
+        // another view of the messages: paragraphs, a list, the prompts typed
+        let shift = key.has_modifiers(&[KeyModifier::Shift]);
+        if key.bare_key == BareKey::Tab
+            && (key.has_no_modifiers() || shift)
+            && preview.typing.is_none()
+        {
+            preview.switch_view(shift);
+            return true;
+        }
+        if preview.views.mode != PreviewMode::Paragraphs {
+            if let Some(handled) = preview.handle_list_key(key) {
+                return handled;
+            }
+        }
         // how it searches: fuzzy, a regular expression, matching case (kept for the next)
         if key.has_modifiers(&[KeyModifier::Alt]) {
             let options = &mut preview.options;
@@ -9036,6 +9852,20 @@ impl State {
                 preview.scroll = Some(scroll.saturating_sub(1))
             },
             BareKey::Char('j') if key.has_no_modifiers() => preview.scroll = Some(scroll + 1),
+            // the next or previous message (`]` `[`), or prompt typed (`}` `{`)
+            BareKey::Char(c @ (']' | '[' | '}' | '{'))
+                if key.has_no_modifiers() || key.has_modifiers(&[KeyModifier::Shift]) =>
+            {
+                let back = matches!(c, '[' | '{');
+                let prompts = matches!(c, '}' | '{');
+                preview.scroll = Some(
+                    preview
+                        .views
+                        .next_start(scroll, back, prompts)
+                        .unwrap_or(if back { scroll } else { usize::MAX }),
+                );
+                preview.start_at = None;
+            },
             BareKey::PageUp | BareKey::Char('b') if key.has_no_modifiers() => {
                 preview.scroll = Some(scroll.saturating_sub(page))
             },
@@ -9586,6 +10416,14 @@ impl State {
             print_text_with_coordinates(text, 0, 2, Some(cols), None);
             return;
         }
+        if preview.views.mode != PreviewMode::Paragraphs {
+            let agent = agents::agent_label(&entry.agent);
+            let hits = render_message_list(preview, messages, agent, now, rows, cols);
+            for (y, rows, index) in hits {
+                panel.add_hit(y, rows, index);
+            }
+            return;
+        }
         let width = cols.saturating_sub(4).max(10);
         let mut lines: Vec<PreviewRow> = vec![];
         // the row each message starts on, and which match the search: the row of the first word
@@ -9637,6 +10475,11 @@ impl State {
             }
             lines.push(PreviewRow::Blank);
         }
+        preview.views.starts = starts
+            .iter()
+            .zip(messages)
+            .map(|(start, message)| (*start, message.user))
+            .collect();
         let last_scroll = lines.len().saturating_sub(height);
         let current = preview.scroll.unwrap_or(0).min(last_scroll);
         // where to start: the message that matched the search, the next or previous one that
@@ -9772,6 +10615,197 @@ impl State {
             print_text_with_coordinates(Text::from(position).dim_all(), x, 1, None, None);
         }
     }
+}
+
+/// A conversation's messages as a list (see `PreviewMode`), from row 2 of the pane: what is
+/// typed to filter it, then a line for each message (all, or the prompts typed) that matches,
+/// the ones opened shown whole under it. Gives where each message is: (row, rows, its index).
+fn render_message_list(
+    preview: &mut AgentPreview,
+    messages: &[agents::Message],
+    agent: &str,
+    now: u64,
+    rows: usize,
+    cols: usize,
+) -> Vec<(usize, usize, usize)> {
+    let matcher = preview.list_matcher();
+    let views = &mut preview.views;
+    let prompts = views.mode == PreviewMode::Prompts;
+    let shown: Vec<usize> = messages
+        .iter()
+        .enumerate()
+        .filter(|(_, message)| !prompts || message.user)
+        .filter(|(_, message)| matcher.as_ref().map_or(true, |m| m.matches(&message.text)))
+        .map(|(index, _)| index)
+        .collect();
+    // (the one selected, or the nearest before it shown, or the first)
+    let selected = views.selected.and_then(|selected| {
+        shown
+            .iter()
+            .rposition(|m| *m <= selected)
+            .or(if shown.is_empty() { None } else { Some(0) })
+    });
+    let selected = selected.or(if shown.is_empty() {
+        None
+    } else {
+        Some(shown.len() - 1)
+    });
+    views.selected = selected.map(|at| shown[at]);
+    // what is typed
+    let error = matcher.as_ref().and_then(|m| m.error().map(str::to_owned));
+    let count = if prompts {
+        messages.iter().filter(|m| m.user).count()
+    } else {
+        messages.len()
+    };
+    let found = match &error {
+        Some(error) => error.clone(),
+        None if views.filter.is_empty() => format!("{}", count),
+        None => format!("{} of {}", shown.len(), count),
+    };
+    let label = views.mode.label();
+    let filter_line = if views.filter.is_empty() {
+        format!(
+            " {} · {}   type to filter  [{}]",
+            label,
+            found,
+            views.options.label()
+        )
+    } else {
+        format!(
+            " {} · {}   {}▏  [{}]",
+            label,
+            found,
+            views.filter,
+            views.options.label()
+        )
+    };
+    let label_len = label.chars().count();
+    let text = Text::from(truncate(&filter_line, cols))
+        .color_range(2, 1..1 + label_len)
+        .dim_range(1 + label_len..);
+    print_text_with_coordinates(text, 0, 2, Some(cols), None);
+    // the messages
+    let height = rows.saturating_sub(4);
+    views.rows_shown = height;
+    let who_width = agent.chars().count().max(3);
+    let width = cols.saturating_sub(6).max(10);
+    // (rows: a message's line, and the rows of it opened, with what the filter found in them)
+    let mut lines: Vec<(usize, Option<(String, Vec<std::ops::Range<usize>>)>)> = vec![];
+    let mut starts = vec![];
+    for message_index in &shown {
+        let message = &messages[*message_index];
+        starts.push(lines.len());
+        lines.push((*message_index, None));
+        if views.expanded.contains(message_index) {
+            for paragraph in message.text.lines() {
+                if paragraph.trim().is_empty() {
+                    lines.push((*message_index, Some((String::new(), vec![]))));
+                    continue;
+                }
+                let rows = match &matcher {
+                    Some(matcher) => wrap_with_ranges(paragraph, width, |t| matcher.ranges(t)),
+                    None => wrap_words(paragraph, width)
+                        .into_iter()
+                        .map(|row| (row, vec![]))
+                        .collect(),
+                };
+                for row in rows {
+                    lines.push((*message_index, Some(row)));
+                }
+            }
+        }
+    }
+    // (the selected one in view)
+    if let Some(at) = selected {
+        let row = starts[at];
+        if row < views.scroll {
+            views.scroll = row;
+        } else if row >= views.scroll + height {
+            views.scroll = row + 1 - height;
+        }
+    }
+    views.scroll = views.scroll.min(lines.len().saturating_sub(height));
+    let scroll = views.scroll;
+    if shown.is_empty() {
+        let message = if views.filter.is_empty() {
+            " No prompts typed"
+        } else {
+            " Nothing matches"
+        };
+        let text = Text::from(truncate(message, cols)).dim_all();
+        print_text_with_coordinates(text, 0, 3, Some(cols), None);
+    }
+    let mut hits: Vec<(usize, usize, usize)> = vec![];
+    for (y, (message_index, row)) in lines.iter().skip(scroll).take(height).enumerate() {
+        let y = 3 + y;
+        match hits.last_mut() {
+            Some(hit) if hit.2 == *message_index => hit.1 += 1,
+            _ => hits.push((y, 1, *message_index)),
+        }
+        let message = &messages[*message_index];
+        let text = match row {
+            None => {
+                let open = views.expanded.contains(message_index);
+                let who = if message.user { "you" } else { agent };
+                let age = tasks::format_duration(now.saturating_sub(message.time));
+                // (its first line; filtered, the first that has what was typed)
+                let first_line = |found: bool| {
+                    message.text.lines().map(str::trim).find(|line| {
+                        !line.is_empty()
+                            && (!found
+                                || matcher
+                                    .as_ref()
+                                    .map_or(true, |m| !m.ranges(line).is_empty()))
+                    })
+                };
+                let line_of = first_line(true).or_else(|| first_line(false)).unwrap_or("");
+                let prefix = format!(
+                    " {} {:<w$} {:>4}  ",
+                    if open { "▾" } else { "▸" },
+                    who,
+                    age,
+                    w = who_width
+                );
+                let prefix_len = prefix.chars().count();
+                let line = truncate(&format!("{}{}", prefix, line_of), cols);
+                let mut text = Text::from(line.as_str())
+                    .color_range(if message.user { 2 } else { 1 }, 3..3 + who.chars().count())
+                    .dim_range(3 + who_width..prefix_len.min(line.chars().count()));
+                if let Some(matcher) = &matcher {
+                    let shown_len = line.chars().count();
+                    for range in matcher.ranges(line_of) {
+                        let range = char_range(line_of, range);
+                        let (start, end) = (range.start + prefix_len, range.end + prefix_len);
+                        if end <= shown_len {
+                            text = text.color_range(3, start..end);
+                        }
+                    }
+                }
+                if selected.map(|at| shown[at]) == Some(*message_index) {
+                    text = text.selected();
+                }
+                text
+            },
+            Some((row, ranges)) => {
+                let line = truncate(&format!("     {}", row), cols);
+                let mut text = Text::from(line.as_str());
+                for range in ranges {
+                    let (start, end) = (range.start + 5, range.end + 5);
+                    if end <= line.len()
+                        && line.is_char_boundary(start)
+                        && line.is_char_boundary(end)
+                    {
+                        text = text.color_range(3, char_range(&line, start..end));
+                    }
+                }
+                text
+            },
+        };
+        print_text_with_coordinates(text, 0, y, Some(cols), None);
+    }
+    views.shown = shown;
+    hits
 }
 
 /// A byte range of a line as a range of its characters (what `Text` ranges are in).
@@ -10138,6 +11172,27 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
             if picker.can_peek() {
                 keys.push(("<Tab>", "go there, keeping the palette open".to_owned()));
             }
+            if *picker == Picker::Changes {
+                keys.extend([
+                    ("<Tab>", "its diff in a pane of its own".to_owned()),
+                    ("<Ctrl e>", "edit it".to_owned()),
+                    (
+                        "<Alt o>",
+                        "the conversation of the agent's turn that last changed it, at its prompt"
+                            .to_owned(),
+                    ),
+                    (
+                        "<Alt r>",
+                        "review the changes: comments for the agent".to_owned(),
+                    ),
+                    ("<Alt c>", "commit them all".to_owned()),
+                    (
+                        "right-click",
+                        "what can be done to it (its turn, what its turn changed in it…)"
+                            .to_owned(),
+                    ),
+                ]);
+            }
             if *picker == Picker::Status {
                 keys.extend([
                     ("<Alt g>", "group by need / by tab / by agent".to_owned()),
@@ -10316,14 +11371,38 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
             keys.push(("<Ctrl c>", "close".to_owned()));
         },
         View::AgentPreview(_) => {
-            keys.push(("<↑↓> <PgUp> <PgDn>", "scroll".to_owned()));
+            keys.push((
+                "<Tab> <Shift Tab>",
+                "view: paragraphs, a line per message, your prompts".to_owned(),
+            ));
+            keys.push(("<↑↓> <PgUp> <PgDn>", "scroll (lists: select)".to_owned()));
             keys.push(("<Home> <End>", "the start / the end".to_owned()));
+            keys.push((
+                "<]> <[>",
+                "paragraphs: the next / previous message".to_owned(),
+            ));
+            keys.push((
+                "<}> <{>",
+                "paragraphs: your next / previous prompt".to_owned(),
+            ));
+            keys.push((
+                "<Enter> <→> <←>",
+                "lists: open / close the message (or click it)".to_owned(),
+            ));
+            keys.push((
+                "type",
+                "lists: filter (<Alt z> fuzzy, <Alt r> regex, <Esc> clears)".to_owned(),
+            ));
             keys.push((
                 "</>",
                 "search in the conversation (<Enter> keeps it, <Esc> cancels)".to_owned(),
             ));
             keys.push(("<Alt z>", "fuzzy: close words too (typos)".to_owned()));
             keys.push(("<Alt r>", "a regular expression".to_owned()));
+            keys.push((
+                "<Alt e>",
+                "split words: each anywhere (off: what is typed is one phrase)".to_owned(),
+            ));
             keys.push((
                 "<Alt c>",
                 "case: smart (only with a capital) / match / ignore".to_owned(),
@@ -10549,6 +11628,24 @@ fn checkpoints_entry(cwd: &str, pane: u32) -> ContextMenuEntry {
 }
 
 /// The item of an agent's menu that opens a review of the changes in its folder.
+/// A menu item's actions: `message` piped to this plugin, with `args`.
+fn pages_pipe(message: &str, args: BTreeMap<String, String>) -> Vec<ContextMenuAction> {
+    vec![ContextMenuAction::Action(actions::Action::KeybindPipe {
+        name: Some(message.to_owned()),
+        payload: None,
+        args: Some(args),
+        plugin: Some(commands::PAGES_URL.to_owned()),
+        plugin_id: None,
+        configuration: None,
+        launch_new: false,
+        skip_cache: false,
+        floating: Some(true),
+        in_place: None,
+        cwd: None,
+        pane_title: None,
+    })]
+}
+
 fn review_entry(cwd: &str) -> ContextMenuEntry {
     ContextMenuEntry::item(
         "Review its changes…",
@@ -10617,6 +11714,43 @@ const AI_AGENT_ARG: &str = "ai_agent";
 /// Where the menus of an agent's folder open (the next one where the one before was): at `line`
 /// and `column` of the pane `slot` of this plugin. Their items send this plugin
 /// `commands::AGENT_MENU_MESSAGE`, with the step to take, the folder and this place.
+/// The turn of an agent that wrote something: its conversation, and its prompt if the index has
+/// it (`line`: where in the conversation).
+#[derive(Debug, Clone)]
+struct TurnRef {
+    agent: String,
+    id: String,
+    turn_start: Option<u64>,
+    line: Option<usize>,
+    prompt: Option<String>,
+    /// its checkpoint
+    sha: String,
+}
+
+impl TurnRef {
+    /// A menu item that opens its conversation at its prompt.
+    fn menu_entry(&self) -> ContextMenuEntry {
+        let label = match &self.prompt {
+            Some(prompt) => format!(
+                "Open the conversation of its turn: “{}”",
+                truncate(&prompt.split_whitespace().collect::<Vec<_>>().join(" "), 40)
+            ),
+            None => "Open the conversation of its turn".to_owned(),
+        };
+        let mut args = BTreeMap::from([
+            ("agent".to_owned(), self.agent.clone()),
+            ("id".to_owned(), self.id.clone()),
+        ]);
+        if let Some(start) = self.turn_start {
+            args.insert("turn_start".to_owned(), start.to_string());
+        }
+        if let Some(line) = self.line {
+            args.insert("line".to_owned(), line.to_string());
+        }
+        ContextMenuEntry::item(&label, pages_pipe(commands::TURN_MESSAGE, args))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct MenuAt {
     slot: SlotId,
@@ -11201,5 +12335,99 @@ mod tests {
         assert!(toggle > setting);
         assert!(match_score("New pane", "new") > match_score("Rename pane", "new"));
         assert_eq!(match_score("anything", ""), 0);
+    }
+
+    fn preview() -> super::AgentPreview {
+        super::AgentPreview {
+            agent: "claude".to_owned(),
+            id: "x".to_owned(),
+            scroll: Some(0),
+            start_at: None,
+            match_row: None,
+            words: vec![],
+            all_of: vec![],
+            back_input: String::new(),
+            back_selected: 0,
+            rows_shown: 10,
+            typing: None,
+            before_typing: None,
+            search_origin: 0,
+            searched: None,
+            options: Default::default(),
+            matches: 0,
+            match_index: None,
+            views: Default::default(),
+        }
+    }
+
+    #[test]
+    fn paragraphs_go_to_the_next_message_or_prompt_typed() {
+        let mut preview = preview();
+        // (rows each message starts on; prompts at 0 and 30)
+        preview.views.starts = vec![(0, true), (4, false), (12, false), (30, true), (34, false)];
+        let views = &preview.views;
+        assert_eq!(views.next_start(0, false, false), Some(4));
+        assert_eq!(views.next_start(5, false, false), Some(12));
+        assert_eq!(views.next_start(12, true, false), Some(4));
+        assert_eq!(views.next_start(0, false, true), Some(30));
+        assert_eq!(views.next_start(30, true, true), Some(0));
+        assert_eq!(views.next_start(34, false, false), None);
+        assert_eq!(views.message_at(13), Some(2));
+        // (from a long message's middle, the next prompt)
+        assert_eq!(views.next_start(15, false, true), Some(30));
+    }
+
+    #[test]
+    fn tab_goes_through_the_views_at_the_message_it_was_at() {
+        use super::PreviewMode;
+        let mut preview = preview();
+        preview.views.starts = vec![(0, true), (4, false), (12, false), (30, true)];
+        preview.scroll = Some(14);
+        preview.switch_view(false);
+        assert_eq!(preview.views.mode, PreviewMode::List);
+        assert_eq!(preview.views.selected, Some(2));
+        preview.switch_view(false);
+        assert_eq!(preview.views.mode, PreviewMode::Prompts);
+        preview.views.selected = Some(3);
+        preview.switch_view(false);
+        assert_eq!(preview.views.mode, PreviewMode::Paragraphs);
+        assert_eq!(preview.start_at, Some(3), "at the message selected");
+        preview.switch_view(true);
+        assert_eq!(preview.views.mode, PreviewMode::Prompts);
+    }
+
+    #[test]
+    fn a_list_of_messages_is_gone_through_opened_and_filtered_by_typing() {
+        use zellij_tile::prelude::{BareKey, KeyWithModifier};
+        let mut preview = preview();
+        preview.views.mode = super::PreviewMode::List;
+        preview.views.shown = vec![0, 2, 5];
+        preview.views.selected = Some(2);
+        let key = |bare| KeyWithModifier::new(bare);
+        assert_eq!(preview.handle_list_key(&key(BareKey::Down)), Some(true));
+        assert_eq!(preview.views.selected, Some(5));
+        assert_eq!(preview.handle_list_key(&key(BareKey::Down)), Some(true));
+        assert_eq!(preview.views.selected, Some(5), "stays at the last");
+        preview.handle_list_key(&key(BareKey::Home));
+        assert_eq!(preview.views.selected, Some(0));
+        preview.handle_list_key(&key(BareKey::Enter));
+        assert!(preview.views.expanded.contains(&0), "opened");
+        preview.handle_list_key(&key(BareKey::Enter));
+        assert!(!preview.views.expanded.contains(&0), "closed");
+        // (letters are typed, j and k too: not keys to scroll)
+        for c in "jk/n".chars() {
+            assert_eq!(preview.handle_list_key(&key(BareKey::Char(c))), Some(true));
+        }
+        assert_eq!(preview.views.filter, "jk/n");
+        assert!(!preview.views.options.fuzzy && !preview.views.options.regex);
+        let alt_z = KeyWithModifier::new(BareKey::Char('z')).with_alt_modifier();
+        preview.handle_list_key(&alt_z);
+        assert!(preview.views.options.fuzzy);
+        preview.handle_list_key(&key(BareKey::Backspace));
+        assert_eq!(preview.views.filter, "jk/");
+        // (Esc clears what is typed, then is the conversation's: back)
+        assert_eq!(preview.handle_list_key(&key(BareKey::Esc)), Some(true));
+        assert!(preview.views.filter.is_empty());
+        assert_eq!(preview.handle_list_key(&key(BareKey::Esc)), None);
     }
 }

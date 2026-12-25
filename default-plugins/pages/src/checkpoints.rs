@@ -140,6 +140,26 @@ pub fn log(cache_dir: &HostCacheDir, repo: &str) {
     run(cache_dir, "log", repo, &["--max", "300"], BTreeMap::new());
 }
 
+/// What changed from checkpoint `from` (none: what `to` itself brought) to `to`, in `path`
+/// (relative to the repository's top) or everywhere: in a floating pane, paged by git.
+pub fn open_diff(repo: &str, from: Option<&str>, to: &str, path: Option<&str>) {
+    let mut args = match from {
+        Some(from) => vec!["diff".to_owned(), from.to_owned(), to.to_owned()],
+        None => vec!["show".to_owned(), "--format=".to_owned(), to.to_owned()],
+    };
+    if let Some(path) = path {
+        args.push("--".to_owned());
+        args.push(format!(":(top){}", path));
+    }
+    let command = CommandToRun {
+        path: std::path::PathBuf::from("git"),
+        args,
+        cwd: Some(std::path::PathBuf::from(repo)),
+        border_style: None,
+    };
+    open_command_pane_floating(command, None, BTreeMap::new());
+}
+
 /// Which checkpoint wrote each line of `file` (relative to `repo`, its root).
 pub fn blame(cache_dir: &HostCacheDir, repo: &str, file: &str) {
     let context = BTreeMap::from([(FILE_KEY.to_owned(), file.to_owned())]);
@@ -380,11 +400,52 @@ pub enum Action {
         tell: bool,
         label: String,
     },
+    /// the conversation of a turn, at its prompt (`line`, if the index has it; else it is looked
+    /// up by `turn_start`, once the conversation is indexed)
     OpenConversation {
         agent: String,
         id: String,
-        line: usize,
+        turn_start: Option<u64>,
+        line: Option<usize>,
     },
+    /// what changed from checkpoint `from` (none: from nothing) to `to`, in `path` or all
+    OpenDiff {
+        from: Option<String>,
+        to: String,
+        path: Option<String>,
+    },
+}
+
+/// What can be done to the selected row: by key, click or its menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    /// show or hide the files of its checkpoint
+    Toggle,
+    /// the diff of its checkpoint, or of its file
+    Diff,
+    Conversation,
+    Undo,
+}
+
+impl Command {
+    pub fn name(self) -> &'static str {
+        match self {
+            Command::Toggle => "toggle",
+            Command::Diff => "diff",
+            Command::Conversation => "conversation",
+            Command::Undo => "undo",
+        }
+    }
+    pub fn from_name(name: &str) -> Option<Command> {
+        [
+            Command::Toggle,
+            Command::Diff,
+            Command::Conversation,
+            Command::Undo,
+        ]
+        .into_iter()
+        .find(|command| command.name() == name)
+    }
 }
 
 /// The page of a repository's checkpoints.
@@ -401,6 +462,8 @@ pub struct TimelineView {
     pub confirm: Option<Confirm>,
     /// waiting for git: what for
     pub busy: Option<String>,
+    /// the checkpoint to select (and open) once the checkpoints are read
+    pub select: Option<String>,
 }
 
 /// A row of the timeline: a checkpoint, or one of its files.
@@ -421,6 +484,7 @@ impl TimelineView {
             scroll: 0,
             confirm: None,
             busy: None,
+            select: None,
         }
     }
     /// The checkpoints `log` gave (newest first), their prompts looked up in `conversations`.
@@ -463,6 +527,13 @@ impl TimelineView {
         }
         self.entries = Some(entries);
         self.error = None;
+        if let Some(sha) = self.select.take() {
+            if self.select_row(&sha, None) {
+                self.expanded.insert(sha);
+            } else {
+                self.error = Some("that turn's checkpoint isn't among these".to_owned());
+            }
+        }
         let rows = self.rows().len();
         self.selected = self.selected.min(rows.saturating_sub(1));
     }
@@ -531,122 +602,223 @@ impl TimelineView {
             BareKey::Home | BareKey::Char('g') if plain => self.selected = 0,
             BareKey::End | BareKey::Char('G') => self.selected = rows.saturating_sub(1),
             BareKey::Char('r') if plain => return Action::Refresh,
-            BareKey::Enter
-            | BareKey::Char(' ')
-            | BareKey::Right
-            | BareKey::Left
-            | BareKey::Char('l')
-            | BareKey::Char('h')
-                if plain =>
-            {
-                let Some(entry) = self.selected_entry() else {
-                    return Action::Changed;
-                };
-                let sha = entry.checkpoint.sha.clone();
-                let open = self.expanded.contains(&sha);
-                let wanted = match key.bare_key {
-                    BareKey::Right | BareKey::Char('l') => true,
-                    BareKey::Left | BareKey::Char('h') => false,
-                    _ => !open,
-                };
-                if wanted {
-                    self.expanded.insert(sha.clone());
+            BareKey::Enter if plain => {
+                let on_file = matches!(self.rows().get(self.selected), Some(Row::File(..)));
+                return self.command(if on_file {
+                    Command::Diff
                 } else {
-                    self.expanded.remove(&sha);
+                    Command::Toggle
+                });
+            },
+            BareKey::Char(' ') if plain => return self.command(Command::Toggle),
+            BareKey::Right | BareKey::Char('l') if plain => self.set_open(true),
+            BareKey::Left | BareKey::Char('h') if plain => self.set_open(false),
+            BareKey::Char('d') if plain => return self.command(Command::Diff),
+            BareKey::Char('o') if plain => return self.command(Command::Conversation),
+            BareKey::Char('u') if plain => return self.command(Command::Undo),
+            _ => return Action::Unhandled,
+        }
+        Action::Changed
+    }
+    /// Shows the files of the selected row's checkpoint (`open`), or hides them.
+    fn set_open(&mut self, open: bool) {
+        let Some(sha) = self.selected_entry().map(|e| e.checkpoint.sha.clone()) else {
+            return;
+        };
+        if open {
+            self.expanded.insert(sha.clone());
+        } else {
+            self.expanded.remove(&sha);
+            // (back on its row when closed)
+            if let Some(index) = self
+                .rows()
+                .iter()
+                .position(|r| matches!(r, Row::Checkpoint(e) if e.checkpoint.sha == sha))
+            {
+                self.selected = index;
+            }
+        }
+    }
+    /// Does `command` to the selected row.
+    pub fn command(&mut self, command: Command) -> Action {
+        let Some(entry) = self.selected_entry().cloned() else {
+            return Action::Changed;
+        };
+        let checkpoint = &entry.checkpoint;
+        match command {
+            Command::Toggle => {
+                let open = self.expanded.contains(&checkpoint.sha);
+                self.set_open(!open);
+                Action::Changed
+            },
+            Command::Diff => {
+                let path = match self.rows().get(self.selected) {
+                    Some(Row::File(_, file)) => Some(file.path.clone()),
+                    _ => None,
+                };
+                if path.is_none() && checkpoint.files.is_empty() {
+                    self.error = Some("nothing changed in it".to_owned());
+                    return Action::Changed;
                 }
-                // (back on its row when closed)
-                if let Some(index) = self
-                    .rows()
-                    .iter()
-                    .position(|r| matches!(r, Row::Checkpoint(e) if e.checkpoint.sha == sha))
-                {
-                    if !wanted {
-                        self.selected = index;
-                    }
+                Action::OpenDiff {
+                    from: entry.before.clone(),
+                    to: checkpoint.sha.clone(),
+                    path,
                 }
             },
-            BareKey::Char('o') if plain => {
-                let Some(entry) = self.selected_entry() else {
-                    return Action::Changed;
-                };
-                return match (
-                    &entry.checkpoint.agent,
-                    &entry.checkpoint.conversation,
-                    &entry.prompt,
-                ) {
-                    (Some(agent), Some(id), Some((line, _))) => Action::OpenConversation {
-                        agent: agent.clone(),
-                        id: id.clone(),
-                        line: *line,
-                    },
-                    _ => {
-                        self.error =
-                            Some("its conversation isn't known (or not indexed yet)".to_owned());
-                        Action::Changed
-                    },
-                };
+            Command::Conversation => match (&checkpoint.agent, &checkpoint.conversation) {
+                (Some(agent), Some(id)) => Action::OpenConversation {
+                    agent: agent.clone(),
+                    id: id.clone(),
+                    turn_start: checkpoint.turn_start,
+                    line: entry.prompt.as_ref().map(|(line, _)| *line),
+                },
+                (None, _) => {
+                    self.error = Some("no agent's turn made it".to_owned());
+                    Action::Changed
+                },
+                (Some(_), None) => {
+                    self.error = Some("its agent didn't say which conversation it was".to_owned());
+                    Action::Changed
+                },
             },
-            BareKey::Char('u') if plain => {
-                let Some(entry) = self.selected_entry() else {
-                    return Action::Changed;
-                };
+            Command::Undo => {
                 let now = crate::tasks::now();
-                let when = entry
-                    .checkpoint
-                    .created
-                    .map(|t| ago(now, t))
-                    .unwrap_or_default();
+                let when = checkpoint.created.map(|t| ago(now, t)).unwrap_or_default();
                 // (an undo's checkpoint is restored itself: that undoes the undo)
-                if entry.checkpoint.kind == "undo" {
+                if checkpoint.kind == "undo" {
                     return Action::Plan {
-                        to: entry.checkpoint.sha.clone(),
+                        to: checkpoint.sha.clone(),
                         label: format!("Back to how things were before the undo ({})", when),
                     };
                 }
-                return match &entry.before {
+                match &entry.before {
                     Some(before) => Action::Plan {
                         to: before.clone(),
-                        label: format!(
-                            "Undo to before {} ({})",
-                            kind_label(&entry.checkpoint),
-                            when
-                        ),
+                        label: format!("Undo to before {} ({})", kind_label(checkpoint), when),
                     },
                     None => {
                         self.error = Some("there's no checkpoint from before it".to_owned());
                         Action::Changed
                     },
-                };
+                }
             },
-            _ => return Action::Unhandled,
         }
-        Action::Changed
     }
-    pub fn click(&mut self, line: usize) -> bool {
-        // (the list starts on the 3rd row)
-        let Some(row) = line.checked_sub(2) else {
-            return false;
+    /// The commands of the selected row's menu, and what they say.
+    pub fn menu(&self) -> Vec<(String, Command)> {
+        let Some(entry) = self.selected_entry() else {
+            return vec![];
         };
-        let index = self.scroll + row;
-        if index < self.rows().len() {
-            self.selected = index;
-            return true;
+        let checkpoint = &entry.checkpoint;
+        let on_file = matches!(self.rows().get(self.selected), Some(Row::File(..)));
+        let open = self.expanded.contains(&checkpoint.sha);
+        let mut menu = vec![];
+        if on_file {
+            menu.push(("Show this file's change".to_owned(), Command::Diff));
+            menu.push(("Hide the files of its turn".to_owned(), Command::Toggle));
+        } else {
+            if !checkpoint.files.is_empty() {
+                menu.push((
+                    if open {
+                        "Hide its files"
+                    } else {
+                        "Show its files"
+                    }
+                    .to_owned(),
+                    Command::Toggle,
+                ));
+            }
+            menu.push(("Show its changes".to_owned(), Command::Diff));
         }
-        false
+        if checkpoint.agent.is_some() && checkpoint.conversation.is_some() {
+            menu.push((
+                match &entry.prompt {
+                    Some((_, prompt)) => format!(
+                        "Open its conversation: “{}”",
+                        crate::truncate(
+                            &prompt.split_whitespace().collect::<Vec<_>>().join(" "),
+                            40
+                        )
+                    ),
+                    None => "Open its conversation".to_owned(),
+                },
+                Command::Conversation,
+            ));
+        }
+        if checkpoint.kind == "undo" {
+            menu.push(("Undo this undo…".to_owned(), Command::Undo));
+        } else if entry.before.is_some() {
+            menu.push((
+                if on_file {
+                    "Undo its whole turn…"
+                } else {
+                    "Undo to before it…"
+                }
+                .to_owned(),
+                Command::Undo,
+            ));
+        }
+        menu
+    }
+    /// The row at line `line` of the page, if any.
+    pub fn row_at(&self, line: usize) -> Option<usize> {
+        // (the list starts on the 3rd row)
+        let index = self.scroll + line.checked_sub(2)?;
+        (index < self.rows().len()).then_some(index)
+    }
+    /// The checkpoint and file (if one) of row `index`: to find it again.
+    pub fn row_key(&self, index: usize) -> Option<(String, Option<String>)> {
+        match self.rows().get(index)? {
+            Row::Checkpoint(e) => Some((e.checkpoint.sha.clone(), None)),
+            Row::File(e, f) => Some((e.checkpoint.sha.clone(), Some(f.path.clone()))),
+        }
+    }
+    /// Selects the row of checkpoint `sha` (and file `path`): whether it is there.
+    pub fn select_row(&mut self, sha: &str, path: Option<&str>) -> bool {
+        let found = self.rows().iter().position(|row| match (row, path) {
+            (Row::Checkpoint(e), None) => e.checkpoint.sha == sha,
+            (Row::File(e, f), Some(path)) => e.checkpoint.sha == sha && f.path == path,
+            _ => false,
+        });
+        if let Some(index) = found {
+            self.selected = index;
+        }
+        found.is_some()
+    }
+    /// A click on line `line`: selects its row; on a checkpoint shows or hides its files, on a
+    /// file shows its change.
+    pub fn click(&mut self, line: usize) -> Action {
+        let Some(index) = self.row_at(line) else {
+            return Action::Unhandled;
+        };
+        self.selected = index;
+        let on_file = matches!(self.rows().get(index), Some(Row::File(..)));
+        self.command(if on_file {
+            Command::Diff
+        } else {
+            Command::Toggle
+        })
     }
     pub fn hints(&self) -> &'static str {
         if self.confirm.is_some() {
             return "<y> restore the files  <b> and move the branch back  <t> tell the agent  <Esc> cancel";
         }
-        "<↑↓> select  <Enter> files  <u> undo to before it  <o> its conversation  <r> refresh"
+        "<↑↓> select  <Enter> files / a file's change  <d> changes  <u> undo  <o> its conversation  right-click: more"
     }
     pub fn keys() -> Vec<(&'static str, String)> {
         vec![
             ("↑↓ / j k", "select".to_owned()),
             (
-                "Enter / → ←",
-                "show or hide the files it changed".to_owned(),
+                "Enter / Space / → ←",
+                "show or hide the files it changed (on a file, Enter shows its change)".to_owned(),
             ),
+            ("d", "show its changes (on a file: that file's)".to_owned()),
+            (
+                "click",
+                "show or hide its files; on a file, show its change".to_owned(),
+            ),
+            ("right-click", "what can be done to it".to_owned()),
             (
                 "u",
                 "undo to before it (on \"Before an undo\": undo that undo)".to_owned(),
@@ -969,5 +1141,71 @@ mod tests {
             Action::Changed
         );
         assert!(view.error.is_some());
+    }
+
+    #[test]
+    fn a_click_opens_or_closes_a_turn_and_on_a_file_shows_its_change() {
+        let checkpoint = |sha: &str, kind: &str| Checkpoint {
+            sha: sha.to_owned(),
+            kind: kind.to_owned(),
+            agent: Some("claude".to_owned()),
+            conversation: Some("c1".to_owned()),
+            turn_start: Some(100),
+            files: vec![FileChange {
+                path: "a.rs".to_owned(),
+                status: "M".to_owned(),
+                added: Some(1),
+                removed: Some(0),
+            }],
+            ..Default::default()
+        };
+        let mut view = TimelineView::new("/repo", None);
+        view.set_log(
+            &[checkpoint("end2", "end"), checkpoint("start1", "start")],
+            &[],
+        );
+        // (rows from line 2: the turn, its file, the start)
+        assert_eq!(
+            view.click(3),
+            Action::OpenDiff {
+                from: Some("start1".to_owned()),
+                to: "end2".to_owned(),
+                path: Some("a.rs".to_owned()),
+            }
+        );
+        assert_eq!(view.click(2), Action::Changed);
+        assert!(!view.expanded.contains("end2"));
+        assert_eq!(view.click(9), Action::Unhandled);
+        // (Enter on a turn shows its files again; o opens its conversation, indexed or not)
+        assert_eq!(
+            view.handle_key(&KeyWithModifier::new(BareKey::Enter)),
+            Action::Changed
+        );
+        assert!(view.expanded.contains("end2"));
+        assert_eq!(
+            view.handle_key(&KeyWithModifier::new(BareKey::Char('o'))),
+            Action::OpenConversation {
+                agent: "claude".to_owned(),
+                id: "c1".to_owned(),
+                turn_start: Some(100),
+                line: None,
+            }
+        );
+        let menu: Vec<Command> = view.menu().into_iter().map(|(_, c)| c).collect();
+        assert_eq!(
+            menu,
+            vec![
+                Command::Toggle,
+                Command::Diff,
+                Command::Conversation,
+                Command::Undo
+            ]
+        );
+        assert!(view.select_row("end2", Some("a.rs")));
+        assert_eq!(
+            view.row_key(view.selected),
+            Some(("end2".to_owned(), Some("a.rs".to_owned())))
+        );
+        assert_eq!(view.menu()[0].1, Command::Diff);
     }
 }

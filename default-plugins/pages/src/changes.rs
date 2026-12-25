@@ -544,6 +544,17 @@ pub fn open_file(path: &str) {
     open_file_floating(file, None, BTreeMap::new());
 }
 
+/// A file in `$EDITOR` at line `line`, in a floating pane where the user is.
+pub fn open_file_at(path: &str, line: usize) {
+    let path = PathBuf::from(path);
+    let file = match path.parent() {
+        Some(folder) => FileToOpen::new(&path).with_cwd(folder.to_path_buf()),
+        None => FileToOpen::new(&path),
+    }
+    .with_line_number(line);
+    open_file_floating(file, None, BTreeMap::new());
+}
+
 /// The branch, shortened: "main", "main → origin/main, ahead 1".
 pub fn branch_label(branch: &str) -> String {
     let (names, counts) = match branch.split_once(" [") {

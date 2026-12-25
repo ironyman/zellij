@@ -416,6 +416,8 @@ pub struct SearchSettings {
     pub columns: Columns,
     // the Claude transcripts not active for so many days are moved to the archive (0: never)
     pub archive_after: u32,
+    // the words typed are split, each searched for anywhere (off: together, as a phrase)
+    pub split_words: bool,
 }
 
 /// The choices of how old a transcript is moved to the archive, in days (0: never).
@@ -482,7 +484,10 @@ impl SearchSettings {
             titles_only: text.split_whitespace().any(|w| w == "titles"),
             fuzzy: !text.split_whitespace().any(|w| w == "nofuzzy"),
             regex: text.split_whitespace().any(|w| w == "regex"),
-            case: match text.split_whitespace().find_map(|w| w.strip_prefix("case=")) {
+            case: match text
+                .split_whitespace()
+                .find_map(|w| w.strip_prefix("case="))
+            {
                 Some("match") => crate::text_search::Case::Sensitive,
                 Some("ignore") => crate::text_search::Case::Insensitive,
                 _ => crate::text_search::Case::Smart,
@@ -493,7 +498,14 @@ impl SearchSettings {
                 .find_map(|w| w.strip_prefix("archive="))
                 .and_then(|days| days.parse().ok())
                 .unwrap_or(0),
+            split_words: text.split_whitespace().any(|w| w == "split"),
         }
+        .applied()
+    }
+    /// Makes every search follow `split_words` (see `text_search::words_apart`).
+    pub fn applied(self) -> Self {
+        crate::text_search::set_words_apart(self.split_words);
+        self
     }
     pub fn save(self) {
         let mut words = vec![if self.titles_only { "titles" } else { "text" }.to_owned()];
@@ -516,6 +528,10 @@ impl SearchSettings {
         if self.archive_after > 0 {
             words.push(format!("archive={}", self.archive_after));
         }
+        if self.split_words {
+            words.push("split".to_owned());
+        }
+        self.applied();
         let _ = std::fs::write(SEARCH_FILE, words.join(" "));
     }
     /// What the header says about it: "full text · fuzzy · smart case", "titles · regex · …".
@@ -543,7 +559,9 @@ impl SearchSettings {
         match self.case {
             crate::text_search::Case::Sensitive => true,
             crate::text_search::Case::Insensitive => false,
-            crate::text_search::Case::Smart => without_folders(typed).chars().any(char::is_uppercase),
+            crate::text_search::Case::Smart => {
+                without_folders(typed).chars().any(char::is_uppercase)
+            },
         }
     }
 }
@@ -633,6 +651,10 @@ impl Query {
                 },
             }
             rest = after.trim_start();
+        }
+        // (the words searched for together: what was typed, but the folders, is a phrase too)
+        if !crate::text_search::words_apart() && query.typed.len() > 1 {
+            query.phrases.push(query.typed.join(" "));
         }
         query
     }
@@ -1132,6 +1154,8 @@ pub fn under_folder(cwd: Option<&str>, folder: &str) -> bool {
 pub enum FilterRow {
     SearchIn,
     Fuzzy,
+    // the words typed split, each searched for anywhere (off: together, as a phrase)
+    Words,
     Sort,
     Agent,
     Show,
@@ -1143,9 +1167,10 @@ pub enum FilterRow {
     Archive,
 }
 
-pub const FILTER_ROWS: [FilterRow; 8] = [
+pub const FILTER_ROWS: [FilterRow; 9] = [
     FilterRow::SearchIn,
     FilterRow::Fuzzy,
+    FilterRow::Words,
     FilterRow::Sort,
     FilterRow::Agent,
     FilterRow::Show,
@@ -1749,6 +1774,7 @@ mod tests {
 
     #[test]
     fn quotes_are_phrases_and_punctuation_is_not_part_of_words() {
+        crate::text_search::set_words_apart(true);
         let query = Query::parse(r#"Why, "the Bridge  stops" in:zellij (again)"#);
         assert_eq!(query.words, ["why", "the", "bridge", "stops", "again"]);
         assert_eq!(query.phrases, ["the Bridge  stops"]);

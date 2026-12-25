@@ -1079,6 +1079,25 @@ impl ReviewView {
         true
     }
 
+    /// Whether line `line` of the page is one of the lines selected (from the anchor to the
+    /// cursor).
+    pub fn line_is_selected(&self, line: usize, diff: &RepoDiff, comments: &Comments) -> bool {
+        if line < self.list_top {
+            return false;
+        }
+        let drafts = comments.drafts(&self.root);
+        let rows = Self::rows(diff, drafts);
+        let cursor_of = |cursor: &Option<Cursor>| {
+            rows.iter()
+                .position(|row| Self::cursor_of(*row, diff, drafts).as_ref() == cursor.as_ref())
+        };
+        let (Some(a), Some(b)) = (cursor_of(&self.anchor), cursor_of(&self.cursor)) else {
+            return false;
+        };
+        let index = self.scroll + line - self.list_top;
+        a.min(b) <= index && index <= a.max(b)
+    }
+
     /// The keys, for the footer.
     pub fn hints(&self) -> &'static str {
         if self.editing.is_some() {
