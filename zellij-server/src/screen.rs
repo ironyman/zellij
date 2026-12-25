@@ -871,7 +871,9 @@ pub enum ScreenInstruction {
         ClientTabIndexOrPaneId,
         Option<NotificationEnd>, // completion signal
     ),
-    SerializeLayoutForResurrection,
+    /// Saves the layout for resurrection; the sender, if any, is told when it has been handed
+    /// over to be written (see `SessionMetaData`'s drop).
+    SerializeLayoutForResurrection(Option<std::sync::mpsc::Sender<()>>),
     /// The conversation of the AI agent in a terminal pane, as looked up (see `on_agent_status`)
     AgentConversation(u32, Option<zellij_utils::data::AgentConversation>),
     RenameSession(String, ClientId, Option<NotificationEnd>), // String -> new name
@@ -1609,7 +1611,7 @@ impl From<&ScreenInstruction> for ScreenContext {
             ScreenInstruction::UpdateSessionInfos(..) => ScreenContext::UpdateSessionInfos,
             ScreenInstruction::ReplacePane(..) => ScreenContext::ReplacePane,
             ScreenInstruction::NewInPlacePluginPane(..) => ScreenContext::NewInPlacePluginPane,
-            ScreenInstruction::SerializeLayoutForResurrection => {
+            ScreenInstruction::SerializeLayoutForResurrection(..) => {
                 ScreenContext::SerializeLayoutForResurrection
             },
             ScreenInstruction::AgentConversation(..) => ScreenContext::AgentConversation,
@@ -8144,13 +8146,16 @@ impl Screen {
         self.last_mobile_state_sent
             .retain(|client_id, _| connected.contains_key(client_id));
     }
-    fn dump_layout_to_hd(&mut self) -> Result<()> {
+    fn dump_layout_to_hd(&mut self, saved: Option<std::sync::mpsc::Sender<()>>) -> Result<()> {
         let err_context = || format!("Failed to log and report session state");
         let session_layout_metadata =
             self.get_layout_metadata(Some(self.default_shell.clone()), None);
         self.bus
             .senders
-            .send_to_plugin(PluginInstruction::LogLayoutToHd(session_layout_metadata))
+            .send_to_plugin(PluginInstruction::LogLayoutToHd(
+                session_layout_metadata,
+                saved,
+            ))
             .with_context(err_context)?;
 
         Ok(())
@@ -16038,9 +16043,9 @@ pub(crate) fn screen_thread_main(
 
                 screen.log_and_report_session_state()?;
             },
-            ScreenInstruction::SerializeLayoutForResurrection => {
+            ScreenInstruction::SerializeLayoutForResurrection(saved) => {
                 if screen.session_serialization {
-                    screen.dump_layout_to_hd()?;
+                    screen.dump_layout_to_hd(saved)?;
                 }
             },
             ScreenInstruction::AgentConversation(terminal_id, conversation) => {

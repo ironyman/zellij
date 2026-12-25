@@ -428,7 +428,8 @@ pub(crate) fn background_jobs_main(
             ticker.tick().await;
             loop {
                 ticker.tick().await;
-                let _ = senders.send_to_screen(ScreenInstruction::SerializeLayoutForResurrection);
+                let _ =
+                    senders.send_to_screen(ScreenInstruction::SerializeLayoutForResurrection(None));
             }
         });
     }
@@ -1174,6 +1175,18 @@ pub(crate) fn background_jobs_main(
                 // (they are told to end, and given a moment to, before the server goes)
                 owned_processes.end_all(runtime);
                 *session_metadata_writer_stopped.lock().unwrap() = true;
+                // the last layout, saved as the session ended (see `SessionMetaData`'s drop),
+                // which the writer above would only have written a moment later
+                if !disable_session_metadata && !session_id.is_empty() {
+                    let name = current_session_name.lock().unwrap().clone();
+                    if !name.is_empty() {
+                        write_session_state_to_disk(
+                            session_id.clone(),
+                            current_session_info.lock().unwrap().clone(),
+                            current_session_layout.lock().unwrap().clone(),
+                        );
+                    }
+                }
                 let _ = session_suggestions
                     .send(crate::session_suggestions::SessionSuggestionsJob::Exit);
                 if let Some(handle) = session_suggestions_thread.take() {

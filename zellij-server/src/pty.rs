@@ -141,7 +141,7 @@ pub enum PtyInstruction {
         plugin_id: PluginId,
         response_channel: crossbeam::channel::Sender<DumpSessionLayoutResponse>,
     },
-    LogLayoutToHd(SessionLayoutMetadata),
+    LogLayoutToHd(SessionLayoutMetadata, Option<std::sync::mpsc::Sender<()>>),
     SaveSessionToDisk {
         session_name: String,
         session_info: SessionInfo,
@@ -250,12 +250,43 @@ impl From<&PtyInstruction> for PtyContext {
     }
 }
 
+/// How long after a program starts or ends in a pane the layout is saved (see
+/// `Pty::save_layout_soon`).
+const LAYOUT_SAVE_AFTER_PROGRAM_CHANGE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Saves the layout for resurrection in a moment, unless that is already `due`.
+fn save_layout_soon(due: &Arc<std::sync::atomic::AtomicBool>, senders: &ThreadSenders) {
+    use std::sync::atomic::Ordering;
+    if due.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let due = due.clone();
+    let senders = senders.clone();
+    crate::global_async_runtime::get_tokio_runtime().spawn(async move {
+        tokio::time::sleep(LAYOUT_SAVE_AFTER_PROGRAM_CHANGE).await;
+        due.store(false, Ordering::SeqCst);
+        let _ = senders.send_to_screen(ScreenInstruction::SerializeLayoutForResurrection(None));
+    });
+}
+
+/// How many more times a pane is looked at after its output stopped (once a second).
+const QUIET_RECHECKS: u8 = 3;
+
 pub(crate) struct Pty {
     pub active_panes: HashMap<ClientId, PaneId>,
     pub bus: Bus<PtyInstruction>,
     pub id_to_child_pid: HashMap<u32, u32>, // terminal_id => child pid
     /// The terminals whose agent is being looked up (see `look_up_agent`)
     agent_lookups: Arc<Mutex<HashSet<u32>>>,
+    /// Whether a layout save is due shortly (see `save_layout_soon`)
+    layout_save_due: Arc<std::sync::atomic::AtomicBool>,
+    /// The command each pane's agent was last found to resume with (see `look_up_agent`)
+    agent_resumes: Arc<Mutex<HashMap<u32, Vec<String>>>>,
+    /// Whether a layout was saved for resurrection (see `PtyInstruction::LogLayoutToHd`)
+    layout_logged: bool,
+    /// How many more times the panes are looked at after their output stopped (see
+    /// `update_and_report_cwds`)
+    quiet_rechecks: HashMap<u32, u8>,
     originating_plugins: HashMap<u32, OriginatingPlugin>,
     origin_pane_ids: HashMap<u32, PaneId>,
     debug_to_file: bool,
@@ -940,10 +971,13 @@ pub(crate) fn pty_thread_main(mut pty: Pty, layout: Box<Layout>, session_id: Str
             PtyInstruction::ReportPluginCwd(plugin_id, cwd) => {
                 pty.plugin_cwds.insert(plugin_id, cwd);
             },
-            PtyInstruction::LogLayoutToHd(mut session_layout_metadata) => {
+            PtyInstruction::LogLayoutToHd(mut session_layout_metadata, saved) => {
                 let err_context = || format!("Failed to dump layout");
                 pty.populate_session_layout_metadata(&mut session_layout_metadata);
-                if session_layout_metadata.is_dirty() {
+                // (once saved, the layout is saved as it goes back to the one the session
+                // started with too: else what was saved, eg. a program since ended, would stay)
+                if pty.layout_logged || session_layout_metadata.is_dirty() {
+                    pty.layout_logged = true;
                     match session_serialization::serialize_session_layout(
                         session_layout_metadata.into(),
                     ) {
@@ -959,6 +993,10 @@ pub(crate) fn pty_thread_main(mut pty: Pty, layout: Box<Layout>, session_id: Str
                             log::error!("Failed to log layout to HD: {}", e);
                         },
                     }
+                }
+                // (handed over: the background jobs write it, at the latest when they end)
+                if let Some(saved) = saved {
+                    let _ = saved.send(());
                 }
             },
             PtyInstruction::SaveSessionToDisk {
@@ -1132,6 +1170,10 @@ impl Pty {
             bus,
             id_to_child_pid: HashMap::new(),
             agent_lookups: Arc::new(Mutex::new(HashSet::new())),
+            layout_save_due: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            agent_resumes: Arc::new(Mutex::new(HashMap::new())),
+            layout_logged: false,
+            quiet_rechecks: HashMap::new(),
             debug_to_file,
             task_handles: HashMap::new(),
             default_editor,
@@ -2118,6 +2160,8 @@ impl Pty {
                 if let Some(handle) = self.task_handles.remove(&id) {
                     handle.abort();
                 }
+                self.agent_resumes.lock().unwrap().remove(&id);
+                self.quiet_rechecks.remove(&id);
                 if let Some(child_pid) = self.id_to_child_pid.remove(&id) {
                     let err_context = || format!("failed to kill child processes for pane {id}");
                     self.bus
@@ -2478,13 +2522,30 @@ impl Pty {
         }
         let senders = self.bus.senders.clone();
         let lookups = self.agent_lookups.clone();
+        let resumes = self.agent_resumes.clone();
+        let save_due = self.layout_save_due.clone();
         let spawned = std::thread::Builder::new()
             .name("agent_lookup".to_owned())
             .spawn(move || {
-                let conversation = os_input
+                let agent = os_input
                     .get_pane_agents(&[(terminal_id, pid)])
-                    .remove(&terminal_id)
-                    .and_then(|agent| agent.conversation());
+                    .remove(&terminal_id);
+                // the command that resumes the agent changed (it started, its conversation was
+                // first written, it went on in another...): the layout is saved again
+                let resume = agent.as_ref().map(|agent| agent.resume.clone());
+                let changed = {
+                    let mut resumes = resumes.lock().unwrap();
+                    let changed = resumes.get(&terminal_id) != resume.as_ref();
+                    match resume {
+                        Some(resume) => resumes.insert(terminal_id, resume),
+                        None => resumes.remove(&terminal_id),
+                    };
+                    changed
+                };
+                if changed {
+                    save_layout_soon(&save_due, &senders);
+                }
+                let conversation = agent.and_then(|agent| agent.conversation());
                 let _ = senders.send_to_screen(ScreenInstruction::AgentConversation(
                     terminal_id,
                     conversation,
@@ -2499,17 +2560,26 @@ impl Pty {
     pub fn update_and_report_cwds(&mut self) {
         use std::sync::atomic::Ordering;
 
-        let active_terminal_ids: Vec<u32> = self
-            .id_to_child_pid
-            .keys()
-            .copied()
-            .filter(|id| {
-                self.pane_activity_flags
-                    .get(id)
-                    .map(|f| f.swap(false, Ordering::Relaxed))
-                    .unwrap_or(false)
-            })
-            .collect();
+        // (a pane is looked at a few more times after its output stopped: a program's last
+        // output comes before it ends - eg. ping's summary - and it is still seen running then)
+        let mut active_terminal_ids: Vec<u32> = vec![];
+        for id in self.id_to_child_pid.keys().copied() {
+            let active = self
+                .pane_activity_flags
+                .get(&id)
+                .map(|f| f.swap(false, Ordering::Relaxed))
+                .unwrap_or(false);
+            if active {
+                self.quiet_rechecks.insert(id, QUIET_RECHECKS);
+                active_terminal_ids.push(id);
+            } else if let Some(left) = self.quiet_rechecks.get_mut(&id) {
+                *left -= 1;
+                if *left == 0 {
+                    self.quiet_rechecks.remove(&id);
+                }
+                active_terminal_ids.push(id);
+            }
+        }
 
         if active_terminal_ids.is_empty() {
             return;
@@ -2647,10 +2717,24 @@ impl Pty {
                             focused_client_ids,
                         ),
                     )]));
+                // a program started or ended in the pane: the layout is saved for resurrection
+                // now rather than at the next save, which may be a minute away (not as the
+                // pane's shell is first seen)
+                let first_seen = !self.terminal_foreground_cmds.contains_key(terminal_id);
+                if !(first_seen && foreground_cmd.is_empty()) {
+                    self.save_layout_soon();
+                }
                 self.terminal_foreground_cmds
                     .insert(*terminal_id, foreground_cmd);
             }
         }
+    }
+
+    /// Saves the layout for resurrection in a moment (once, however many ask meanwhile): a
+    /// program just started has yet to write what tells its state apart (eg. an agent, its
+    /// conversation's id).
+    fn save_layout_soon(&self) {
+        save_layout_soon(&self.layout_save_due, &self.bus.senders);
     }
 
     pub fn reconfigure(

@@ -74,6 +74,8 @@ pub struct Proc {
 #[derive(Debug, Clone)]
 pub struct Places {
     pub claude_sessions: PathBuf,
+    /// Claude Code's transcripts, `<projects>/<folder>/<session id>.jsonl`
+    pub claude_projects: PathBuf,
     pub agy_presence: PathBuf,
     pub codex_sessions: PathBuf,
 }
@@ -88,6 +90,7 @@ impl Places {
             .unwrap_or_else(|| home.join(".codex"));
         Places {
             claude_sessions: claude.join("sessions"),
+            claude_projects: claude.join("projects"),
             agy_presence: home
                 .join(".gemini")
                 .join("antigravity-cli")
@@ -250,7 +253,11 @@ fn pane_agent(
                 CLAUDE_LIST_OPTIONS,
                 CLAUDE_DROPPED,
             ));
-            command.extend(["--resume".to_owned(), id.clone()]);
+            // (a conversation with nothing said in it yet has no transcript, and cannot be
+            // resumed: Claude Code is started anew)
+            if claude_transcript_exists(&places.claude_projects, &id) != Some(false) {
+                command.extend(["--resume".to_owned(), id.clone()]);
+            }
             let (title, file_cwd) = file.map(|f| (f.title, f.cwd)).unwrap_or_default();
             Some(found(Some(id), title, file_cwd.or(cwd), command))
         },
@@ -536,6 +543,18 @@ fn claude_session_file(pid: u32, sessions: &Path) -> Option<ClaudeSessionFile> {
         title: text_of("name"),
         cwd: text_of("cwd"),
     })
+}
+
+/// Whether Claude Code has a transcript of the conversation (in the folder of any project), or
+/// `None` if its transcripts cannot be read.
+fn claude_transcript_exists(projects: &Path, id: &str) -> Option<bool> {
+    let file_name = format!("{}.jsonl", id);
+    let folders = fs::read_dir(projects).ok()?;
+    Some(
+        folders
+            .filter_map(|entry| entry.ok())
+            .any(|entry| entry.path().join(&file_name).is_file()),
+    )
 }
 
 /// `codex resume <id>`.

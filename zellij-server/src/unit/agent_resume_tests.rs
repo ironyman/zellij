@@ -52,6 +52,7 @@ impl OpenFiles for FakeOpenFiles {
 fn places(home: &Path) -> Places {
     Places {
         claude_sessions: home.join(".claude").join("sessions"),
+        claude_projects: home.join(".claude").join("projects"),
         agy_presence: home
             .join(".gemini")
             .join("antigravity-cli")
@@ -589,4 +590,43 @@ fn the_processes_under_a_pane_come_with_their_details() {
         .filter(|p| p.pid != me && p.parent != Some(me) && !p.cmd.is_empty())
         .count();
     assert_eq!(others_with_details, 0);
+}
+
+#[test]
+fn claude_with_nothing_said_yet_is_started_anew_rather_than_resumed() {
+    let home = tempfile::tempdir().unwrap();
+    let places = places(home.path());
+    write(
+        &places.claude_sessions.join("4242.json"),
+        r#"{"pid":4242,"sessionId":"new-one","cwd":"C:\\src"}"#,
+    );
+    write(
+        &places.claude_sessions.join("4343.json"),
+        r#"{"pid":4343,"sessionId":"talked-in","cwd":"C:\\src"}"#,
+    );
+    // (only the second has a transcript: the first was started, and nothing typed in it yet)
+    write(
+        &places
+            .claude_projects
+            .join("C--src")
+            .join("talked-in.jsonl"),
+        "{}\n",
+    );
+    let procs = vec![
+        proc(100, None, "pwsh.exe", &["pwsh.exe"], 10),
+        proc(4242, Some(100), "claude.exe", &["C:\\bin\\claude.exe"], 20),
+        proc(200, None, "pwsh.exe", &["pwsh.exe"], 10),
+        proc(4343, Some(200), "claude.exe", &["C:\\bin\\claude.exe"], 20),
+    ];
+    let commands = resume_commands(
+        &procs,
+        &[(7, 100), (8, 200)],
+        &places,
+        &FakeOpenFiles::none(),
+    );
+    assert_eq!(commands.get(&7), Some(&strings(&["C:\\bin\\claude.exe"])));
+    assert_eq!(
+        commands.get(&8),
+        Some(&strings(&["C:\\bin\\claude.exe", "--resume", "talked-in"]))
+    );
 }

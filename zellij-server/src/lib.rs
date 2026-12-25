@@ -38,7 +38,7 @@ mod route;
 mod screen;
 mod session_layout_metadata;
 pub mod session_link;
-mod session_previews;
+pub mod session_previews;
 pub mod session_suggestions;
 mod shell_integration;
 mod socket_folder_watcher;
@@ -127,6 +127,9 @@ pub(crate) type SharedKeybinds = Arc<zellij_utils::data::KeybindsVec>;
 
 #[cfg(not(windows))]
 const ACCEPT_ERROR_BACKOFF: std::time::Duration = std::time::Duration::from_millis(100);
+/// How long a session that ends waits for its layout to be saved once more (see
+/// `SessionMetaData`'s drop): looking up the panes' programs takes a moment.
+const FINAL_LAYOUT_SAVE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
 const PRE_HANDSHAKE_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 const UNREADABLE_FIRST_MESSAGE_ERROR: &str = "This session could not read the request. It may be running a different version of Zellij that does not support it.";
@@ -1636,6 +1639,19 @@ impl Drop for SessionMetaData {
     fn drop(&mut self) {
         if let Some(watcher) = self.config_file.keybinds_dir_watcher.as_mut() {
             watcher.stop();
+        }
+        // The layout is saved for resurrection only every so often: it is saved once more now,
+        // while the panes' programs still run, so that what was started since (eg. an agent,
+        // saved as the command that resumes its conversation) comes back too.
+        let (saved, layout_saved) = std::sync::mpsc::channel();
+        if self
+            .senders
+            .send_to_screen(ScreenInstruction::SerializeLayoutForResurrection(Some(
+                saved,
+            )))
+            .is_ok()
+        {
+            let _ = layout_saved.recv_timeout(FINAL_LAYOUT_SAVE_WAIT);
         }
         let _ = self
             .senders

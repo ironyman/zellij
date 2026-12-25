@@ -163,7 +163,7 @@ pub enum PluginInstruction {
         plugin_id: PluginId,
         response_channel: crossbeam::channel::Sender<DumpSessionLayoutResponse>,
     },
-    LogLayoutToHd(SessionLayoutMetadata),
+    LogLayoutToHd(SessionLayoutMetadata, Option<std::sync::mpsc::Sender<()>>),
     CliPipe {
         pipe_id: String,
         name: String,
@@ -1248,17 +1248,17 @@ pub(crate) fn plugin_thread_main(
                     },
                 }
             },
-            PluginInstruction::LogLayoutToHd(mut session_layout_metadata) => {
+            PluginInstruction::LogLayoutToHd(mut session_layout_metadata, saved) => {
                 populate_session_layout_metadata(
                     &mut session_layout_metadata,
                     &wasm_bridge,
                     &plugin_aliases,
                     None,
                 );
-                drop(
-                    bus.senders
-                        .send_to_pty(PtyInstruction::LogLayoutToHd(session_layout_metadata)),
-                );
+                drop(bus.senders.send_to_pty(PtyInstruction::LogLayoutToHd(
+                    session_layout_metadata,
+                    saved,
+                )));
             },
             PluginInstruction::CliPipe {
                 pipe_id,
