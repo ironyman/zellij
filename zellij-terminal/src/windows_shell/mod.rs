@@ -1,4 +1,3 @@
-pub mod app_registration;
 pub mod com;
 pub mod console_events;
 pub mod jump_list;

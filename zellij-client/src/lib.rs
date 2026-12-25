@@ -9,6 +9,7 @@ mod os_input_output_windows;
 
 pub mod cli_client;
 mod command_is_executing;
+mod desktop_notifications;
 mod host_status;
 mod input_handler;
 mod keyboard_parser;
@@ -229,6 +230,8 @@ pub(crate) enum ClientInstruction {
     OuterGraphemeClusterMode(u8),
     HostProgramStatus(Option<zellij_utils::attention::HostProgramStatus>),
     HostProgramStatusSupported,
+    /// (terminal id, what to show; None: take what is shown for it away)
+    DesktopNotification(u32, Option<zellij_utils::ipc::DesktopNotificationContent>),
 }
 
 impl From<ServerToClientMsg> for ClientInstruction {
@@ -278,6 +281,10 @@ impl From<ServerToClientMsg> for ClientInstruction {
             ServerToClientMsg::HostProgramStatus { status } => {
                 ClientInstruction::HostProgramStatus(status)
             },
+            ServerToClientMsg::DesktopNotification {
+                terminal_id,
+                content,
+            } => ClientInstruction::DesktopNotification(terminal_id, content),
             ServerToClientMsg::SessionAttention { .. } => ClientInstruction::UnblockInputThread,
             ServerToClientMsg::SessionPreview { .. } => ClientInstruction::UnblockInputThread,
             ServerToClientMsg::PaneMirror { .. } => ClientInstruction::UnblockInputThread,
@@ -312,6 +319,7 @@ impl From<&ClientInstruction> for ClientContext {
             ClientInstruction::HostProgramStatusSupported => {
                 ClientContext::HostProgramStatusSupported
             },
+            ClientInstruction::DesktopNotification(..) => ClientContext::DesktopNotification,
         }
     }
 }
@@ -1526,6 +1534,7 @@ pub fn start_client(
 
     let mut exit_msg = String::new();
     let mut host_status_writer = host_status::HostStatusWriter::default();
+    let mut desktop_notifications = desktop_notifications::DesktopNotifications::default();
     let mut synchronised_output = match os_input.env_variable("TERM").as_deref() {
         Some("alacritty") => Some(SyncOutput::DCS),
         _ => None,
@@ -1756,9 +1765,15 @@ pub fn start_client(
                     let _ = out.flush();
                 }
             },
+            ClientInstruction::DesktopNotification(terminal_id, content) => {
+                desktop_notifications.update(&*os_input, terminal_id, content);
+            },
             _ => {},
         }
     }
+
+    // (their panes are of the session this client leaves)
+    drop(desktop_notifications);
 
     if let Some(sequence) = host_status_writer.teardown() {
         let mut out = os_input.get_stdout_writer();

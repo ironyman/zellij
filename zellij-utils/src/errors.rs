@@ -833,6 +833,7 @@ pub enum ClientContext {
     EmitNestedSessionFrame,
     HostProgramStatus,
     HostProgramStatusSupported,
+    DesktopNotification,
 }
 
 /// Stack call representations corresponding to the different types of [`ServerInstruction`]s.

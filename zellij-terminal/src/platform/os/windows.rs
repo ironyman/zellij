@@ -18,7 +18,7 @@ impl Run {
 }
 
 pub fn claim_app_identity() {
-    if let Err(e) = crate::windows_shell::app_registration::register() {
+    if let Err(e) = zellij_utils::desktop_integration::platform::register_app() {
         report!(
             "the app could not register its name and icon for desktop notifications: {:#}",
             e

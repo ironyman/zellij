@@ -4718,6 +4718,17 @@ fn test_server_messages() {
     test_server_roundtrip!(ServerToClientMsg::SessionEvent {
         json: String::new(),
     });
+    test_server_roundtrip!(ServerToClientMsg::DesktopNotification {
+        terminal_id: 3,
+        content: Some(crate::ipc::DesktopNotificationContent {
+            title: "Claude needs you".to_string(),
+            body: "work › claude: run the tests?".to_string(),
+        }),
+    });
+    test_server_roundtrip!(ServerToClientMsg::DesktopNotification {
+        terminal_id: 0,
+        content: None,
+    });
     test_server_roundtrip!(ServerToClientMsg::ForwardQueryToHost {
         token: 0,
         query_bytes: vec![],

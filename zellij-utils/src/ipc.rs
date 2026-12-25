@@ -379,6 +379,19 @@ pub enum ServerToClientMsg {
     SessionEvent {
         json: String,
     },
+    /// Show a desktop notification about the terminal pane `terminal_id` on the client's desktop
+    /// (clicking it goes to the pane), in place of the one shown for it before. No content: take
+    /// that one away.
+    DesktopNotification {
+        terminal_id: u32,
+        content: Option<DesktopNotificationContent>,
+    },
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct DesktopNotificationContent {
+    pub title: String,
+    pub body: String,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

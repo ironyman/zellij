@@ -13,10 +13,15 @@ use zellij_utils::agent_notifications::{
 };
 use zellij_utils::ai_agents::AiAgent;
 use zellij_utils::data::PaneId as PaneIdUtils;
+use zellij_utils::input::attention::AttentionConfig;
+use zellij_utils::input::cli_assets::DESKTOP_TERMINAL_ENV_KEY;
+use zellij_utils::ipc::DesktopNotificationContent;
 
 use super::Screen;
+use crate::agent_notify::DesktopNotifier;
 use crate::background_jobs::BackgroundJob;
 use crate::panes::PaneId;
+use crate::ClientId;
 
 /// The rules: the file's, read again when it changes, and those of single panes.
 #[derive(Debug)]
@@ -26,6 +31,42 @@ pub(crate) struct AgentNotifyState {
     modified: Option<SystemTime>,
     /// By terminal id, until the pane closes
     pane_rules: HashMap<u32, Rules>,
+    desktop: Option<DesktopNotifier>,
+    /// The desktop notifications clients were asked to show, by terminal id
+    shown_on_desktop: HashMap<u32, ShownOnDesktop>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ShownOnDesktop {
+    client_id: ClientId,
+    /// Shown while someone looked at the pane (`when_focused`), so looking at it does not take it
+    /// away
+    while_looked_at: bool,
+}
+
+/// Whether to show a desktop notification: as the agent's rules say, or by default
+/// (`rules_say` None) as the `attention` settings do for every program.
+fn shows_on_desktop(
+    trigger: Trigger,
+    rules_say: Option<bool>,
+    config: &AttentionConfig,
+    muted: bool,
+    turn_ms: Option<u64>,
+) -> bool {
+    let Some(status) = trigger.attention_status() else {
+        return false;
+    };
+    if muted || !config.enabled() {
+        return false;
+    }
+    match rules_say {
+        Some(shows) => shows,
+        None => {
+            config.desktop_notifications().includes(status)
+                && (trigger != Trigger::Done
+                    || turn_ms.map_or(false, |ms| ms >= config.done_threshold_secs() * 1000))
+        },
+    }
 }
 
 impl Default for AgentNotifyState {
@@ -43,6 +84,8 @@ impl Default for AgentNotifyState {
             settings: NotifySettings::default(),
             modified: None,
             pane_rules: HashMap::new(),
+            desktop: None,
+            shown_on_desktop: HashMap::new(),
         };
         state.refresh();
         state
@@ -152,6 +195,8 @@ impl Screen {
         self.attention
             .set_pane_desktop(pane_id, desktop, crate::attention::tracker::now_ms());
         let server_pane_id = PaneId::Terminal(terminal_id);
+        // (what was shown is about what the agent did before)
+        self.withdraw_from_desktop(terminal_id);
         let looked_at = self.pane_is_looked_at(server_pane_id);
         let place = self.agent_pane_place(server_pane_id);
         let label = agent_label(agent.name());
@@ -182,7 +227,102 @@ impl Screen {
         if looked_at && !settings.when_focused {
             return;
         }
+        let muted = self
+            .attention
+            .attention(&pane_id)
+            .map_or(false, |attention| attention.is_muted());
+        if shows_on_desktop(trigger, desktop, self.attention.config(), muted, turn_ms) {
+            let place = place.as_ref().map(|p| p.label()).unwrap_or_default();
+            let details = self.attention.config().notification_details();
+            let body = match (place.is_empty(), !details || text.is_empty()) {
+                (_, true) => place,
+                (true, false) => text.clone(),
+                (false, false) => format!("{}: {}", place, text),
+            };
+            let content = DesktopNotificationContent {
+                title: headline.clone(),
+                body,
+            };
+            self.show_on_desktop(terminal_id, content, looked_at);
+        }
         self.run_presence_actions(&actions, terminal_id, &headline, &text, place, &settings);
+    }
+
+    /// Shows a desktop notification about the pane through a client in an ordinary terminal on
+    /// this computer (one the user is at, if any), as the desktop is where that client is. The
+    /// Zellij app shows its own.
+    fn show_on_desktop(
+        &mut self,
+        terminal_id: u32,
+        content: DesktopNotificationContent,
+        looked_at: bool,
+    ) {
+        let clients: Vec<ClientId> = {
+            let connected = self.connected_clients.borrow();
+            self.active_tab_ids
+                .keys()
+                .filter(|id| connected.get(id) == Some(&false)) // (not a web client)
+                .filter(|id| !self.watcher_clients.contains_key(id))
+                .filter(|id| {
+                    self.client_host_terminal_env.get(id).map_or(false, |env| {
+                        !["SSH_CONNECTION", "SSH_TTY", DESKTOP_TERMINAL_ENV_KEY]
+                            .iter()
+                            .any(|name| env.contains_key(*name))
+                    })
+                })
+                .copied()
+                .collect()
+        };
+        let Some(client_id) = clients
+            .iter()
+            .find(|id| self.client_host_is_focused(id))
+            .or_else(|| clients.first())
+            .copied()
+        else {
+            return;
+        };
+        if self.agent_notify.desktop.is_none() {
+            let Some(os_input) = self.bus.os_input.clone() else {
+                return;
+            };
+            self.agent_notify.desktop = Some(DesktopNotifier::new(os_input));
+        }
+        if let Some(desktop) = &self.agent_notify.desktop {
+            desktop.send(client_id, terminal_id, Some(content));
+            self.agent_notify.shown_on_desktop.insert(
+                terminal_id,
+                ShownOnDesktop {
+                    client_id,
+                    while_looked_at: looked_at,
+                },
+            );
+        }
+    }
+
+    fn withdraw_from_desktop(&mut self, terminal_id: u32) {
+        if let Some(shown) = self.agent_notify.shown_on_desktop.remove(&terminal_id) {
+            if let Some(desktop) = &self.agent_notify.desktop {
+                desktop.send(shown.client_id, terminal_id, None);
+            }
+        }
+    }
+
+    /// Takes away the desktop notifications of the panes someone looks at now, or that closed.
+    pub(super) fn withdraw_seen_from_desktop(&mut self) {
+        let seen: Vec<u32> = self
+            .agent_notify
+            .shown_on_desktop
+            .iter()
+            .filter(|(terminal_id, shown)| {
+                let pane_id = PaneId::Terminal(**terminal_id);
+                (!shown.while_looked_at && self.pane_is_looked_at(pane_id))
+                    || !self.attention.has_pane(&pane_id.into())
+            })
+            .map(|(terminal_id, _)| *terminal_id)
+            .collect();
+        for terminal_id in seen {
+            self.withdraw_from_desktop(terminal_id);
+        }
     }
 
     fn run_presence_actions(
@@ -334,6 +474,22 @@ impl AgentPanePlace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_rules_decide_on_desktop_notifications_and_the_settings_do_without_any() {
+        let config = AttentionConfig::default();
+        let long = Some(config.done_threshold_secs() * 1000);
+        let shows = |trigger, rules, muted, turn_ms| {
+            shows_on_desktop(trigger, rules, &config, muted, turn_ms)
+        };
+        assert!(shows(Trigger::NeedsYou, None, false, None));
+        assert!(shows(Trigger::Done, None, false, long));
+        assert!(!shows(Trigger::Done, None, false, Some(1)));
+        assert!(shows(Trigger::Done, Some(true), false, Some(1)));
+        assert!(!shows(Trigger::NeedsYou, Some(false), false, None));
+        assert!(!shows(Trigger::NeedsYou, Some(true), true, None));
+        assert!(!shows(Trigger::Started, Some(true), false, None));
+    }
 
     #[test]
     fn the_rules_are_read_from_and_saved_in_the_sessions_config_folder() {

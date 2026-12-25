@@ -175,6 +175,7 @@ impl Screen {
             })
             .collect();
         self.agent_notify.keep_panes(&terminals);
+        self.withdraw_seen_from_desktop();
         self.flush_attention(false);
     }
 

@@ -365,6 +365,7 @@ pub fn zellij_server_listener(
                             Some(ServerToClientMsg::PaneRenderUpdate { .. }) => {},
                             Some(ServerToClientMsg::SubscribedPaneClosed { .. }) => {},
                             Some(ServerToClientMsg::SessionEvent { .. }) => {},
+                            Some(ServerToClientMsg::DesktopNotification { .. }) => {},
                             Some(ServerToClientMsg::EmitNestedSessionFrame { payload_bytes }) => {
                                 client_connection_bus.send_control(
                                     WebServerToWebClientControlMessage::NestedSessionFrame {

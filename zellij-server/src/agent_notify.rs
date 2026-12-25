@@ -1,9 +1,14 @@
 //! The actions of the AI agents' notification rules (see `zellij_utils::agent_notifications`)
-//! that happen outside the screen: sounds, speaking, a rule's command and Zellij's notice. Each
-//! runs on a thread of its own, so the screen never waits for it.
+//! that happen outside the screen: sounds, speaking, a rule's command, Zellij's notice and the
+//! desktop notifications. They run on other threads, so the screen never waits for them.
 
 use std::process::{Command, Stdio};
+use std::sync::mpsc::{channel, Sender};
 use zellij_utils::agent_notifications::Sound;
+use zellij_utils::ipc::{DesktopNotificationContent, ServerToClientMsg};
+
+use crate::os_input_output::ServerOsApi;
+use crate::ClientId;
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -151,6 +156,52 @@ pub fn run_command(command: String, env: Vec<(String, String)>, cwd: Option<std:
         }
         run_and_wait(shell, &command);
     });
+}
+
+/// Has the clients in ordinary terminals show desktop notifications: the client knows its
+/// terminal's window, which a click brings to the front. While the Zellij app runs it shows them
+/// itself, for all sessions.
+#[derive(Debug)]
+pub struct DesktopNotifier {
+    jobs: Sender<(ClientId, u32, Option<DesktopNotificationContent>)>,
+}
+
+impl DesktopNotifier {
+    pub fn new(os_input: Box<dyn ServerOsApi>) -> Self {
+        Self::with_app_check(os_input, zellij_utils::app_control::app_is_running)
+    }
+    // (one thread, so that a notification and its withdrawal stay in order; asking the app can
+    // take a moment)
+    fn with_app_check(
+        os_input: Box<dyn ServerOsApi>,
+        app_is_running: impl Fn() -> bool + Send + 'static,
+    ) -> Self {
+        let (jobs, received) = channel::<(ClientId, u32, Option<DesktopNotificationContent>)>();
+        in_background("desktop_notifier", move || {
+            for (client_id, terminal_id, content) in received {
+                if content.is_some() && app_is_running() {
+                    continue;
+                }
+                let _ = os_input.send_to_client(
+                    client_id,
+                    ServerToClientMsg::DesktopNotification {
+                        terminal_id,
+                        content,
+                    },
+                );
+            }
+        });
+        DesktopNotifier { jobs }
+    }
+    /// Shows `content` for the pane, in place of what was shown for it (None: takes that away).
+    pub fn send(
+        &self,
+        client_id: ClientId,
+        terminal_id: u32,
+        content: Option<DesktopNotificationContent>,
+    ) {
+        let _ = self.jobs.send((client_id, terminal_id, content));
+    }
 }
 
 /// Shows Zellij's notice for the pane `pane_id` of `session` (as `zellij prompt notify` does):

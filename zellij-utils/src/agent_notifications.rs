@@ -167,7 +167,7 @@ impl Sound {
 /// What to do on a trigger.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct Actions {
-    /// A desktop (OS) notification, shown by the Zellij app
+    /// A desktop (OS) notification, shown by the Zellij app or by a client in a terminal
     pub desktop: bool,
     pub sound: Option<Sound>,
     /// The tab blinks until someone looks at it
@@ -354,7 +354,7 @@ pub fn flag_label(name: &str) -> &'static str {
 /// What each action does, for the page's help line.
 pub fn flag_help(name: &str) -> &'static str {
     match name {
-        "desktop" => "a desktop notification (from the Zellij app; clicking it goes to the pane)",
+        "desktop" => "a desktop notification; clicking it brings up Zellij, at the pane",
         "blink_tab" => "the tab blinks until you look at it",
         "flash_tab" => "the tab flashes once, as for a bell",
         "flash_pane" => "the pane's frame flashes once",

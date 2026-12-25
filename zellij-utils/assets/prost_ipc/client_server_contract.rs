@@ -5044,7 +5044,7 @@ impl MirrorCloseReason {
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ServerToClientMsg {
-    #[prost(oneof="server_to_client_msg::Message", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28")]
+    #[prost(oneof="server_to_client_msg::Message", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29")]
     pub message: ::core::option::Option<server_to_client_msg::Message>,
 }
 /// Nested message and enum types in `ServerToClientMsg`.
@@ -5106,6 +5106,8 @@ pub mod server_to_client_msg {
         PasteFromClipboard(super::PasteFromClipboardMsg),
         #[prost(message, tag="28")]
         SessionEvent(super::SessionEventMsg),
+        #[prost(message, tag="29")]
+        DesktopNotification(super::DesktopNotificationMsg),
     }
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
@@ -5262,6 +5264,24 @@ pub struct SubscribedPaneClosedMsg {
 pub struct SessionEventMsg {
     #[prost(string, tag="1")]
     pub json: ::prost::alloc::string::String,
+}
+/// A desktop notification about a terminal pane, to show on the client's desktop. Without content:
+/// take the one of this pane away.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct DesktopNotificationMsg {
+    #[prost(uint32, tag="1")]
+    pub terminal_id: u32,
+    #[prost(message, optional, tag="2")]
+    pub content: ::core::option::Option<DesktopNotificationContent>,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct DesktopNotificationContent {
+    #[prost(string, tag="1")]
+    pub title: ::prost::alloc::string::String,
+    #[prost(string, tag="2")]
+    pub body: ::prost::alloc::string::String,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

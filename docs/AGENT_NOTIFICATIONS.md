@@ -39,7 +39,7 @@ Changing it gives it rules of its own, starting from what it does now. Changes a
 
 | Name | What |
 | --- | --- |
-| `desktop` | a desktop notification, from the Zellij app; clicking it goes to the pane. Only for `needs_you`, `done` and `failed` |
+| `desktop` | a desktop notification; clicking it goes to the pane, see below. Only for `needs_you`, `done` and `failed` |
 | `sound="<name>"` | a sound Zellij makes itself: `ding`, `chime`, `pop`, `knock`, `bell`, `success`, `error`, `alert`, `tick` or `soft` |
 | `blink_tab` | the tab blinks until you look at it |
 | `flash_tab` | the tab flashes once, as for a bell |
@@ -55,6 +55,23 @@ The sounds and the speech play on the machine the session runs on.
 
 While you look at the pane (it is focused, and so is the terminal window), only the command runs.
 `when_focused true` does the rest too.
+
+## Desktop notifications
+
+The Zellij app (`zellij terminal`) shows them while it runs, for every session.
+
+Without it, on Windows, the client in a terminal (Windows Terminal, a console window...) shows
+them. Clicking one:
+
+1. brings the window of that terminal to the front;
+2. selects Zellij's tab, in Windows Terminal;
+3. goes to the agent's tab and pane.
+
+A notification goes away when you look at the pane, when the agent goes on, and when the client
+detaches. A detached session, or one attached only over SSH, shows none. If a tab of Windows
+Terminal is split, or has a name you gave it, its tab is not selected.
+
+On Linux and macOS only the app shows them; the `terminal` action works in any terminal.
 
 ## Which rules apply
 

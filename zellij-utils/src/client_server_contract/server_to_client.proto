@@ -32,6 +32,7 @@ message ServerToClientMsg {
     ServerPaneMirrorMsg pane_mirror = 26;
     PasteFromClipboardMsg paste_from_clipboard = 27;
     SessionEventMsg session_event = 28;
+    DesktopNotificationMsg desktop_notification = 29;
   }
   reserved 11;
 }
@@ -136,6 +137,18 @@ message SubscribedPaneClosedMsg {
 
 message SessionEventMsg {
   string json = 1;
+}
+
+// A desktop notification about a terminal pane, to show on the client's desktop. Without content:
+// take the one of this pane away.
+message DesktopNotificationMsg {
+  uint32 terminal_id = 1;
+  optional DesktopNotificationContent content = 2;
+}
+
+message DesktopNotificationContent {
+  string title = 1;
+  string body = 2;
 }
 
 message ForwardQueryToHostMsg {

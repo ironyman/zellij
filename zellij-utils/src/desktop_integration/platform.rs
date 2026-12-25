@@ -117,6 +117,12 @@ pub fn forget_app() -> Vec<String> {
     windows_desktop::forget_app()
 }
 
+/// Gives Zellij's app id its name and icon, for its notifications.
+#[cfg(windows)]
+pub fn register_app() -> anyhow::Result<()> {
+    windows_desktop::register_app()
+}
+
 pub fn launcher_repair_offer() -> Option<crate::desktop_integration::RepairOffer> {
     platform::repair_offer(&load())
 }
@@ -1728,6 +1734,37 @@ mod windows_desktop {
             .join("\n")
     }
 
+    /// Gives Zellij's app id the name and icon that Windows shows on toasts and in the
+    /// notification settings. An unpackaged app has no manifest to carry them, so they live in
+    /// the registry; `IconUri` is read as an image file, so it points at a PNG and not at the
+    /// executable.
+    pub fn register_app() -> Result<()> {
+        let distribution = crate::distribution::distribution();
+        let icon = crate::desktop_integration::windows_app_icon_path(
+            &crate::consts::ZELLIJ_CACHE_DIR,
+            distribution.name,
+        );
+        if let Some(parent) = icon.parent() {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("failed to create {:?}", parent))?;
+        }
+        std::fs::write(&icon, crate::desktop_integration::ICON_PNG)
+            .with_context(|| format!("failed to write {:?}", icon))?;
+        let key = crate::desktop_integration::windows_app_id_key(distribution.name);
+        for (name, value) in app_registration(distribution.display_name, &icon) {
+            registry::set_string(registry::Root::CurrentUser, &key, name, &value)?;
+        }
+        Ok(())
+    }
+
+    /// Windows reads `IconUri` as an image file, so it points at a PNG and not at the executable.
+    fn app_registration(display_name: &str, icon: &Path) -> [(&'static str, String); 2] {
+        [
+            ("DisplayName", display_name.to_owned()),
+            ("IconUri", icon.display().to_string()),
+        ]
+    }
+
     /// Removes what the app sets up for itself whenever it starts: the name and icon Windows
     /// shows on its toasts, and its taskbar jump list. They come back if the app runs again.
     pub fn forget_app() -> Vec<String> {
@@ -2210,6 +2247,31 @@ mod windows_desktop {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn the_app_id_is_registered_under_the_classes_key_for_unpackaged_apps() {
+            assert_eq!(
+                crate::desktop_integration::windows_app_id_key("zellij"),
+                r"Software\Classes\AppUserModelId\zellij.terminal"
+            );
+        }
+
+        #[test]
+        fn the_registration_names_the_app_and_points_at_its_icon_in_the_cache() {
+            let cache = Path::new(r"C:\Users\me\AppData\Local\Zellij\cache");
+            let icon = crate::desktop_integration::windows_app_icon_path(cache, "zellij");
+            assert_eq!(icon, cache.join("zellij.png"));
+            assert_eq!(
+                app_registration("Zellij", &icon),
+                [
+                    ("DisplayName", "Zellij".to_owned()),
+                    (
+                        "IconUri",
+                        r"C:\Users\me\AppData\Local\Zellij\cache\zellij.png".to_owned()
+                    ),
+                ]
+            );
+        }
 
         #[test]
         fn the_copy_folder_is_added_at_the_end_of_the_path_once() {

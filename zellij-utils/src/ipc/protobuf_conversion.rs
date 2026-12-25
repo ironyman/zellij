@@ -8,11 +8,12 @@ use crate::{
         AttachClientMsg, AttachWatcherClientMsg, BackgroundColorMsg, CliPipeOutputMsg,
         ClientExitedMsg, ClientPaneMirrorMsg, ClientToServerMsg as ProtoClientToServerMsg,
         ClipboardPasteSupportMsg, ColorRegistersMsg, ConfigFileUpdatedMsg, ConnStatusMsg,
-        ConnectedMsg, DesktopNotificationResponseMsg, DetachSessionMsg, EmitNestedSessionFrameMsg,
-        ExitMsg, ExitReason as ProtoExitReason, FirstClientConnectedMsg, FontFamiliesMsg,
-        ForegroundColorMsg, ForwardQueryToHostMsg, ForwardedReplyFromHostMsg,
-        HostProgramStatus as ProtoHostProgramStatus, HostProgramStatusMsg,
-        HostTerminalFocusChangedMsg, HostTerminalThemeChangedMsg,
+        ConnectedMsg, DesktopNotificationContent as ProtoDesktopNotificationContent,
+        DesktopNotificationMsg, DesktopNotificationResponseMsg, DetachSessionMsg,
+        EmitNestedSessionFrameMsg, ExitMsg, ExitReason as ProtoExitReason, FirstClientConnectedMsg,
+        FontFamiliesMsg, ForegroundColorMsg, ForwardQueryToHostMsg, ForwardedReplyFromHostMsg,
+        HostProgramStatus as ProtoHostProgramStatus,
+        HostProgramStatusMsg, HostTerminalFocusChangedMsg, HostTerminalThemeChangedMsg,
         HostTerminalThemeIndication as ProtoHostTerminalThemeIndication, HostThemeModeMsg,
         InputMode as ProtoInputMode, KeyMsg, KillSessionMsg, KittyGraphicsSupportMsg,
         KittyZlibSupportMsg, LayoutMetadata as ProtoLayoutMetadata, LogErrorMsg, LogMsg,
@@ -669,6 +670,16 @@ impl From<ServerToClientMsg> for ProtoServerToClientMsg {
             ServerToClientMsg::SessionEvent { json } => {
                 server_to_client_msg::Message::SessionEvent(SessionEventMsg { json })
             },
+            ServerToClientMsg::DesktopNotification {
+                terminal_id,
+                content,
+            } => server_to_client_msg::Message::DesktopNotification(DesktopNotificationMsg {
+                terminal_id,
+                content: content.map(|content| ProtoDesktopNotificationContent {
+                    title: content.title,
+                    body: content.body,
+                }),
+            }),
         };
 
         ProtoServerToClientMsg {
@@ -972,6 +983,17 @@ impl TryFrom<ProtoServerToClientMsg> for ServerToClientMsg {
             },
             Some(server_to_client_msg::Message::SessionEvent(msg)) => {
                 Ok(ServerToClientMsg::SessionEvent { json: msg.json })
+            },
+            Some(server_to_client_msg::Message::DesktopNotification(msg)) => {
+                Ok(ServerToClientMsg::DesktopNotification {
+                    terminal_id: msg.terminal_id,
+                    content: msg
+                        .content
+                        .map(|content| crate::ipc::DesktopNotificationContent {
+                            title: content.title,
+                            body: content.body,
+                        }),
+                })
             },
             None => Err(anyhow!("Empty ServerToClientMsg message")),
         }
