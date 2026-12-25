@@ -88,6 +88,9 @@ pub struct TiledPanes {
     session_is_mirrored: bool,
     active_panes: ActivePanes,
     pane_frame_style: PaneFrameStyle,
+    // a pane dragged by its title, drawn over the others (see tab/tiled_drag.rs), and its
+    // z-index
+    lifted_pane: Option<(PaneId, usize)>,
     panes_to_hide: PanesToHide,
     fullscreen_is_active: Option<PaneId>,
     fullscreen_covers_ui: Rc<RefCell<bool>>,
@@ -147,6 +150,7 @@ impl TiledPanes {
             session_is_mirrored,
             active_panes: ActivePanes::new(&os_api),
             pane_frame_style,
+            lifted_pane: None,
             panes_to_hide: PanesToHide::default(),
             fullscreen_is_active: None,
             fullscreen_covers_ui,
@@ -640,6 +644,18 @@ impl TiledPanes {
             })
             .map(|(pane_id, _pane)| *pane_id)
             .collect()
+    }
+    /// Draws a pane over the others at a z-index (eg. dragged by its title), or none.
+    pub fn set_lifted_pane(&mut self, lifted: Option<(PaneId, usize)>) {
+        self.lifted_pane = lifted;
+    }
+    /// Whether each pane draws a frame all around it.
+    pub fn draws_full_frames(&self) -> bool {
+        self.pane_frame_style.draws_full_frames()
+    }
+    /// Whether the panes have a title row (in a frame, or alone).
+    pub fn draws_pane_titles(&self) -> bool {
+        self.pane_frame_style.draws_full_frames() || self.pane_frame_style.draws_titles()
     }
     pub fn resize_pty_all_panes(&mut self) -> Result<()> {
         for pane in self.panes.values_mut() {
@@ -1415,13 +1431,17 @@ impl TiledPanes {
                     None
                 };
                 let pane_has_guest_modal = pane.has_guest_modal_for_any_client();
+                let z_index = self
+                    .lifted_pane
+                    .filter(|(lifted, _)| *lifted == pane.pid())
+                    .map(|(_, z_index)| z_index);
                 let mut pane_contents_and_ui = PaneContentsAndUi::new(
                     pane,
                     output,
                     self.style,
                     &active_panes,
                     multiple_users_exist_in_session,
-                    None,
+                    z_index,
                     pane_is_stacked_under,
                     pane_is_stacked_over,
                     should_draw_pane_frames,
@@ -1498,14 +1518,17 @@ impl TiledPanes {
                                 .or_insert_with(|| {
                                     Boundaries::new(boundaries_viewport, fallback_line_style)
                                 });
-                        pane_contents_and_ui.render_pane_boundaries(
-                            *client_id,
-                            client_mode,
-                            boundaries,
-                            self.session_is_mirrored,
-                            pane_is_on_top_of_stack,
-                            pane_is_on_bottom_of_stack,
-                        );
+                        // (a lifted pane has a frame of its own, see tiled_drag.rs)
+                        if z_index.is_none() {
+                            pane_contents_and_ui.render_pane_boundaries(
+                                *client_id,
+                                client_mode,
+                                boundaries,
+                                self.session_is_mirrored,
+                                pane_is_on_top_of_stack,
+                                pane_is_on_bottom_of_stack,
+                            );
+                        }
                     } else {
                         let boundaries =
                             client_id_to_boundaries
@@ -1513,14 +1536,17 @@ impl TiledPanes {
                                 .or_insert_with(|| {
                                     Boundaries::new(boundaries_viewport, fallback_line_style)
                                 });
-                        pane_contents_and_ui.render_pane_boundaries(
-                            *client_id,
-                            client_mode,
-                            boundaries,
-                            self.session_is_mirrored,
-                            pane_is_on_top_of_stack,
-                            pane_is_on_bottom_of_stack,
-                        );
+                        // (a lifted pane has a frame of its own, see tiled_drag.rs)
+                        if z_index.is_none() {
+                            pane_contents_and_ui.render_pane_boundaries(
+                                *client_id,
+                                client_mode,
+                                boundaries,
+                                self.session_is_mirrored,
+                                pane_is_on_top_of_stack,
+                                pane_is_on_bottom_of_stack,
+                            );
+                        }
                     }
                     pane_contents_and_ui.render_terminal_title_if_needed(
                         *client_id,
@@ -2650,7 +2676,7 @@ impl TiledPanes {
 
         self.swap_pane_positions(pane_id, new_position_id);
     }
-    fn swap_pane_positions(&mut self, pane_id: PaneId, other_pane_id: PaneId) {
+    pub fn swap_pane_positions(&mut self, pane_id: PaneId, other_pane_id: PaneId) {
         let Some((prev_geom, prev_geom_override)) = self
             .panes
             .get(&pane_id)

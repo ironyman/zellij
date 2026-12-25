@@ -1010,6 +1010,8 @@ pub enum ScreenInstruction {
     /// Moves the border between two docked panes along `DockSide` (the first's index along the
     /// dock), the second starting at the line (or column) given: dragged with the mouse
     ResizeDockSplit(DockSide, usize, usize),
+    /// The next frame of the panes' animation (see tab/tiled_drag.rs).
+    AnimationTick,
     /// Undocks the pane dragged away from its dock with the mouse, floating it at (column, line)
     UndockPaneAt(PaneId, usize, usize, ClientId),
     // (dragged with the mouse: see `Screen::dock_pane_at` and `Screen::move_in_dock`)
@@ -1662,6 +1664,7 @@ impl From<&ScreenInstruction> for ScreenContext {
             ScreenInstruction::ToggleDock(..) => ScreenContext::ToggleDock,
             ScreenInstruction::ResizeDock(..) => ScreenContext::ResizeDock,
             ScreenInstruction::ResizeDockSplit(..) => ScreenContext::ResizeDockSplit,
+            ScreenInstruction::AnimationTick => ScreenContext::AnimationTick,
             ScreenInstruction::UndockPaneAt(..) => ScreenContext::UndockPaneAt,
             ScreenInstruction::DockPaneAt(..) => ScreenContext::DockPaneAt,
             ScreenInstruction::MoveInDock(..) => ScreenContext::MoveInDock,
@@ -12232,6 +12235,21 @@ pub(crate) fn screen_thread_main(
         // here we start caching resizes, so that we'll send them in bulk at the end of each event
         // when this cache is Dropped, for more information, see the comments in PtyWriter
         let _resize_cache = ResizeCache::new(thread_senders.clone());
+        // (a panes' animation going on jumps to its end before anything that may change the
+        // layout: the panes' sizes would be the ones drawn)
+        if !matches!(
+            event,
+            ScreenInstruction::PtyBytes(..)
+                | ScreenInstruction::PluginBytes(..)
+                | ScreenInstruction::Render
+                | ScreenInstruction::RenderToClients
+                | ScreenInstruction::AnimationTick
+                | ScreenInstruction::MouseEvent(..)
+        ) {
+            for tab in screen.tabs.values_mut() {
+                tab.finish_layout_animation();
+            }
+        }
         if screen.pending_session_card.is_some()
             && !matches!(event, ScreenInstruction::OpenSessionCard(..))
             && !screen.tabs.is_empty()
@@ -16682,6 +16700,13 @@ pub(crate) fn screen_thread_main(
             },
             ScreenInstruction::ResizeDockSplit(side, boundary, at) => {
                 screen.resize_dock_split(side, boundary, at);
+                screen.render(None)?;
+            },
+            ScreenInstruction::AnimationTick => {
+                // (after the last frame too: the panes drawn in their places)
+                for tab in screen.tabs.values_mut() {
+                    tab.progress_layout_animation();
+                }
                 screen.render(None)?;
             },
             ScreenInstruction::UndockPaneAt(pane_id, column, line, client_id) => {

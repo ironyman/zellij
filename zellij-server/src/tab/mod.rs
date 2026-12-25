@@ -9,6 +9,7 @@ mod mouse_handler;
 pub use mouse_handler::set_plugin_right_clicks;
 mod popup;
 mod swap_layouts;
+mod tiled_drag;
 
 use crate::panes::detected_paths::{self, DetectedPath, HintOutcome};
 use crate::plugins::PluginId;
@@ -539,6 +540,12 @@ pub(crate) struct Tab {
     mouse_hover_pane_id: HashMap<ClientId, PaneId>,
     mouse_press_owner: HashMap<ClientId, mouse_handler::MousePressOwner>,
     pane_drawings: HashMap<ClientId, mouse_handler::PaneDrawing>,
+    // a tiled pane pressed on its title and dragged, and the panes going to their places after
+    // it was let go (see `tiled_drag`)
+    tiled_drag: Option<tiled_drag::TiledDrag>,
+    layout_animation: Option<tiled_drag::LayoutAnimation>,
+    // the layer of the floating panes' stack a lifted pane is drawn in, as last rendered
+    lifted_layer: Option<usize>,
     mouse_click_tracker: HashMap<ClientId, mouse_handler::MouseClickRecord>,
     dimmed_clients: HashSet<ClientId>,
     plugin_hover_pane_id: HashMap<ClientId, PaneId>,
@@ -1531,6 +1538,9 @@ impl Tab {
             mouse_hover_pane_id: HashMap::new(),
             mouse_press_owner: HashMap::new(),
             pane_drawings: HashMap::new(),
+            tiled_drag: None,
+            layout_animation: None,
+            lifted_layer: None,
             mouse_click_tracker: HashMap::new(),
             plugin_hover_pane_id: HashMap::new(),
             popup_hover_plugin_id: HashMap::new(),
@@ -6350,6 +6360,27 @@ impl Tab {
                 }
             }
         }
+        // (a tiled pane dragged by its title: over everything but the popups, whatever is under
+        // it cropped, see tiled_drag.rs)
+        let lifted = self.lifted_rect().map(|(pane_id, rect)| {
+            let mut geom = PaneGeom::default();
+            geom.x = rect.x;
+            geom.y = rect.y;
+            geom.cols.set_inner(rect.cols);
+            geom.rows.set_inner(rect.rows);
+            (pane_id, geom)
+        });
+        self.lifted_layer = None;
+        let mut lifted_pane = None;
+        if let Some((pane_id, geom)) = lifted {
+            let stack =
+                floating_panes_stack.get_or_insert_with(|| FloatingPanesStack { layers: vec![] });
+            let layer = stack.layers.len();
+            stack.layers.push(geom);
+            self.lifted_layer = Some(layer);
+            lifted_pane = Some((pane_id, layer + 1));
+        }
+        self.tiled_panes.set_lifted_pane(lifted_pane);
         output.add_clients(
             &connected_clients,
             self.link_handler.clone(),
@@ -6357,6 +6388,11 @@ impl Tab {
         );
         self.set_popup_covers(output);
         let display_will_be_cleared = self.should_clear_display_before_rendering;
+        if client_id_override.is_none() {
+            // (panes between two places leave bits of the screen to nobody: blank under them)
+            self.render_under_layout_animation(output)
+                .with_context(err_context)?;
+        }
 
         let current_pane_group: HashMap<ClientId, Vec<PaneId>> =
             { self.current_pane_group.borrow().clone_inner() };
@@ -6403,6 +6439,7 @@ impl Tab {
         if client_id_override.is_none() {
             self.render_pane_drawings(output)
                 .with_context(err_context)?;
+            self.render_tiled_drag(output).with_context(err_context)?;
         }
         if render_overlaid_panes {
             self.render_overlaid_panes(output, first_overlaid_z_index, client_id_override)
@@ -7537,6 +7574,21 @@ impl Tab {
         }
         Ok(())
     }
+    /// Takes tiled pane `id` out, its neighbors growing into its place: the docks are out
+    /// meanwhile, else a docked pane beside it, as tall (or wide) as it, would be the one to
+    /// take its place (and, as docks keep their sizes, leave a hole).
+    fn remove_tiled_pane(&mut self, id: PaneId) -> Option<Box<dyn Pane>> {
+        let docked = self
+            .tiled_panes
+            .get_pane(id)
+            .map(|pane| pane.docked().is_some())
+            .unwrap_or(false);
+        if docked {
+            self.tiled_panes.remove_pane(id)
+        } else {
+            self.without_docks(|tab| tab.tiled_panes.remove_pane(id))
+        }
+    }
     pub fn close_pane(
         &mut self,
         id: PaneId,
@@ -7626,7 +7678,7 @@ impl Tab {
             if self.tiled_panes.fullscreen_is_active() {
                 self.tiled_panes.unset_fullscreen();
             }
-            let closed_pane = self.tiled_panes.remove_pane(id);
+            let closed_pane = self.remove_tiled_pane(id);
             self.set_force_render();
             self.tiled_panes.set_force_render();
             if self.auto_layout && !self.swap_layouts.is_tiled_damaged() {
@@ -7716,7 +7768,7 @@ impl Tab {
             if self.tiled_panes.fullscreen_is_active() {
                 self.tiled_panes.unset_fullscreen();
             }
-            let mut closed_pane = self.tiled_panes.remove_pane(id);
+            let mut closed_pane = self.remove_tiled_pane(id);
             self.set_force_render();
             self.tiled_panes.set_force_render();
             if self.auto_layout && !self.swap_layouts.is_tiled_damaged() {

@@ -21329,8 +21329,795 @@ fn mouse_click_through_sends_click_to_a_pinned_pane_while_floating_panes_are_hid
     pty_instruction_bus.exit();
     let output = pty_instruction_bus.clone_output();
     assert!(
-        output.iter().any(|written| written.starts_with("\u{1b}[<0;")),
+        output
+            .iter()
+            .any(|written| written.starts_with("\u{1b}[<0;")),
         "Expected the click to reach the pinned pane, got: {:?}",
         output
     );
+}
+
+/// Two panes side by side (1 on the left, 2 on the right), for moving tiled panes by their title.
+fn tab_with_two_panes_side_by_side() -> Tab {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut tab = create_new_tab(size, ModeInfo::default());
+    tab.new_pane(
+        PaneId::Terminal(2),
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::default(),
+        Some(1),
+        None,
+    )
+    .unwrap();
+    tab
+}
+
+fn place_of(tab: &Tab, id: u32) -> (usize, usize, usize, usize) {
+    let geom = tab
+        .get_pane_with_id(PaneId::Terminal(id))
+        .unwrap()
+        .position_and_size();
+    (geom.x, geom.y, geom.cols.as_usize(), geom.rows.as_usize())
+}
+
+fn drag_title(tab: &mut Tab, from: Position, through: &[Position]) {
+    tab.handle_mouse_event(&MouseEvent::new_left_press_event(from), 1)
+        .unwrap();
+    for position in through {
+        tab.handle_mouse_event(&MouseEvent::new_left_motion_event(*position), 1)
+            .unwrap();
+    }
+    let last = *through.last().unwrap_or(&from);
+    tab.handle_mouse_event(&MouseEvent::new_left_release_event(last), 1)
+        .unwrap();
+}
+
+#[test]
+fn a_tiled_pane_dropped_on_another_s_title_swaps_places_with_it() {
+    let mut tab = tab_with_two_panes_side_by_side();
+    let (left, right) = (place_of(&tab, 1), place_of(&tab, 2));
+    assert!(left.0 < right.0);
+    drag_title(
+        &mut tab,
+        Position::new(0, 10),
+        &[Position::new(3, 40), Position::new(0, right.0 as u16 + 10)],
+    );
+    assert_eq!(place_of(&tab, 1), right);
+    assert_eq!(place_of(&tab, 2), left);
+    // (drawn from where they were, going to their places)
+    let drawn = |tab: &Tab, id: u32| {
+        let geom = tab
+            .get_pane_with_id(PaneId::Terminal(id))
+            .unwrap()
+            .current_geom();
+        (geom.x, geom.y, geom.cols.as_usize(), geom.rows.as_usize())
+    };
+    assert_eq!(drawn(&tab, 2), right);
+    assert_ne!(drawn(&tab, 1), right);
+    tab.finish_layout_animation();
+    assert_eq!((drawn(&tab, 1), drawn(&tab, 2)), (right, left));
+    // (it is the focused one)
+    assert_eq!(tab.get_active_pane_id(1), Some(PaneId::Terminal(1)));
+}
+
+#[test]
+fn a_tiled_pane_dropped_low_on_another_goes_under_it_and_its_place_is_taken_over() {
+    let mut tab = tab_with_two_panes_side_by_side();
+    let right = place_of(&tab, 2);
+    drag_title(
+        &mut tab,
+        Position::new(0, 10),
+        &[Position::new(18, right.0 as u16 + 20)],
+    );
+    let (dropped, other) = (place_of(&tab, 1), place_of(&tab, 2));
+    // the other takes the whole width, the dropped one is under it
+    assert_eq!(other.0, 0);
+    assert_eq!(other.2, 121);
+    assert_eq!(dropped.0, 0);
+    assert_eq!(dropped.2, 121);
+    assert!(dropped.1 > other.1, "{:?} {:?}", dropped, other);
+}
+
+#[test]
+fn a_tiled_pane_dropped_on_the_left_of_another_goes_left_of_it() {
+    let mut tab = tab_with_two_panes_side_by_side();
+    // (the right one dragged onto the left edge of the left one)
+    let right = place_of(&tab, 2);
+    drag_title(
+        &mut tab,
+        Position::new(0, right.0 as u16 + 10),
+        &[Position::new(10, 2)],
+    );
+    let (dropped, other) = (place_of(&tab, 2), place_of(&tab, 1));
+    assert_eq!(dropped.0, 0);
+    assert!(other.0 > dropped.0);
+    assert_eq!(dropped.2 + other.2, 121);
+}
+
+#[test]
+fn a_click_on_a_tiled_pane_s_title_focuses_it_and_moves_nothing() {
+    let mut tab = tab_with_two_panes_side_by_side();
+    let (left, right) = (place_of(&tab, 1), place_of(&tab, 2));
+    assert_eq!(tab.get_active_pane_id(1), Some(PaneId::Terminal(2)));
+    drag_title(&mut tab, Position::new(0, 10), &[]);
+    assert_eq!(tab.get_active_pane_id(1), Some(PaneId::Terminal(1)));
+    assert_eq!((place_of(&tab, 1), place_of(&tab, 2)), (left, right));
+}
+
+#[test]
+fn a_tiled_pane_let_go_back_in_its_place_stays_and_is_drawn_there_once_the_animation_ends() {
+    let mut tab = tab_with_two_panes_side_by_side();
+    let (left, right) = (place_of(&tab, 1), place_of(&tab, 2));
+    let mut output = Output::default();
+    tab.handle_mouse_event(&MouseEvent::new_left_press_event(Position::new(0, 10)), 1)
+        .unwrap();
+    tab.handle_mouse_event(&MouseEvent::new_left_motion_event(Position::new(5, 70)), 1)
+        .unwrap();
+    // (lifted: drawn where it was dragged, kept on the screen - it is as tall as the tab - with
+    // its empty place and where it would go)
+    let lifted = tab
+        .get_pane_with_id(PaneId::Terminal(1))
+        .unwrap()
+        .current_geom();
+    assert_eq!((lifted.x, lifted.y), (60, 0));
+    tab.render(&mut output, None).unwrap();
+    let drawn = output
+        .serialize()
+        .unwrap()
+        .get(&1)
+        .unwrap()
+        .ansi()
+        .to_owned();
+    let snapshot = take_snapshot(&drawn, 20, 121, Palette::default());
+    // (its empty place outlined; where it would go - the right one split at its top - outlined
+    // over the lifted pane)
+    assert!(snapshot.contains('┆'), "{}", snapshot);
+    assert!(snapshot.contains('┏'), "{}", snapshot);
+    // (and a frame all around it, though it had no border on the left nor at the bottom: here
+    // next to the outline of where it would go)
+    let rows: Vec<&str> = snapshot.lines().collect();
+    assert!(rows[0].contains("┌┏"), "{}", snapshot);
+    assert!(
+        rows[1..19].iter().all(|row| row.contains("│┃")),
+        "{}",
+        snapshot
+    );
+    assert!(rows[19].contains("└┗"), "{}", snapshot);
+    tab.handle_mouse_event(&MouseEvent::new_left_release_event(Position::new(8, 12)), 1)
+        .unwrap();
+    assert_eq!((place_of(&tab, 1), place_of(&tab, 2)), (left, right));
+    tab.finish_layout_animation();
+    let pane = tab.get_pane_with_id(PaneId::Terminal(1)).unwrap();
+    assert_eq!(pane.current_geom(), pane.position_and_size());
+}
+
+#[test]
+fn a_floating_pane_pushed_into_a_dock_s_border_is_not_docked_until_the_screen_s_edge() {
+    use crate::panes::{DockPlaceholderPane, FIRST_DOCK_PLACEHOLDER_ID};
+    use zellij_utils::data::DockSide;
+    use zellij_utils::pane_size::PaneGeom;
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut tab = create_new_tab(size, ModeInfo::default());
+    let placeholder = DockPlaceholderPane::new(
+        PaneId::Plugin(FIRST_DOCK_PLACEHOLDER_ID),
+        DockSide::Right,
+        PaneGeom::default(),
+    );
+    assert!(tab
+        .add_to_dock(DockSide::Right, 30, Box::new(placeholder))
+        .is_ok());
+    tab.toggle_floating_panes(Some(1), None, None).unwrap();
+    tab.new_pane(
+        PaneId::Terminal(2),
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::default(),
+        Some(1),
+        None,
+    )
+    .unwrap();
+    let geom = tab
+        .get_pane_with_id(PaneId::Terminal(2))
+        .unwrap()
+        .position_and_size();
+    let viewport_right = { tab.viewport.borrow().x + tab.viewport.borrow().cols };
+    assert!(viewport_right < 121);
+    // (pressed on its frame, pushed past the dock's border but well short of the screen's edge)
+    let press = Position::new(geom.y as i32, (geom.x + 5) as u16);
+    let past_the_dock_border = viewport_right - (geom.x + geom.cols.as_usize()) + 5;
+    let pushed = Position::new(geom.y as i32, (geom.x + 5 + past_the_dock_border) as u16);
+    tab.handle_mouse_event(&MouseEvent::new_left_press_event(press), 1)
+        .unwrap();
+    tab.handle_mouse_event(&MouseEvent::new_left_motion_event(pushed), 1)
+        .unwrap();
+    assert!(
+        tab.dock_mouse_gesture.is_none(),
+        "docked at the dock's border: {:?}",
+        tab.dock_mouse_gesture
+    );
+    tab.handle_mouse_event(&MouseEvent::new_left_release_event(pushed), 1)
+        .unwrap();
+}
+
+fn geom_of(tab: &Tab, id: u32) -> zellij_utils::pane_size::PaneGeom {
+    tab.get_pane_with_id(PaneId::Terminal(id))
+        .unwrap()
+        .position_and_size()
+}
+
+#[test]
+fn dragging_where_four_panes_meet_resizes_all_of_them() {
+    let size = Size {
+        cols: 120,
+        rows: 20,
+    };
+    let client_id = 1;
+    let mut tab = create_new_tab(size, ModeInfo::default());
+    tab.vertical_split(PaneId::Terminal(2), None, client_id, None, None)
+        .unwrap();
+    tab.horizontal_split(PaneId::Terminal(3), None, client_id, None, None)
+        .unwrap();
+    tab.focus_pane_with_id(PaneId::Terminal(1), false, true, client_id)
+        .unwrap();
+    tab.horizontal_split(PaneId::Terminal(4), None, client_id, None, None)
+        .unwrap();
+    let before: Vec<_> = (1..=4).map(|id| geom_of(&tab, id)).collect();
+    let (top_left, top_right) = (&before[0], &before[1]);
+    assert_eq!(
+        top_left.y + top_left.rows.as_usize(),
+        top_right.y + top_right.rows.as_usize(),
+        "a grid: {:?}",
+        before
+    );
+    let line = (top_left.y + top_left.rows.as_usize() - 1) as i32;
+    let column = (top_left.x + top_left.cols.as_usize() - 1) as u16;
+    drag_from(
+        &mut tab,
+        Position::new(line, column),
+        Position::new(line + 2, column + 6),
+    );
+    let after: Vec<_> = (1..=4).map(|id| geom_of(&tab, id)).collect();
+    let bottom = |g: &zellij_utils::pane_size::PaneGeom| g.y + g.rows.as_usize();
+    let right = |g: &zellij_utils::pane_size::PaneGeom| g.x + g.cols.as_usize();
+    assert!(
+        right(&after[0]) > right(&before[0]),
+        "{:?} -> {:?}",
+        before,
+        after
+    );
+    assert!(
+        right(&after[3]) > right(&before[3]),
+        "{:?} -> {:?}",
+        before,
+        after
+    );
+    assert!(
+        bottom(&after[0]) > bottom(&before[0]),
+        "{:?} -> {:?}",
+        before,
+        after
+    );
+    assert!(
+        bottom(&after[1]) > bottom(&before[1]),
+        "{:?} -> {:?}",
+        before,
+        after
+    );
+    // (still a grid)
+    assert_eq!(right(&after[0]), right(&after[3]), "{:?}", after);
+    assert_eq!(bottom(&after[0]), bottom(&after[1]), "{:?}", after);
+}
+
+#[test]
+fn dragging_where_a_dock_s_border_meets_a_tiled_border_resizes_both() {
+    use crate::panes::{DockPlaceholderPane, FIRST_DOCK_PLACEHOLDER_ID};
+    use zellij_utils::data::DockSide;
+    use zellij_utils::pane_size::PaneGeom;
+    let size = Size {
+        cols: 120,
+        rows: 20,
+    };
+    let client_id = 1;
+    let mut tab = create_new_tab(size, ModeInfo::default());
+    let placeholder = DockPlaceholderPane::new(
+        PaneId::Plugin(FIRST_DOCK_PLACEHOLDER_ID),
+        DockSide::Left,
+        PaneGeom::default(),
+    );
+    assert!(tab
+        .add_to_dock(DockSide::Left, 30, Box::new(placeholder))
+        .is_ok());
+    tab.focus_pane_with_id(PaneId::Terminal(1), false, true, client_id)
+        .unwrap();
+    tab.horizontal_split(PaneId::Terminal(2), None, client_id, None, None)
+        .unwrap();
+    let dock_before = tab.tiled_panes.dock_size(DockSide::Left).unwrap();
+    let top = geom_of(&tab, 1);
+    let line = (top.y + top.rows.as_usize() - 1) as i32;
+    // (the dock's border: the column left of the tiled panes)
+    let column = (top.x - 1) as u16;
+    let (start, end) = (
+        Position::new(line, column),
+        Position::new(line + 2, column + 5),
+    );
+    tab.handle_mouse_event(&MouseEvent::new_left_press_event(start), client_id)
+        .unwrap();
+    tab.handle_mouse_event(&MouseEvent::new_left_motion_event(end), client_id)
+        .unwrap();
+    // (the dock is resized by the screen: what was asked of it)
+    let asked = match tab.dock_mouse_gesture {
+        Some(crate::tab::mouse_handler::DockMouseGesture::Resize { last_size, .. }) => last_size,
+        other => panic!("not resizing the dock: {:?}", other),
+    };
+    tab.handle_mouse_event(&MouseEvent::new_left_release_event(end), client_id)
+        .unwrap();
+    let top_after = geom_of(&tab, 1);
+    assert_eq!(asked, dock_before + 5, "the dock follows");
+    assert!(
+        top_after.y + top_after.rows.as_usize() > top.y + top.rows.as_usize(),
+        "the tiled border follows: {:?} -> {:?}",
+        top,
+        top_after
+    );
+}
+
+fn tab_with_two_panes_one_above_the_other() -> Tab {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut tab = create_new_tab(size, ModeInfo::default());
+    tab.horizontal_split(PaneId::Terminal(2), None, 1, None, None)
+        .unwrap();
+    tab
+}
+
+#[test]
+fn a_pane_dropped_on_the_left_of_the_pane_under_it_goes_beside_it() {
+    let mut tab = tab_with_two_panes_one_above_the_other();
+    let (top, bottom) = (place_of(&tab, 1), place_of(&tab, 2));
+    assert_eq!((top.0, bottom.0), (0, 0), "one above the other");
+    let on_the_left = Position::new((bottom.1 + bottom.3 / 2) as i32, 3);
+    drag_title(
+        &mut tab,
+        Position::new(top.1 as i32, 4),
+        &[Position::new(5, 10), on_the_left],
+    );
+    let (moved, other) = (place_of(&tab, 1), place_of(&tab, 2));
+    assert_eq!(moved.0, 0, "{:?} {:?}", moved, other);
+    assert!(other.0 > 0, "side by side: {:?} {:?}", moved, other);
+    assert_eq!((moved.1, other.1), (0, 0), "{:?} {:?}", moved, other);
+}
+
+#[test]
+fn a_pane_dropped_low_on_the_pane_under_it_goes_under_it() {
+    let mut tab = tab_with_two_panes_one_above_the_other();
+    let (top, bottom) = (place_of(&tab, 1), place_of(&tab, 2));
+    let low = Position::new((bottom.1 + bottom.3 - 2) as i32, 60);
+    drag_title(
+        &mut tab,
+        Position::new(top.1 as i32, 4),
+        &[Position::new(5, 40), low],
+    );
+    let (moved, other) = (place_of(&tab, 1), place_of(&tab, 2));
+    assert!(
+        moved.1 > other.1,
+        "the two switched: {:?} {:?}",
+        moved,
+        other
+    );
+    assert_eq!((moved.2, other.2), (121, 121), "{:?} {:?}", moved, other);
+}
+
+#[test]
+fn dragging_where_a_dock_s_split_meets_its_border_and_a_tiled_split_resizes_all() {
+    use crate::panes::{DockPlaceholderPane, FIRST_DOCK_PLACEHOLDER_ID};
+    use zellij_utils::data::DockSide;
+    use zellij_utils::pane_size::PaneGeom;
+    let size = Size {
+        cols: 120,
+        rows: 20,
+    };
+    let client_id = 1;
+    let mut tab = create_new_tab(size, ModeInfo::default());
+    for id in [FIRST_DOCK_PLACEHOLDER_ID, FIRST_DOCK_PLACEHOLDER_ID + 1] {
+        let placeholder =
+            DockPlaceholderPane::new(PaneId::Plugin(id), DockSide::Left, PaneGeom::default());
+        assert!(tab
+            .add_to_dock(DockSide::Left, 30, Box::new(placeholder))
+            .is_ok());
+    }
+    tab.focus_pane_with_id(PaneId::Terminal(1), false, true, client_id)
+        .unwrap();
+    tab.horizontal_split(PaneId::Terminal(2), None, client_id, None, None)
+        .unwrap();
+    let docked_top = tab
+        .get_pane_with_id(PaneId::Plugin(FIRST_DOCK_PLACEHOLDER_ID))
+        .unwrap()
+        .position_and_size();
+    let top = geom_of(&tab, 1);
+    let line = (docked_top.y + docked_top.rows.as_usize() - 1) as i32;
+    assert!(
+        (line - (top.y + top.rows.as_usize() - 1) as i32).abs() <= 1,
+        "a cross: {:?} {:?}",
+        docked_top,
+        top
+    );
+    let column = (top.x - 1) as u16;
+    let (start, end) = (
+        Position::new(line, column),
+        Position::new(line + 2, column + 5),
+    );
+    tab.handle_mouse_event(&MouseEvent::new_left_press_event(start), client_id)
+        .unwrap();
+    tab.handle_mouse_event(&MouseEvent::new_left_motion_event(end), client_id)
+        .unwrap();
+    // (the dock and its split are resized by the screen: what was asked of it)
+    match tab.dock_mouse_gesture {
+        Some(crate::tab::mouse_handler::DockMouseGesture::Split {
+            start_at,
+            last_at,
+            dock: Some((start_size, size)),
+            ..
+        }) => {
+            assert_eq!(last_at, start_at + 2, "the dock's split follows");
+            assert_eq!(size, start_size + 5, "the dock follows");
+        },
+        other => panic!("not resizing the dock and its split: {:?}", other),
+    }
+    tab.handle_mouse_event(&MouseEvent::new_left_release_event(end), client_id)
+        .unwrap();
+    let top_after = geom_of(&tab, 1);
+    assert!(
+        top_after.y + top_after.rows.as_usize() > top.y + top.rows.as_usize(),
+        "the tiled border follows: {:?} -> {:?}",
+        top,
+        top_after
+    );
+}
+
+#[test]
+fn a_pane_is_dragged_by_its_title_while_a_floating_pane_is_shown_elsewhere() {
+    let mut tab = tab_with_two_panes_one_above_the_other();
+    tab.toggle_floating_panes(Some(1), None, None).unwrap();
+    tab.new_pane(
+        PaneId::Terminal(3),
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::default(),
+        Some(1),
+        None,
+    )
+    .unwrap();
+    assert!(tab.are_floating_panes_visible());
+    let (top, bottom) = (place_of(&tab, 1), place_of(&tab, 2));
+    let low = Position::new((bottom.1 + bottom.3 - 2) as i32, 60);
+    drag_title(
+        &mut tab,
+        Position::new(top.1 as i32, 5),
+        &[Position::new(5, 40), low],
+    );
+    let (moved, other) = (place_of(&tab, 1), place_of(&tab, 2));
+    assert!(
+        moved.1 > other.1,
+        "the two switched: {:?} {:?}",
+        moved,
+        other
+    );
+}
+
+#[test]
+fn a_dragged_border_between_tiled_panes_stays_under_the_pointer() {
+    for (cols, rows) in [(213, 55), (177, 45), (251, 61)] {
+        let size = Size { cols, rows };
+        let client_id = 1;
+        let mut tab = create_new_tab(size, ModeInfo::default());
+        tab.horizontal_split(PaneId::Terminal(2), None, client_id, None, None)
+            .unwrap();
+        let top = geom_of(&tab, 1);
+        // (the border: the top pane's last row)
+        let border = |tab: &Tab| {
+            let top = geom_of(tab, 1);
+            (top.y + top.rows.as_usize() - 1) as i32
+        };
+        let start = border(&tab);
+        assert_eq!(start, (top.y + top.rows.as_usize() - 1) as i32);
+        tab.handle_mouse_event(
+            &MouseEvent::new_left_press_event(Position::new(start, 30)),
+            client_id,
+        )
+        .unwrap();
+        let mut missed = vec![];
+        let path: Vec<i32> = (1..=8)
+            .map(|d| start - d)
+            .chain((-7..=14).map(|d| start + d))
+            .collect();
+        for line in path {
+            tab.handle_mouse_event(
+                &MouseEvent::new_left_motion_event(Position::new(line, 30)),
+                client_id,
+            )
+            .unwrap();
+            if border(&tab) != line {
+                missed.push((line, border(&tab)));
+            }
+        }
+        tab.handle_mouse_event(
+            &MouseEvent::new_left_release_event(Position::new(start + 14, 30)),
+            client_id,
+        )
+        .unwrap();
+        // (a cell behind now and then is rounding; never more, and caught up at once)
+        assert!(
+            missed.iter().all(|(line, at)| (line - at).abs() <= 1),
+            "{}x{}: pointer, border: {:?}",
+            cols,
+            rows,
+            missed
+        );
+        assert_eq!(border(&tab), start + 14, "{}x{}: {:?}", cols, rows, missed);
+    }
+}
+
+#[test]
+fn a_divider_dragged_with_a_wavering_pointer_moves_only_its_own_way() {
+    for docked in [false, true] {
+        let size = Size {
+            cols: 120,
+            rows: 30,
+        };
+        let client_id = 1;
+        let mut tab = create_new_tab(size, ModeInfo::default());
+        if docked {
+            with_a_left_dock(&mut tab);
+        }
+        tab.vertical_split(PaneId::Terminal(2), None, client_id, None, None)
+            .unwrap();
+        let left = geom_of(&tab, 1);
+        let border = (left.x + left.cols.as_usize() - 1) as u16;
+        let line = 12;
+        tab.handle_mouse_event(
+            &MouseEvent::new_left_press_event(Position::new(line, border)),
+            client_id,
+        )
+        .unwrap();
+        // (sideways, the pointer going up and down as it does)
+        for (step, wobble) in [(1, 2), (2, -3), (3, 4), (4, -1), (5, 5), (6, 0)] {
+            tab.handle_mouse_event(
+                &MouseEvent::new_left_motion_event(Position::new(line + wobble, border + step)),
+                client_id,
+            )
+            .unwrap();
+            let now = geom_of(&tab, 1);
+            assert_eq!(
+                (now.y, now.rows.as_usize()),
+                (left.y, left.rows.as_usize()),
+                "only sideways: {:?}",
+                now
+            );
+            assert_eq!(now.x + now.cols.as_usize() - 1, (border + step) as usize);
+        }
+        tab.handle_mouse_event(
+            &MouseEvent::new_left_release_event(Position::new(line, border + 6)),
+            client_id,
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn one_side_of_a_cross_s_line_dragged_away_from_the_cross_moves_only_that_side() {
+    for docked in [false, true] {
+        let size = Size {
+            cols: 120,
+            rows: 30,
+        };
+        let client_id = 1;
+        let mut tab = create_new_tab(size, ModeInfo::default());
+        if docked {
+            with_a_left_dock(&mut tab);
+        }
+        tab.vertical_split(PaneId::Terminal(2), None, client_id, None, None)
+            .unwrap();
+        tab.horizontal_split(PaneId::Terminal(3), None, client_id, None, None)
+            .unwrap();
+        tab.focus_pane_with_id(PaneId::Terminal(1), false, true, client_id)
+            .unwrap();
+        tab.horizontal_split(PaneId::Terminal(4), None, client_id, None, None)
+            .unwrap();
+        let before: Vec<_> = (1..=4).map(|id| geom_of(&tab, id)).collect();
+        let top_left = &before[0];
+        let line = (top_left.y + top_left.rows.as_usize() - 1) as i32;
+        // (the left part of the line, well away from the cross)
+        let column = (top_left.x + top_left.cols.as_usize() / 3) as u16;
+        drag_from(
+            &mut tab,
+            Position::new(line, column),
+            Position::new(line + 3, column + 2),
+        );
+        let after: Vec<_> = (1..=4).map(|id| geom_of(&tab, id)).collect();
+        let bottom = |g: &zellij_utils::pane_size::PaneGeom| g.y + g.rows.as_usize();
+        assert_eq!(bottom(&after[0]), bottom(&before[0]) + 3, "{:?}", after);
+        assert_eq!(after[1], before[1], "the right side stays: {:?}", after);
+        assert_eq!(after[2], before[2], "the right side stays: {:?}", after);
+        assert_eq!(
+            after[0].cols.as_usize(),
+            before[0].cols.as_usize(),
+            "the vertical line stays: {:?}",
+            after
+        );
+    }
+}
+
+fn with_a_left_dock(tab: &mut Tab) {
+    use crate::panes::{DockPlaceholderPane, FIRST_DOCK_PLACEHOLDER_ID};
+    use zellij_utils::data::DockSide;
+    use zellij_utils::pane_size::PaneGeom;
+    let placeholder = DockPlaceholderPane::new(
+        PaneId::Plugin(FIRST_DOCK_PLACEHOLDER_ID),
+        DockSide::Left,
+        PaneGeom::default(),
+    );
+    assert!(tab
+        .add_to_dock(DockSide::Left, 28, Box::new(placeholder))
+        .is_ok());
+    tab.focus_pane_with_id(PaneId::Terminal(1), false, true, 1)
+        .unwrap();
+}
+
+#[test]
+fn a_title_row_pressed_away_from_the_title_resizes_rather_than_moves() {
+    let mut tab = tab_with_two_panes_one_above_the_other();
+    let (top, bottom) = (place_of(&tab, 1), place_of(&tab, 2));
+    // (the lower pane's title row, far from its title: the border above it)
+    drag_from(
+        &mut tab,
+        Position::new(bottom.1 as i32, 100),
+        Position::new(bottom.1 as i32 - 3, 100),
+    );
+    let (top_after, bottom_after) = (place_of(&tab, 1), place_of(&tab, 2));
+    assert!(tab.tiled_drag.is_none());
+    assert_eq!(top_after.3 + 3, top.3, "{:?} -> {:?}", top, top_after);
+    assert_eq!(
+        bottom_after.1 + 3,
+        bottom.1,
+        "{:?} -> {:?}",
+        bottom,
+        bottom_after
+    );
+}
+
+#[test]
+fn a_pane_dropped_beside_one_too_narrow_to_split_swaps_with_it() {
+    let mut tab = tab_with_two_panes_side_by_side();
+    // (the right one made as narrow as it goes)
+    let right = place_of(&tab, 2);
+    drag_from(
+        &mut tab,
+        Position::new(5, (right.0 - 1) as u16),
+        Position::new(5, 116),
+    );
+    let (left, right) = (place_of(&tab, 1), place_of(&tab, 2));
+    assert!(right.2 < 10, "narrow: {:?}", right);
+    // (dropped on its right half)
+    drag_title(
+        &mut tab,
+        Position::new(0, 4),
+        &[
+            Position::new(5, 30),
+            Position::new(10, right.0 as u16 + right.2 as u16 - 2),
+        ],
+    );
+    let (moved, other) = (place_of(&tab, 1), place_of(&tab, 2));
+    assert_eq!(
+        (moved.0, other.0),
+        (other.0.max(moved.0), 0),
+        "swapped: {:?} {:?}",
+        moved,
+        other
+    );
+    assert_eq!(
+        (moved.2, other.2),
+        (right.2, left.2),
+        "swapped: {:?} {:?}",
+        moved,
+        other
+    );
+}
+
+#[test]
+fn the_lower_pane_dropped_high_on_the_upper_one_goes_above_it_beside_a_dock() {
+    for docked in [false, true] {
+        let size = Size { cols: 86, rows: 46 };
+        let mut tab = create_new_tab(size, ModeInfo::default());
+        tab.horizontal_split(PaneId::Terminal(2), None, 1, None, None)
+            .unwrap();
+        if docked {
+            // (two docked panes, the lower one beside the lower pane, as tall as it)
+            use zellij_utils::data::DockSide;
+            for id in [3, 4] {
+                tab.vertical_split(PaneId::Terminal(id), None, 1, None, None)
+                    .unwrap();
+            }
+            for id in [3, 4] {
+                let pane = tab.extract_pane(PaneId::Terminal(id), true).unwrap();
+                assert!(tab.add_to_dock(DockSide::Left, 28, pane).is_ok());
+            }
+            let lower_docked = geom_of_pane(&tab, PaneId::Terminal(4));
+            let bottom = place_of(&tab, 2);
+            assert_eq!(
+                (lower_docked.y, lower_docked.rows.as_usize()),
+                (bottom.1, bottom.3),
+                "beside it"
+            );
+        }
+        let (top, bottom) = (place_of(&tab, 1), place_of(&tab, 2));
+        assert_eq!(top.0, bottom.0, "one above the other ({})", docked);
+        let middle = (top.0 + top.2 / 2) as u16;
+        drag_title(
+            &mut tab,
+            Position::new(bottom.1 as i32, (bottom.0 + 4) as u16),
+            &[
+                Position::new(bottom.1 as i32 - 4, middle),
+                Position::new((top.1 + top.3 / 4) as i32, middle),
+            ],
+        );
+        let (upper, lower) = (place_of(&tab, 2), place_of(&tab, 1));
+        assert!(
+            upper.1 < lower.1,
+            "the dropped one above ({}): {:?} {:?}",
+            docked,
+            upper,
+            lower
+        );
+    }
+}
+
+fn geom_of_pane(tab: &Tab, pane_id: PaneId) -> zellij_utils::pane_size::PaneGeom {
+    tab.tiled_panes
+        .get_pane(pane_id)
+        .map(|pane| pane.position_and_size())
+        .expect("the pane")
+}
+
+#[test]
+fn a_pane_closed_beside_a_docked_pane_as_tall_as_it_leaves_no_hole() {
+    use zellij_utils::data::DockSide;
+    let size = Size { cols: 86, rows: 46 };
+    let mut tab = create_new_tab(size, ModeInfo::default());
+    tab.horizontal_split(PaneId::Terminal(2), None, 1, None, None)
+        .unwrap();
+    for id in [3, 4] {
+        tab.vertical_split(PaneId::Terminal(id), None, 1, None, None)
+            .unwrap();
+    }
+    for id in [3, 4] {
+        let pane = tab.extract_pane(PaneId::Terminal(id), true).unwrap();
+        assert!(tab.add_to_dock(DockSide::Left, 28, pane).is_ok());
+    }
+    let (docked_above, docked_below) = (place_of(&tab, 3), place_of(&tab, 4));
+    assert_eq!(place_of(&tab, 2).1, docked_below.1, "beside it");
+    tab.close_pane(PaneId::Terminal(2), false, None);
+    let top = place_of(&tab, 1);
+    assert_eq!(
+        (top.1, top.3),
+        (0, 46),
+        "the pane above takes its place: {:?}",
+        top
+    );
+    assert_eq!(place_of(&tab, 3), docked_above);
+    assert_eq!(place_of(&tab, 4), docked_below, "the dock stays as it was");
 }
