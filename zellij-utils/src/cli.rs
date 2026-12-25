@@ -1152,6 +1152,17 @@ pub enum Sessions {
         create_background: bool,
     },
 
+    /// Resurrect the session that exited last (with -i, pick one from those that exited)
+    Restore {
+        /// Pick the session to resurrect from a list of the exited sessions, with a preview
+        #[clap(short, long)]
+        interactive: bool,
+
+        /// Immediately run all the resurrected session's commands on startup
+        #[clap(short, long)]
+        force_run_commands: bool,
+    },
+
     /// Watch a session (read-only)
     #[clap(visible_alias = "w")]
     Watch {

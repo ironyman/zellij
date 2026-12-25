@@ -29,6 +29,7 @@ zellij-utils = { workspace = true }
 zellij-remote = { path = "zellij-remote/" }
 anyhow = { workspace = true }
 clap = { workspace = true }
+crossterm = { workspace = true, features = ["events"] }
 dialoguer = { workspace = true }
 humantime = { workspace = true }
 interprocess = { workspace = true }

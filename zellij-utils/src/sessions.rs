@@ -223,6 +223,43 @@ pub fn get_resurrectable_sessions() -> Vec<(String, Duration)> {
     }
 }
 
+/// The sessions that exited and can be resurrected, the one that exited last first, with when
+/// each exited: when its folder last changed (a running session's metadata file in it is removed
+/// as it exits), or else when its layout was last saved.
+pub fn exited_sessions() -> Vec<(String, SystemTime)> {
+    let running: std::collections::HashSet<String> = get_sessions()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    let Ok(folders) = fs::read_dir(&*ZELLIJ_SESSION_INFO_CACHE_DIR) else {
+        return vec![];
+    };
+    let names_by_id = session_index::session_names_by_id();
+    let mut sessions: Vec<(String, SystemTime)> = folders
+        .filter_map(|entry| entry.ok())
+        .filter_map(|entry| {
+            let folder = entry.path();
+            let id = entry.file_name().to_string_lossy().into_owned();
+            if !folder.is_dir() || crate::consts::is_app_socket_name(&id) {
+                return None;
+            }
+            let layout = fs::metadata(session_layout_cache_file_name(
+                &folder.display().to_string(),
+            ))
+            .ok()?;
+            let exited = fs::metadata(&folder)
+                .and_then(|m| m.modified())
+                .or_else(|_| layout.modified())
+                .ok()?;
+            let name = session_name(&names_by_id, id);
+            (!running.contains(&name)).then_some((name, exited))
+        })
+        .collect();
+    sessions.sort_by(|a, b| b.1.cmp(&a.1));
+    sessions
+}
+
 pub fn get_resurrectable_session_names() -> Vec<String> {
     match fs::read_dir(&*ZELLIJ_SESSION_INFO_CACHE_DIR) {
         Ok(files_in_session_info_folder) => {

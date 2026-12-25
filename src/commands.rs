@@ -132,6 +132,33 @@ pub(crate) fn kill_session(target_session: &Option<String>) {
     }
 }
 
+/// `zellij restore`: resurrects the session that exited last, or (`interactive`) the one picked
+/// from those that exited.
+pub(crate) fn restore_session(mut opts: CliArgs, interactive: bool, force_run_commands: bool) {
+    let sessions = zellij_utils::sessions::exited_sessions();
+    if sessions.is_empty() {
+        eprintln!("No exited session to restore.");
+        process::exit(1);
+    }
+    let session_name = if interactive {
+        match crate::restore_picker::pick_session(sessions) {
+            Some(name) => name,
+            None => process::exit(0),
+        }
+    } else {
+        sessions[0].0.clone()
+    };
+    opts.command = Some(Command::Sessions(Sessions::Attach {
+        args: AttachArgs {
+            session_name: Some(session_name),
+            force_run_commands,
+            ..AttachArgs::default()
+        },
+        create_background: false,
+    }));
+    start_client(opts);
+}
+
 pub(crate) fn delete_session(target_session: &Option<String>, force: bool) {
     match target_session {
         Some(target_session) => {

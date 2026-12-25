@@ -4,6 +4,7 @@ pub mod commands;
 mod double_click;
 #[cfg(target_os = "macos")]
 mod macos_app;
+mod restore_picker;
 #[cfg(test)]
 mod tests;
 
@@ -382,6 +383,12 @@ fn main() {
     })) = opts.command
     {
         commands::delete_session(target_session, force);
+    } else if let Some(Command::Sessions(Sessions::Restore {
+        interactive,
+        force_run_commands,
+    })) = opts.command
+    {
+        commands::restore_session(opts.clone(), interactive, force_run_commands);
     } else if let Some(path) = opts.server {
         commands::start_server(path, opts.debug);
     } else if opts.layout.is_some() || opts.layout_string.is_some() {

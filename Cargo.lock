@@ -6762,6 +6762,7 @@ version = "0.47.0"
 dependencies = [
  "anyhow",
  "clap",
+ "crossterm",
  "dialoguer",
  "embed-resource",
  "humantime",
