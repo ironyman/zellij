@@ -732,6 +732,8 @@ impl MouseHandler {
                                     tab.floating_panes
                                         .start_moving_pane_with_mouse(pane_id, event.position);
                                     tab.floating_drag_start = Some((pane_id, event.position, geom));
+                                    tab.floating_overshoot = (0, 0);
+                                    tab.floating_pushed.clear();
                                 }
                             }
                             return Ok(Some(MouseEffect::state_changed()));
@@ -1187,7 +1189,7 @@ impl MouseHandler {
 
     /// Where among the panes docked along `side` (but `dragged`) a pane let go at `position`
     /// goes: before the first whose middle is past the pointer.
-    fn dock_index_at(
+    pub(super) fn dock_index_at(
         tab: &Tab,
         side: DockSide,
         position: &Position,
@@ -3033,6 +3035,8 @@ impl MouseHandler {
             .floating_panes
             .move_pane_with_mouse_from_anywhere(position, search_selectable)
         {
+            tab.floating_overshoot = (0, 0);
+            tab.floating_pushed.clear();
             tab.floating_drag_start =
                 tab.floating_panes
                     .pane_being_moved_with_mouse()
@@ -3054,30 +3058,40 @@ impl MouseHandler {
         position: Position,
         client_id: ClientId,
     ) -> Result<MouseEffect> {
-        // pushed against a side (or the pointer on its edge): docked right away, and dragged on
-        // as a docked pane, which can be pulled out again (see docs/DOCKS.md)
+        // pushed against a side (or the pointer on its edge): where it would be docked along it
+        // is outlined, and it is docked there when let go (see docs/DOCKS.md); it goes on
+        // following the pointer meanwhile
+        let _ = client_id;
         let moved_pane_id = tab.floating_panes.pane_being_moved_with_mouse();
-        if let Some(pane_id) = moved_pane_id {
-            let side = Self::dock_edge_pushed_into(tab, moved_pane_id, &position)
-                .or_else(|| Self::dock_edge_at(tab, &position));
-            if let Some(side) = side {
-                tab.floating_panes.forget_pane_being_moved_with_mouse();
-                tab.floating_drag_start = None;
-                Self::send_dock_pane(tab, side, pane_id, &position, client_id);
-                tab.dock_mouse_gesture = Some(DockMouseGesture::Drag {
-                    pane_id,
-                    side,
-                    start: position,
-                });
-                return Ok(MouseEffect::state_changed());
-            }
-        }
         let search_selectable = false;
-        if tab
+        let moved = tab
             .floating_panes
-            .move_pane_with_mouse(position, search_selectable)
-        {
+            .move_pane_with_mouse(position, search_selectable);
+        if moved {
             tab.swap_layouts.set_is_floating_damaged();
+        }
+        Self::reanchor_floating_drag(tab, moved_pane_id, &position);
+        let target = moved_pane_id.and_then(|pane_id| {
+            let pushed = Self::dock_edges_pushed_into(tab, moved_pane_id, &position);
+            // (a side newly pushed against takes over from the one outlined; else that one,
+            // while it is still pushed against)
+            let current = tab
+                .floating_dock_target
+                .filter(|(id, _, _)| *id == pane_id)
+                .map(|(_, side, _)| side);
+            let before = std::mem::replace(&mut tab.floating_pushed, pushed.clone());
+            let side = pushed
+                .iter()
+                .copied()
+                .find(|side| !before.contains(side))
+                .or_else(|| current.filter(|side| pushed.contains(side)))
+                .or_else(|| pushed.first().copied())
+                .or_else(|| Self::dock_edge_at(tab, &position));
+            side.map(|side| (pane_id, side, position))
+        });
+        let target_changed = target != tab.floating_dock_target;
+        tab.floating_dock_target = target;
+        if moved || target_changed {
             tab.set_force_render();
             Ok(MouseEffect::state_changed())
         } else {
@@ -3092,7 +3106,21 @@ impl MouseHandler {
     ) -> Result<MouseEffect> {
         let err_context = || "failed to stop moving floating pane";
         let moved_pane_id = tab.floating_panes.pane_being_moved_with_mouse();
-        let pushed_into = Self::dock_edge_pushed_into(tab, moved_pane_id, &position);
+        // (where the outline was, as it was drawn; else, let go without a motion first, where
+        // it is pushed to now)
+        let outlined = tab
+            .floating_dock_target
+            .take()
+            .filter(|(id, _, _)| Some(*id) == moved_pane_id)
+            .map(|(_, side, _)| side);
+        if outlined.is_some() {
+            tab.set_force_render();
+        }
+        let pushed_into = outlined.or_else(|| {
+            Self::dock_edges_pushed_into(tab, moved_pane_id, &position)
+                .first()
+                .copied()
+        });
         tab.floating_drag_start = None;
         let never_moved = tab.floating_panes.stop_moving_pane_with_mouse(position);
         if let (false, Some(pane_id), Some(side)) = (
@@ -3124,28 +3152,70 @@ impl MouseHandler {
     /// at the edge of the area floating panes can be in, and the pointer went on past the edge of
     /// the screen's panes (two columns, or a row at the bottom), the docks shown there included:
     /// pushed into a dock's border, it isn't docked yet.
-    fn dock_edge_pushed_into(
+    fn dock_edges_pushed_into(
         tab: &Tab,
         pane_id: Option<PaneId>,
         position: &Position,
-    ) -> Option<DockSide> {
-        let (dragged_id, start, geom) = tab.floating_drag_start?;
+    ) -> Vec<DockSide> {
+        let Some((dragged_id, start, geom)) = tab.floating_drag_start else {
+            return vec![];
+        };
         if Some(dragged_id) != pane_id {
-            return None;
+            return vec![];
         }
         let viewport = tab.tiled_panes.viewport_with_docks();
-        let wanted_x = geom.x as isize + position.column() as isize - start.column() as isize;
-        let wanted_y = geom.y as isize + (position.line() - start.line()) as isize;
+        let (over_x, over_y) = tab.floating_overshoot;
+        let wanted_x =
+            geom.x as isize + position.column() as isize - start.column() as isize + over_x;
+        let wanted_y = geom.y as isize + (position.line() - start.line()) as isize + over_y;
         let (cols, rows) = (geom.cols.as_usize() as isize, geom.rows.as_usize() as isize);
+        let mut sides = vec![];
         if wanted_x <= viewport.x as isize - 2 {
-            Some(DockSide::Left)
+            sides.push(DockSide::Left);
         } else if wanted_x + cols >= (viewport.x + viewport.cols) as isize + 2 {
-            Some(DockSide::Right)
-        } else if wanted_y + rows >= (viewport.y + viewport.rows) as isize + 1 {
-            Some(DockSide::Bottom)
-        } else {
-            None
+            sides.push(DockSide::Right);
         }
+        if wanted_y + rows >= (viewport.y + viewport.rows) as isize + 1 {
+            sides.push(DockSide::Bottom);
+        }
+        sides
+    }
+
+    /// After a motion of the dragged floating pane: how far the pointer went past where the pane
+    /// could go. Along an axis the pane moved on, only this motion's (so coming back off an edge
+    /// it was pushed against ends that push at once); along one it stayed on (eg. against the
+    /// edge), added to what it was.
+    fn reanchor_floating_drag(tab: &mut Tab, pane_id: Option<PaneId>, position: &Position) {
+        let Some((dragged_id, start, geom)) = tab.floating_drag_start else {
+            return;
+        };
+        if Some(dragged_id) != pane_id {
+            return;
+        }
+        let Some(now) = tab
+            .floating_panes
+            .get_pane(dragged_id)
+            .map(|pane| pane.position_and_size())
+        else {
+            return;
+        };
+        let pointer_x = position.column() as isize - start.column() as isize;
+        let pointer_y = (position.line() - start.line()) as isize;
+        let pane_x = now.x as isize - geom.x as isize;
+        let pane_y = now.y as isize - geom.y as isize;
+        let (over_x, over_y) = tab.floating_overshoot;
+        let over = |over: isize, pointer: isize, pane: isize| {
+            if pane != 0 {
+                pointer - pane
+            } else {
+                over + pointer
+            }
+        };
+        tab.floating_overshoot = (
+            over(over_x, pointer_x, pane_x),
+            over(over_y, pointer_y, pane_y),
+        );
+        tab.floating_drag_start = Some((dragged_id, *position, now));
     }
 
     /// The edge of the screen `position` is on that panes can be docked along (the left, right

@@ -53,9 +53,11 @@ The command palette lists them all ("Dock pane on the left", "Show or hide the r
 - Dragging a floating pane by its frame and pushing it against the left, right or bottom side
   of the screen (the pane stops and the pointer goes on two more columns, or a row at the
   bottom, past that edge of the screen's panes, a dock already shown there included), or the
-  pointer reaching that edge of the screen, docks it along that side right away, while it is
-  still dragged. Pushed into a dock's border, it isn't docked yet. Pulling a docked pane out of its dock by its title undocks it right away too;
-  it goes on following the pointer as a floating pane (and can be pushed into another side).
+  pointer reaching that edge of the screen, outlines where it would be docked along that side
+  (its share of the dock there, or a new dock), and it is docked there when let go; until then
+  it goes on following the pointer as a floating pane. Pushed into a dock's border, it isn't
+  docked. Pulling a docked pane out of its dock by its title undocks it right away; it goes on
+  following the pointer as a floating pane (and can be pushed into another side).
 - While a border or a pane is dragged, the motions that pile up are skipped to the latest one,
   so the panes don't go on resizing after the mouse stops.
 - Dragging a docked pane by its title: let go outside the dock and it floats there; let go on

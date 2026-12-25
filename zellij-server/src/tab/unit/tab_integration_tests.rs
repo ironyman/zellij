@@ -22121,3 +22121,181 @@ fn a_pane_closed_beside_a_docked_pane_as_tall_as_it_leaves_no_hole() {
     assert_eq!(place_of(&tab, 3), docked_above);
     assert_eq!(place_of(&tab, 4), docked_below, "the dock stays as it was");
 }
+
+#[test]
+fn a_floating_pane_dragged_to_an_edge_shows_where_it_would_dock_and_docks_when_let_go() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut tab = create_new_tab(size, ModeInfo::default());
+    tab.toggle_floating_panes(Some(1), None, None).unwrap();
+    tab.new_pane(
+        PaneId::Terminal(2),
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::default(),
+        Some(1),
+        None,
+    )
+    .unwrap();
+    let geom = geom_of(&tab, 2);
+    let press = Position::new(geom.y as i32, (geom.x + 5) as u16);
+    tab.handle_mouse_event(&MouseEvent::new_left_press_event(press), 1)
+        .unwrap();
+    // (to the screen's left edge: no dock yet, the pane still under the pointer, floating)
+    let at_the_edge = Position::new(geom.y as i32, 0);
+    tab.handle_mouse_event(&MouseEvent::new_left_motion_event(at_the_edge), 1)
+        .unwrap();
+    assert!(tab.dock_mouse_gesture.is_none(), "not docked while dragged");
+    assert_eq!(
+        tab.floating_panes.pane_being_moved_with_mouse(),
+        Some(PaneId::Terminal(2)),
+        "still dragged, floating"
+    );
+    let moved = geom_of(&tab, 2);
+    assert!(moved.x < geom.x, "it followed the pointer: {:?}", moved);
+    let outline = tab
+        .floating_dock_target_rect()
+        .expect("where it would dock");
+    assert_eq!((outline.x, outline.y), (0, 0), "{:?}", outline);
+    assert_eq!(outline.rows, 20);
+    assert!(outline.cols <= 121 / 3, "{:?}", outline);
+    // (back away from the edge: nothing outlined)
+    let away = Position::new(geom.y as i32, (geom.x + 3) as u16);
+    tab.handle_mouse_event(&MouseEvent::new_left_motion_event(away), 1)
+        .unwrap();
+    assert!(tab.floating_dock_target_rect().is_none());
+    tab.handle_mouse_event(&MouseEvent::new_left_motion_event(at_the_edge), 1)
+        .unwrap();
+    tab.handle_mouse_event(&MouseEvent::new_left_release_event(at_the_edge), 1)
+        .unwrap();
+    assert!(tab.floating_dock_target_rect().is_none(), "let go");
+}
+
+#[test]
+fn a_floating_pane_brought_back_off_an_edge_or_pushed_into_another_changes_where_it_would_dock() {
+    use zellij_utils::data::DockSide;
+    let size = Size {
+        cols: 121,
+        rows: 40,
+    };
+    let mut tab = create_new_tab(size, ModeInfo::default());
+    tab.toggle_floating_panes(Some(1), None, None).unwrap();
+    tab.new_pane(
+        PaneId::Terminal(2),
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::default(),
+        Some(1),
+        None,
+    )
+    .unwrap();
+    let geom = geom_of(&tab, 2);
+    let (x, y) = (geom.x, geom.y);
+    let (right, bottom) = (x + geom.cols.as_usize(), y + geom.rows.as_usize());
+    let viewport = *tab.viewport.borrow();
+    let to_right_edge = viewport.x + viewport.cols - right;
+    let to_bottom_edge = viewport.y + viewport.rows - bottom;
+    let press = Position::new(y as i32 + 1, (x + 5) as u16);
+    tab.handle_mouse_event(
+        &MouseEvent::new_left_press_event(Position::new(y as i32, (x + 5) as u16)),
+        1,
+    )
+    .unwrap();
+    let at = |line: usize, column: usize| Position::new(line as i32, column as u16);
+    let motion = |tab: &mut Tab, position: Position| {
+        tab.handle_mouse_event(&MouseEvent::new_left_motion_event(position), 1)
+            .unwrap();
+    };
+    let side = |tab: &Tab| tab.floating_dock_target.map(|(_, side, _)| side);
+    let _ = press;
+    // (pushed against the right edge: the pane stops, the pointer goes 6 further)
+    let pushed_column = x + 5 + to_right_edge + 6;
+    assert!(pushed_column + 1 < 121, "short of the screen's edge");
+    motion(&mut tab, at(y, x + 5 + to_right_edge));
+    motion(&mut tab, at(y, pushed_column));
+    assert_eq!(side(&tab), Some(DockSide::Right));
+    // (back 3: the point grabbed is still 3 short of the pointer, so the pane stays against
+    // the edge, pushed)
+    motion(&mut tab, at(y, pushed_column - 3));
+    assert_eq!(side(&tab), Some(DockSide::Right));
+    // (back past where it was grabbed: the pane leaves the edge, so nothing would be docked)
+    motion(&mut tab, at(y, pushed_column - 8));
+    let now = geom_of(&tab, 2);
+    assert!(
+        now.x + now.cols.as_usize() < viewport.x + viewport.cols,
+        "off the edge: {:?}",
+        now
+    );
+    assert_eq!(side(&tab), None, "the outline goes with it");
+    // (pushed right again, then down past the bottom: the bottom takes over)
+    motion(&mut tab, at(y, pushed_column + 6));
+    assert_eq!(side(&tab), Some(DockSide::Right));
+    let pushed_line = y + to_bottom_edge + 3;
+    assert!(pushed_line + 1 < 40, "short of the screen's edge");
+    motion(&mut tab, at(y + to_bottom_edge, pushed_column + 6));
+    motion(&mut tab, at(pushed_line, pushed_column + 6));
+    assert_eq!(side(&tab), Some(DockSide::Bottom));
+    // (pushed on further down, and further right: the bottom stays, the last newly pushed)
+    motion(&mut tab, at(pushed_line + 1, pushed_column + 7));
+    assert_eq!(side(&tab), Some(DockSide::Bottom), "doesn't flip back");
+    tab.handle_mouse_event(
+        &MouseEvent::new_left_release_event(at(pushed_line, pushed_column + 6)),
+        1,
+    )
+    .unwrap();
+    assert_eq!(side(&tab), None);
+}
+
+#[test]
+fn the_point_a_floating_pane_is_grabbed_by_stays_under_the_pointer() {
+    let size = Size {
+        cols: 121,
+        rows: 40,
+    };
+    let mut tab = create_new_tab(size, ModeInfo::default());
+    tab.toggle_floating_panes(Some(1), None, None).unwrap();
+    tab.new_pane(
+        PaneId::Terminal(2),
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::default(),
+        Some(1),
+        None,
+    )
+    .unwrap();
+    let geom = geom_of(&tab, 2);
+    let (grab_x, grab_y) = (geom.x + 7, geom.y);
+    tab.handle_mouse_event(
+        &MouseEvent::new_left_press_event(Position::new(grab_y as i32, grab_x as u16)),
+        1,
+    )
+    .unwrap();
+    // (far past the top-left corner, then into the middle in one jump, as after a lag)
+    for (line, column) in [(0, 0), (0, 1), (2, 0), (20, 60), (5, 3), (15, 40)] {
+        tab.handle_mouse_event(
+            &MouseEvent::new_left_motion_event(Position::new(line, column)),
+            1,
+        )
+        .unwrap();
+    }
+    let now = geom_of(&tab, 2);
+    assert_eq!(
+        (now.x + 7, now.y),
+        (40, 15),
+        "the point grabbed under the pointer: {:?}",
+        now
+    );
+    tab.handle_mouse_event(
+        &MouseEvent::new_left_release_event(Position::new(15, 40)),
+        1,
+    )
+    .unwrap();
+}

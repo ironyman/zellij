@@ -770,6 +770,100 @@ impl Tab {
         };
         Some((pane_id, rect))
     }
+    /// Where the floating pane dragged against an edge would be docked if let go now: its own
+    /// share of the dock there, before the docked pane the pointer is past the middle of (a new
+    /// dock, as wide as the pane up to a third of the tab, if there is none).
+    pub(super) fn floating_dock_target_rect(&self) -> Option<Viewport> {
+        use zellij_utils::data::DockSide;
+        let (pane_id, side, position) = self.floating_dock_target?;
+        if self.floating_panes.pane_being_moved_with_mouse() != Some(pane_id) {
+            return None;
+        }
+        let area = self.tiled_panes.viewport_with_docks();
+        let docked: Vec<Viewport> = self
+            .tiled_panes
+            .dock_pane_ids(side)
+            .iter()
+            .filter_map(|id| self.tiled_panes.get_pane(*id))
+            .map(|pane| viewport_of(&pane.position_and_size()))
+            .collect();
+        let vertical = side.is_vertical();
+        if let (Some(first), Some(last)) = (docked.first(), docked.last()) {
+            let index = super::mouse_handler::MouseHandler::dock_index_at(
+                self,
+                side,
+                &position,
+                Some(pane_id),
+            );
+            let slots = docked.len() + 1;
+            let index = index.min(slots - 1);
+            let (start, end) = if vertical {
+                (first.y, last.y + last.rows)
+            } else {
+                (first.x, last.x + last.cols)
+            };
+            let length = end.saturating_sub(start);
+            let from = start + length * index / slots;
+            let to = start + length * (index + 1) / slots;
+            let rect = if vertical {
+                Viewport {
+                    x: first.x,
+                    y: from,
+                    cols: first.cols,
+                    rows: to - from,
+                }
+            } else {
+                Viewport {
+                    x: from,
+                    y: first.y,
+                    cols: to - from,
+                    rows: first.rows,
+                }
+            };
+            return Some(rect);
+        }
+        let pane = self.floating_panes.get_pane(pane_id)?;
+        let pane_size = if vertical { pane.cols() } else { pane.rows() };
+        let size = pane_size.min(self.room_for_dock(side) / 3).max(1);
+        Some(match side {
+            DockSide::Left => Viewport {
+                x: area.x,
+                y: area.y,
+                cols: size.min(area.cols),
+                rows: area.rows,
+            },
+            DockSide::Right => Viewport {
+                x: area.x + area.cols.saturating_sub(size),
+                y: area.y,
+                cols: size.min(area.cols),
+                rows: area.rows,
+            },
+            DockSide::Bottom => Viewport {
+                x: area.x,
+                y: area.y + area.rows.saturating_sub(size),
+                cols: area.cols,
+                rows: size.min(area.rows),
+            },
+        })
+    }
+    /// The place a dragged floating pane would be docked at (see `floating_dock_target_rect`),
+    /// outlined over everything but the popups.
+    pub(super) fn render_floating_dock_target(&self, output: &mut Output) -> Result<()> {
+        let Some(rect) = self.floating_dock_target_rect() else {
+            return Ok(());
+        };
+        let chunks = target_chunks(&rect, self.style.colors.frame_highlight.base);
+        let over_floating_panes = Some(super::POPUP_Z_INDEX - 1);
+        let clients: Vec<ClientId> = self.connected_clients.borrow().iter().copied().collect();
+        for client_id in clients {
+            output.add_character_chunks_to_client(
+                client_id,
+                chunks.clone(),
+                over_floating_panes,
+            )?;
+        }
+        Ok(())
+    }
     pub(super) fn render_tiled_drag(&self, output: &mut Output) -> Result<()> {
         let Some(drag) = self.tiled_drag.as_ref().filter(|drag| drag.lifted) else {
             return Ok(());

@@ -60,6 +60,9 @@ pub struct FloatingPanes {
     pane_being_moved_with_mouse: Option<(PaneId, Position, Position)>, // (pane-id,
     // initial_position,
     // last_position)
+    // where the pane being moved was when it was grabbed (it goes where the pointer took it from
+    // there)
+    grabbed_at: Option<(usize, usize)>,
     senders: ThreadSenders,
     window_title: Option<String>,
     dimmed_clients: HashSet<ClientId>,
@@ -126,6 +129,7 @@ impl FloatingPanes {
             show_panes: false,
             active_panes: ActivePanes::new(&os_input),
             pane_being_moved_with_mouse: None,
+            grabbed_at: None,
             senders,
             window_title: None,
             dimmed_clients: HashSet::new(),
@@ -1732,6 +1736,14 @@ impl FloatingPanes {
     /// docked pane undocked while it is dragged: it goes on being dragged, floating).
     pub fn start_moving_pane_with_mouse(&mut self, pane_id: PaneId, position: Position) {
         self.pane_being_moved_with_mouse = Some((pane_id, position, position));
+        self.grabbed_at = self.grab_origin(pane_id);
+    }
+    /// Where `pane_id` is, as it is grabbed (see `grabbed_at`).
+    fn grab_origin(&self, pane_id: PaneId) -> Option<(usize, usize)> {
+        self.panes.get(&pane_id).map(|pane| {
+            let geom = pane.position_and_size();
+            (geom.x, geom.y)
+        })
     }
     pub fn set_pane_being_moved_with_mouse(&mut self, pane_id: PaneId, last_position: Position) {
         if let Some((last_pane_id, initial_position)) = self
@@ -1745,6 +1757,7 @@ impl FloatingPanes {
             }
         }
         self.pane_being_moved_with_mouse = Some((pane_id, last_position, last_position));
+        self.grabbed_at = self.grab_origin(pane_id);
     }
     #[cfg(test)]
     pub fn pane_being_moved_with_mouse_id(&self) -> Option<PaneId> {
@@ -1770,8 +1783,23 @@ impl FloatingPanes {
         if click_position == &previous_position {
             return false;
         }
-        let move_x_by = click_position.column() as isize - previous_position.column() as isize;
-        let move_y_by = click_position.line() as isize - previous_position.line() as isize;
+        // (where it was grabbed, moved as far as the pointer went since: the point grabbed
+        // stays under the pointer, whatever motions were skipped or how long it was held
+        // against an edge; else by how far the pointer went since the last motion)
+        let (move_x_by, move_y_by) = match (self.grabbed_at, self.panes.get(&pane_id)) {
+            (Some((grab_x, grab_y)), Some(pane)) => {
+                let geom = pane.position_and_size();
+                let want_x = grab_x as isize + click_position.column() as isize
+                    - _initial_position.column() as isize;
+                let want_y = grab_y as isize + click_position.line() as isize
+                    - _initial_position.line() as isize;
+                (want_x - geom.x as isize, want_y - geom.y as isize)
+            },
+            _ => (
+                click_position.column() as isize - previous_position.column() as isize,
+                click_position.line() as isize - previous_position.line() as isize,
+            ),
+        };
         let mut floating_pane_grid = FloatingPaneGrid::new(
             &mut self.panes,
             &mut self.desired_pane_positions,

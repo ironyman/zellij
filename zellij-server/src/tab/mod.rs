@@ -501,7 +501,16 @@ pub(crate) struct Tab {
     dock_mouse_gesture: Option<mouse_handler::DockMouseGesture>,
     // the floating pane dragged with the mouse: where the drag started and where the pane was
     // then (to tell when it is pushed against an edge, to dock it there)
+    // (since updated at each motion: where the pointer and the pane were at the last one; and
+    // how far the pointer went past where the pane could go, along each axis: how far it is
+    // pushed against an edge)
     floating_drag_start: Option<(PaneId, Position, PaneGeom)>,
+    floating_overshoot: (isize, isize),
+    // the edges it was pushed against at the last motion (one newly pushed against takes over)
+    floating_pushed: Vec<zellij_utils::data::DockSide>,
+    // the edge that floating pane would be docked along if let go now, and where the pointer
+    // is (its place there is outlined, see `render_floating_dock_target`)
+    floating_dock_target: Option<(PaneId, zellij_utils::data::DockSide, Position)>,
     // the client whose press started the selection, resize or move held above
     mouse_gesture_owner: Option<ClientId>,
     link_handler: Rc<RefCell<LinkHandler>>,
@@ -1509,6 +1518,9 @@ impl Tab {
             pane_being_resized_with_mouse: None,
             dock_mouse_gesture: None,
             floating_drag_start: None,
+            floating_overshoot: (0, 0),
+            floating_pushed: vec![],
+            floating_dock_target: None,
             mouse_gesture_owner: None,
             link_handler: Rc::new(RefCell::new(LinkHandler::new())),
             clipboard_provider,
@@ -3250,6 +3262,7 @@ impl Tab {
         self.pane_being_resized_with_mouse = None;
         self.dock_mouse_gesture = None;
         self.floating_drag_start = None;
+        self.floating_dock_target = None;
         self.floating_panes.forget_pane_being_moved_with_mouse();
         self.mouse_gesture_owner = None;
     }
@@ -6440,6 +6453,8 @@ impl Tab {
             self.render_pane_drawings(output)
                 .with_context(err_context)?;
             self.render_tiled_drag(output).with_context(err_context)?;
+            self.render_floating_dock_target(output)
+                .with_context(err_context)?;
         }
         if render_overlaid_panes {
             self.render_overlaid_panes(output, first_overlaid_z_index, client_id_override)
