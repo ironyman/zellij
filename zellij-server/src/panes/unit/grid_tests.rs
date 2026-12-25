@@ -143,6 +143,131 @@ fn read_fixture(fixture_name: &str) -> Vec<u8> {
         .unwrap_or_else(|_| panic!("could not read fixture {:?}", &fixture_name))
 }
 
+fn grid_that_shows(rows: usize, columns: usize, content: &[u8]) -> Grid {
+    let mut grid = Grid::new(
+        rows,
+        columns,
+        Rc::new(RefCell::new(Palette::default())),
+        Rc::new(RefCell::new(HashMap::new())),
+        Rc::new(RefCell::new(LinkHandler::new())),
+        Rc::new(RefCell::new(None)),
+        Rc::new(RefCell::new(SixelImageStore::default())),
+        Rc::new(RefCell::new(KittyImageStore::default())),
+        Style::default(),
+        false,
+        true,
+        true,
+        true,
+        false,
+    );
+    vt_parser::Parser::new().feed(&mut grid, content);
+    grid
+}
+
+fn assert_replays(name: &str, rows: usize, columns: usize, content: &[u8]) {
+    let grid = grid_that_shows(rows, columns, content);
+    let replayed = grid_that_shows(rows, columns, grid.replay().as_bytes());
+    assert_eq!(format!("{:?}", replayed), format!("{:?}", grid), "{}", name);
+    assert_eq!(
+        replayed.cursor_coordinates(),
+        grid.cursor_coordinates(),
+        "{}",
+        name
+    );
+    assert_eq!(replayed.replay(), grid.replay(), "{}", name);
+}
+
+#[test]
+fn a_replay_brings_back_the_screens_the_cursor_and_the_modes() {
+    let mut content = String::from("\u{1b}]2;a title\u{7}\u{1b}]7;file://host/tmp\u{7}");
+    for line in 0..50 {
+        content.push_str(&format!("\u{1b}[3{}mline {}\u{1b}[m\r\n", line % 8, line));
+    }
+    content.push_str("a line that is longer than the twenty columns there are\r\n$ \u{1b}[1;31m");
+    assert_replays("shell", 10, 20, content.as_bytes());
+    content.push_str("\u{1b}[?1049h\u{1b}[?1h\u{1b}[?2004h\u{1b}[?1003h\u{1b}[?1006h\u{1b}[?1004h");
+    content
+        .push_str("\u{1b}[=1u\u{1b}[2;8r\u{1b}[4 q\u{1b}[Hfull screen\u{1b}[5;7Hhere\u{1b}[?25l");
+    assert_replays("full screen program", 10, 20, content.as_bytes());
+
+    let grid = grid_that_shows(10, 20, content.as_bytes());
+    let mut replayed = grid_that_shows(10, 20, grid.replay().as_bytes());
+    assert!(replayed.cursor_key_mode && replayed.bracketed_paste_mode);
+    assert!(replayed.focus_event_tracking && replayed.supports_kitty_keyboard_protocol);
+    assert_eq!(replayed.mouse_tracking, grid.mouse_tracking);
+    assert_eq!(replayed.title.as_deref(), Some("a title"));
+    assert_eq!(replayed.osc7_payload.as_deref(), Some("file://host/tmp"));
+    // what was under the full screen program is there when it ends
+    vt_parser::Parser::new().feed(&mut replayed, b"\x1b[?1049l");
+    let shell = format!("{:?}", replayed);
+    assert!(shell.contains("line 49") && shell.contains("a line that is longe"));
+    assert_eq!(replayed.lines_above.len(), 44);
+}
+
+#[test]
+fn a_viewport_that_is_not_full_is_replayed_where_it_was() {
+    let mut content = String::new();
+    for line in 0..30 {
+        content.push_str(&format!("line {}\r\n", line));
+    }
+    content.push_str("\u{1b}[2J\u{1b}[Hafter clear");
+    assert_replays("cleared", 10, 20, content.as_bytes());
+}
+
+#[test]
+fn what_real_programs_show_is_replayed() {
+    // (what is seen: without the blanks at the end of rows, and whether a row goes on from the one
+    // before it)
+    let shown = |grid: &Grid| -> Vec<String> {
+        let mut rows: Vec<String> = grid
+            .lines_above
+            .iter()
+            .chain(&grid.viewport)
+            .map(|row| row_to_string(row).trim_end().to_owned())
+            .collect();
+        while rows.last().map_or(false, |row| row.is_empty()) {
+            rows.pop();
+        }
+        rows
+    };
+    let mut different = vec![];
+    for entry in std::fs::read_dir("../src/tests/fixtures").unwrap() {
+        let path = entry.unwrap().path();
+        // (images are not replayed)
+        if path.is_dir() || path.extension().is_some() {
+            continue;
+        }
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        // (turns the mode that decides what goes in one cell on after it wrote some)
+        if name == "grapheme_wrap_edges" {
+            continue;
+        }
+        let content = std::fs::read(&path).unwrap();
+        let grid = grid_that_shows(51, 112, &content);
+        let replayed = grid_that_shows(51, 112, grid.replay().as_bytes());
+        if shown(&replayed) != shown(&grid)
+            || replayed.lines_above.len() != grid.lines_above.len()
+            || replayed.cursor_coordinates() != grid.cursor_coordinates()
+        {
+            let first = shown(&replayed)
+                .into_iter()
+                .zip(shown(&grid))
+                .find(|(a, b)| a != b)
+                .map(|(a, b)| format!("{:?} instead of {:?}", a, b));
+            different.push(format!(
+                "{}: {:?}, cursor {:?} instead of {:?}, scrollback {} instead of {}",
+                name,
+                first,
+                replayed.cursor_coordinates(),
+                grid.cursor_coordinates(),
+                replayed.lines_above.len(),
+                grid.lines_above.len(),
+            ));
+        }
+    }
+    assert!(different.is_empty(), "{}", different.join("\n"));
+}
+
 #[test]
 fn vttest1_0() {
     let mut vte_parser = vt_parser::Parser::new();
@@ -12049,7 +12174,10 @@ pub fn change_size_without_reflow_cuts_rows_instead_of_wrapping_them() {
         true,
         false,
     );
-    vte_parser.feed(&mut grid, b"first row of text\r\nsecond row of text\r\nthird\r\nfourth");
+    vte_parser.feed(
+        &mut grid,
+        b"first row of text\r\nsecond row of text\r\nthird\r\nfourth",
+    );
     grid.change_size_without_reflow(3, 10);
     let rows: Vec<String> = grid.viewport.iter().map(row_to_string).collect();
     // (each row cut to the new width, none wrapped onto the next; the last one cut off)

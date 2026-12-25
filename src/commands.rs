@@ -132,6 +132,47 @@ pub(crate) fn kill_session(target_session: &Option<String>) {
     }
 }
 
+/// `zellij handoff`: new servers, which run this Zellij, take sessions over from the running ones.
+pub(crate) fn hand_off(session: Option<String>, all: bool) {
+    let sessions = if all {
+        match get_sessions() {
+            Ok(sessions) => sessions.into_iter().map(|(name, _)| name).collect(),
+            Err(e) => {
+                eprintln!("Error occurred: {:?}", e);
+                process::exit(1);
+            },
+        }
+    } else {
+        match session
+            .or_else(|| session_of_this_pane(1))
+            .or_else(|| envs::get_session_name().ok())
+        {
+            Some(session) => {
+                assert_session(&session);
+                vec![session]
+            },
+            None => {
+                eprintln!("Please specify the session name, or --all.");
+                process::exit(1);
+            },
+        }
+    };
+    if sessions.is_empty() {
+        println!("No session is running.");
+    }
+    let mut failed = false;
+    for session in sessions {
+        match zellij_utils::sessions::hand_off(&session) {
+            Ok(()) => println!("{}: moved to a new server", session),
+            Err(e) => {
+                eprintln!("{}: still on its old server: {}", session, e);
+                failed = true;
+            },
+        }
+    }
+    process::exit(failed as i32);
+}
+
 /// `zellij restore`: resurrects the session that exited last, or (`interactive`) the one picked
 /// from those that exited.
 pub(crate) fn restore_session(mut opts: CliArgs, interactive: bool, force_run_commands: bool) {

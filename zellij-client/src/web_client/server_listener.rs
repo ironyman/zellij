@@ -299,6 +299,23 @@ pub fn zellij_server_listener(
                                 }
                                 client_connection_bus.send_stdout(bytes);
                             },
+                            Some(ServerToClientMsg::HandedOff { folder }) => {
+                                if let Err(e) = zellij_utils::handoff::wait_for(
+                                    &folder,
+                                    zellij_utils::handoff::DONE,
+                                    zellij_utils::handoff::CLIENT_TIMEOUT,
+                                ) {
+                                    log::error!("The new server did not take the session over: {}", e);
+                                    client_connection_bus.close_connection();
+                                    break;
+                                }
+                                reconnect_to_session = Some(zellij_utils::data::ConnectToSession {
+                                    name: Some(session_name.clone()),
+                                    ..Default::default()
+                                });
+                                switched_from_previous_session = true;
+                                continue 'reconnect_loop;
+                            },
                             Some(ServerToClientMsg::SwitchSession{connect_to_session}) => {
                                 reconnect_to_session = Some(connect_to_session);
                                 switched_from_previous_session = true;

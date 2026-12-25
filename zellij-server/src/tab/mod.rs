@@ -1206,6 +1206,10 @@ pub trait Pane {
     fn serialize(&self, _scrollback_lines_to_serialize: Option<usize>) -> Option<String> {
         None
     }
+    /// See `Grid::replay`
+    fn replay(&self) -> Option<String> {
+        None
+    }
     fn rerun(&mut self) -> Option<RunCommand> {
         None
     } // only relevant to terminal panes
@@ -2619,6 +2623,7 @@ impl Tab {
                 }
                 self.tiled_panes.reapply_pane_frames();
                 self.is_pending = false;
+                self.show_taken_over_terminals();
                 self.apply_buffered_instructions().non_fatal();
             },
             Err(e) => {
@@ -2629,6 +2634,7 @@ impl Tab {
                 log::error!("Failed to apply layout: {}", e);
                 self.tiled_panes.reapply_pane_frames();
                 self.is_pending = false;
+                self.show_taken_over_terminals();
                 self.apply_buffered_instructions().non_fatal();
             },
         }
@@ -2964,6 +2970,26 @@ impl Tab {
             self.relayout_tiled_panes(search_backwards)?;
         }
         Ok(())
+    }
+    /// Has the panes of the terminals another server handed over show what they did there (see
+    /// `handoff`), now that they have their size.
+    fn show_taken_over_terminals(&mut self) {
+        for pane_id in self.get_all_pane_ids() {
+            let PaneId::Terminal(terminal_id) = pane_id else {
+                continue;
+            };
+            let Some(replay) = crate::handoff::replay_of(terminal_id) else {
+                continue;
+            };
+            if let Some(pane) = self.get_pane_with_id_mut(pane_id) {
+                pane.handle_pty_bytes(replay.into_bytes());
+                crate::handoff::replayed(terminal_id);
+                // (for what the program reported about itself to be looked at)
+                let _ = self
+                    .senders
+                    .send_to_screen(ScreenInstruction::PtyBytes(terminal_id, vec![]));
+            }
+        }
     }
     pub fn apply_buffered_instructions(&mut self) -> Result<()> {
         let buffered_instructions: Vec<BufferedTabInstruction> =
@@ -6208,6 +6234,22 @@ impl Tab {
         }
         self.dissolve_stack_lists_for_classic_mutation();
         self.tiled_panes.unset_fullscreen();
+    }
+    /// The focused pane, or while no client is in the tab, the one the next client gets.
+    /// (`client_id` may have been here before.)
+    pub fn focused_or_remembered_pane_id(&self, client_id: Option<ClientId>) -> Option<PaneId> {
+        if let Some(client_id) = self.connected_clients.borrow().iter().next() {
+            return self.get_active_pane_id(*client_id);
+        }
+        client_id
+            .and_then(|client_id| self.tiled_panes.focused_pane_id(client_id))
+            .or(self.focus_pane_id)
+    }
+    pub fn remember_focused_pane(&mut self, pane_id: PaneId, client_id: Option<ClientId>) {
+        self.focus_pane_id = Some(pane_id);
+        if let Some(client_id) = client_id {
+            let _ = self.tiled_panes.focus_pane_if_exists(pane_id, client_id);
+        }
     }
     pub fn is_fullscreen_active(&self) -> bool {
         self.tiled_panes.fullscreen_is_active() || self.floating_panes.fullscreen_is_active()

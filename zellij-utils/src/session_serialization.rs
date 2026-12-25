@@ -1013,8 +1013,8 @@ fn get_floating_panes_layout_from_panegeoms(
             }
             FloatingPaneLayout {
                 name: m.title.clone(),
-                height: Some(at_least_one(m.geom.rows.into())),
-                width: Some(at_least_one(m.geom.cols.into())),
+                height: Some(at_least_one(floating_size(m.geom.rows))),
+                width: Some(at_least_one(floating_size(m.geom.cols))),
                 x: Some(PercentOrFixed::Fixed(m.geom.x)),
                 y: Some(PercentOrFixed::Fixed(m.geom.y)),
                 pinned: Some(m.geom.is_pinned),
@@ -1033,6 +1033,15 @@ fn get_floating_panes_layout_from_panegeoms(
             }
         })
         .collect()
+}
+
+/// Resizing a floating pane leaves the size it was made with in its constraint.
+fn floating_size(size: crate::pane_size::Dimension) -> PercentOrFixed {
+    if size.is_fixed() {
+        PercentOrFixed::Fixed(size.as_usize())
+    } else {
+        size.into()
+    }
 }
 
 fn at_least_one(size: PercentOrFixed) -> PercentOrFixed {

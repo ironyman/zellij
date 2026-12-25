@@ -42,6 +42,7 @@ message ClientToServerMsg {
     ClipboardPasteSupportMsg clipboard_paste_support = 37;
     SubscribeToEventsMsg subscribe_to_events = 38;
     SetWebSharingMsg set_web_sharing = 39;
+    HandOffMsg hand_off = 40;
     SetSubscriberSizeMsg set_subscriber_size = 149;
   }
   reserved 14, 15;
@@ -182,6 +183,12 @@ message RequestSessionAttentionMsg {
 
 message SetWebSharingMsg {
   bool share = 1;
+}
+
+// Hand the session with its terminals over to a new server, which runs `program`.
+message HandOffMsg {
+  string program = 1;
+  string folder = 2;
 }
 
 message PeerAttentionChangedMsg {

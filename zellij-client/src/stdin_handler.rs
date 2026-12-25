@@ -88,6 +88,7 @@ pub(crate) fn stdin_loop(
     #[cfg(windows)]
     if !use_vt_reader {
         crate::stdin_handler_windows::native_console_stdin_loop(
+            os_input,
             send_input_instructions,
             resize_sender,
         );

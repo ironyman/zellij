@@ -875,6 +875,12 @@ pub enum ScreenInstruction {
     /// Saves the layout for resurrection; the sender, if any, is told when it has been handed
     /// over to be written (see `SessionMetaData`'s drop).
     SerializeLayoutForResurrection(Option<std::sync::mpsc::Sender<()>>),
+    /// What a new server needs to take the session over, with its `running` terminals (see
+    /// `handoff`)
+    HandOff {
+        running: HashSet<u32>,
+        reply: crossbeam::channel::Sender<crate::handoff::SessionState>,
+    },
     /// The conversation of the AI agent in a terminal pane, as looked up (see `on_agent_status`)
     AgentConversation(u32, Option<zellij_utils::data::AgentConversation>),
     RenameSession(String, ClientId, Option<NotificationEnd>), // String -> new name
@@ -1619,6 +1625,7 @@ impl From<&ScreenInstruction> for ScreenContext {
             ScreenInstruction::UpdateSessionInfos(..) => ScreenContext::UpdateSessionInfos,
             ScreenInstruction::ReplacePane(..) => ScreenContext::ReplacePane,
             ScreenInstruction::NewInPlacePluginPane(..) => ScreenContext::NewInPlacePluginPane,
+            ScreenInstruction::HandOff { .. } => ScreenContext::HandOff,
             ScreenInstruction::SerializeLayoutForResurrection(..) => {
                 ScreenContext::SerializeLayoutForResurrection
             },
@@ -1767,9 +1774,7 @@ impl From<&ScreenInstruction> for ScreenContext {
             ScreenInstruction::CloseTopPopup(..) => ScreenContext::CloseTopPopup,
             ScreenInstruction::ScrollPopup(..) => ScreenContext::ScrollPopup,
             ScreenInstruction::DismissInfoPopups(..) => ScreenContext::DismissInfoPopups,
-            ScreenInstruction::SetAgentNotifications { .. } => {
-                ScreenContext::SetAgentNotifications
-            },
+            ScreenInstruction::SetAgentNotifications { .. } => ScreenContext::SetAgentNotifications,
             ScreenInstruction::PlayNotificationSound(..) => ScreenContext::PlayNotificationSound,
             ScreenInstruction::OpenContextMenu(..) => ScreenContext::OpenContextMenu,
             ScreenInstruction::UpdateContextMenuConfig(..) => {
@@ -4066,9 +4071,11 @@ impl Screen {
             return false;
         };
         let backlogs = os_input.client_output_backlogs();
-        connected
-            .keys()
-            .all(|client_id| backlogs.get(client_id).map_or(false, |backlog| *backlog > 0))
+        connected.keys().all(|client_id| {
+            backlogs
+                .get(client_id)
+                .map_or(false, |backlog| *backlog > 0)
+        })
     }
     fn every_client_awaits_a_frame_ack(&self) -> bool {
         if !self.watcher_clients.is_empty() {
@@ -6101,6 +6108,10 @@ impl Screen {
     }
 
     pub fn render(&mut self, plugin_render_assets: Option<Vec<PluginRenderAsset>>) -> Result<()> {
+        if let Some(view) = crate::handoff::view_to_restore() {
+            self.restore_view(view);
+            crate::handoff::view_restored();
+        }
         self.gather_sticky_panes();
         self.sync_docks();
         // here we schedule the RenderToClients background job which debounces renders every 10ms
@@ -6149,9 +6160,12 @@ impl Screen {
         if let Some(last) = self.last_render_to_clients {
             let dragging = self.tabs.values().any(|tab| tab.layout_drag_is_held());
             if dragging && last.elapsed() < DRAG_FRAME_INTERVAL {
-                let _ = self.bus.senders.send_to_background_jobs(
-                    BackgroundJob::RenderToClientsAt(last + DRAG_FRAME_INTERVAL),
-                );
+                let _ = self
+                    .bus
+                    .senders
+                    .send_to_background_jobs(BackgroundJob::RenderToClientsAt(
+                        last + DRAG_FRAME_INTERVAL,
+                    ));
                 return Ok(());
             }
         }
@@ -6160,9 +6174,12 @@ impl Screen {
         // frame waits until they are written, so that it is the latest state that is drawn next
         // rather than every frame in between, long after the mouse stopped
         if self.every_client_is_behind() {
-            let _ = self.bus.senders.send_to_background_jobs(
-                BackgroundJob::RenderToClientsAt(Instant::now() + Duration::from_millis(5)),
-            );
+            let _ = self
+                .bus
+                .senders
+                .send_to_background_jobs(BackgroundJob::RenderToClientsAt(
+                    Instant::now() + Duration::from_millis(5),
+                ));
             return Ok(());
         }
         self.render_waits_for_ack = false;
@@ -8160,6 +8177,169 @@ impl Screen {
         let connected = self.connected_clients.borrow();
         self.last_mobile_state_sent
             .retain(|client_id, _| connected.contains_key(client_id));
+    }
+    fn state_to_hand_off(&mut self, running: &HashSet<u32>) -> crate::handoff::SessionState {
+        // (the panes whose program ended show what it wrote)
+        let settings = (
+            self.serialize_pane_viewport,
+            self.scrollback_lines_to_serialize,
+        );
+        self.serialize_pane_viewport = true;
+        self.scrollback_lines_to_serialize = Some(0);
+        // (as they are saved, hidden docks are shown: a layout has no place for them)
+        let mut view = self.view_to_hand_off();
+        let hidden_docks = self.show_hidden_docks();
+        view.docks = self.docks_to_hand_off(&hidden_docks);
+        let mut layout = self.get_layout_metadata(Some(self.default_shell.clone()), None);
+        (
+            self.serialize_pane_viewport,
+            self.scrollback_lines_to_serialize,
+        ) = settings;
+
+        let placed = layout.all_terminal_ids();
+        let mut terminals = HashMap::new();
+        let mut tabs: Vec<&Tab> = self.tabs.values().collect();
+        tabs.sort_by_key(|tab| tab.position);
+        let size = tabs.first().map(|tab| tab.size).unwrap_or_default();
+        for (tab_position, tab) in tabs.into_iter().enumerate() {
+            let tab_panes = tab
+                .get_tiled_panes()
+                .chain(tab.get_floating_panes())
+                .map(|(_, pane)| pane)
+                .chain(tab.get_suppressed_panes().map(|(_, (_, pane))| pane));
+            for pane in tab_panes {
+                let PaneId::Terminal(terminal_id) = pane.pid() else {
+                    continue;
+                };
+                if !running.contains(&terminal_id) {
+                    continue;
+                }
+                // (hidden behind another pane: there is no place for these in a layout, so they
+                // come back as floating panes)
+                if !placed.contains(&terminal_id) {
+                    let (default_fg, default_bg) = pane.get_pane_default_colors();
+                    layout.add_floating_pane(
+                        tab_position,
+                        PaneLayoutMetadata::new(
+                            pane.pid(),
+                            pane.position_and_size(),
+                            pane.borderless(),
+                            None,
+                            pane.custom_title(),
+                            false,
+                            None,
+                            vec![],
+                            default_fg,
+                            default_bg,
+                            pane.border_style_override(),
+                        ),
+                    );
+                }
+                let mut replay = pane.replay().unwrap_or_default();
+                for record in self.attention.program_status_records(&pane.pid().into()) {
+                    if record.id.is_none() {
+                        replay.push_str(&crate::handoff::program_status_osc(&record));
+                    }
+                }
+                terminals.insert(
+                    terminal_id,
+                    crate::handoff::TerminalState {
+                        run: pane.invoked_with().clone(),
+                        replay,
+                    },
+                );
+            }
+        }
+        layout.fix_floating_sizes();
+        // (this server may go on with the session)
+        self.hide_docks(&hidden_docks);
+        self.restore_fullscreen(&view);
+        crate::handoff::SessionState {
+            layout,
+            size,
+            terminals,
+            view,
+        }
+    }
+    fn view_to_hand_off(&self) -> crate::handoff::View {
+        let terminal = |pane_id: PaneId| match pane_id {
+            PaneId::Terminal(terminal_id) => Some(terminal_id),
+            PaneId::Plugin(_) => None,
+        };
+        crate::handoff::View {
+            docks: vec![],
+            fullscreen: self
+                .tabs
+                .values()
+                .filter_map(|tab| {
+                    let pane_id = tab.fullscreen_pane_id().and_then(terminal)?;
+                    Some((pane_id, tab.fullscreen_covers_ui()))
+                })
+                .collect(),
+            synced_tabs: self
+                .tabs
+                .values()
+                .filter(|tab| tab.is_sync_panes_active())
+                .map(|tab| tab.position)
+                .collect(),
+            focused: {
+                let client_id = self.get_first_client_id();
+                let shown = client_id.and_then(|client_id| self.active_tab_ids.get(&client_id));
+                let mut tabs: Vec<_> = self.tabs.iter().collect();
+                tabs.sort_by_key(|(tab_id, _)| Some(*tab_id) == shown);
+                tabs.into_iter()
+                    .filter_map(|(_, tab)| tab.focused_or_remembered_pane_id(client_id))
+                    .filter_map(terminal)
+                    .collect()
+            },
+        }
+    }
+    /// Shows the session as it was in the server that handed it over.
+    fn restore_view(&mut self, view: crate::handoff::View) {
+        self.restore_docks(&view.docks);
+        for tab in self.tabs.values_mut() {
+            if view.synced_tabs.contains(&tab.position) && !tab.is_sync_panes_active() {
+                tab.toggle_sync_panes_is_active();
+            }
+        }
+        let client_id = self.get_first_client_id();
+        let shown_tab_id =
+            client_id.and_then(|client_id| self.active_tab_ids.get(&client_id).copied());
+        for terminal_id in &view.focused {
+            let pane_id = PaneId::Terminal(*terminal_id);
+            let Some(tab_id) = self.tab_id_containing_pane(pane_id) else {
+                continue;
+            };
+            match client_id {
+                Some(client_id) if Some(tab_id) == shown_tab_id => {
+                    if self.get_active_pane_id(&client_id) != Some(pane_id) {
+                        self.focus_pane_with_id(pane_id, false, false, client_id)
+                            .non_fatal();
+                    }
+                },
+                _ => {
+                    if let Some(tab) = self.tabs.get_mut(&tab_id) {
+                        tab.remember_focused_pane(pane_id, client_id);
+                    }
+                },
+            }
+        }
+        self.restore_fullscreen(&view);
+    }
+    fn restore_fullscreen(&mut self, view: &crate::handoff::View) {
+        for (terminal_id, covers_ui) in &view.fullscreen {
+            let pane_id = PaneId::Terminal(*terminal_id);
+            for tab in self.tabs.values_mut() {
+                if !tab.has_pane_with_pid(&pane_id) || tab.fullscreen_pane_id() == Some(pane_id) {
+                    continue;
+                }
+                if *covers_ui {
+                    tab.toggle_pane_no_ui_fullscreen(pane_id);
+                } else {
+                    tab.toggle_pane_fullscreen(pane_id);
+                }
+            }
+        }
     }
     fn dump_layout_to_hd(&mut self, saved: Option<std::sync::mpsc::Sender<()>>) -> Result<()> {
         let err_context = || format!("Failed to log and report session state");
@@ -16060,6 +16240,13 @@ pub(crate) fn screen_thread_main(
                 drop(completion_tx);
 
                 screen.log_and_report_session_state()?;
+            },
+            ScreenInstruction::HandOff { running, reply } => {
+                let state = screen.state_to_hand_off(&running);
+                screen
+                    .bus
+                    .senders
+                    .send_to_plugin(PluginInstruction::HandOff(state, reply))?;
             },
             ScreenInstruction::SerializeLayoutForResurrection(saved) => {
                 if screen.session_serialization {

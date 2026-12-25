@@ -16,6 +16,7 @@ use crate::os_input_output_windows::{
 use std::io::prelude::*;
 use std::io::IsTerminal;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::{io, thread, time};
 use zellij_utils::{
@@ -94,6 +95,10 @@ pub struct ClientOsInputOutput {
     receive_instructions_from_server: Arc<Mutex<Option<IpcReceiverWithContext<ServerToClientMsg>>>>,
     reading_from_stdin: Arc<Mutex<Option<Vec<u8>>>>,
     session_name: Arc<Mutex<Option<String>>>,
+    /// Goes up when a session is left for another one (see `leave_session`).
+    stdin_turn: Arc<AtomicU64>,
+    /// The turn in which this copy began to read STDIN: it stops when that is over
+    own_stdin_turn: Option<u64>,
     host_state: Arc<Mutex<RememberedHostState>>,
 }
 
@@ -161,6 +166,13 @@ pub trait ClientOsApi: Send + Sync + std::fmt::Debug {
         true
     }
     fn update_session_name(&mut self, new_session_name: String);
+    /// This client is about to attach to another session, or to the same one in another server:
+    /// what is typed from now on is for that one.
+    fn leave_session(&self) {}
+    /// Another number after each `leave_session`.
+    fn stdin_turn(&self) -> u64 {
+        0
+    }
     /// Returns the raw contents of standard input.
     fn read_from_stdin(&mut self) -> Result<Vec<u8>, &'static str>;
     /// Returns a [`Box`] pointer to this [`ClientOsApi`] struct.
@@ -236,6 +248,12 @@ impl ClientOsApi for ClientOsInputOutput {
     fn update_session_name(&mut self, new_session_name: String) {
         *self.session_name.lock().unwrap() = Some(new_session_name);
     }
+    fn leave_session(&self) {
+        self.stdin_turn.fetch_add(1, Ordering::SeqCst);
+    }
+    fn stdin_turn(&self) -> u64 {
+        self.stdin_turn.load(Ordering::SeqCst)
+    }
     fn note_host_message(&self, message: &zellij_utils::nested_session::NestedSessionMessage) {
         self.host_state.lock().unwrap().note(message);
     }
@@ -247,12 +265,15 @@ impl ClientOsApi for ClientOsInputOutput {
     }
     fn read_from_stdin(&mut self) -> Result<Vec<u8>, &'static str> {
         let session_name_at_calltime = { self.session_name.lock().unwrap().clone() };
+        let current_turn = self.stdin_turn.load(Ordering::SeqCst);
+        let own_turn = *self.own_stdin_turn.get_or_insert(current_turn);
         // here we wait for a lock in case another thread is holding stdin
         // this can happen for example when switching sessions, the old thread will only be
         // released once it sees input over STDIN
         //
         // when this happens, we detect in the other thread that our session is ended (by comparing
-        // the session name at the beginning of the call and the one after we read from STDIN), and
+        // the session name at the beginning of the call and the one after we read from STDIN, and
+        // the turn, as the name stays the same when the session moves to another server), and
         // so place what we read from STDIN inside a buffer (the "reading_from_stdin" on our state)
         // and release the lock
         //
@@ -260,6 +281,9 @@ impl ClientOsApi for ClientOsInputOutput {
         // the lock (without having to wait for STDIN itself) forward this buffer and proceed to
         // wait for the "real" STDIN net time it is called
         let mut buffered_bytes = self.reading_from_stdin.lock().unwrap();
+        if self.stdin_turn.load(Ordering::SeqCst) != own_turn {
+            return Err("Session ended");
+        }
         match buffered_bytes.take() {
             Some(buffered_bytes) => Ok(buffered_bytes),
             None => {
@@ -276,9 +300,9 @@ impl ClientOsApi for ClientOsInputOutput {
 
                 let session_name_after_reading_from_stdin =
                     { self.session_name.lock().unwrap().clone() };
-                if session_name_at_calltime.is_some()
-                    && session_name_at_calltime != session_name_after_reading_from_stdin
-                {
+                let session_changed = session_name_at_calltime.is_some()
+                    && session_name_at_calltime != session_name_after_reading_from_stdin;
+                if session_changed || self.stdin_turn.load(Ordering::SeqCst) != own_turn {
                     *buffered_bytes = Some(read_bytes);
                     Err("Session ended")
                 } else {
@@ -422,6 +446,8 @@ pub fn get_client_os_input() -> Result<ClientOsInputOutput, std::io::Error> {
         receive_instructions_from_server: Arc::new(Mutex::new(None)),
         reading_from_stdin,
         session_name: Arc::new(Mutex::new(None)),
+        stdin_turn: Arc::new(AtomicU64::new(0)),
+        own_stdin_turn: None,
         host_state: Arc::new(Mutex::new(RememberedHostState::default())),
     })
 }
@@ -433,6 +459,8 @@ pub fn get_cli_client_os_input() -> Result<ClientOsInputOutput, std::io::Error> 
         receive_instructions_from_server: Arc::new(Mutex::new(None)),
         reading_from_stdin,
         session_name: Arc::new(Mutex::new(None)),
+        stdin_turn: Arc::new(AtomicU64::new(0)),
+        own_stdin_turn: None,
         host_state: Arc::new(Mutex::new(RememberedHostState::default())),
     })
 }
@@ -442,6 +470,22 @@ pub const DEFAULT_STDIN_POLL_TIMEOUT_MS: u64 = 10;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_typed_after_a_session_is_left_goes_to_the_next_reader_even_if_its_name_is_the_same() {
+        let mut os_input = get_client_os_input().unwrap();
+        os_input.update_session_name("same".to_owned());
+        let type_keys = |keys: &[u8]| {
+            *os_input.reading_from_stdin.lock().unwrap() = Some(keys.to_vec());
+        };
+        let mut before = os_input.clone();
+        type_keys(b"a");
+        assert_eq!(before.read_from_stdin(), Ok(b"a".to_vec()));
+        os_input.leave_session();
+        type_keys(b"b");
+        assert_eq!(before.read_from_stdin(), Err("Session ended"));
+        assert_eq!(os_input.clone().read_from_stdin(), Ok(b"b".to_vec()));
+    }
 
     #[test]
     fn the_last_focus_and_fullscreen_from_the_host_are_replayed_after_a_switch() {

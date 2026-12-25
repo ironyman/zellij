@@ -232,6 +232,8 @@ pub(crate) enum ClientInstruction {
     HostProgramStatusSupported,
     /// (terminal id, what to show; None: take what is shown for it away)
     DesktopNotification(u32, Option<zellij_utils::ipc::DesktopNotificationContent>),
+    /// Another server takes the session over (see `zellij_utils::handoff`)
+    HandedOff(PathBuf),
 }
 
 impl From<ServerToClientMsg> for ClientInstruction {
@@ -243,6 +245,7 @@ impl From<ServerToClientMsg> for ClientInstruction {
             ServerToClientMsg::Connected => ClientInstruction::Connected,
             ServerToClientMsg::Log { lines } => ClientInstruction::Log(lines),
             ServerToClientMsg::LogError { lines } => ClientInstruction::LogError(lines),
+            ServerToClientMsg::HandedOff { folder } => ClientInstruction::HandedOff(folder),
             ServerToClientMsg::SwitchSession { connect_to_session } => {
                 ClientInstruction::SwitchSession(connect_to_session)
             },
@@ -304,6 +307,7 @@ impl From<&ClientInstruction> for ClientContext {
             ClientInstruction::Log(_) => ClientContext::Log,
             ClientInstruction::LogError(_) => ClientContext::LogError,
             ClientInstruction::SwitchSession(..) => ClientContext::SwitchSession,
+            ClientInstruction::HandedOff(..) => ClientContext::HandedOff,
             ClientInstruction::SetSynchronizedOutput(..) => ClientContext::SetSynchronisedOutput,
             ClientInstruction::UnblockCliPipeInput(..) => ClientContext::UnblockCliPipeInput,
             ClientInstruction::CliPipeOutput(..) => ClientContext::CliPipeOutput,
@@ -1629,8 +1633,28 @@ pub fn start_client(
                 }
             },
             ClientInstruction::SwitchSession(connect_to_session) => {
+                os_input.leave_session();
                 reconnect_to_session = Some(connect_to_session);
                 os_input.send_to_server(ClientToServerMsg::ClientExited);
+                break;
+            },
+            ClientInstruction::HandedOff(folder) => {
+                os_input.leave_session();
+                match zellij_utils::handoff::wait_for(
+                    &folder,
+                    zellij_utils::handoff::DONE,
+                    zellij_utils::handoff::CLIENT_TIMEOUT,
+                ) {
+                    Ok(()) => {
+                        reconnect_to_session = Some(ConnectToSession {
+                            name: envs::get_session_name().ok(),
+                            ..Default::default()
+                        });
+                    },
+                    Err(e) => {
+                        exit_msg = format!("The new server did not take the session over: {}", e);
+                    },
+                }
                 break;
             },
             ClientInstruction::SetSynchronizedOutput(enabled) => {

@@ -164,6 +164,10 @@ pub enum PluginInstruction {
         response_channel: crossbeam::channel::Sender<DumpSessionLayoutResponse>,
     },
     LogLayoutToHd(SessionLayoutMetadata, Option<std::sync::mpsc::Sender<()>>),
+    HandOff(
+        crate::handoff::SessionState,
+        crossbeam::channel::Sender<crate::handoff::SessionState>,
+    ),
     CliPipe {
         pipe_id: String,
         name: String,
@@ -351,6 +355,7 @@ impl From<&PluginInstruction> for PluginContext {
             PluginInstruction::DumpLayout(..) => PluginContext::DumpLayout,
             PluginInstruction::ListClientsMetadata(..) => PluginContext::ListClientsMetadata,
             PluginInstruction::LogLayoutToHd(..) => PluginContext::LogLayoutToHd,
+            PluginInstruction::HandOff(..) => PluginContext::HandOff,
             PluginInstruction::CliPipe { .. } => PluginContext::CliPipe,
             PluginInstruction::SetCliPipeExitCode { .. } => PluginContext::SetCliPipeExitCode,
             PluginInstruction::PipePopupFailed { .. } => PluginContext::PipePopupFailed,
@@ -1247,6 +1252,18 @@ pub(crate) fn plugin_thread_main(
                         let _ = sender.send(report);
                     },
                 }
+            },
+            PluginInstruction::HandOff(mut state, reply) => {
+                populate_session_layout_metadata(
+                    &mut state.layout,
+                    &wasm_bridge,
+                    &plugin_aliases,
+                    None,
+                );
+                drop(
+                    bus.senders
+                        .send_to_pty(PtyInstruction::HandOffLayout(state, reply)),
+                );
             },
             PluginInstruction::LogLayoutToHd(mut session_layout_metadata, saved) => {
                 populate_session_layout_metadata(

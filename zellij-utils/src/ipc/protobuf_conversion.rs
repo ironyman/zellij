@@ -12,7 +12,7 @@ use crate::{
         DesktopNotificationMsg, DesktopNotificationResponseMsg, DetachSessionMsg,
         EmitNestedSessionFrameMsg, ExitMsg, ExitReason as ProtoExitReason, FirstClientConnectedMsg,
         FontFamiliesMsg, ForegroundColorMsg, ForwardQueryToHostMsg, ForwardedReplyFromHostMsg,
-        HostProgramStatus as ProtoHostProgramStatus,
+        HandOffMsg, HandedOffMsg, HostProgramStatus as ProtoHostProgramStatus,
         HostProgramStatusMsg, HostTerminalFocusChangedMsg, HostTerminalThemeChangedMsg,
         HostTerminalThemeIndication as ProtoHostTerminalThemeIndication, HostThemeModeMsg,
         InputMode as ProtoInputMode, KeyMsg, KillSessionMsg, KittyGraphicsSupportMsg,
@@ -205,6 +205,12 @@ impl From<ClientToServerMsg> for ProtoClientToServerMsg {
             },
             ClientToServerMsg::SetWebSharing { share } => {
                 client_to_server_msg::Message::SetWebSharing(SetWebSharingMsg { share })
+            },
+            ClientToServerMsg::HandOff { program, folder } => {
+                client_to_server_msg::Message::HandOff(HandOffMsg {
+                    program: program.to_string_lossy().into_owned(),
+                    folder: folder.to_string_lossy().into_owned(),
+                })
             },
             ClientToServerMsg::PeerAttentionChanged {
                 session_name,
@@ -456,6 +462,10 @@ impl TryFrom<ProtoClientToServerMsg> for ClientToServerMsg {
             Some(client_to_server_msg::Message::SetWebSharing(msg)) => {
                 Ok(ClientToServerMsg::SetWebSharing { share: msg.share })
             },
+            Some(client_to_server_msg::Message::HandOff(msg)) => Ok(ClientToServerMsg::HandOff {
+                program: msg.program.into(),
+                folder: msg.folder.into(),
+            }),
             Some(client_to_server_msg::Message::PeerAttentionChanged(msg)) => {
                 Ok(ClientToServerMsg::PeerAttentionChanged {
                     session_name: msg.session_name,
@@ -680,6 +690,11 @@ impl From<ServerToClientMsg> for ProtoServerToClientMsg {
                     body: content.body,
                 }),
             }),
+            ServerToClientMsg::HandedOff { folder } => {
+                server_to_client_msg::Message::HandedOff(HandedOffMsg {
+                    folder: folder.to_string_lossy().into_owned(),
+                })
+            },
         };
 
         ProtoServerToClientMsg {
@@ -993,6 +1008,11 @@ impl TryFrom<ProtoServerToClientMsg> for ServerToClientMsg {
                             title: content.title,
                             body: content.body,
                         }),
+                })
+            },
+            Some(server_to_client_msg::Message::HandedOff(msg)) => {
+                Ok(ServerToClientMsg::HandedOff {
+                    folder: msg.folder.into(),
                 })
             },
             None => Err(anyhow!("Empty ServerToClientMsg message")),

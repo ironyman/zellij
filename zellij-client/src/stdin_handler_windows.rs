@@ -7,12 +7,16 @@ use windows_sys::Win32::System::Console::{
     ENABLE_VIRTUAL_TERMINAL_INPUT, ENABLE_WINDOW_INPUT, STD_INPUT_HANDLE,
 };
 
+use crate::os_input_output::ClientOsApi;
 use crate::win32_input::DISABLE_WIN32_INPUT_MODE;
 use crate::InputInstruction;
 use std::io::Write;
 use zellij_utils::channels::SenderWithContext;
 use zellij_utils::input::{cast_crossterm_key, from_crossterm_mouse};
 use zellij_utils::vendored::termwiz::input::InputEvent;
+
+/// How often a loop that waits for input looks whether its session was left.
+const LEFT_SESSION_CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// Saved console input mode from before `enable_vt_input()` modified it.
 /// Used by `restore_vt_input()` to put the console back the way the shell
@@ -98,11 +102,24 @@ pub(crate) fn restore_vt_input() {
 /// where ALT is reported as a modifier flag.
 ///
 /// Resize events are forwarded to the signal handler thread via `resize_sender`.
+///
+/// Ends once the session is left (see `ClientOsApi::leave_session`), leaving what is typed after
+/// that for the loop of the next one.
 pub(crate) fn native_console_stdin_loop(
+    os_input: Box<dyn ClientOsApi>,
     send_input_instructions: SenderWithContext<InputInstruction>,
     resize_sender: Option<std::sync::mpsc::Sender<()>>,
 ) {
+    let turn = os_input.stdin_turn();
     loop {
+        while let Ok(false) = event::poll(LEFT_SESSION_CHECK_INTERVAL) {
+            if os_input.stdin_turn() != turn {
+                return;
+            }
+        }
+        if os_input.stdin_turn() != turn {
+            return;
+        }
         match event::read() {
             Ok(Event::Key(key_event)) => {
                 if key_event.kind != KeyEventKind::Press {

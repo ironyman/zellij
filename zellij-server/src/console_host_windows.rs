@@ -39,7 +39,7 @@ use windows_sys::Win32::System::Console::{
 };
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, DeleteProcThreadAttributeList, GetCurrentProcess,
+    CreateProcessW, DeleteProcThreadAttributeList, GetCurrentProcess, GetProcessId,
     InitializeProcThreadAttributeList, UpdateProcThreadAttribute, EXTENDED_STARTUPINFO_PRESENT,
     PROCESS_INFORMATION, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, STARTF_USESTDHANDLES, STARTUPINFOEXW,
 };
@@ -202,6 +202,29 @@ impl PseudoConsole {
         Ok(PseudoConsole {
             kind: Kind::System(hpcon),
         })
+    }
+
+    /// Its signal pipe, reference and console host process. The pseudo consoles of kernel32 and
+    /// `conpty.dll` are laid out like ours.
+    pub fn handles(&self) -> io::Result<[HANDLE; 3]> {
+        let pty = self.hpcon() as *const OwnPseudoConsole;
+        let (signal, reference, process) =
+            unsafe { ((*pty).signal, (*pty).reference, (*pty).process) };
+        if unsafe { GetProcessId(process) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok([signal, reference, process])
+    }
+
+    /// The pseudo console with these `handles` (made by another process, see `handoff`).
+    pub fn from_handles([signal, reference, process]: [HANDLE; 3]) -> Self {
+        PseudoConsole {
+            kind: Kind::Own(Box::new(OwnPseudoConsole {
+                signal,
+                reference,
+                process,
+            })),
+        }
     }
 
     pub fn is_system(&self) -> bool {

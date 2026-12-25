@@ -33,6 +33,7 @@ message ServerToClientMsg {
     PasteFromClipboardMsg paste_from_clipboard = 27;
     SessionEventMsg session_event = 28;
     DesktopNotificationMsg desktop_notification = 29;
+    HandedOffMsg handed_off = 30;
   }
   reserved 11;
 }
@@ -149,6 +150,12 @@ message DesktopNotificationMsg {
 message DesktopNotificationContent {
   string title = 1;
   string body = 2;
+}
+
+// Another server takes the session over: connect to it again once the handoff in this folder is
+// done.
+message HandedOffMsg {
+  string folder = 1;
 }
 
 message ForwardQueryToHostMsg {

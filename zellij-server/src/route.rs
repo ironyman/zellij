@@ -2606,8 +2606,10 @@ fn route_action_with_origin(
                         .with_context(err_context)?;
                 },
                 None => {
-                    let message =
-                        format!("The AI agent '{}' isn't installed (see its *_command option)", agent);
+                    let message = format!(
+                        "The AI agent '{}' isn't installed (see its *_command option)",
+                        agent
+                    );
                     log::warn!("{}", message);
                     // (done at once, with the reason: eg. `zellij action new-agent-tab` says it)
                     let mut notification = NotificationEnd::new(completion_tx);
@@ -4062,6 +4064,9 @@ pub(crate) fn route_thread_main(
                                     ),
                                 );
                             }
+                        },
+                        ClientToServerMsg::HandOff { program, folder } => {
+                            let _ = to_server.send(ServerInstruction::HandOff(program, folder));
                         },
                         ClientToServerMsg::SetWebSharing { share } => {
                             let instruction = if share {

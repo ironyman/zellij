@@ -150,6 +150,7 @@ pub fn run_with_sink(
     let mut served = Served::start(
         &sender,
         &geometry,
+        session_name.clone(),
         role,
         &options,
         clipboard_for_queries,
@@ -207,6 +208,7 @@ enum Flow {
 struct Served<'a> {
     sender: &'a SharedSender,
     geometry: &'a GeometryHandle,
+    session_name: String,
     role: Role,
     options: &'a LoopOptions,
     clipboard_for_queries: Option<&'a ClipboardHandle>,
@@ -230,6 +232,7 @@ impl<'a> Served<'a> {
     fn start(
         sender: &'a SharedSender,
         geometry: &'a GeometryHandle,
+        session_name: String,
         role: Role,
         options: &'a LoopOptions,
         clipboard_for_queries: Option<&'a ClipboardHandle>,
@@ -261,6 +264,7 @@ impl<'a> Served<'a> {
         Served {
             sender,
             geometry,
+            session_name,
             role,
             options,
             clipboard_for_queries,
@@ -295,6 +299,20 @@ impl<'a> Served<'a> {
                 self.switch_to = Some(connect_to_session);
                 return Ok(self.leave());
             },
+            // (another server takes the session over)
+            ServerToClientMsg::HandedOff { folder } => {
+                zellij_utils::handoff::wait_for(
+                    &folder,
+                    zellij_utils::handoff::DONE,
+                    zellij_utils::handoff::CLIENT_TIMEOUT,
+                )
+                .map_err(|e| anyhow!("the new server did not take the session over: {}", e))?;
+                self.switch_to = Some(ConnectToSession {
+                    name: Some(self.session_name.clone()),
+                    ..Default::default()
+                });
+                return Ok(self.leave());
+            },
             ServerToClientMsg::QueryTerminalSize => self.report_size()?,
             ServerToClientMsg::ForwardQueryToHost {
                 token, query_bytes, ..
@@ -304,6 +322,7 @@ impl<'a> Served<'a> {
             },
             ServerToClientMsg::HostTerminalThemeChanged { mode } => self.theme_changed(mode),
             ServerToClientMsg::RenamedSession { name } => {
+                self.session_name = name.clone();
                 self.sink.renamed(name);
             },
             ServerToClientMsg::Log { lines } => {

@@ -1,7 +1,7 @@
 use crate::{os_input_output::AsyncReader, screen::ScreenInstruction, thread_bus::ThreadSenders};
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+    Arc, Mutex,
 };
 use std::time::{Duration, Instant};
 use tokio::task;
@@ -11,6 +11,22 @@ use zellij_utils::{
 };
 
 const READ_BUFFER_SIZE: usize = 65536;
+
+/// How many chunks of output are on their way to the screen, and when the last one arrived.
+static ON_THEIR_WAY: AtomicUsize = AtomicUsize::new(0);
+static LAST_ARRIVED: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// How long no terminal's output was read or sent to the screen.
+#[cfg(windows)]
+pub(crate) fn quiet_for() -> Duration {
+    if ON_THEIR_WAY.load(Ordering::SeqCst) > 0 {
+        return Duration::ZERO;
+    }
+    LAST_ARRIVED
+        .lock()
+        .unwrap()
+        .map_or(Duration::MAX, |at| at.elapsed())
+}
 
 pub(crate) struct TerminalBytes {
     terminal_id: u32,
@@ -69,9 +85,13 @@ impl TerminalBytes {
                     if self.debug {
                         let _ = debug_to_file(&bytes, self.terminal_id as i32);
                     }
-                    self.async_send_to_screen(ScreenInstruction::PtyBytes(self.terminal_id, bytes))
-                        .await
-                        .with_context(err_context)?;
+                    ON_THEIR_WAY.fetch_add(1, Ordering::SeqCst);
+                    let sent = self
+                        .async_send_to_screen(ScreenInstruction::PtyBytes(self.terminal_id, bytes))
+                        .await;
+                    *LAST_ARRIVED.lock().unwrap() = Some(Instant::now());
+                    ON_THEIR_WAY.fetch_sub(1, Ordering::SeqCst);
+                    sent.with_context(err_context)?;
                 },
             }
         }

@@ -10,6 +10,7 @@
 //! reaching them) until the dock is shown again.
 
 use super::Screen;
+use crate::handoff::Dock;
 use crate::panes::PaneId;
 use crate::panes::{is_dock_placeholder_id, DockPlaceholderPane, FIRST_DOCK_PLACEHOLDER_ID};
 use crate::tab::{Pane, PaneLocation, Tab};
@@ -363,6 +364,64 @@ impl Screen {
         }
         self.log_and_report_session_state()?;
         self.render(None)
+    }
+    /// Shows the docks that are hidden, for `hide_docks` to hide again.
+    pub(crate) fn show_hidden_docks(&mut self) -> Vec<DockSide> {
+        let hidden = std::mem::take(&mut self.docks.hidden);
+        let sides = hidden.keys().copied().collect();
+        for (side, pane_ids) in hidden {
+            self.show_dock(side, pane_ids);
+        }
+        sides
+    }
+    pub(crate) fn hide_docks(&mut self, sides: &[DockSide]) {
+        for side in sides {
+            self.hide_dock(*side);
+        }
+    }
+    /// The docks, all shown, for another server (see `handoff`): `hidden` are the ones to hide.
+    pub(crate) fn docks_to_hand_off(&self, hidden: &[DockSide]) -> Vec<Dock> {
+        let Some(tab) = self.dock_tab_id().and_then(|tab_id| self.tabs.get(&tab_id)) else {
+            return vec![];
+        };
+        DockSide::ALL
+            .iter()
+            .filter_map(|side| {
+                let splits = tab
+                    .dock_pane_ids(*side)
+                    .iter()
+                    .skip(1)
+                    .filter_map(|pane_id| tab.get_pane_with_id(*pane_id))
+                    .map(|pane| {
+                        if side.is_vertical() {
+                            pane.y()
+                        } else {
+                            pane.x()
+                        }
+                    })
+                    .collect();
+                Some(Dock {
+                    side: *side,
+                    size: tab.dock_size(*side)?,
+                    splits,
+                    hidden: hidden.contains(side),
+                })
+            })
+            .collect()
+    }
+    pub(crate) fn restore_docks(&mut self, docks: &[Dock]) {
+        for dock in docks {
+            self.resize_dock(dock.side, dock.size);
+        }
+        // (once every dock has its size: one takes from the length of another)
+        for dock in docks {
+            for (boundary, at) in dock.splits.iter().enumerate() {
+                self.resize_dock_split(dock.side, boundary, *at);
+            }
+        }
+        for dock in docks.iter().filter(|dock| dock.hidden) {
+            self.hide_dock(dock.side);
+        }
     }
     fn hide_dock(&mut self, side: DockSide) {
         let Some(tab_id) = self.dock_tab_id().or_else(|| self.dock_target_tab_id()) else {

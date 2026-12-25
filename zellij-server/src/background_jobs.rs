@@ -413,6 +413,8 @@ pub(crate) fn background_jobs_main(
         .ok();
     // We needn't do anything with the runtime, but it should exist at this point.
     let runtime = crate::global_async_runtime::get_tokio_runtime();
+    #[cfg(windows)]
+    owned_processes.adopt(runtime);
 
     runtime.spawn(async move {
         tokio::time::sleep(Duration::from_millis(STARTUP_TRIM_ALLOCATOR_DELAY_MS)).await;

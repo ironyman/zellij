@@ -518,6 +518,7 @@ pub enum ScreenContext {
     ReplacePane,
     NewInPlacePluginPane,
     SerializeLayoutForResurrection,
+    HandOff,
     AgentConversation,
     RenameSession,
     UpdateSessionNameDraft,
@@ -714,6 +715,7 @@ pub enum PtyContext {
     SpawnInPlaceTerminal,
     DumpLayout,
     LogLayoutToHd,
+    HandOff,
     SaveSessionToDisk,
     FillPluginCwd,
     DumpLayoutToPlugin,
@@ -762,6 +764,7 @@ pub enum PluginContext {
     PermissionRequestResult,
     DumpLayout,
     LogLayoutToHd,
+    HandOff,
     CliPipe,
     SetCliPipeExitCode,
     PipePopupFailed,
@@ -834,6 +837,7 @@ pub enum ClientContext {
     HostProgramStatus,
     HostProgramStatusSupported,
     DesktopNotification,
+    HandedOff,
 }
 
 /// Stack call representations corresponding to the different types of [`ServerInstruction`]s.
@@ -846,6 +850,7 @@ pub enum ServerContext {
     RemoveClient,
     Error,
     KillSession,
+    HandOff,
     DetachSession,
     AttachClient,
     ConnStatus,

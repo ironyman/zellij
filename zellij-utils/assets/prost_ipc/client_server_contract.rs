@@ -4479,7 +4479,7 @@ impl AppStartupMode {
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ClientToServerMsg {
-    #[prost(oneof="client_to_server_msg::Message", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 149")]
+    #[prost(oneof="client_to_server_msg::Message", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 149")]
     pub message: ::core::option::Option<client_to_server_msg::Message>,
 }
 /// Nested message and enum types in `ClientToServerMsg`.
@@ -4561,6 +4561,8 @@ pub mod client_to_server_msg {
         SubscribeToEvents(super::SubscribeToEventsMsg),
         #[prost(message, tag="39")]
         SetWebSharing(super::SetWebSharingMsg),
+        #[prost(message, tag="40")]
+        HandOff(super::HandOffMsg),
         #[prost(message, tag="149")]
         SetSubscriberSize(super::SetSubscriberSizeMsg),
     }
@@ -4775,6 +4777,15 @@ pub struct RequestSessionAttentionMsg {
 pub struct SetWebSharingMsg {
     #[prost(bool, tag="1")]
     pub share: bool,
+}
+/// Hand the session with its terminals over to a new server, which runs `program`.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct HandOffMsg {
+    #[prost(string, tag="1")]
+    pub program: ::prost::alloc::string::String,
+    #[prost(string, tag="2")]
+    pub folder: ::prost::alloc::string::String,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -5044,7 +5055,7 @@ impl MirrorCloseReason {
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ServerToClientMsg {
-    #[prost(oneof="server_to_client_msg::Message", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29")]
+    #[prost(oneof="server_to_client_msg::Message", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30")]
     pub message: ::core::option::Option<server_to_client_msg::Message>,
 }
 /// Nested message and enum types in `ServerToClientMsg`.
@@ -5108,6 +5119,8 @@ pub mod server_to_client_msg {
         SessionEvent(super::SessionEventMsg),
         #[prost(message, tag="29")]
         DesktopNotification(super::DesktopNotificationMsg),
+        #[prost(message, tag="30")]
+        HandedOff(super::HandedOffMsg),
     }
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
@@ -5282,6 +5295,14 @@ pub struct DesktopNotificationContent {
     pub title: ::prost::alloc::string::String,
     #[prost(string, tag="2")]
     pub body: ::prost::alloc::string::String,
+}
+/// Another server takes the session over: connect to it again once the handoff in this folder is
+/// done.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct HandedOffMsg {
+    #[prost(string, tag="1")]
+    pub folder: ::prost::alloc::string::String,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

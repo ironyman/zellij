@@ -241,6 +241,34 @@ impl SessionLayoutMetadata {
             attention_muted: false,
         })
     }
+    /// Has the floating panes come back in the size they have now, not in a share of the screen.
+    pub fn fix_floating_sizes(&mut self) {
+        for tab in self.tabs.iter_mut() {
+            for pane in tab.floating_panes.iter_mut() {
+                pane.geom.cols = zellij_utils::pane_size::Dimension::fixed(pane.geom.cols.as_usize());
+                pane.geom.rows = zellij_utils::pane_size::Dimension::fixed(pane.geom.rows.as_usize());
+            }
+        }
+    }
+    pub fn add_floating_pane(&mut self, tab_position: usize, pane: PaneLayoutMetadata) {
+        if let Some(tab) = self.tabs.get_mut(tab_position) {
+            tab.floating_panes.push(pane);
+        }
+    }
+    /// For a handoff: these terminals go on instead of being started again (see `handoff`).
+    pub fn adopt_terminals(&mut self, is_adopted: impl Fn(u32) -> bool) {
+        for tab in self.tabs.iter_mut() {
+            for pane in tab.tiled_panes.iter_mut().chain(&mut tab.floating_panes) {
+                if let PaneId::Terminal(id) = pane.id {
+                    if is_adopted(id) {
+                        pane.run = Some(crate::handoff::adopt_command(id));
+                        pane.cwd = None;
+                        pane.pane_contents = None;
+                    }
+                }
+            }
+        }
+    }
     pub fn all_terminal_ids(&self) -> Vec<u32> {
         let mut terminal_ids = vec![];
         for tab in &self.tabs {

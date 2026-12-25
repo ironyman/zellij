@@ -2423,6 +2423,135 @@ impl Grid {
             },
         }
     }
+    /// Terminal output that brings a new grid of the same size to where this one is: its contents
+    /// with the scrollback, the screen under the alternate one, the cursor and the modes the
+    /// program set (see `handoff`). Images are not in it.
+    pub fn replay(&self) -> String {
+        use std::fmt::Write;
+        let mut out = String::new();
+        // (first: it decides what goes in one cell, eg. an emoji and its skin tone)
+        if self.grapheme_mode != self.grapheme_mode_by_default {
+            out.push_str("\u{1b}[?2027h");
+        }
+        if let Some(under) = &self.alternate_screen_state {
+            self.replay_screen(&under.lines_above, &under.viewport, &under.cursor, &mut out);
+            if under.supports_kitty_keyboard_protocol {
+                out.push_str("\u{1b}[=1u");
+            }
+            out.push_str("\u{1b}[?1049h");
+        }
+        self.replay_screen(&self.lines_above, &self.viewport, &self.cursor, &mut out);
+        let _ = write!(
+            out,
+            "\u{1b}[={}u",
+            self.supports_kitty_keyboard_protocol as u8
+        );
+        if let Some(saved) = &self.saved_cursor_position {
+            let _ = write!(out, "\u{1b}[{};{}H\u{1b}7", saved.y + 1, saved.x + 1);
+        }
+        let (top, bottom) = self.scroll_region;
+        if (top, bottom) != (0, self.height.saturating_sub(1)) {
+            let _ = write!(out, "\u{1b}[{};{}r", top + 1, bottom + 1);
+        }
+        for (mode, set, by_default) in [
+            ("?1", self.cursor_key_mode, false),
+            ("?7", !self.disable_linewrap, true),
+            ("?80", self.sixel_scrolling, false),
+            ("?2004", self.bracketed_paste_mode, false),
+            ("?1004", self.focus_event_tracking, false),
+            ("?2031", self.color_palette_notification_enabled, false),
+            ("4", self.insert_mode, false),
+            ("20", self.new_line_mode, false),
+        ] {
+            if set != by_default {
+                let _ = write!(out, "\u{1b}[{}{}", mode, if set { 'h' } else { 'l' });
+            }
+        }
+        out.push_str(match self.mouse_tracking {
+            MouseTracking::Off => "",
+            MouseTracking::Normal => "\u{1b}[?1000h",
+            MouseTracking::ButtonEventTracking => "\u{1b}[?1002h",
+            MouseTracking::AnyEventTracking => "\u{1b}[?1003h",
+        });
+        out.push_str(match self.mouse_mode {
+            MouseMode::NoEncoding => "",
+            MouseMode::Utf8 => "\u{1b}[?1005h",
+            MouseMode::Sgr => "\u{1b}[?1006h",
+        });
+        if let Some(title) = &self.title {
+            let _ = write!(out, "\u{1b}]2;{}\u{1b}\\", title);
+        }
+        if let Some(cwd) = &self.osc7_payload {
+            let _ = write!(out, "\u{1b}]7;{}\u{1b}\\", cwd);
+        }
+        // (last: the ones above move the cursor)
+        self.replay_cursor(&self.cursor, &mut out);
+        // (positions are relative to the scroll region in this mode, which goes to its start)
+        if self.erasure_mode {
+            out.push_str("\u{1b}[?6h");
+            let _ = write!(
+                out,
+                "\u{1b}[{};{}H",
+                self.cursor.y.saturating_sub(top) + 1,
+                self.cursor.x + 1
+            );
+        }
+        if self.cursor_is_hidden {
+            out.push_str("\u{1b}[?25l");
+        }
+        out
+    }
+    fn replay_screen(
+        &self,
+        lines_above: &VecDeque<Row>,
+        viewport: &VecDeque<Row>,
+        cursor: &Cursor,
+        out: &mut String,
+    ) {
+        let mut rows: Vec<Row> = lines_above
+            .iter()
+            .map(|row| row.with_trailing_blanks().into_owned())
+            .collect();
+        rows.extend(
+            viewport
+                .iter()
+                .map(|row| row.with_trailing_blanks().into_owned()),
+        );
+        // (a row that goes on from one that is not full would be written into that one)
+        let mut previous_width = self.width;
+        for row in rows.iter_mut() {
+            if previous_width + 1 < self.width {
+                row.is_canonical = true;
+            }
+            previous_width = row.width();
+        }
+        // (the first row stays where the cursor is)
+        if let Ok(contents) = self
+            .output_buffer
+            .serialize(&rows, self.osc8_hyperlinks, None)
+        {
+            out.push_str(contents.strip_prefix("\n\r").unwrap_or(&contents));
+        }
+        // (a viewport that is not full: the rows below scroll the others to where they were)
+        if !lines_above.is_empty() {
+            for _ in viewport.len()..self.height {
+                out.push_str("\n\r");
+            }
+        }
+        out.push_str("\u{1b}[m");
+        self.replay_cursor(cursor, out);
+    }
+    fn replay_cursor(&self, cursor: &Cursor, out: &mut String) {
+        use std::fmt::Write;
+        let _ = write!(
+            out,
+            "\u{1b}[{};{}H{}",
+            cursor.y + 1,
+            cursor.x + 1,
+            cursor.get_shape().get_csi_str()
+        );
+        let _ = write!(out, "\u{1b}[m{}", *cursor.pending_styles);
+    }
     pub fn render(
         &mut self,
         content_x: usize,

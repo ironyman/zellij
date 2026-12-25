@@ -383,6 +383,8 @@ fn main() {
     })) = opts.command
     {
         commands::delete_session(target_session, force);
+    } else if let Some(Command::Sessions(Sessions::HandOff { session, all })) = opts.command {
+        commands::hand_off(session, all);
     } else if let Some(Command::Sessions(Sessions::Restore {
         interactive,
         force_run_commands,

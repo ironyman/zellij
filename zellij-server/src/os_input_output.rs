@@ -428,6 +428,33 @@ pub trait ServerOsApi: Send + Sync {
         default_editor: Option<PathBuf>,
         pane_env: &PaneEnv,
     ) -> Result<(u32, Box<dyn AsyncReader>, Option<u32>)>;
+    // --- handoff to another server (see `crate::handoff`), where that is possible ---
+    fn running_terminals(&self) -> std::collections::HashSet<u32> {
+        Default::default()
+    }
+    fn suspend_terminals(&self) -> Result<()> {
+        bail!("not possible on this system")
+    }
+    /// Lets the terminals go on after `suspend_terminals`, but for those in `_except`.
+    fn resume_terminals(&self, _except: &std::collections::HashSet<u32>) {}
+    fn give_terminals(
+        &self,
+        _target_process: u64,
+        _terminal_ids: &std::collections::HashSet<u32>,
+    ) -> Result<Vec<crate::handoff::TerminalHandles>> {
+        bail!("not possible on this system")
+    }
+    /// Takes over a terminal another server gave this one. Returns what `spawn_terminal` does.
+    fn adopt_terminal(
+        &self,
+        _handles: crate::handoff::TerminalHandles,
+        _command: RunCommand,
+        _quit_cb: Box<dyn Fn(PaneId, Option<i32>, RunCommand) + Send>,
+    ) -> Result<(u32, Box<dyn AsyncReader>, Option<u32>)> {
+        bail!("not possible on this system")
+    }
+    fn close_given_terminal(&self, _handles: crate::handoff::TerminalHandles) {}
+    fn start_terminal_ids_at(&self, _terminal_id: u32) {}
     // reserves a terminal id without actually opening a terminal
     fn reserve_terminal_id(&self) -> Result<u32> {
         unimplemented!()
@@ -564,6 +591,45 @@ impl ServerOsApi for ServerOsInputOutput {
             .with_context(err_context)?;
 
         Ok((terminal_id, async_reader, Some(child_fd as u32)))
+    }
+    #[cfg(windows)]
+    fn running_terminals(&self) -> std::collections::HashSet<u32> {
+        self.pty_backend.running_terminals()
+    }
+    #[cfg(windows)]
+    fn suspend_terminals(&self) -> Result<()> {
+        self.pty_backend.suspend_terminals()
+    }
+    #[cfg(windows)]
+    fn resume_terminals(&self, except: &std::collections::HashSet<u32>) {
+        self.pty_backend.resume_terminals(except)
+    }
+    #[cfg(windows)]
+    fn give_terminals(
+        &self,
+        target_process: u64,
+        terminal_ids: &std::collections::HashSet<u32>,
+    ) -> Result<Vec<crate::handoff::TerminalHandles>> {
+        self.pty_backend.give_terminals(target_process, terminal_ids)
+    }
+    #[cfg(windows)]
+    fn adopt_terminal(
+        &self,
+        handles: crate::handoff::TerminalHandles,
+        command: RunCommand,
+        quit_cb: Box<dyn Fn(PaneId, Option<i32>, RunCommand) + Send>,
+    ) -> Result<(u32, Box<dyn AsyncReader>, Option<u32>)> {
+        let terminal_id = handles.terminal_id;
+        let (reader, child_pid) = self.pty_backend.adopt_terminal(handles, command, quit_cb)?;
+        Ok((terminal_id, reader, Some(child_pid)))
+    }
+    #[cfg(windows)]
+    fn close_given_terminal(&self, handles: crate::handoff::TerminalHandles) {
+        self.pty_backend.close_given_terminal(handles)
+    }
+    #[cfg(windows)]
+    fn start_terminal_ids_at(&self, terminal_id: u32) {
+        self.pty_backend.start_terminal_ids_at(terminal_id)
     }
     fn reserve_terminal_id(&self) -> Result<u32> {
         let terminal_id = self

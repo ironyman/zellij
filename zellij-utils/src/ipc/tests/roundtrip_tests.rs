@@ -4045,6 +4045,10 @@ fn test_client_messages() {
         anchor: Some(crate::data::PreviewAnchor::Bottom),
     });
     test_client_roundtrip!(ClientToServerMsg::SetWebSharing { share: true });
+    test_client_roundtrip!(ClientToServerMsg::HandOff {
+        program: "C:\\zellij\\zellij.exe".into(),
+        folder: "/tmp/handoff/1".into(),
+    });
     test_client_roundtrip!(ClientToServerMsg::RequestSessionAttention {
         include_command_text: true,
     });
@@ -4728,6 +4732,9 @@ fn test_server_messages() {
     test_server_roundtrip!(ServerToClientMsg::DesktopNotification {
         terminal_id: 0,
         content: None,
+    });
+    test_server_roundtrip!(ServerToClientMsg::HandedOff {
+        folder: "/tmp/handoff/1".into(),
     });
     test_server_roundtrip!(ServerToClientMsg::ForwardQueryToHost {
         token: 0,

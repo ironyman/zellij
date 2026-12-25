@@ -3,7 +3,7 @@ use crate::os_input_output::{resolve_command, AsyncReader, PaneEnv};
 use crate::panes::PaneId;
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     ffi::{OsStr, OsString},
     io, mem,
     os::windows::ffi::OsStrExt,
@@ -13,14 +13,18 @@ use std::{
         atomic::{AtomicU32, AtomicU64, Ordering},
         Arc, Mutex, OnceLock,
     },
+    time::{Duration, Instant},
 };
 
 use tokio::net::windows::named_pipe::NamedPipeServer;
 
 use windows_sys::core::HRESULT;
-use windows_sys::Win32::Foundation::{CloseHandle, FreeLibrary, HANDLE, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, DuplicateHandle, FreeLibrary, DUPLICATE_SAME_ACCESS, ERROR_IO_PENDING, HANDLE,
+    INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+};
 use windows_sys::Win32::Storage::FileSystem::{
-    CreateFileW, FlushFileBuffers, WriteFile, FILE_FLAG_OVERLAPPED, OPEN_EXISTING,
+    CreateFileW, FlushFileBuffers, ReadFile, WriteFile, FILE_FLAG_OVERLAPPED, OPEN_EXISTING,
 };
 use windows_sys::Win32::System::Console::{
     ClosePseudoConsole, CreatePseudoConsole, GenerateConsoleCtrlEvent, ResizePseudoConsole, COORD,
@@ -30,15 +34,21 @@ use windows_sys::Win32::System::LibraryLoader::{
     GetModuleFileNameW, GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
     LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR,
 };
-use windows_sys::Win32::System::Pipes::{CreateNamedPipeW, CreatePipe, PIPE_REJECT_REMOTE_CLIENTS};
-use windows_sys::Win32::System::Threading::{
-    CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess,
-    InitializeProcThreadAttributeList, OpenProcess, TerminateProcess, UpdateProcThreadAttribute,
-    WaitForSingleObject, CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT, INFINITE,
-    PROCESS_INFORMATION, PROCESS_TERMINATE, STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW,
+use windows_sys::Win32::System::Pipes::{
+    CreateNamedPipeW, CreatePipe, PeekNamedPipe, PIPE_REJECT_REMOTE_CLIENTS,
 };
+use windows_sys::Win32::System::Threading::{
+    CreateEventW, CreateProcessW, DeleteProcThreadAttributeList, GetCurrentProcess,
+    GetExitCodeProcess, InitializeProcThreadAttributeList, OpenProcess, TerminateProcess,
+    UpdateProcThreadAttribute, WaitForSingleObject, CREATE_UNICODE_ENVIRONMENT,
+    EXTENDED_STARTUPINFO_PRESENT, INFINITE, PROCESS_INFORMATION, PROCESS_SYNCHRONIZE,
+    PROCESS_TERMINATE, STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW,
+};
+use windows_sys::Win32::System::IO::{GetOverlappedResult, OVERLAPPED};
 
 use zellij_utils::{errors::prelude::*, input::command::RunCommand};
+
+use crate::handoff::TerminalHandles;
 
 pub use async_trait::async_trait;
 
@@ -305,6 +315,38 @@ pub(crate) fn conpty_api() -> &'static ConptyApi {
 struct ConPtyTerminal {
     pty: Option<PseudoConsole>,
     input_write_handle: HANDLE,
+    /// For a handoff: the program's process, its pid, and the end of the output pipe that the
+    /// async reader reads
+    child: HANDLE,
+    child_pid: u32,
+    output_read_handle: HANDLE,
+}
+
+#[link(name = "ntdll")]
+extern "system" {
+    fn NtSuspendProcess(process: HANDLE) -> i32;
+    fn NtResumeProcess(process: HANDLE) -> i32;
+}
+
+/// A handle to what `handle` is, in the process `target` (ours by default).
+fn duplicate(handle: HANDLE, target: Option<HANDLE>) -> io::Result<HANDLE> {
+    let mut duplicated: HANDLE = std::ptr::null_mut();
+    let ours = unsafe { GetCurrentProcess() };
+    let ok = unsafe {
+        DuplicateHandle(
+            ours,
+            handle,
+            target.unwrap_or(ours),
+            &mut duplicated,
+            0,
+            0,
+            DUPLICATE_SAME_ACCESS,
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(duplicated)
 }
 
 // HANDLE/HPCON are raw pointers in windows-sys >= 0.59; OS handles are
@@ -320,7 +362,83 @@ impl Drop for ConPtyTerminal {
             // drain it. Then close the remaining handle.
             drop(self.pty.take());
             CloseHandle(self.input_write_handle);
+            CloseHandle(self.child);
+            CloseHandle(self.output_read_handle);
         }
+    }
+}
+
+/// Reads the output of a terminal taken over from another server (see `handoff`), on a thread of
+/// its own: its pipe stays bound to the completion port of the server that made it, so Tokio
+/// cannot read it.
+struct TakenOverReader {
+    chunks: tokio::sync::mpsc::Receiver<Vec<u8>>,
+}
+
+impl TakenOverReader {
+    fn new(output: OwnedHandle, terminal_id: u32) -> io::Result<Self> {
+        let (sender, chunks) = tokio::sync::mpsc::channel(4);
+        std::thread::Builder::new()
+            .name(format!("terminal_{}", terminal_id))
+            .spawn(move || {
+                let event = unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) };
+                if event.is_null() {
+                    log::error!("Could not read terminal {}", terminal_id);
+                    return;
+                }
+                let event = unsafe { OwnedHandle::from_raw_handle(event) };
+                let mut buffer = vec![0u8; 65536];
+                loop {
+                    match read_apart(&output, &event, &mut buffer) {
+                        Ok(0) => continue,
+                        Ok(read) => {
+                            if sender.blocking_send(buffer[..read].to_vec()).is_err() {
+                                break;
+                            }
+                        },
+                        // (the console host is gone)
+                        Err(_) => break,
+                    }
+                }
+            })?;
+        Ok(TakenOverReader { chunks })
+    }
+}
+
+/// Reads from an overlapped `file` and waits for it, without telling the completion port the file
+/// is bound to: that is what the lowest bit of the event asks for (see `GetQueuedCompletionStatus`).
+fn read_apart(file: &OwnedHandle, event: &OwnedHandle, buffer: &mut [u8]) -> io::Result<usize> {
+    use std::os::windows::io::AsRawHandle;
+    let file = file.as_raw_handle() as HANDLE;
+    let mut overlapped: OVERLAPPED = unsafe { std::mem::zeroed() };
+    overlapped.hEvent = (event.as_raw_handle() as usize | 1) as HANDLE;
+    let mut read = 0;
+    unsafe {
+        let ok = ReadFile(
+            file,
+            buffer.as_mut_ptr().cast(),
+            buffer.len() as u32,
+            std::ptr::null_mut(),
+            &mut overlapped,
+        );
+        if ok == 0 {
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() != Some(ERROR_IO_PENDING as i32) {
+                return Err(error);
+            }
+        }
+        if GetOverlappedResult(file, &overlapped, &mut read, 1) == 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(read as usize)
+}
+
+#[async_trait]
+impl AsyncReader for TakenOverReader {
+    async fn read_chunk(&mut self, _max: usize) -> Result<Vec<u8>, io::Error> {
+        // (nothing: the end)
+        Ok(self.chunks.recv().await.unwrap_or_default())
     }
 }
 
@@ -629,19 +747,65 @@ fn spawn_child_process(
     Ok((pi.hProcess, pi.hThread, pi.dwProcessId))
 }
 
+fn unread_bytes(pipe: HANDLE) -> u32 {
+    let mut unread = 0;
+    let ok = unsafe {
+        PeekNamedPipe(
+            pipe,
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null_mut(),
+            &mut unread,
+            std::ptr::null_mut(),
+        )
+    };
+    if ok == 0 {
+        0
+    } else {
+        unread
+    }
+}
+
 fn terminate_process(pid: u32) -> std::result::Result<(), std::io::Error> {
     unsafe {
-        let handle = OpenProcess(PROCESS_TERMINATE, 0, pid);
+        let handle = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, 0, pid);
         if handle.is_null() {
             return Err(std::io::Error::last_os_error());
         }
         let ok = TerminateProcess(handle, 1);
+        let error = std::io::Error::last_os_error();
+        // (one that ended, whose handle someone still has, cannot be terminated)
+        let ended = WaitForSingleObject(handle, 0) == WAIT_OBJECT_0;
         CloseHandle(handle);
-        if ok == 0 {
-            return Err(std::io::Error::last_os_error());
+        if ok == 0 && !ended {
+            return Err(error);
         }
     }
     Ok(())
+}
+
+/// Calls `quit_cb` when the program ends (zero CPU: the thread spends all time in kernel wait).
+/// Closes `process_handle`.
+fn monitor_exit(
+    process_handle: HANDLE,
+    terminal_id: u32,
+    cmd: RunCommand,
+    quit_cb: Box<dyn Fn(PaneId, Option<i32>, RunCommand) + Send>,
+) {
+    // Pass the HANDLE through as `usize` because raw pointers are not
+    // Send. Windows OS handles are safe to use cross-thread.
+    let process_handle_addr = process_handle as usize;
+    std::thread::spawn(move || {
+        let process_handle = process_handle_addr as HANDLE;
+        let exit_code = unsafe {
+            WaitForSingleObject(process_handle, INFINITE);
+            let mut code: u32 = 0;
+            GetExitCodeProcess(process_handle, &mut code);
+            CloseHandle(process_handle);
+            code
+        };
+        quit_cb(PaneId::Terminal(terminal_id), Some(exit_code as i32), cmd);
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -739,34 +903,21 @@ impl WindowsPtyBackend {
         unsafe { CloseHandle(thread_handle) };
 
         // 6. Store per-terminal state
+        let child = duplicate(process_handle, None).with_context(|| err_context(&cmd))?;
+        let output_read_handle = duplicate(output_read, None).with_context(|| err_context(&cmd))?;
         self.terminals.lock().unwrap().insert(
             terminal_id,
             Some(ConPtyTerminal {
                 pty: Some(pty),
                 input_write_handle: input_write,
+                child,
+                child_pid,
+                output_read_handle,
             }),
         );
 
-        // 7. Exit-monitoring thread (zero CPU — spends all time in kernel wait)
-        // Pass the HANDLE through as `usize` because raw pointers are not
-        // Send. Windows OS handles are safe to use cross-thread.
-        let cmd_for_monitor = cmd.clone();
-        let process_handle_addr = process_handle as usize;
-        std::thread::spawn(move || {
-            let process_handle = process_handle_addr as HANDLE;
-            let exit_code = unsafe {
-                WaitForSingleObject(process_handle, INFINITE);
-                let mut code: u32 = 0;
-                GetExitCodeProcess(process_handle, &mut code);
-                CloseHandle(process_handle);
-                code
-            };
-            quit_cb(
-                PaneId::Terminal(terminal_id),
-                Some(exit_code as i32),
-                cmd_for_monitor,
-            );
-        });
+        // 7. Exit-monitoring thread
+        monitor_exit(process_handle, terminal_id, cmd, quit_cb);
 
         // 8. Wrap the output read handle in an async reader
         let owned = unsafe { OwnedHandle::from_raw_handle(output_read as *mut core::ffi::c_void) };
@@ -924,6 +1075,148 @@ impl WindowsPtyBackend {
                 .with_context(|| format!("failed to send SIGINT to pid {}", pid))?;
             Ok(())
         }
+    }
+
+    // --- handoff (see `crate::handoff`) ---
+
+    /// The terminals whose program runs.
+    pub fn running_terminals(&self) -> HashSet<u32> {
+        self.terminals
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, terminal)| {
+                terminal.as_ref().map_or(false, |terminal| unsafe {
+                    WaitForSingleObject(terminal.child, 0) == WAIT_TIMEOUT
+                })
+            })
+            .map(|(terminal_id, _)| *terminal_id)
+            .collect()
+    }
+
+    /// Stops the console hosts, so that they write nothing more, and waits until what they wrote
+    /// was read.
+    pub fn suspend_terminals(&self) -> Result<()> {
+        const QUIET: Duration = Duration::from_millis(100);
+        for terminal in self.terminals.lock().unwrap().values().flatten() {
+            if let Some(pty) = &terminal.pty {
+                let [_, _, host] = pty.handles()?;
+                let status = unsafe { NtSuspendProcess(host) };
+                if status < 0 {
+                    bail!("could not suspend a console host (0x{:08x})", status);
+                }
+            }
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let unread = self
+                .terminals
+                .lock()
+                .unwrap()
+                .values()
+                .flatten()
+                .any(|terminal| unread_bytes(terminal.output_read_handle) > 0);
+            if !unread && crate::terminal_bytes::quiet_for() >= QUIET {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                bail!("the output of the panes could not be read in time");
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Lets the console hosts go on, but for those of the terminals `except`.
+    pub fn resume_terminals(&self, except: &HashSet<u32>) {
+        for (terminal_id, terminal) in self.terminals.lock().unwrap().iter() {
+            let Some(terminal) = terminal.as_ref().filter(|_| !except.contains(terminal_id)) else {
+                continue;
+            };
+            if let Some(Ok([_, _, host])) = terminal.pty.as_ref().map(|pty| pty.handles()) {
+                unsafe { NtResumeProcess(host) };
+            }
+        }
+    }
+
+    /// Gives the process `target` handles to those of `terminal_ids` that run.
+    pub fn give_terminals(
+        &self,
+        target: u64,
+        terminal_ids: &HashSet<u32>,
+    ) -> Result<Vec<TerminalHandles>> {
+        let give = |handle| duplicate(handle, Some(target as HANDLE)).map(|h| h as u64);
+        let running = self.running_terminals();
+        let mut given = vec![];
+        for (terminal_id, terminal) in self.terminals.lock().unwrap().iter() {
+            let given_away = running.contains(terminal_id) && terminal_ids.contains(terminal_id);
+            let Some(terminal) = terminal.as_ref().filter(|_| given_away) else {
+                continue;
+            };
+            let Some(pty) = &terminal.pty else {
+                continue;
+            };
+            let [signal, reference, host] = pty.handles()?;
+            given.push(TerminalHandles {
+                terminal_id: *terminal_id,
+                child_pid: terminal.child_pid,
+                child: give(terminal.child)?,
+                signal: give(signal)?,
+                reference: give(reference)?,
+                host: give(host)?,
+                input: give(terminal.input_write_handle)?,
+                output: give(terminal.output_read_handle)?,
+            });
+        }
+        Ok(given)
+    }
+
+    /// The terminal another server gave this one.
+    fn given_terminal(handles: &TerminalHandles) -> ConPtyTerminal {
+        let host = handles.host as HANDLE;
+        let terminal = ConPtyTerminal {
+            pty: Some(PseudoConsole::from_handles([
+                handles.signal as HANDLE,
+                handles.reference as HANDLE,
+                host,
+            ])),
+            input_write_handle: handles.input as HANDLE,
+            child: handles.child as HANDLE,
+            child_pid: handles.child_pid,
+            output_read_handle: handles.output as HANDLE,
+        };
+        // (it was suspended by the server that had it)
+        unsafe { NtResumeProcess(host) };
+        terminal
+    }
+
+    pub fn close_given_terminal(&self, handles: TerminalHandles) {
+        drop(Self::given_terminal(&handles));
+    }
+
+    pub fn adopt_terminal(
+        &self,
+        handles: TerminalHandles,
+        cmd: RunCommand,
+        quit_cb: Box<dyn Fn(PaneId, Option<i32>, RunCommand) + Send>,
+    ) -> Result<(Box<dyn AsyncReader>, u32)> {
+        let terminal_id = handles.terminal_id;
+        let child_pid = handles.child_pid;
+        let terminal = Self::given_terminal(&handles);
+        let process_handle = duplicate(terminal.child, None)?;
+        let output = duplicate(terminal.output_read_handle, None)?;
+        let output = unsafe { OwnedHandle::from_raw_handle(output) };
+        let reader = TakenOverReader::new(output, terminal_id)?;
+        self.terminals
+            .lock()
+            .unwrap()
+            .insert(terminal_id, Some(terminal));
+        monitor_exit(process_handle, terminal_id, cmd, quit_cb);
+        Ok((Box::new(reader), child_pid))
+    }
+
+    pub fn start_terminal_ids_at(&self, terminal_id: u32) {
+        self.next_terminal_id_counter
+            .fetch_max(terminal_id, Ordering::Relaxed);
     }
 
     pub fn reserve_terminal_id(&self, terminal_id: u32) {

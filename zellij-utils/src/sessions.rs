@@ -512,6 +512,45 @@ pub fn send_kill_session(path: &std::path::Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Has a new server, which runs the program this process does, take the session over from the
+/// running one (see `handoff`).
+#[cfg(windows)]
+pub fn hand_off(name: &str) -> Result<(), String> {
+    let path = resolve_session_socket_path(name).unwrap_or_else(|| ZELLIJ_SOCK_DIR.join(name));
+    let folder = crate::handoff::new_folder().map_err(|e| e.to_string())?;
+    let program = std::env::current_exe().map_err(|e| e.to_string())?;
+    let (stream, reply_stream) =
+        crate::pipe_pairs::connect_pair(&path).map_err(|e| e.to_string())?;
+    IpcSenderWithContext::<ClientToServerMsg>::new(stream)
+        .send_client_msg(ClientToServerMsg::HandOff {
+            program,
+            folder: folder.clone(),
+        })
+        .map_err(|e| e.to_string())?;
+    let mut receiver: IpcReceiverWithContext<ServerToClientMsg> =
+        IpcReceiverWithContext::new(reply_stream);
+    match receiver.recv_server_msg() {
+        Some((ServerToClientMsg::Connected, _)) => {},
+        _ => {
+            return Err(
+                "it is a version that cannot hand sessions over, so this works from its next \
+                 start on"
+                    .to_owned(),
+            )
+        },
+    }
+    crate::handoff::wait_for(
+        &folder,
+        crate::handoff::DONE,
+        crate::handoff::CLIENT_TIMEOUT,
+    )
+}
+
+#[cfg(not(windows))]
+pub fn hand_off(_name: &str) -> Result<(), String> {
+    Err("this is only possible on Windows for now".to_owned())
+}
+
 pub fn delete_session(name: &str, force: bool) {
     // The socket and the cache folder are named by the session id; the index row by the name.
     let session_id = match resolve_session_id(name) {

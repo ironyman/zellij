@@ -7,6 +7,7 @@ mod os_input_output_unix;
 #[path = "os_input_output_windows.rs"]
 mod os_input_output_windows;
 
+pub mod handoff;
 pub mod host_query;
 pub mod os_input_output;
 pub mod output;
@@ -149,6 +150,8 @@ pub enum ServerInstruction {
     RemoveClient(ClientId),
     Error(String),
     KillSession,
+    /// (the program of the new server, the folder of the handoff: see `handoff`)
+    HandOff(PathBuf, PathBuf),
     DetachSession(Vec<ClientId>, Option<NotificationEnd>),
     AttachClient(
         CliAssets,
@@ -293,6 +296,7 @@ impl From<&ServerInstruction> for ServerContext {
             ServerInstruction::RemoveClient(..) => ServerContext::RemoveClient,
             ServerInstruction::Error(_) => ServerContext::Error,
             ServerInstruction::KillSession => ServerContext::KillSession,
+            ServerInstruction::HandOff(..) => ServerContext::HandOff,
             ServerInstruction::DetachSession(..) => ServerContext::DetachSession,
             ServerInstruction::AttachClient(..) => ServerContext::AttachClient,
             ServerInstruction::AttachWatcherClient(..) => ServerContext::AttachClient,
@@ -3620,6 +3624,19 @@ pub fn start_server(os_input: Box<dyn ServerOsApi>, socket_path: PathBuf) {
         }
     }
 
+    #[cfg(windows)]
+    match handoff::take() {
+        Ok(Some(taken)) => {
+            os_input.start_terminal_ids_at(taken.next_terminal_id);
+            handoff::start_session(taken, socket_path.clone(), os_input.clone());
+        },
+        Ok(None) => {},
+        Err(e) => {
+            log::error!("Could not take the session over: {:#}", e);
+            return;
+        },
+    }
+
     start_server_impl(os_input, socket_path, true);
 }
 
@@ -3707,6 +3724,16 @@ fn handle_new_connection(
             );
             return Ok(());
         },
+        ClientToServerMsg::HandOff { program, folder } => {
+            let _ = to_server.send(ServerInstruction::HandOff(program, folder));
+            answer_before_registration(
+                &receiver,
+                #[cfg(windows)]
+                reply_stream,
+                ServerToClientMsg::Connected,
+            );
+            return Ok(());
+        },
         ClientToServerMsg::SetWebSharing { share } => {
             if let Some(session_data) = session_data.read().unwrap().as_ref() {
                 let instruction = if share {
@@ -3768,6 +3795,88 @@ fn handle_new_connection(
                 reply_stream,
             );
         },
+    }
+}
+
+/// Hands the session over to a new server (see `handoff`), on a thread of its own: the session
+/// goes on until that one has everything, and if it does not work.
+fn hand_off(
+    program: PathBuf,
+    folder: PathBuf,
+    socket_path: PathBuf,
+    session_name: String,
+    session: Option<(CliAssets, ThreadSenders)>,
+    #[cfg_attr(not(windows), allow(unused_variables))] os_input: Box<dyn ServerOsApi>,
+    session_state: Arc<RwLock<SessionState>>,
+) {
+    let give = {
+        let folder = folder.clone();
+        move || -> Result<()> {
+            let (cli_assets, senders) = session.context("the session is still starting")?;
+            #[cfg(windows)]
+            {
+                handoff::Giver {
+                    program,
+                    folder: folder.clone(),
+                    socket_path,
+                    session_name,
+                    cli_assets,
+                    os_input: os_input.clone(),
+                    senders,
+                }
+                .give()?;
+                let clients = {
+                    let session_state = session_state.read().unwrap();
+                    let mut clients = session_state.client_ids();
+                    clients.extend(session_state.watcher_client_ids());
+                    // (and those that only follow panes or events, eg. for the remote bridge)
+                    clients.extend(os_input.client_output_backlogs().keys());
+                    clients.sort();
+                    clients.dedup();
+                    clients
+                };
+                for client_id in clients {
+                    let _ = os_input.send_to_client(
+                        client_id,
+                        ServerToClientMsg::HandedOff {
+                            folder: folder.clone(),
+                        },
+                    );
+                }
+                // (each client's messages are sent by a thread of its own)
+                thread::sleep(std::time::Duration::from_millis(300));
+                log::info!("Handed the session over");
+                handoff::end_this_server();
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = (
+                    program,
+                    folder,
+                    socket_path,
+                    session_name,
+                    cli_assets,
+                    senders,
+                    session_state,
+                );
+                bail!("this is only possible on Windows for now");
+            }
+        }
+    };
+    let started = thread::Builder::new()
+        .name("handoff".to_owned())
+        .spawn(move || {
+            if let Err(e) = give() {
+                log::error!("Could not hand the session over: {:#}", e);
+                let _ = zellij_utils::handoff::write_file(
+                    &folder,
+                    zellij_utils::handoff::FAILED,
+                    format!("{:#}", e).as_bytes(),
+                );
+            }
+        });
+    if let Err(e) = started {
+        log::error!("Could not hand the session over: {}", e);
     }
 }
 
@@ -4242,6 +4351,8 @@ pub fn start_server_impl(
 
     let mut last_attached_client_count = 0;
     let mut delete_session_on_exit = false;
+    // (for a handoff)
+    let mut started_with: Option<CliAssets> = None;
     let mut last_host_program_status: Option<zellij_utils::attention::HostProgramStatus> = None;
     // The socket filename is the session id, not the (renameable) display name.
     let mut own_session_name = zellij_utils::sessions::display_name_for_session_id(&session_id);
@@ -4268,6 +4379,7 @@ pub fn start_server_impl(
         match instruction {
             ServerInstruction::FirstClientConnected(cli_assets, is_web_client, client_id) => {
                 startup_profile::mark("FirstClientConnected: received by server main loop");
+                started_with = Some(cli_assets.clone());
                 let is_resumed_session = match &cli_assets.layout {
                     Some(LayoutInfo::File(path, _)) => Path::new(path)
                         .starts_with(&*zellij_utils::consts::ZELLIJ_SESSION_INFO_CACHE_DIR),
@@ -4908,6 +5020,31 @@ pub fn start_server_impl(
                     },
                 );
                 remove_client!(client_id, os_input, session_state, session_data);
+            },
+            ServerInstruction::HandOff(program, folder) => {
+                let (senders, web_sharing) = session_data
+                    .read()
+                    .unwrap()
+                    .as_ref()
+                    .map(|s| (s.senders.clone(), s.web_sharing))
+                    .unzip();
+                // (sharing may have been turned on or off since the session started)
+                let mut started_with = started_with.clone();
+                if let Some(options) = started_with
+                    .as_mut()
+                    .and_then(|cli_assets| cli_assets.configuration_options.as_mut())
+                {
+                    options.web_sharing = web_sharing.or(options.web_sharing);
+                }
+                hand_off(
+                    program,
+                    folder,
+                    socket_path.clone(),
+                    own_session_name.clone(),
+                    started_with.zip(senders),
+                    os_input.clone(),
+                    session_state.clone(),
+                );
             },
             ServerInstruction::KillSession => {
                 let client_ids = session_state.read().unwrap().client_ids();

@@ -48,6 +48,7 @@ fn server_message_name(msg: &ServerToClientMsg) -> String {
         ServerToClientMsg::SubscribedPaneClosed { .. } => "SubscribedPaneClosed",
         ServerToClientMsg::SessionEvent { .. } => "SessionEvent",
         ServerToClientMsg::DesktopNotification { .. } => "DesktopNotification",
+        ServerToClientMsg::HandedOff { .. } => "HandedOff",
         ServerToClientMsg::ForwardQueryToHost { .. } => "ForwardQueryToHost",
         ServerToClientMsg::MobileState { .. } => "MobileState",
         ServerToClientMsg::HostProgramStatus { .. } => "HostProgramStatus",

@@ -15,7 +15,8 @@
       3. Builds the zellij binary, with the `terminal` feature (Zellij's own terminal window, opened
          by `zellij terminal`) and its launcher zellij-terminal.exe, unless -NoTerminal.
       4. Optionally replaces the config file with the default one (-ResetConfig).
-      5. Optionally launches it.
+      5. Optionally moves the running sessions to the new build (-Handoff).
+      6. Optionally launches it.
 
 .PARAMETER Release
     Build the zellij binary in release mode (plugins are always built in release mode).
@@ -45,6 +46,12 @@
     (`zellij setup --reset-config`). The old file is kept next to it as config.kdl.bak (or
     config.kdl.bak.N if that exists).
 
+.PARAMETER Handoff
+    Build even while sessions run from this build, then move them to the new one with
+    `zellij handoff --all`: the programs in their panes keep running, and attached terminals come
+    back by themselves. The executable in use is moved aside, to zellij.handoff-<time>.exe, and
+    removed by a later -Handoff once nothing runs it.
+
 .PARAMETER VendoredCurl
     Build with the default `vendored_curl` feature (requires Perl, eg. `winget install StrawberryPerl.StrawberryPerl`).
 #>
@@ -58,7 +65,8 @@ param(
     [switch]$VendoredCurl,
     [switch]$BundledConpty,
     [switch]$NoTerminal,
-    [switch]$ResetConfig
+    [switch]$ResetConfig,
+    [switch]$Handoff
 )
 $ZellijArgs = @($args)
 
@@ -128,9 +136,21 @@ try {
     # Windows locks running executables, and zellij's session servers outlive the terminal
     $running = @(Get-Process -Name zellij -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -eq $exe })
-    if ($running.Count -gt 0) {
-        throw "$exe is still running (pids: $($running.Id -join ', ')). Quit those sessions " +
-            "(eg. '& `"$exe`" kill-all-sessions') or stop the processes, then build again."
+    if ($running.Count -gt 0 -and -not $Handoff) {
+        throw "$exe is still running (pids: $($running.Id -join ', ')). Move those sessions to " +
+            "the new build with -Handoff, quit them (eg. '& `"$exe`" kill-all-sessions') or stop " +
+            "the processes, then build again."
+    }
+    $movedAside = $null
+    if ($Handoff) {
+        # those that still run cannot be deleted
+        Get-ChildItem -Path (Split-Path $exe) -Filter 'zellij.handoff-*.exe' |
+            Remove-Item -Force -ErrorAction SilentlyContinue
+        if ($running.Count -gt 0) {
+            # a running executable can be renamed, just not overwritten
+            $movedAside = Join-Path (Split-Path $exe) "zellij.handoff-$(Get-Date -Format 'yyyyMMdd-HHmmss').exe"
+            Move-Item -Path $exe -Destination $movedAside
+        }
     }
     Write-Host '>> Building zellij' -ForegroundColor Cyan
     # without `plugins_from_target` the binary embeds the assets from step 2
@@ -140,7 +160,13 @@ try {
     if (-not $NoTerminal) { $features += 'terminal' }
     $cargoArgs = @('build', '--no-default-features', '--features', ($features -join ','))
     if ($Release) { $cargoArgs += '--release' }
-    Invoke-Cargo $cargoArgs
+    try {
+        Invoke-Cargo $cargoArgs
+    } catch {
+        # the sessions still run the old one
+        if ($movedAside -and -not (Test-Path $exe)) { Move-Item -Path $movedAside -Destination $exe }
+        throw
+    }
 
     Write-Host ">> Built $exe" -ForegroundColor Green
 
@@ -151,7 +177,16 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "resetting the config failed with exit code $LASTEXITCODE" }
     }
 
-    # 5. launch
+    # 5. handoff
+    if ($Handoff) {
+        Write-Host '>> Moving the running sessions to the new build' -ForegroundColor Cyan
+        & $exe handoff --all
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning 'Some sessions still run the old build (see above).'
+        }
+    }
+
+    # 6. launch
     if ($Launch) {
         $passThrough = @($ZellijArgs | Where-Object { $_ -ne '--' })
         Write-Host ">> Launching zellij $($passThrough -join ' ')" -ForegroundColor Cyan

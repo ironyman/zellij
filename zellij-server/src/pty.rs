@@ -142,6 +142,15 @@ pub enum PtyInstruction {
         response_channel: crossbeam::channel::Sender<DumpSessionLayoutResponse>,
     },
     LogLayoutToHd(SessionLayoutMetadata, Option<std::sync::mpsc::Sender<()>>),
+    /// See `ScreenInstruction::HandOff`
+    HandOff {
+        running: std::collections::HashSet<u32>,
+        reply: crossbeam::channel::Sender<crate::handoff::SessionState>,
+    },
+    HandOffLayout(
+        crate::handoff::SessionState,
+        crossbeam::channel::Sender<crate::handoff::SessionState>,
+    ),
     SaveSessionToDisk {
         session_name: String,
         session_info: SessionInfo,
@@ -228,6 +237,9 @@ impl From<&PtyInstruction> for PtyContext {
             PtyInstruction::DumpLayout(..) => PtyContext::DumpLayout,
             PtyInstruction::DumpLayoutToPlugin { .. } => PtyContext::DumpLayoutToPlugin,
             PtyInstruction::LogLayoutToHd(..) => PtyContext::LogLayoutToHd,
+            PtyInstruction::HandOff { .. } | PtyInstruction::HandOffLayout(..) => {
+                PtyContext::HandOff
+            },
             PtyInstruction::SaveSessionToDisk { .. } => PtyContext::SaveSessionToDisk,
             PtyInstruction::FillPluginCwd(..) => PtyContext::FillPluginCwd,
             PtyInstruction::ListClientsMetadata(..) => PtyContext::ListClientsMetadata,
@@ -269,6 +281,8 @@ fn save_layout_soon(due: &Arc<std::sync::atomic::AtomicBool>, senders: &ThreadSe
     });
 }
 
+/// How often the folder of a pane that stays focused is looked up while it renders.
+const ACTIVE_CWD_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
 /// How many more times a pane is looked at after its output stopped (once a second).
 const QUIET_RECHECKS: u8 = 3;
 
@@ -305,6 +319,11 @@ pub(crate) struct Pty {
     terminals_with_prompt_markers: HashSet<u32>,
     terminals_with_shell_cwd: HashSet<u32>,
     resurrect_commands: HashMap<u32, ResurrectCommand>,
+    /// What the panes of the terminals taken over from another server were opened with (see
+    /// `handoff`)
+    taken_over_runs: HashMap<u32, Option<Run>>,
+    /// When the folder of the focused pane was last looked up (see `set_active_pane`)
+    active_cwd_looked_up: Option<std::time::Instant>,
     session_id: Option<String>,
 }
 
@@ -971,6 +990,21 @@ pub(crate) fn pty_thread_main(mut pty: Pty, layout: Box<Layout>, session_id: Str
             PtyInstruction::ReportPluginCwd(plugin_id, cwd) => {
                 pty.plugin_cwds.insert(plugin_id, cwd);
             },
+            PtyInstruction::HandOff { running, reply } => {
+                pty.bus
+                    .senders
+                    .send_to_screen(ScreenInstruction::HandOff { running, reply })
+                    .context("failed to hand the session over")?;
+            },
+            PtyInstruction::HandOffLayout(mut state, reply) => {
+                // (what runs in the panes and where is not looked up, which takes seconds: it goes
+                // on running)
+                let terminals = &state.terminals;
+                state
+                    .layout
+                    .adopt_terminals(|terminal_id| terminals.contains_key(&terminal_id));
+                let _ = reply.send(state);
+            },
             PtyInstruction::LogLayoutToHd(mut session_layout_metadata, saved) => {
                 let err_context = || format!("Failed to dump layout");
                 pty.populate_session_layout_metadata(&mut session_layout_metadata);
@@ -1192,6 +1226,8 @@ impl Pty {
             terminals_with_prompt_markers: HashSet::new(),
             terminals_with_shell_cwd: HashSet::new(),
             resurrect_commands: HashMap::new(),
+            taken_over_runs: HashMap::new(),
+            active_cwd_looked_up: None,
             session_id: None,
         }
     }
@@ -1642,6 +1678,13 @@ impl Pty {
                 (completion_tx, None)
             };
 
+        let mut floating_panes_layout = floating_panes_layout;
+        crate::handoff::restore_runs(
+            &mut layout,
+            &mut floating_panes_layout,
+            &self.taken_over_runs,
+        );
+
         zellij_utils::startup_profile::mark_once("pty thread: layout terminals spawned");
         log::info!(
             "spawn_terminals_for_layout: {} tiled + {} floating panes created, sending ApplyLayout",
@@ -1919,6 +1962,40 @@ impl Pty {
             )]));
     }
 
+    /// A terminal that another server handed over, with what its pane was opened with.
+    fn take_terminal_over(
+        &mut self,
+        handles: crate::handoff::TerminalHandles,
+        run: Option<Run>,
+    ) -> Result<(u32, bool, Option<RunCommand>, Result<Box<dyn AsyncReader>>)> {
+        let command = match &run {
+            Some(Run::Command(command)) => command.clone(),
+            _ => RunCommand::default(),
+        };
+        self.taken_over_runs.insert(handles.terminal_id, run);
+        let quit_cb = Box::new({
+            let senders = self.bus.senders.clone();
+            move |pane_id, exit_status, command: RunCommand| {
+                let _ = senders.send_to_screen(if command.hold_on_close {
+                    ScreenInstruction::HoldPane(pane_id, exit_status, command)
+                } else {
+                    ScreenInstruction::ClosePane(pane_id, None, None, exit_status)
+                });
+            }
+        });
+        let (terminal_id, reader, child_pid) = self
+            .bus
+            .os_input
+            .as_ref()
+            .context("no OS I/O interface found")?
+            .adopt_terminal(handles, command.clone(), quit_cb)?;
+        if let Some(child_pid) = child_pid {
+            self.id_to_child_pid.insert(terminal_id, child_pid);
+            self.capture_initial_cwd(terminal_id, child_pid);
+        }
+        Ok((terminal_id, false, Some(command), Ok(reader)))
+    }
+
     fn apply_run_instruction(
         &mut self,
         run_instruction: Option<Run>,
@@ -1929,6 +2006,12 @@ impl Pty {
         // command
         // successfully opened
         let err_context = || format!("failed to apply run instruction");
+        if let Some((handles, run)) = crate::handoff::take_terminal(run_instruction.as_ref()) {
+            return self
+                .take_terminal_over(handles, run)
+                .with_context(err_context)
+                .map(Some);
+        }
         let quit_cb = Box::new({
             let senders = self.bus.senders.clone();
             move |pane_id, exit_status, _command| {
@@ -2210,6 +2293,17 @@ impl Pty {
     pub fn set_active_pane(&mut self, pane_id: Option<PaneId>, client_id: ClientId) {
         if let Some(pane_id) = pane_id {
             let previous = self.active_panes.insert(client_id, pane_id);
+            // (sent with every render, and looking up the folder of a process takes a while: with
+            // a busy pane, this thread would fall behind by seconds. What changes in between is
+            // reported by `update_and_report_cwds`.)
+            if previous == Some(pane_id)
+                && self
+                    .active_cwd_looked_up
+                    .map_or(false, |at| at.elapsed() < ACTIVE_CWD_INTERVAL)
+            {
+                return;
+            }
+            self.active_cwd_looked_up = Some(std::time::Instant::now());
             // a focused plugin (eg. the palette, floating over a pane) leaves it as it was
             if let PaneId::Terminal(terminal_id) = pane_id {
                 let cwd = self.terminal_cwd(terminal_id);

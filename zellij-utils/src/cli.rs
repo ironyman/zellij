@@ -1152,6 +1152,19 @@ pub enum Sessions {
         create_background: bool,
     },
 
+    /// Move a running session to a new server which runs this Zellij, eg. after an upgrade. The
+    /// programs in its panes keep running (Windows only)
+    #[clap(name = "handoff")]
+    HandOff {
+        /// The session: by default, the one this is run in
+        #[clap(value_parser, conflicts_with("all"))]
+        session: Option<String>,
+
+        /// Move every running session
+        #[clap(short, long)]
+        all: bool,
+    },
+
     /// Resurrect the session that exited last (with -i, pick one from those that exited)
     Restore {
         /// Pick the session to resurrect from a list of the exited sessions, with a preview

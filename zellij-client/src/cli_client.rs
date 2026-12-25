@@ -4,7 +4,11 @@ use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::io::{self, BufRead, Read, Write};
 use std::process;
 use std::str::FromStr;
-use std::{fs, path::PathBuf};
+use std::sync::{Arc, Mutex};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use crate::os_input_output::ClientOsApi;
 use uuid::Uuid;
@@ -808,6 +812,21 @@ fn individual_messages_client(
     }
 }
 
+/// The session goes on in another server (see `zellij_utils::handoff`): whether it can be followed
+/// there.
+fn connect_to_new_server(os_input: &dyn ClientOsApi, socket: &Path, folder: &Path) -> bool {
+    use zellij_utils::handoff::{wait_for, CLIENT_TIMEOUT, DONE};
+    let connected = wait_for(folder, DONE, CLIENT_TIMEOUT).and_then(|_| {
+        os_input
+            .connect_to_running_server(socket)
+            .map_err(|e| e.to_string())
+    });
+    if let Err(e) = &connected {
+        eprintln!("The new server did not take the session over: {}", e);
+    }
+    connected.is_ok()
+}
+
 pub fn start_subscribe_client(
     os_input: Box<dyn ClientOsApi>,
     session_name: &str,
@@ -839,11 +858,13 @@ pub fn start_subscribe_client(
         .collect();
 
     // Send subscribe message
-    os_input.send_to_server(ClientToServerMsg::SubscribeToPaneRenders {
+    let subscription = ClientToServerMsg::SubscribeToPaneRenders {
         pane_ids: pane_ids.clone(),
         scrollback: subscribe_cli.scrollback,
         ansi: subscribe_cli.ansi,
-    });
+    };
+    os_input.send_to_server(subscription.clone());
+    let latest_size = Arc::new(Mutex::new(None));
 
     // Sized: the first size now, and any later ones as they are written to stdin
     if let Some((cols, rows)) = subscribe_cli.size {
@@ -854,6 +875,8 @@ pub fn start_subscribe_client(
         os_input.send_to_server(ClientToServerMsg::SetSubscriberSize {
             size: Size { rows, cols },
         });
+        *latest_size.lock().unwrap() = Some(Size { rows, cols });
+        let latest_size = latest_size.clone();
         let sizes_input = os_input.box_clone();
         std::thread::spawn(move || {
             for line in io::stdin().lock().lines() {
@@ -863,6 +886,7 @@ pub fn start_subscribe_client(
                 }
                 match zellij_utils::cli::parse_subscribe_size(&line) {
                     Ok((cols, rows)) => {
+                        *latest_size.lock().unwrap() = Some(Size { rows, cols });
                         sizes_input.send_to_server(ClientToServerMsg::SetSubscriberSize {
                             size: Size { rows, cols },
                         })
@@ -933,6 +957,15 @@ pub fn start_subscribe_client(
                     break;
                 }
             },
+            Some((ServerToClientMsg::HandedOff { folder }, _)) => {
+                if !connect_to_new_server(&*os_input, &zellij_ipc_pipe, &folder) {
+                    break;
+                }
+                os_input.send_to_server(subscription.clone());
+                if let Some(size) = *latest_size.lock().unwrap() {
+                    os_input.send_to_server(ClientToServerMsg::SetSubscriberSize { size });
+                }
+            },
             Some((ServerToClientMsg::Exit { .. }, _)) => break,
             Some((ServerToClientMsg::LogError { lines }, _)) => {
                 for line in lines {
@@ -977,14 +1010,15 @@ pub fn start_events_client(
         process::exit(1);
     }
 
-    os_input.send_to_server(ClientToServerMsg::SubscribeToEvents {
+    let subscription = ClientToServerMsg::SubscribeToEvents {
         filter: CliEventFilter {
             event_types: events_cli.event_types,
             pane_ids,
             tab_ids: events_cli.tab_id,
             initial_state: !events_cli.no_initial_state,
         },
-    });
+    };
+    os_input.send_to_server(subscription.clone());
 
     let mut stdout = os_input.get_stdout_writer();
 
@@ -994,6 +1028,12 @@ pub fn start_events_client(
                 if writeln!(stdout, "{}", json).is_err() || stdout.flush().is_err() {
                     break;
                 }
+            },
+            Some((ServerToClientMsg::HandedOff { folder }, _)) => {
+                if !connect_to_new_server(&*os_input, &zellij_ipc_pipe, &folder) {
+                    break;
+                }
+                os_input.send_to_server(subscription.clone());
             },
             Some((ServerToClientMsg::Exit { .. }, _)) => break,
             Some((ServerToClientMsg::LogError { lines }, _)) => {

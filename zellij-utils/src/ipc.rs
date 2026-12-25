@@ -12,6 +12,7 @@ use std::{
     fmt::{Display, Error, Formatter},
     io::{self, Read, Write},
     marker::PhantomData,
+    path::PathBuf,
     time::Duration,
 };
 
@@ -258,6 +259,12 @@ pub enum ClientToServerMsg {
     SetWebSharing {
         share: bool,
     },
+    /// Hand the session with its terminals over to a new server, which runs `program` (see
+    /// `handoff`). `folder` is that of the handoff.
+    HandOff {
+        program: PathBuf,
+        folder: PathBuf,
+    },
     PeerAttentionChanged {
         session_name: String,
         attention: Option<crate::attention::SessionAttention>,
@@ -385,6 +392,11 @@ pub enum ServerToClientMsg {
     DesktopNotification {
         terminal_id: u32,
         content: Option<DesktopNotificationContent>,
+    },
+    /// Another server takes the session over: connect to it again once the handoff in `folder` is
+    /// done (see `handoff`).
+    HandedOff {
+        folder: PathBuf,
     },
 }
 
