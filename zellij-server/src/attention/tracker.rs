@@ -52,6 +52,16 @@ pub enum AttentionEvent {
         state_changed: bool,
         has_root: bool,
     },
+    /// The AI agent in the pane did something its notification rules can act on (see
+    /// `agent_notifications`): `turn_ms`, how long its turn took (when it ended one), and
+    /// `text`, what it says about it (eg. the question it asks).
+    AgentTransition {
+        pane_id: PaneId,
+        agent: zellij_utils::ai_agents::AiAgent,
+        trigger: zellij_utils::agent_notifications::Trigger,
+        turn_ms: Option<u64>,
+        text: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -145,6 +155,11 @@ struct PaneTrack {
     reported_ms: Option<u64>,
     alternate_screen: bool,
     interactive: bool,
+    /// Since when the AI agent in the pane works on its turn (working, or waiting on someone)
+    busy_since_ms: Option<u64>,
+    /// Whether the agent's notification rules want a desktop notification for its status (see
+    /// `PaneAttention::desktop`)
+    desktop: Option<bool>,
 }
 
 impl PaneTrack {
@@ -444,6 +459,18 @@ impl AttentionTracker {
     pub fn set_pane_muted(&mut self, pane_id: PaneId, muted: bool, now: u64) {
         self.track(pane_id, now).muted = muted;
         self.resolve(pane_id, now);
+    }
+    /// Whether the AI agent's notification rules want a desktop notification for the status it
+    /// has now (None: as the `desktop_notifications` settings say).
+    pub fn set_pane_desktop(&mut self, pane_id: PaneId, desktop: Option<bool>, now: u64) {
+        if !self.panes.contains_key(&pane_id) {
+            return;
+        }
+        let track = self.track(pane_id, now);
+        if track.desktop != desktop {
+            track.desktop = desktop;
+            self.resolve(pane_id, now);
+        }
     }
     pub fn set_pane_ignore_output(&mut self, pane_id: PaneId, ignore: bool, now: u64) {
         self.track(pane_id, now).ignore_output = ignore;
@@ -762,12 +789,47 @@ impl AttentionTracker {
                 let state_changed = before.as_ref().map(|r| (r.app.clone(), r.state()))
                     != after.map(|r| (r.app.clone(), r.state()));
                 let has_root = after.is_some();
-                if matches!(
+                let finished = matches!(
                     agent_turn(before.as_ref(), after),
                     Some(AgentTurn::Finished(_) | AgentTurn::Failed(_))
-                ) {
+                );
+                let busy = |record: Option<&ProgramStatusRecord>| {
+                    record.map_or(false, |r| {
+                        matches!(r.state(), ProgramState::Working | ProgramState::Blocked)
+                    })
+                };
+                let turn_ms = track.busy_since_ms.map(|since| now.saturating_sub(since));
+                match (busy(before.as_ref()), busy(after)) {
+                    (false, true) => track.busy_since_ms = Some(now),
+                    (_, false) => track.busy_since_ms = None,
+                    (true, true) => {},
+                }
+                let transition =
+                    zellij_utils::agent_notifications::agent_trigger(before.as_ref(), after).map(
+                        |(agent, trigger)| {
+                            let text = after
+                                .and_then(|r| r.msg.as_deref().or(r.title.as_deref()))
+                                .map(shorten)
+                                .unwrap_or_default();
+                            let ended = matches!(
+                                trigger,
+                                zellij_utils::agent_notifications::Trigger::Done
+                                    | zellij_utils::agent_notifications::Trigger::Failed
+                                    | zellij_utils::agent_notifications::Trigger::Interrupted
+                            );
+                            AttentionEvent::AgentTransition {
+                                pane_id,
+                                agent,
+                                trigger,
+                                turn_ms: if ended { turn_ms } else { None },
+                                text,
+                            }
+                        },
+                    );
+                if finished {
                     self.events.push(AttentionEvent::AgentFinished(pane_id));
                 }
+                self.events.extend(transition);
                 self.events.push(AttentionEvent::AgentStatus {
                     pane_id,
                     state_changed,
@@ -776,8 +838,21 @@ impl AttentionTracker {
             },
             PaneSignal::Reset => {
                 let track = self.track(pane_id, now);
-                let had_root = track.records.root().is_some();
+                let before = track.records.root().cloned();
+                let had_root = before.is_some();
                 track.records.clear_all();
+                track.busy_since_ms = None;
+                if let Some((agent, trigger)) =
+                    zellij_utils::agent_notifications::agent_trigger(before.as_ref(), None)
+                {
+                    self.events.push(AttentionEvent::AgentTransition {
+                        pane_id,
+                        agent,
+                        trigger,
+                        turn_ms: None,
+                        text: String::new(),
+                    });
+                }
                 if had_root {
                     self.events.push(AttentionEvent::AgentStatus {
                         pane_id,
@@ -1217,6 +1292,7 @@ impl AttentionTracker {
                 watched: track.watch_armed_ms.is_some(),
                 from_watch: c.from_watch,
                 remembered: remembered.clone(),
+                desktop: None,
             },
             None if !self.config.enabled() => PaneAttention {
                 changed_ms: previous.changed_ms,
@@ -1231,6 +1307,7 @@ impl AttentionTracker {
                 ..Default::default()
             },
         };
+        resolved.desktop = track.desktop;
         if resolved != previous {
             resolved.changed_ms = now;
         }

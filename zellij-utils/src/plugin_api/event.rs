@@ -2792,6 +2792,7 @@ impl TryFrom<ProtobufPaneInfo> for PaneInfo {
                     cwd: c.cwd,
                 }
             }),
+            agent_notifications: protobuf_pane_info.agent_notifications,
         })
     }
 }
@@ -2858,6 +2859,7 @@ impl TryFrom<PaneInfo> for ProtobufPaneInfo {
                     cwd: c.cwd,
                 }
             }),
+            agent_notifications: pane_info.agent_notifications,
         })
     }
 }
@@ -4141,6 +4143,7 @@ fn serialize_session_update_event_with_non_default_values() {
             search_term: None,
             search_modifiers: None,
             agent_conversation: None,
+            agent_notifications: None,
         },
         PaneInfo {
             id: 1,
@@ -4178,6 +4181,7 @@ fn serialize_session_update_event_with_non_default_values() {
             search_term: None,
             search_modifiers: None,
             agent_conversation: None,
+            agent_notifications: None,
         },
     ];
     panes.insert(0, panes_list);

@@ -618,6 +618,8 @@ pub enum ScreenContext {
     CloseTopPopup,
     ScrollPopup,
     DismissInfoPopups,
+    SetAgentNotifications,
+    PlayNotificationSound,
     UpdateContextMenuConfig,
     UpdateMousebinds,
     GetContextMenuItemActions,

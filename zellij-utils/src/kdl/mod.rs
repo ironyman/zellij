@@ -10537,6 +10537,7 @@ impl PaneInfo {
             search_term: None,
             search_modifiers: None,
             agent_conversation: None,
+            agent_notifications: None,
         };
         Ok((tab_position, pane_info))
     }
@@ -10697,6 +10698,7 @@ fn serialize_and_deserialize_session_info_with_data() {
             search_term: None,
             search_modifiers: None,
             agent_conversation: None,
+            agent_notifications: None,
         },
         PaneInfo {
             id: 1,
@@ -10734,6 +10736,7 @@ fn serialize_and_deserialize_session_info_with_data() {
             search_term: None,
             search_modifiers: None,
             agent_conversation: None,
+            agent_notifications: None,
         },
     ];
     let mut panes = HashMap::new();

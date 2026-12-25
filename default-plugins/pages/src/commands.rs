@@ -6,6 +6,8 @@ pub const PAGES_URL: &str = "zellij:pages";
 pub const AGENT_MENU_MESSAGE: &str = "agent_menu";
 /// Opens the page of the prompts queued for an agent's pane (args "pane", and "title").
 pub const QUEUE_PROMPTS_MESSAGE: &str = "queue_prompts";
+/// Opens the "Notifications" page of an agent's pane (`pane`, `title`)
+pub const AGENT_NOTIFICATIONS_MESSAGE: &str = "agent_notifications";
 /// Opens a review of the changes of the repository a folder is in (arg "cwd").
 pub const REVIEW_MESSAGE: &str = "review_changes";
 /// Opens the checkpoints of a folder (args: "cwd", and "pane", the agent's).

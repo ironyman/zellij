@@ -10,6 +10,7 @@ mod dock_layouts;
 mod inbox;
 mod monitor;
 mod multiline;
+mod notification_rules;
 mod notify;
 mod pickers;
 mod projects;
@@ -100,6 +101,8 @@ enum View {
     Monitor(monitor::Monitor),
     // the prompts queued for an agent's pane, see `prompt_queue`
     PromptQueue(prompt_queue::QueueView),
+    // what Zellij does when an agent changes status, see `notification_rules`
+    Notifications(notification_rules::RulesView),
     // a review of a repository's changes: comments on lines, sent to its agent (see `review`)
     Review(review::ReviewView),
     // the AI tasks as cards: to do, running, review (see `board`)
@@ -674,6 +677,8 @@ struct State {
     prompt_queues: prompt_queue::Queues,
     // the queue pages are to be drawn again (after the event)
     prompt_queues_changed: bool,
+    /// the rules of a pane shown in a "Notifications" page changed: it is drawn again
+    notification_rules_changed: bool,
     // the review comments (read when a review first opens), and the diffs reviewed (by
     // repository), read again regularly while shown
     review_comments: Option<review::Comments>,
@@ -827,6 +832,7 @@ impl Default for State {
             agent_status: agent_status::AgentStatus::default(),
             prompt_queues: prompt_queue::Queues::default(),
             prompt_queues_changed: false,
+            notification_rules_changed: false,
             review_comments: None,
             review_diffs: BTreeMap::new(),
             review_turns: Regular::every(review::REFRESH_EVERY),
@@ -993,6 +999,15 @@ impl ZellijSharedPlugin for State {
         let mut response = self.handle_event(event, context);
         if std::mem::take(&mut self.prompt_queues_changed) {
             response = response.merge(self.prompt_queue_slots());
+        }
+        if std::mem::take(&mut self.notification_rules_changed) {
+            let slots = self
+                .panels
+                .iter()
+                .filter(|(_, panel)| matches!(panel.view, View::Notifications(_)))
+                .map(|(slot_id, _)| *slot_id)
+                .collect();
+            response = response.merge(RenderResponse::Slots(slots));
         }
         // (the board follows the tasks and their agents)
         let boards: Vec<SlotId> = self
@@ -1171,6 +1186,7 @@ impl State {
             // (a prompt queued is edited: Zellij's keys are for its page, eg. Ctrl s saves)
             matches!(panel.view, View::TaskForm(_) | View::NewWorktree(_))
                 || matches!(&panel.view, View::PromptQueue(view) if view.editing.is_some())
+                || matches!(&panel.view, View::Notifications(view) if view.editing.is_some())
                 || matches!(&panel.view, View::Review(view) if view.editing.is_some())
         });
         if editing != self.editing_lock {
@@ -1899,7 +1915,9 @@ impl State {
                 self.ensure_titles(&pane_manifest);
                 self.notify_agent_turns(&pane_manifest);
                 let agents_changed = self.agent_status.update(&pane_manifest);
+                let rules_changed = self.update_notification_rules(&pane_manifest);
                 self.pane_manifest = pane_manifest;
+                self.notification_rules_changed |= rules_changed;
                 if agents_changed {
                     self.hand_first_prompts();
                 }
@@ -2227,6 +2245,14 @@ impl State {
             }
             return RenderResponse::Nothing;
         }
+        if name == commands::AGENT_NOTIFICATIONS_MESSAGE {
+            let args = &pipe_message.args;
+            if let Some(pane_id) = args.get("pane").and_then(|pane| pane.parse().ok()) {
+                let title = args.get("title").cloned().unwrap_or_default();
+                self.open_notification_rules(pane_id, title);
+            }
+            return RenderResponse::Nothing;
+        }
         if name == commands::QUEUE_PROMPTS_MESSAGE {
             let args = &pipe_message.args;
             if let Some(pane_id) = args.get("pane").and_then(|pane| pane.parse().ok()) {
@@ -2444,6 +2470,37 @@ impl State {
                 _ => false,
             };
         }
+        if let View::Notifications(view) = &mut panel.view {
+            return match mouse {
+                Mouse::LeftClick(line, column) => {
+                    match view.click(line.max(0) as usize, column) {
+                        notification_rules::Outcome::Save { target, rules } => {
+                            run_action(
+                                actions::Action::SetAgentNotifications { target, rules },
+                                BTreeMap::new(),
+                            );
+                            if let Some(sound) = view.take_pending_play() {
+                                play_notification_sound(sound);
+                            }
+                        },
+                        notification_rules::Outcome::Play(sound) => {
+                            play_notification_sound(sound)
+                        },
+                        _ => {},
+                    }
+                    true
+                },
+                Mouse::ScrollDown(_) => {
+                    view.handle_key(&KeyWithModifier::new(BareKey::Down));
+                    true
+                },
+                Mouse::ScrollUp(_) => {
+                    view.handle_key(&KeyWithModifier::new(BareKey::Up));
+                    true
+                },
+                _ => false,
+            };
+        }
         if let View::Board(view) = &mut panel.view {
             return match mouse {
                 Mouse::LeftClick(line, column) => view.click(line.max(0) as usize, column),
@@ -2638,6 +2695,24 @@ impl State {
         }
         if let View::Checkpoints(_) = &panel.view {
             return self.handle_checkpoints_key(slot_id, panel, &key);
+        }
+        if let View::Notifications(view) = &mut panel.view {
+            match view.handle_key(&key) {
+                notification_rules::Outcome::Close => close(slot_id),
+                notification_rules::Outcome::Save { target, rules } => {
+                    run_action(
+                        actions::Action::SetAgentNotifications { target, rules },
+                        BTreeMap::new(),
+                    );
+                    if let Some(sound) = view.take_pending_play() {
+                        play_notification_sound(sound);
+                    }
+                },
+                notification_rules::Outcome::Play(sound) => play_notification_sound(sound),
+                notification_rules::Outcome::Unhandled => return false,
+                notification_rules::Outcome::Nothing | notification_rules::Outcome::Changed => {},
+            }
+            return true;
         }
         if let View::PromptQueue(view) = &mut panel.view {
             match view.handle_key(&mut self.prompt_queues, &key) {
@@ -3147,6 +3222,7 @@ impl State {
             | View::AgentDelete { .. }
             | View::NewWorktree(_)
             | View::PromptQueue(_)
+            | View::Notifications(_)
             | View::Review(_)
             | View::Board(_)
             | View::Checkpoints(_)
@@ -3226,6 +3302,7 @@ impl State {
             | View::AgentDelete { .. }
             | View::NewWorktree(_)
             | View::PromptQueue(_)
+            | View::Notifications(_)
             | View::Review(_)
             | View::Board(_)
             | View::Checkpoints(_)
@@ -3951,6 +4028,11 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             self.render_footer(panel, rows, cols);
             return;
         }
+        if let View::Notifications(view) = &mut panel.view {
+            view.render(rows.saturating_sub(1), cols);
+            self.render_footer(panel, rows, cols);
+            return;
+        }
         if let View::Board(view) = &mut panel.view {
             let columns = self.board_cards();
             view.render(&columns, rows.saturating_sub(1), cols);
@@ -4007,6 +4089,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             | View::AgentDelete { .. }
             | View::NewWorktree(_)
             | View::PromptQueue(_)
+            | View::Notifications(_)
             | View::Review(_)
             | View::Board(_)
             | View::Checkpoints(_)
@@ -4342,6 +4425,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                     View::AgentDelete { .. } => "<y> delete  <Esc> cancel",
                     View::NewWorktree(ref form) => form.hints(),
                     View::PromptQueue(ref view) => view.hints(),
+                    View::Notifications(ref view) => view.hints(),
                     View::Review(ref view) => view.hints(),
                     View::Board(ref view) => {
                         pick_hints = view.hints(&self.board_cards()).to_owned();
@@ -5869,6 +5953,58 @@ dd bs=1 count=1 >/dev/null 2>&1"#
         }
         true
     }
+    /// Opens the page of what Zellij does when the agent in a pane changes status (`title`: the
+    /// agent and what it works on), or goes to the one that shows it.
+    fn open_notification_rules(&mut self, pane_id: u32, title: String) {
+        let shown = self
+            .panels
+            .iter()
+            .find_map(|(slot_id, panel)| match &panel.view {
+                View::Notifications(view) if view.pane_id == pane_id => Some(*slot_id),
+                _ => None,
+            });
+        match shown {
+            Some(slot_id) => focus_palette_pane(slot_id),
+            None => {
+                let notifications = self
+                    .pane_manifest
+                    .panes
+                    .values()
+                    .flatten()
+                    .find(|pane| !pane.is_plugin && pane.id == pane_id)
+                    .and_then(|pane| pane.agent_notifications.as_deref())
+                    .and_then(zellij_utils::agent_notifications::PaneNotifications::from_text);
+                self.close_unassigned();
+                self.open_pane(
+                    View::Notifications(notification_rules::RulesView::new(
+                        pane_id,
+                        title,
+                        notifications,
+                    )),
+                    true,
+                );
+            },
+        }
+    }
+    /// Gives the "Notifications" pages what Zellij says about their pane's rules (they changed,
+    /// eg. from another page or session). Whether one changed.
+    fn update_notification_rules(&mut self, manifest: &PaneManifest) -> bool {
+        let mut changed = false;
+        for panel in self.panels.values_mut() {
+            if let View::Notifications(view) = &mut panel.view {
+                let text = manifest
+                    .panes
+                    .values()
+                    .flatten()
+                    .find(|pane| !pane.is_plugin && pane.id == view.pane_id)
+                    .and_then(|pane| pane.agent_notifications.as_deref());
+                let before = view.notifications.clone();
+                view.update(text);
+                changed |= view.notifications != before;
+            }
+        }
+        changed
+    }
     /// Opens the page of the prompts queued for an agent's pane (`title`: the agent and what it
     /// works on), or goes to the one that shows them.
     fn open_prompt_queue(&mut self, pane_id: u32, title: String) {
@@ -6190,6 +6326,7 @@ dd bs=1 count=1 >/dev/null 2>&1"#
                             row,
                             self.prompt_queues.len(row.pane_id),
                         ));
+                        entries.push(notifications_entry(row));
                         open_custom_context_menu_in(slot_id, entries, at.line, at.column);
                     }
                 }
@@ -7403,6 +7540,12 @@ dd bs=1 count=1 >/dev/null 2>&1"#
             };
             if is_task || self.is_in_focused_pane(None, Some(pane.id)) {
                 continue;
+            }
+            // (the agent's notification rules, once set, say whether it is shown on the desktop)
+            if let Some(desktop) = rules_desktop(pane, &turn) {
+                if !desktop {
+                    continue;
+                }
             }
             // what it says (eg. the permission it asks for, or agy's reply), else the pane's title
             let body = records
@@ -11346,6 +11489,7 @@ fn page_keys(panel: &Panel) -> Vec<(&'static str, String)> {
             keys.push(("<Esc>", "back to the list, without deleting".to_owned()));
         },
         View::PromptQueue(view) => keys.extend(view.keys()),
+        View::Notifications(view) => keys.extend(view.keys()),
         View::Review(view) => keys.extend(view.keys()),
         View::Board(_) => keys.extend(board::BoardView::keys()),
         View::Checkpoints(_) => keys.extend(checkpoints::TimelineView::keys()),
@@ -11666,6 +11810,49 @@ fn review_entry(cwd: &str) -> ContextMenuEntry {
     )
 }
 
+/// Whether the notification rules of `pane` (see `notification_rules`) show `turn` on the
+/// desktop; none when they are Zellij's defaults, which leave it to the settings.
+fn rules_desktop(pane: &PaneInfo, turn: &AgentTurn) -> Option<bool> {
+    use zellij_utils::agent_notifications::{PaneNotifications, Scope, Trigger};
+    let notifications = PaneNotifications::from_text(pane.agent_notifications.as_deref()?)?;
+    let trigger = match turn {
+        AgentTurn::Finished(_) => Trigger::Done,
+        AgentTurn::Failed(_) => Trigger::Failed,
+        AgentTurn::NeedsInput(_) => Trigger::NeedsYou,
+    };
+    let (actions, from) = notifications.resolve_from(Scope::Pane, trigger);
+    (from != Scope::Builtin).then_some(actions.desktop)
+}
+
+/// The item of an agent's menu that opens what Zellij does when it changes status.
+fn notifications_entry(row: &agent_status::Row) -> ContextMenuEntry {
+    let title = if row.title.is_empty() || row.title == row.agent {
+        row.agent.clone()
+    } else {
+        format!("{}: {}", row.agent, row.title)
+    };
+    ContextMenuEntry::item(
+        "Notifications…",
+        pages_pipe(
+            commands::AGENT_NOTIFICATIONS_MESSAGE,
+            BTreeMap::from([
+                ("pane".to_owned(), row.pane_id.to_string()),
+                ("title".to_owned(), title),
+            ]),
+        ),
+    )
+}
+
+/// Plays one of Zellij's notification sounds (to hear one picked).
+fn play_notification_sound(sound: zellij_utils::agent_notifications::Sound) {
+    run_action(
+        actions::Action::PlayNotificationSound {
+            sound: sound.as_str().to_owned(),
+        },
+        BTreeMap::new(),
+    );
+}
+
 /// The item of an agent's menu that opens the prompts queued for its pane (`queued` of them).
 fn queue_prompts_entry(row: &agent_status::Row, queued: usize) -> ContextMenuEntry {
     let title = if row.title.is_empty() || row.title == row.agent {
@@ -11889,6 +12076,7 @@ fn title_of(view: &View) -> &'static str {
         View::Menu(_) => "Pages",
         View::NewWorktree(_) => "New worktree",
         View::PromptQueue(_) => "Queued prompts",
+        View::Notifications(_) => "Notifications",
         View::Review(_) => "Review",
         View::Board(_) => "Task board",
         View::Checkpoints(_) => "Checkpoints",

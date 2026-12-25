@@ -1,3 +1,4 @@
+pub mod agent_notifications;
 pub mod ai_agents;
 pub mod attention;
 pub mod claude_usage;

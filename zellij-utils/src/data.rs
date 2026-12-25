@@ -4360,6 +4360,10 @@ pub struct PaneInfo {
     /// `agent_resume`)
     #[serde(default)]
     pub agent_conversation: Option<AgentConversation>,
+    /// What Zellij does when the AI agent in this pane changes status: the rules that apply to
+    /// it, as `agent_notifications::PaneNotifications::to_text` writes them (None: no agent)
+    #[serde(default)]
+    pub agent_notifications: Option<String>,
 }
 
 /// An AI agent's conversation, as a pane running the agent holds it.

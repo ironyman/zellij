@@ -371,6 +371,8 @@ message Action {
     DockPaneAction dock_pane = 285;
     UndockPaneAction undock_pane = 286;
     ToggleDockAction toggle_dock = 287;
+    SetAgentNotificationsAction set_agent_notifications = 288;
+    PlayNotificationSoundAction play_notification_sound = 289;
   }
 }
 
@@ -502,6 +504,14 @@ message NewAgentTabAction {
   optional string cwd = 2;
 }
 message RedetectAiAgentsAction {}
+// the rules of "all", "agent:<name>" or "pane:<id>" become `rules` (KDL), empty clears them
+message SetAgentNotificationsAction {
+  string target = 1;
+  string rules = 2;
+}
+message PlayNotificationSoundAction {
+  string sound = 1;
+}
 message DockPaneAction {
   string side = 1;
   optional PaneId pane_id = 2;
@@ -1664,6 +1674,7 @@ message PaneAttention {
   bool watched = 10;
   bool from_watch = 11;
   RememberedStatus remembered = 12;
+  optional bool desktop = 13;
 }
 
 message RememberedStatus {

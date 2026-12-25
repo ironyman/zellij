@@ -302,6 +302,7 @@ message PaneAttention {
   bool watched = 10;
   bool from_watch = 11;
   RememberedStatus remembered = 12;
+  optional bool desktop = 13;
 }
 
 message RememberedStatus {
@@ -925,6 +926,7 @@ message PaneInfo {
     optional string search_term = 149;
     optional string search_modifiers = 150;
     optional AgentConversation agent_conversation = 151;
+    optional string agent_notifications = 152;
 }
 
 message AgentConversation {

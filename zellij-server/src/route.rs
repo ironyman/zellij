@@ -1746,6 +1746,23 @@ fn route_action_with_origin(
                 ))
                 .with_context(err_context)?;
         },
+        Action::SetAgentNotifications { target, rules } => {
+            senders
+                .send_to_screen(ScreenInstruction::SetAgentNotifications {
+                    target,
+                    rules,
+                    completion: Some(NotificationEnd::new(completion_tx)),
+                })
+                .with_context(err_context)?;
+        },
+        Action::PlayNotificationSound { sound } => {
+            senders
+                .send_to_screen(ScreenInstruction::PlayNotificationSound(
+                    sound,
+                    Some(NotificationEnd::new(completion_tx)),
+                ))
+                .with_context(err_context)?;
+        },
         Action::ToggleTrayIcon => {
             drop(NotificationEnd::new(completion_tx));
             let _ = std::thread::Builder::new()

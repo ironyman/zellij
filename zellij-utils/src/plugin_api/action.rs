@@ -1315,6 +1315,28 @@ impl TryFrom<ProtobufAction> for Action {
                 Some(_) => Err("RedetectAiAgents should not have a payload"),
                 None => Ok(Action::RedetectAiAgents),
             },
+            Some(ProtobufActionName::SetAgentNotifications) => {
+                match protobuf_action.optional_payload {
+                    Some(OptionalPayload::NotifyPayload(payload)) => {
+                        let (target, rules) = payload
+                            .split_once('\n')
+                            .unwrap_or((payload.as_str(), ""));
+                        Ok(Action::SetAgentNotifications {
+                            target: target.to_owned(),
+                            rules: rules.to_owned(),
+                        })
+                    },
+                    _ => Err("Wrong payload for Action::SetAgentNotifications"),
+                }
+            },
+            Some(ProtobufActionName::PlayNotificationSound) => {
+                match protobuf_action.optional_payload {
+                    Some(OptionalPayload::NotifyPayload(sound)) => {
+                        Ok(Action::PlayNotificationSound { sound })
+                    },
+                    _ => Err("Wrong payload for Action::PlayNotificationSound"),
+                }
+            },
             Some(ProtobufActionName::CommandBlock) => match protobuf_action.optional_payload {
                 Some(OptionalPayload::CommandBlockPayload(action)) => Ok(Action::CommandBlock {
                     action: crate::input::actions::CommandBlockAction::from_str(&action)
@@ -2720,6 +2742,17 @@ impl TryFrom<Action> for ProtobufAction {
             Action::RedetectAiAgents => Ok(ProtobufAction {
                 name: ProtobufActionName::RedetectAiAgents as i32,
                 optional_payload: None,
+            }),
+            Action::SetAgentNotifications { target, rules } => Ok(ProtobufAction {
+                name: ProtobufActionName::SetAgentNotifications as i32,
+                optional_payload: Some(OptionalPayload::NotifyPayload(format!(
+                    "{}\n{}",
+                    target, rules
+                ))),
+            }),
+            Action::PlayNotificationSound { sound } => Ok(ProtobufAction {
+                name: ProtobufActionName::PlayNotificationSound as i32,
+                optional_payload: Some(OptionalPayload::NotifyPayload(sound.clone())),
             }),
             // (plugins act on the last command of the focused pane)
             Action::CommandBlock { action, .. } => Ok(ProtobufAction {

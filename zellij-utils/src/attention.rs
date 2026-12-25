@@ -515,6 +515,10 @@ pub struct PaneAttention {
     pub watched: bool,
     pub from_watch: bool,
     pub remembered: Option<RememberedStatus>,
+    /// Whether to show a desktop notification for this status, as the AI agent's notification
+    /// rules say (see `agent_notifications`); None: as the `desktop_notifications` settings say
+    #[serde(default)]
+    pub desktop: Option<bool>,
 }
 
 impl PaneAttention {

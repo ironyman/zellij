@@ -269,6 +269,8 @@ message Action {
     // DockPane: "<side>" or "<side> <pane id>"; ToggleDock: "<side>"; UndockPane: "" or "<pane id>"
     // (pane ids as eg. terminal_1 or plugin_2)
     string dock_payload = 189;
+    // SetAgentNotifications: "<target>\n<rules>"; PlayNotificationSound: "<sound>"
+    string notify_payload = 190;
   }
 }
 
@@ -643,6 +645,8 @@ enum ActionName {
     DockPane = 244;
     UndockPane = 245;
     ToggleDock = 246;
+    SetAgentNotifications = 247;
+    PlayNotificationSound = 248;
 }
 
 message Position {

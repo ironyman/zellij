@@ -86,6 +86,17 @@ impl Screen {
             }
             pane_info.program_status = self.attention.program_status_records(&pane_id);
             pane_info.agent_conversation = self.agent_conversations.get(&pane_info.id).cloned();
+            pane_info.agent_notifications = pane_info
+                .program_status
+                .iter()
+                .find(|record| record.is_root())
+                .and_then(|record| record.app.as_deref())
+                .and_then(zellij_utils::ai_agents::AiAgent::from_status_app)
+                .map(|agent| {
+                    self.agent_notify
+                        .pane_notifications(pane_info.id, agent)
+                        .to_text()
+                });
         }
     }
 
@@ -156,6 +167,14 @@ impl Screen {
         self.apply_initial_attention_flags(now);
         let (panes, visible, focused) = self.attention_visibility();
         self.attention.sync_panes(&panes, &visible, &focused, now);
+        let terminals: HashSet<u32> = panes
+            .iter()
+            .filter_map(|(pane_id, _)| match pane_id {
+                zellij_utils::data::PaneId::Terminal(id) => Some(*id),
+                zellij_utils::data::PaneId::Plugin(_) => None,
+            })
+            .collect();
+        self.agent_notify.keep_panes(&terminals);
         self.flush_attention(false);
     }
 
@@ -272,6 +291,7 @@ impl Screen {
 
     fn send_attention_events(&mut self, events: Vec<AttentionEvent>) {
         let mut updates = vec![];
+        let mut transitions = vec![];
         for event in events {
             if let AttentionEvent::AgentStatus {
                 pane_id,
@@ -286,7 +306,18 @@ impl Screen {
                 if let zellij_utils::data::PaneId::Terminal(terminal_id) = pane_id {
                     crate::system_stats::ai_finished_in_terminal(terminal_id);
                 }
-                let _ = self.mark_pane_attention(pane_id.into());
+                // (its tab blinks if its notification rules say so: see `AgentTransition`)
+                continue;
+            }
+            if let AttentionEvent::AgentTransition {
+                pane_id,
+                agent,
+                trigger,
+                turn_ms,
+                text,
+            } = event
+            {
+                transitions.push((pane_id, agent, trigger, turn_ms, text));
                 continue;
             }
             updates.push(event);
@@ -306,9 +337,9 @@ impl Screen {
                         Event::CommandFinished(pane_id, outcome)
                     },
                     // (done above)
-                    AttentionEvent::AgentFinished(_) | AttentionEvent::AgentStatus { .. } => {
-                        return None
-                    },
+                    AttentionEvent::AgentFinished(_)
+                    | AttentionEvent::AgentStatus { .. }
+                    | AttentionEvent::AgentTransition { .. } => return None,
                 };
                 Some((None, None, event))
             })
@@ -317,6 +348,13 @@ impl Screen {
             .bus
             .senders
             .send_to_plugin(PluginInstruction::Update(updates));
+        if !transitions.is_empty() {
+            for (pane_id, agent, trigger, turn_ms, text) in transitions {
+                self.on_agent_transition(pane_id, agent, trigger, turn_ms, text);
+            }
+            // (whether to show a desktop notification changed with them)
+            self.flush_attention(true);
+        }
     }
 
     /// A program reported its status (OSC 7501): the moment to find out which conversation the

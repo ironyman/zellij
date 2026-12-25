@@ -2521,6 +2521,27 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
     },
     /// Look again for the AI agents that are installed, and save their commands in the config
     RedetectAiAgents,
+    /// Change what happens when an AI agent changes status. The rules of TARGET (all,
+    /// agent:<name> eg. agent:claude, or pane:<id>) become the RULES given, one trigger each:
+    ///
+    ///   zellij action set-agent-notifications agent:claude 'done "desktop" sound="chime"' 'needs_you "notice" "speak"'
+    ///
+    /// Triggers: started, needs_you, done, failed, interrupted, exited. Actions: desktop,
+    /// blink_tab, flash_tab, flash_pane, bell, terminal, notice, focus, speak, sound="<name>",
+    /// command="<command>". The rules of all and agent:<name> are saved in
+    /// agent_notifications.kdl in the config folder; a pane's last until it closes.
+    SetAgentNotifications {
+        target: String,
+        rules: Vec<String>,
+        /// Clear the rules of TARGET (it then follows the broader ones)
+        #[clap(long)]
+        clear: bool,
+    },
+    /// Play one of Zellij's notification sounds: ding, chime, pop, knock, bell, success, error,
+    /// alert, tick or soft
+    PlayNotificationSound {
+        sound: String,
+    },
     /// Stack pane ids
     /// Ids are a space separated list of pane ids.
     /// They should either be in the form of `terminal_<int>` (eg. terminal_1), `plugin_<int>` (eg.

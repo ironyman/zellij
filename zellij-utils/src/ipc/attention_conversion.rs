@@ -241,6 +241,7 @@ impl From<PaneAttention> for ProtoPaneAttention {
                 text: r.text,
                 since_ms: r.since_ms,
             }),
+            desktop: attention.desktop,
         }
     }
 }
@@ -277,6 +278,7 @@ impl TryFrom<ProtoPaneAttention> for PaneAttention {
                     })
                 })
                 .transpose()?,
+            desktop: attention.desktop,
         })
     }
 }

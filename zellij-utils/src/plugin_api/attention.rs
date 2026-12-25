@@ -95,6 +95,7 @@ impl From<PaneAttention> for ProtobufPaneAttention {
                 text: r.text,
                 since_ms: r.since_ms,
             }),
+            desktop: attention.desktop,
         }
     }
 }
@@ -121,6 +122,7 @@ impl From<ProtobufPaneAttention> for PaneAttention {
                 text: r.text,
                 since_ms: r.since_ms,
             }),
+            desktop: attention.desktop,
         }
     }
 }
@@ -560,6 +562,7 @@ mod tests {
     #[test]
     fn pane_attention_round_trips() {
         let attention = PaneAttention {
+            desktop: None,
             status: AttentionStatus::NeedsYou,
             source: Some(AttentionSource::ProgramStatus),
             text: "needs approval: edit".to_owned(),

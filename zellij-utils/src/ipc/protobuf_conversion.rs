@@ -2698,6 +2698,21 @@ impl From<crate::input::actions::Action>
             crate::input::actions::Action::RedetectAiAgents => {
                 ActionType::RedetectAiAgents(RedetectAiAgentsAction {})
             },
+            crate::input::actions::Action::SetAgentNotifications { target, rules } => {
+                ActionType::SetAgentNotifications(
+                    crate::client_server_contract::client_server_contract::SetAgentNotificationsAction {
+                        target,
+                        rules,
+                    },
+                )
+            },
+            crate::input::actions::Action::PlayNotificationSound { sound } => {
+                ActionType::PlayNotificationSound(
+                    crate::client_server_contract::client_server_contract::PlayNotificationSoundAction {
+                        sound,
+                    },
+                )
+            },
             crate::input::actions::Action::CommandBlock {
                 action,
                 pane_id,
@@ -3869,6 +3884,15 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Action>
                 })
             },
             ActionType::RedetectAiAgents(_) => Ok(crate::input::actions::Action::RedetectAiAgents),
+            ActionType::SetAgentNotifications(a) => {
+                Ok(crate::input::actions::Action::SetAgentNotifications {
+                    target: a.target,
+                    rules: a.rules,
+                })
+            },
+            ActionType::PlayNotificationSound(a) => {
+                Ok(crate::input::actions::Action::PlayNotificationSound { sound: a.sound })
+            },
             ActionType::CommandBlock(command_block) => {
                 Ok(crate::input::actions::Action::CommandBlock {
                     action: crate::input::actions::CommandBlockAction::from_str(

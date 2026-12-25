@@ -1184,3 +1184,73 @@ fn an_agent_reporting_its_status_is_an_event() {
     tracker.on_signals(PANE, vec![PaneSignal::Reset], 5_000);
     assert_eq!(agent_status_events(&mut tracker), [(true, false)]);
 }
+
+fn agent_transitions(
+    tracker: &mut AttentionTracker,
+) -> Vec<(
+    zellij_utils::agent_notifications::Trigger,
+    Option<u64>,
+    String,
+)> {
+    tracker
+        .take_events()
+        .into_iter()
+        .filter_map(|event| match event {
+            AttentionEvent::AgentTransition {
+                trigger,
+                turn_ms,
+                text,
+                ..
+            } => Some((trigger, turn_ms, text)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn an_ai_agents_status_changes_are_transitions_with_how_long_its_turn_took() {
+    use zellij_utils::agent_notifications::Trigger;
+    let mut tracker = tracker();
+    tracker.on_signals(PANE, vec![report("state=idle:app=claude-code")], 1_000);
+    tracker.take_events();
+    tracker.on_signals(PANE, vec![report("state=working:app=claude-code")], 2_000);
+    assert_eq!(
+        agent_transitions(&mut tracker),
+        vec![(Trigger::Started, None, String::new())]
+    );
+    tracker.on_signals(
+        PANE,
+        vec![report(
+            "state=blocked:kind=question:app=claude-code:msg=UmVkIG9yIGJsdWU=",
+        )],
+        3_000,
+    );
+    assert_eq!(
+        agent_transitions(&mut tracker),
+        vec![(Trigger::NeedsYou, None, "Red or blue".to_owned())]
+    );
+    // (answering is the same turn going on)
+    tracker.on_signals(PANE, vec![report("state=working:app=claude-code")], 4_000);
+    assert!(agent_transitions(&mut tracker).is_empty());
+    tracker.on_signals(PANE, vec![report("state=done:app=claude-code")], 9_000);
+    assert_eq!(
+        agent_transitions(&mut tracker),
+        vec![(Trigger::Done, Some(7_000), String::new())]
+    );
+    tracker.on_signals(PANE, vec![report("state=clear")], 10_000);
+    assert_eq!(
+        agent_transitions(&mut tracker),
+        vec![(Trigger::Exited, None, String::new())]
+    );
+}
+
+#[test]
+fn an_ai_agents_notification_rules_can_ask_for_a_desktop_notification_or_not() {
+    let mut tracker = tracker();
+    tracker.on_signals(PANE, vec![report("state=blocked:app=claude-code")], 1_000);
+    assert_eq!(tracker.attention(&PANE).unwrap().desktop, None);
+    tracker.set_pane_desktop(PANE, Some(false), 1_100);
+    assert_eq!(tracker.attention(&PANE).unwrap().desktop, Some(false));
+    tracker.set_pane_desktop(PANE, None, 1_200);
+    assert_eq!(tracker.attention(&PANE).unwrap().desktop, None);
+}

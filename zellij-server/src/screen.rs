@@ -42,6 +42,7 @@ use crate::route::NotificationEnd;
 use crate::SharedKeybinds;
 use zellij_utils::diagnostics::{DiagnosticsReport, DiagnosticsRequest, DiagnosticsSection};
 
+mod agent_notify;
 mod attention;
 mod docks;
 mod event_subscribers;
@@ -1172,6 +1173,13 @@ pub enum ScreenInstruction {
     CloseTopPopup(ClientId),
     ScrollPopup(ClientId, crate::route::PopupScroll),
     DismissInfoPopups(ClientId, Option<NotificationEnd>),
+    /// The notification rules of `target` become `rules` (see `agent_notifications`)
+    SetAgentNotifications {
+        target: String,
+        rules: String,
+        completion: Option<NotificationEnd>,
+    },
+    PlayNotificationSound(String, Option<NotificationEnd>),
     OpenContextMenu(ClientId, Option<NotificationEnd>),
     SetPopupSize {
         plugin_id: u32,
@@ -1759,6 +1767,10 @@ impl From<&ScreenInstruction> for ScreenContext {
             ScreenInstruction::CloseTopPopup(..) => ScreenContext::CloseTopPopup,
             ScreenInstruction::ScrollPopup(..) => ScreenContext::ScrollPopup,
             ScreenInstruction::DismissInfoPopups(..) => ScreenContext::DismissInfoPopups,
+            ScreenInstruction::SetAgentNotifications { .. } => {
+                ScreenContext::SetAgentNotifications
+            },
+            ScreenInstruction::PlayNotificationSound(..) => ScreenContext::PlayNotificationSound,
             ScreenInstruction::OpenContextMenu(..) => ScreenContext::OpenContextMenu,
             ScreenInstruction::UpdateContextMenuConfig(..) => {
                 ScreenContext::UpdateContextMenuConfig
@@ -2270,6 +2282,8 @@ pub(crate) struct Screen {
     agent_conversations: HashMap<u32, zellij_utils::data::AgentConversation>,
     /// When the conversation of each terminal's agent was last looked up
     agent_looked_at: HashMap<u32, std::time::Instant>,
+    /// What to do when an AI agent changes status (see `agent_notify`)
+    agent_notify: agent_notify::AgentNotifyState,
     session_serialization: bool,
     serialize_pane_viewport: bool,
     scrollback_lines_to_serialize: Option<usize>,
@@ -2679,6 +2693,7 @@ impl Screen {
             default_shell,
             agent_conversations: HashMap::new(),
             agent_looked_at: HashMap::new(),
+            agent_notify: agent_notify::AgentNotifyState::default(),
             session_serialization,
             serialize_pane_viewport,
             scrollback_lines_to_serialize,
@@ -12108,6 +12123,9 @@ pub(crate) fn screen_thread_main(
     screen.live_views.borrow_mut().captures = live_view_captures;
     screen.default_context_menu_config = config.context_menu.clone();
     screen.default_mousebinds = config.mousebinds.clone();
+    if let Some(config_dir) = &config.keybinds_layers.config_dir {
+        screen.agent_notify.set_config_dir(config_dir);
+    }
     screen.configured_default_shell = configured_default_shell;
     screen.update_context_menu_enabled(config_options.context_menu_enabled.unwrap_or(true));
     screen.default_mode_info.update_top_bar_style(top_bar_style);
@@ -17214,6 +17232,22 @@ pub(crate) fn screen_thread_main(
                 if screen.dismiss_info_popups(client_id) {
                     screen.render(None)?;
                 }
+            },
+            ScreenInstruction::SetAgentNotifications {
+                target,
+                rules,
+                mut completion,
+            } => {
+                if let Err(e) = screen.set_agent_notifications(&target, &rules) {
+                    log::error!("Agent notifications: {}", e);
+                    if let Some(completion) = completion.as_mut() {
+                        completion.set_error_message(e);
+                        completion.set_exit_status(1);
+                    }
+                }
+            },
+            ScreenInstruction::PlayNotificationSound(sound, _completion_tx) => {
+                screen.play_notification_sound(&sound);
             },
             ScreenInstruction::OpenContextMenu(client_id, _completion_tx) => {
                 screen.open_context_menu_for_focused_pane(client_id);

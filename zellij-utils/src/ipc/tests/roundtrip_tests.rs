@@ -4800,6 +4800,7 @@ fn test_server_messages() {
         tab_name: "agents".to_owned(),
         pane_title: "claude".to_owned(),
         attention: crate::attention::PaneAttention {
+            desktop: Some(false),
             status: crate::attention::AttentionStatus::NeedsYou,
             source: Some(crate::attention::AttentionSource::ProgramStatus),
             text: "needs approval: edit".to_owned(),
@@ -5196,5 +5197,20 @@ fn clear_resurrect_command_wire_roundtrip() {
     assert_action_wire_roundtrip(Action::SetResurrectCommand {
         pane_id: PaneId::Terminal(3),
         resurrect: None,
+    });
+}
+
+#[test]
+fn agent_notification_actions_wire_roundtrip() {
+    assert_action_wire_roundtrip(Action::SetAgentNotifications {
+        target: "agent:claude".to_owned(),
+        rules: "done \"desktop\" sound=\"ding\"".to_owned(),
+    });
+    assert_action_wire_roundtrip(Action::SetAgentNotifications {
+        target: "pane:4".to_owned(),
+        rules: String::new(),
+    });
+    assert_action_wire_roundtrip(Action::PlayNotificationSound {
+        sound: "chime".to_owned(),
     });
 }

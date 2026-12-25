@@ -95,6 +95,11 @@ impl Policy {
     }
 
     fn notifies(&self, attention: &zellij_utils::attention::PaneAttention) -> bool {
+        // (an AI agent's notification rules decide for its pane, see `agent_notifications`:
+        // they have their own `min_turn_secs`)
+        if let Some(desktop) = attention.desktop {
+            return desktop && POPUP_STATUSES.contains(&attention.status);
+        }
         if !self.statuses.includes(attention.status) {
             return false;
         }
@@ -619,6 +624,30 @@ mod tests {
                 now + Duration::from_secs(3)
             )
             .is_empty());
+    }
+
+    #[test]
+    fn an_agents_notification_rules_decide_for_its_pane() {
+        let now = Instant::now();
+        let with_desktop = |desktop: Option<bool>| {
+            let mut blocked = item(1, AttentionStatus::NeedsYou, "x", 10);
+            blocked.attention.desktop = desktop;
+            global(vec![("b", vec![blocked])])
+        };
+        // the rules say no: nothing, though the settings would show it
+        let mut engine = started(now);
+        engine.update(&with_desktop(Some(false)), policy(), now);
+        assert!(shows(&engine.tick(now + FIRST_SHOW_DELAY)).is_empty());
+        // the rules say yes: shown, though the settings leave this status out
+        let mut engine = started(now);
+        let mut quiet = policy();
+        quiet.statuses = StatusSet::default();
+        engine.update(&with_desktop(Some(true)), quiet, now);
+        assert_eq!(shows(&engine.tick(now + FIRST_SHOW_DELAY)), vec![key("b", 1)]);
+        // no rules: the settings decide
+        let mut engine = started(now);
+        engine.update(&with_desktop(None), quiet, now);
+        assert!(shows(&engine.tick(now + FIRST_SHOW_DELAY)).is_empty());
     }
 
     #[test]

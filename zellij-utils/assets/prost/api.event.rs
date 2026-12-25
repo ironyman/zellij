@@ -378,6 +378,8 @@ pub struct PaneAttention {
     pub from_watch: bool,
     #[prost(message, optional, tag="12")]
     pub remembered: ::core::option::Option<RememberedStatus>,
+    #[prost(bool, optional, tag="13")]
+    pub desktop: ::core::option::Option<bool>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -1300,6 +1302,8 @@ pub struct PaneInfo {
     pub search_modifiers: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(message, optional, tag="151")]
     pub agent_conversation: ::core::option::Option<AgentConversation>,
+    #[prost(string, optional, tag="152")]
+    pub agent_notifications: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

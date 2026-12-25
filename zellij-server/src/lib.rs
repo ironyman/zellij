@@ -14,6 +14,7 @@ pub mod panes;
 pub mod tab;
 pub mod vt_parser;
 
+mod agent_notify;
 mod agent_resume;
 pub mod ai_agents;
 pub mod attention;

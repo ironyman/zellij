@@ -810,6 +810,17 @@ pub enum Action {
     /// Look again for the AI agents that are installed (see `NewAgentTab`), and save their
     /// commands in the config
     RedetectAiAgents,
+    /// Change what happens when an AI agent changes status (see `agent_notifications`): the
+    /// rules of `target` ("all", "agent:<name>" or "pane:<terminal id>") become `rules` (its
+    /// triggers, in KDL: `done "desktop" sound="ding"`); empty clears them
+    SetAgentNotifications {
+        target: String,
+        rules: String,
+    },
+    /// Play one of Zellij's notification sounds (eg. "ding", see `agent_notifications::Sound`)
+    PlayNotificationSound {
+        sound: String,
+    },
     StackPanes {
         pane_ids: Vec<PaneId>,
     },
@@ -2540,6 +2551,34 @@ impl Action {
                 Ok(vec![Action::NewAgentTab { agent, cwd }])
             },
             CliAction::RedetectAiAgents => Ok(vec![Action::RedetectAiAgents]),
+            CliAction::SetAgentNotifications {
+                target,
+                rules,
+                clear,
+            } => {
+                if crate::agent_notifications::Target::parse(&target).is_none() {
+                    return Err(format!(
+                        "set-agent-notifications: \"{}\" is not all, agent:<name> or pane:<id>",
+                        target
+                    ));
+                }
+                let rules = if clear { String::new() } else { rules.join("\n") };
+                crate::agent_notifications::Rules::from_text(&rules)
+                    .map_err(|e| format!("set-agent-notifications: {}", e))?;
+                Ok(vec![Action::SetAgentNotifications { target, rules }])
+            },
+            CliAction::PlayNotificationSound { sound } => {
+                if crate::agent_notifications::Sound::from_str(&sound).is_none() {
+                    return Err(format!(
+                        "play-notification-sound: no sound \"{}\" (one of {})",
+                        sound,
+                        crate::agent_notifications::Sound::ALL
+                            .map(|s| s.as_str())
+                            .join(", ")
+                    ));
+                }
+                Ok(vec![Action::PlayNotificationSound { sound }])
+            },
             CliAction::StackPanes { pane_ids } => {
                 let mut malformed_ids = vec![];
                 let pane_ids = pane_ids
